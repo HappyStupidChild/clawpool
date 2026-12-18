@@ -98,3 +98,101 @@ test('readiness, pending review, backup freshness and job evidence are independe
   assert.throws(()=>evaluate({...state,demo:true}),/演示/);
   assert.throws(()=>evaluate({...state,user:{role:'viewer'}}),/管理员/);
 });
+
+function multiAgentState() {
+  const now=Date.now();
+  const nodes=['mini-01','mini-02'].map(id=>({
+    id,mock:false,online:true,ready:true,paused:false,maintenance:false,slots:2,active:0,
+    agents:['main','editor'],reportedAgents:['main','editor','paused'],
+    machine:{ready:true,gateway:true,agents:[{id:'main'},{id:'editor'},{id:'paused'}],
+      power:{fileVault:'off',autoRestart:false}}
+  }));
+  const successes=nodes.flatMap(n=>n.agents.map(agent=>({node:n.id,agent,updatedAt:now})));
+  return {now,nodes,user:{role:'admin'},demo:false,events:[],commands:[],workflows:[],counts:{},jobs:[],
+    evidence:{successes,lastBackup:{kind:'备份完成',at:now},review:{operations:0,workflows:0,approvals:0}}};
+}
+
+test('all-agents counts distinct authorized agents on each selected machine within the window',()=>{
+  const state=multiAgentState();
+  const opts={allAgents:true,hours:1};
+  assert.equal(evaluate(state,opts).automaticPass,true);
+  const successes=state.evidence.successes;
+  successes[3].updatedAt=state.now-3600_001;
+  successes.push({...successes[2]}, {...successes[3],updatedAt:state.now+1}, {...successes[2],agent:'paused'});
+  assert.equal(evaluate(state,{hours:1}).automaticPass,true);
+  assert.equal(evaluate(state,{...opts,nodes:['mini-01']}).automaticPass,true);
+  const result=evaluate(state,opts);
+  assert.equal(result.automaticPass,false);
+  assert.deepEqual(result.nodes.map(n=>[n.agentsPassed,n.agentsRequired]),[[2,2],[1,2]]);
+  successes[3].updatedAt=state.now-3600_000;
+  assert.equal(evaluate(state,opts).automaticPass,true);
+  state.nodes[0].agents=[];
+  assert.equal(evaluate(state,opts).automaticPass,false);
+  assert.throws(()=>evaluate(state,{...opts,agent:'main'}),/不能同时/);
+});
+
+test('role-based fallback evidence counts the assigned Agent rather than the requested role',()=>{
+  const state=multiAgentState();
+  state.events.push(state.evidence.lastBackup);
+  state.jobs=state.evidence.successes.map(row=>({...row,status:'succeeded',attempts:1}));
+  delete state.evidence;
+  const job=state.jobs[1];
+  Object.assign(job,{byRole:true,assignedAgent:'main'});
+  assert.equal(evaluate(state,{allAgents:true}).automaticPass,false);
+  Object.assign(job,{agent:'writer',assignedAgent:'editor'});
+  assert.equal(evaluate(state,{allAgents:true}).automaticPass,true);
+});
+
+test('power-status checks only known values and requires an administrator',()=>{
+  const state=multiAgentState();
+  const opts={requirePowerStatus:true};
+  const machine=state.nodes[0].machine;
+  for (const power of [{fileVault:'on',autoRestart:true},{fileVault:'off',autoRestart:false}]) {
+    machine.power=power;
+    const report=evaluate(state,opts);
+    assert.equal(report.automaticPass,true);
+    assert.equal(report.nodes[0].powerStatusKnown,true);
+    assert.ok(report.manual.some(line=>line.includes('解锁')));
+  }
+  for (const power of [null,{}, {fileVault:'unknown',autoRestart:true},
+    {fileVault:'on',autoRestart:null},{fileVault:'off',autoRestart:'false'}]) {
+    machine.power=power;
+    assert.equal(evaluate(state,opts).automaticPass,false);
+    assert.equal(evaluate(state,{...opts,nodes:['mini-02']}).automaticPass,true);
+    assert.equal(evaluate(state).automaticPass,true);
+  }
+  state.user.role='operator';
+  assert.equal(evaluate(state,{allAgents:true}).automaticPass,true);
+  assert.throws(()=>evaluate(state,opts),/管理员/);
+});
+
+test('CLI enforces selection before requests and prints agent scope and sanitized power coverage',async t=>{
+  const state=multiAgentState();
+  const seen=[];
+  const origin=await listen(t,createServer((req,res)=>{
+    seen.push([req.method,req.url]);
+    if (!req.headers.authorization) res.writeHead(401).end();
+    else res.end(JSON.stringify(state));
+  }));
+  const bad=await cli(origin,'--agent','main','--all-agents');
+  assert.equal(bad.code,2);
+  assert.match(bad.err,/不能同时/);
+  assert.equal(seen.length,0);
+  const args=['--all-agents','--require-power-status'];
+  const pass=await cli(origin,...args);
+  assert.equal(pass.code,0,pass.err);
+  assert.match(pass.out,/Agent 达标 2\/2/);
+  assert.match(pass.out,/电源状态上报 完整/);
+  state.evidence.successes.pop();
+  state.nodes[1].machine.power.fileVault='DO_NOT_DISCLOSE';
+  const fail=await cli(origin,...args,'--json');
+  assert.equal(fail.code,1);
+  assert.doesNotMatch(fail.out,/DO_NOT_DISCLOSE/);
+  const target=JSON.parse(fail.out).nodes[1];
+  assert.equal(target.agentsPassed,1);
+  assert.equal(target.agentsRequired,2);
+  assert.equal(target.powerStatusKnown,false);
+  state.user.role='operator';
+  assert.equal((await cli(origin,...args)).code,2);
+  assert.deepEqual(seen,Array.from({length:6},()=>['GET','/api/state']));
+});

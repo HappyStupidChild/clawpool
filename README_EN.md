@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.1) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.2) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Operations
 
@@ -29,6 +29,14 @@ A locally authorized Worker can inspect agents and skills, control the Gateway, 
 - [Worker guide](docs/worker-quickstart.md) · [Permissions and device controls](docs/worker-management.md) · [RustDesk OSS](docs/remote.md)
 - [Roles and scheduling](docs/operations.md) · [API](docs/api.md) · [Chat, Paperclip and workflows](docs/business.md)
 - [Monitoring and model gateway](observability/README.md) · [Queues](connectors/README.md) · [Backups and recovery](docs/recovery.md)
+
+### Per-Mac agent routing and recovery
+
+Use the agent panel to pause individual agents, set concurrent limits, assign roles, and manage each workspace's skill list. Pin a task to one Mac and choose a role to share work between compatible local agents. Each workflow step supports the same routing options. Usage follows the agent that actually ran the task.
+
+<img src="./docs/images/agents.png" width="100%" alt="Simulated agent-level routing and limits">
+
+[Power operations](docs/power.md) require explicit local authorization. [NanoMDM with Apple LOM](docs/lom.md) or a preconfigured Home Assistant outlet can provide a separate start path on supported hardware. [Bitwarden and SSH](docs/start-and-unlock.md) support administrator-assisted recovery. ClawPool stores item references only. FileVault still requires authorized authentication, and a per-user Worker needs a logged-in user session.
 
 ## Verification
 

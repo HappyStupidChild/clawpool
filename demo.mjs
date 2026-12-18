@@ -10,12 +10,21 @@ const configs = [
   {id:'mini-03', agents:['main','research','writer'], tags:['web','docs'], slots:4},
 ];
 const workers = Object.fromEntries(configs.map(n => [n.id, token()]));
-const { server, pool } = createPoolServer({demo:true, admin:token(),workers});
+const { server, pool, fleet } = createPoolServer({demo:true, admin:token(),workers});
 server.listen(Number(process.env.PORT ?? 4311), '127.0.0.1');
 await once(server, 'listening');
 const url = 'http://127.0.0.1:' + server.address().port;
 const started = configs.map((n,i) => startWorker({...n, url, token:workers[n.id], mock:true,
   intervalMs:500, mockDelayMs:3500+1000*i}));
+// Seed only the in-memory demo after discovery so a role can be tried on one Mac.
+for (let turn=0;turn<60 && pool.nodes().length<configs.length;turn++)
+  await new Promise(resolve=>setTimeout(resolve,50));
+for (const n of pool.nodes()) {
+  for (const id of n.agents) {
+    const roles=id==='main'?['office']:id==='writer'?['office','brief']:['brief'];
+    fleet.agentSettings(n.id,id,{limit:id==='main'?null:1,paused:false,roles},'demo');
+  }
+}
 for (const [agent,prompt] of [
   ['research','汇总本周公开产品更新，列出信息来源'],
   ['writer','整理产品周会纪要，提取负责人和截止日期'],

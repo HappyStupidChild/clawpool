@@ -13,6 +13,7 @@ AGENT_DEPARTMENTS='{"research":"市场部","editor":"市场部","qa":"研发部"
 MODEL_RATES='{"example/assistant":{"input":2,"output":8,"cacheRead":0.5,"cacheWrite":4}}'
 ```
 
+- 角色派单按每次尝试实际领取的 Agent ID 计费。设备详情按节点与 Agent 二者展示每次执行的汇总，重试到另一台 Mac 或另一个 Agent 时单独入账。
 - `AGENT_DEPARTMENTS` 的键是 Agent ID，同一 ID 在不同 Mac 上合并统计，未配置时显示“未分组”。如果两个部门均使用 `main`，请给各自的 Agent 分配不同的 ID，以便区分归属。
 - `MODEL_RATES` 的键使用 OpenClaw 返回的 `provider/model`，区分大小写。每个单价都按**美元 / 百万 Token**填写，必须为非负数。
 - `input` 和 `output` 为必填单价。存在缓存读取或写入用量时，还需提供对应的 `cacheRead` 或 `cacheWrite` 单价。仅在明确免费时填 0。

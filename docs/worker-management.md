@@ -22,6 +22,25 @@ openclaw skills list --json
 - 技能的“已启用”表示未被禁用，`eligible` 则表示 OpenClaw 检查依赖和适用条件后的可用状态。已启用的技能仍可能因缺少依赖而不可用。旧版本缺少该字段时显示未知。
 - 模型和技能清单来自 CLI 报告。模型可用额度、账号有效期、技能依赖及实际业务成功率需要单独联调。探测不会发送模型请求。请确认使用本机 Gateway 配置，避免通过远程 Gateway 配置误将另一台机器的状态记在本机。
 
+## 同一台 Mac 上的多个智能体
+
+控制台按节点展示每个智能体自己的模型、系统默认标志及技能。系统默认标志来自 `agents list` 的 `isDefault`，不会把列表第一项自动标记为默认。若同名智能体部署在不同 Mac 上，配置仍分别保存在各自的 OpenClaw 环境中。
+
+可在该机手动交叉核对，下面以 `editor` 为例。
+
+```sh
+openclaw agents list --json
+openclaw skills list --agent editor --json
+openclaw skills check --agent editor --json
+openclaw config get agents.entries.editor --json
+```
+
+- 节点技能表的开关表示全局启停。单个智能体的复选框表示自身技能范围，取决于 `blockedByAgentFilter`。智能体的实际可用性还取决于全局开关、依赖、其他策略和 CLI 的 `modelVisible`。某技能可以已获授权但目前不可用。
+- 每个智能体通过独立的 `--agent` 参数检查。返回的 ID 或工作区不符、命令失败、缺少范围标记或未得到完整结果时，显示未知，不会套用另一个智能体的技能。每轮最多查询 8 个智能体，同时最多 2 个，合计最多约 10 秒。优先轮询最久未更新的智能体，未超过 3 分钟的结果可复用。独立技能清单总预算为 1,100 KiB，每份最多 1,024 项。超预算的整份清单暂不显示，不会截断后用于权限变更。
+- `agent.skills` 只调整本机 `AGENTS` 允许的已配置智能体。可修改的技能必须同时出现在目标工作区探测结果和本机 `WORKER_SKILLS` 清单中。其他项目只读，提交时必须保留原值。未核实清单时不能修改。
+- 提交的是该智能体的**完整替换列表**，上限 256 项。空数组代表无技能，只有在所有已选技能均允许取消时才能清空。写入后会覆盖该智能体原先继承的默认范围。若要恢复继承，请由本机管理员审查后移除该智能体的 `skills` 配置项。参见 [OpenClaw 技能范围](https://docs.openclaw.ai/gateway/config-agents/workspace-and-bootstrap)。
+- 写入前会备份主配置、重新探测目标并核对旧范围，使用 `--expect-current-json` 或 `--expect-current-absent` 条件写入。完成后回读 `agents.entries.<id>.skills`。如果存在配置冲突、CLI 不支持该操作或回读不一致，请核查本机再恢复派单。已有会话的工具及工作目录权限仍需通过沙箱或操作系统用户隔离，详见 [OpenClaw 技能与权限边界](https://docs.openclaw.ai/tools/skills#agent-allowlists)。
+
 ## 双击「配置执行机.command」
 
 先在控制台暂停节点，等在途工作结束后退出本机 Worker。由设备管理员在已登记的执行机包中双击「配置执行机.command」，输入当前节点 ID。也可从包根目录执行 `node ops/worker-settings.mjs`。不需要控制台管理员令牌。工具只修改本机配置，不会启动 Worker。
@@ -64,7 +83,7 @@ WORKER_UPGRADES=2026.12.14
 | Gateway 启动、停止、重启 | 开启管理后可操作已安装的 Gateway 服务。会影响该 Gateway 下所有会话，包括其他客户端 |
 | 设置默认模型、单个智能体模型 | 仅允许 `WORKER_MODELS` 中完整的 `provider/model`。指定智能体时选择已授权、已配置的 ID。单个智能体写入要求当前 CLI 支持 `agents.entries.<id>` |
 | 添加智能体 | 仅在预先授权的 `AGENTS` 中选择不存在的 ID。工作目录由 Worker 在主配置同级创建，名称形如 `workspace-clawpool-editor`。不复制会话、模型授权和技能 |
-| 解绑智能体 | 要求同时列入 `AGENTS` 和 `WORKER_REMOVABLE`，保留 main、default、系统默认及最后一个智能体。仅用 `config unset` 移除明确存在的配置项，不删除目录、会话和数据库。若还有绑定或引用，请先在本机审查 |
+| 解绑智能体 | 要求同时列入 `AGENTS` 和 `WORKER_REMOVABLE`，保留 main、default、系统默认、默认状态未知、存在路由绑定及最后一个智能体。仅用 `config unset` 移除明确存在的配置项，不删除目录、会话和数据库。若还有绑定或引用，请先在本机审查 |
 | 启用、停用技能 | 仅允许探测到且列入 `WORKER_SKILLS` 的既有技能，调整 `skills.entries.<key>.enabled`。不下载技能或自动安装依赖 |
 | 备份、恢复 | 仅限当前设备的本地 OpenClaw 主配置，下文说明范围 |
 | 固定版本升级 | 目标必须在 `WORKER_UPGRADES` 内且高于当前已识别版本。执行 `openclaw update --tag <版本> --no-restart --yes --json`，完成后复核 CLI 版本。服务重启和业务验收需另行安排，包管理器自身也可能影响服务 |
@@ -84,4 +103,4 @@ WORKER_UPGRADES=2026.12.14
 
 ## 离线兼容性记录
 
-OpenClaw 2026.12.14 的隔离测试使用合成双智能体配置，禁用网络且未启动 Gateway。已核实 `config file --json` 返回 `path`，`config get agents.entries.editor --json` 可读取单个智能体，`agents list --json` 返回含模型和默认标记的数组，模型状态与技能列表也能按本文字段读取。手工编写多智能体配置时，该版本的校验器要求 `agents.ownership` 为 `explicit` 或保留单个旧版默认标记。建议使用官方 CLI 建立清单，再运行 `openclaw config validate --json`。这次测试只验证离线读取和命令参数，不覆盖真实模型、Gateway 启停或版本升级。
+OpenClaw 2026.12.14 的隔离测试使用合成双智能体配置，禁用网络且未启动 Gateway。已核实 `config file --json` 返回 `path`，`config get agents.entries.editor --json` 可读取单个智能体，`agents list --json` 返回含模型和默认标记的数组，模型状态与技能列表也能按本文字段读取。手工编写多智能体配置时，该版本的校验器要求 `agents.ownership` 为 `explicit` 或保留单个旧版默认标记。建议使用官方 CLI 建立清单，再运行 `openclaw config validate --json`。另用两个隔离工作区和测试技能验证了按智能体列举技能、范围过滤、条件写入和空数组清空。仅使用临时合成配置，不覆盖真实模型、Gateway 启停或版本升级。

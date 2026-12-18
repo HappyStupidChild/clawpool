@@ -57,6 +57,8 @@ test('encrypted online snapshot restores files and history, quarantines unsafe w
   src.fleet.submit({nodes:['n1','n2'],kind:'backup'},master);
   src.fleet.submit({nodes:['n3'],kind:'backup'},{role:'operator',id:'ops'});
   assert.ok(src.fleet.heartbeat(heartbeat('n2')).command);
+  src.fleet.agentSettings('n1','main',{paused:false,roles:['analyst'],limit:1},'admin');
+  src.p.sql('INSERT INTO vault_refs VALUES(?,?)').run('n1','{}');
   const archive=await snapshot(src.p.db,env);
   assert.equal(statSync(archive).mode&0o777,0o600);
   assert.equal(statSync(env.SNAPSHOT_DIR).mode&0o777,0o700);
@@ -69,6 +71,8 @@ test('encrypted online snapshot restores files and history, quarantines unsafe w
   assert.equal(statSync(report.output).mode&0o777,0o600);
   const recovered=open(report.output);
   const {p,fleet,flows,access,devices}=recovered;
+  assert.equal(p.sql('SELECT count(*) n FROM vault_refs').get().n,0);
+  assert.equal(p.sql('SELECT count(*) n FROM agent_policies').get().n,0);
   assert.equal(access.authenticate('Bearer '+user.token),null);
   assert.equal(devices.authenticated('dynamic','Bearer '+token),false);
   assert.throws(()=>devices.enroll(invites[1]));

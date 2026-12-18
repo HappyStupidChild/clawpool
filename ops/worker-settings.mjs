@@ -106,7 +106,7 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
   const { env } = current;
   const existing = origin(env.POOL_URL, false);
   print(`节点 ${id} · ${existing.origin} · ${env.WORKER_MANAGED === '1' ? '允许受限管理' : '只读探测'}`);
-  const choice = await ask('1 启用或调整管理授权   2 关闭管理   3 更改控制端   4 调整接单范围   其他退出\n请选择：');
+  const choice = await ask('1 启用或调整管理授权   2 关闭管理   3 更改控制端   4 调整接单范围   5 电源权限   其他退出\n请选择：');
   const changes = {};
   const edit = async (key, title, valid, fallback = '') => {
     const previous = env[key] ?? fallback;
@@ -128,7 +128,7 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     confirmation = '启用 ' + id;
   } else if (choice === '2') {
     changes.WORKER_MANAGED = '0';
-    for (const key of ['WORKER_MODELS','WORKER_SKILLS','WORKER_REMOVABLE','WORKER_UPGRADES']) changes[key] = '';
+    for (const key of ['WORKER_MODELS','WORKER_SKILLS','WORKER_REMOVABLE','WORKER_UPGRADES','WORKER_POWER']) changes[key] = '';
     print('将停用管理写操作并清空运维授权列表，保留只读探测与业务派单。');
     confirmation = '关闭 ' + id;
   } else if (choice === '3') {
@@ -156,6 +156,12 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     changes.SLOTS = (await ask(`并发上限 1 到 64 [${env.SLOTS ?? 2}]：`)).trim() || env.SLOTS || '2';
     ensure(/^[1-9]\d?$/.test(changes.SLOTS) && Number(changes.SLOTS) <= 64, '并发必须为 1 到 64 的整数');
     confirmation = '保存 ' + id;
+  } else if (choice === '5') {
+    ensure(env.WORKER_MANAGED==='1', '请先启用本机管理授权');
+    print('status 只读，restart 重启，shutdown 关机，schedule 计划开机，autorestart 断电恢复。以英文逗号分隔，输入 - 清空所有电源权限。');
+    print('写操作还需要本机管理员独立授权，请先阅读 docs/power.md。这里不会安装 sudo 规则或保存登录密码。');
+    await edit('WORKER_POWER','本机电源权限',x=>['status','restart','shutdown','schedule','autorestart'].includes(x));
+    confirmation='电源 '+id;
   } else return false;
   if ((await ask(`输入「${confirmation}」确认，其他内容取消：`)).trim() !== confirmation) return false;
   saveConfig(directory, id, current, changes);

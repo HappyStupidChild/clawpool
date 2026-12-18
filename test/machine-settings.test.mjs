@@ -48,7 +48,12 @@ test('local settings safely enable, reconfigure and clear management without exp
   assert.equal(env().AGENTS, 'main,editor');
   assert.equal(env().TAGS, '');
   assert.equal(env().SLOTS, '3');
+  assert.equal(await run(['mini','5','status,autorestart','电源 mini']),true);
+  assert.equal(env().WORKER_POWER,'status,autorestart');
+  await assert.rejects(run(['mini','5','shell']));
   assert.equal(await run(['mini','2','关闭 mini']), true);
+  assert.equal(env().WORKER_POWER,'');
+  await assert.rejects(run(['mini','5']));
   assert.equal(env().WORKER_MANAGED, '0');
   assert.equal(env().WORKER_MODELS, '');
   assert.equal(env().WORKER_SKILLS, '');

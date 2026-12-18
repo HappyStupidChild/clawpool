@@ -18,7 +18,16 @@ function fixture(t, managed = true) {
   const calls = [];
   const state = {
     active: true, port: 'free', invalid: false, version: '2026.12.14', model: 'demo/mini',
-    agents: [{ id: 'main', isDefault: true }, { id: 'private', model: 'demo/another' }],
+    agents: [
+      { id: 'main', workspace: directory + '/main', isDefault: true },
+      { id: 'private', workspace: directory + '/private', model: 'demo/another', isDefault: false },
+    ],
+    scopes: {
+      main: [{ name: 'notes', eligible: true, blockedByAgentFilter: true, modelVisible: false },
+        { name: 'weather', eligible: true, blockedByAgentFilter: false, modelVisible: true }],
+      private: [{ name: 'journal', eligible: true, blockedByAgentFilter: false, modelVisible: true }],
+    },
+    filters: { main: ['weather'] },
     skills: [{ name: 'notes', disabled: true, apiToken: 'private-value' }],
   };
   // No external process or system Gateway is involved.
@@ -39,11 +48,32 @@ function fixture(t, managed = true) {
       state.model = key;
     } else if (cmd === 'agents') {
       if (verb === 'list') return json(state.agents);
-      if (verb === 'add') state.agents.push({ id: key, model: args.at(-1) });
-    } else if (cmd === 'skills') return json({ skills: state.skills });
+      if (verb === 'add') state.agents.push({ id: key, model: args.at(-1), isDefault: false });
+    } else if (cmd === 'skills') {
+      if (key !== '--agent') return json({ skills: state.skills });
+      if (state.fail === value) throw Error('private-value');
+      const workspaceDir = state.wrong === value ? directory + '/main'
+        : state.agents.find(a => a.id === value)?.workspace;
+      return json({ workspaceDir, skills: state.scopes[value] ?? [] });
+    }
     else if (cmd === 'config') {
       if (verb === 'file') return json({ path });
-      if (verb === 'get') return json({ model: 'demo/mini' });
+      const aid = key?.split('.')[2];
+      const entry = state.agents.find(a => a.id === aid);
+      if (verb === 'get') {
+        if (key === 'agents.defaults.model') return json({ primary: state.model });
+        if (key.endsWith('.model')) return json(state.wrongModel ? 'demo/other' : entry.model);
+        if (key.endsWith('.skills')) return json(state.wrongReadback ? [] : state.filters[aid]);
+        return json({ model: entry?.model, skills: state.filters[aid] });
+      }
+      if (verb === 'set' && key.endsWith('.model')) entry.model = JSON.parse(value);
+      if (verb === 'set' && key.endsWith('.skills')) {
+        state.filters[aid] = JSON.parse(value);
+        for (const skill of state.scopes[aid]) {
+          skill.blockedByAgentFilter = !state.filters[aid].includes(skill.name);
+          skill.modelVisible = !skill.blockedByAgentFilter && skill.eligible;
+        }
+      }
       if (verb === 'unset') state.agents = state.agents.filter(a => !key.endsWith('.' + a.id));
       if (verb === 'set' && key.startsWith('skills.')) state.skills[0].disabled = value === 'false';
       if (verb === 'validate' && (state.invalid || !env.OPENCLAW_CONFIG_PATH)) throw Error('private-value');
@@ -194,4 +224,89 @@ test('heartbeat repeats a receipt until acknowledged, with one simulated action 
   assert.deepEqual(receipts[0], receipts[1]);
   assert.equal(instances.size, 1);
   assert.match([...instances][0], /^[0-9a-f-]{36}$/);
+});
+
+test('agent skill inventory uses each workspace independently and distinguishes scope from visibility', async t => {
+  const { machine, state, calls } = fixture(t);
+  const [main, other] = (await machine.refresh()).agents;
+  assert.equal(main.isDefault, true);
+  assert.equal(other.isDefault, false);
+  assert.deepEqual(main.skills, [
+    { name: 'notes', enabled: false, eligible: false, editable: true },
+    { name: 'weather', enabled: true, eligible: true, editable: false },
+  ]);
+  assert.deepEqual(other.skills, [{ name: 'journal', enabled: true, eligible: true, editable: false }]);
+  for (const agent of ['main','private']) {
+    assert.ok(calls.some(cmd => cmd.join(' ') === 'skills list --agent ' + agent + ' --json'));
+  }
+  state.scopes.main[1].modelVisible = false;
+  state.fail = 'private';
+  const partial = await machine.refresh();
+  assert.equal(partial.ready, true);
+  assert.equal(partial.agents[0].skills[1].enabled, true);
+  assert.equal(partial.agents[0].skills[1].eligible, false);
+  assert.equal(partial.agents[1].skills, null);
+  assert.ok(!JSON.stringify(partial).includes('private-value'));
+  state.fail = undefined;
+  state.wrong = 'private';
+  assert.equal((await machine.refresh()).agents[1].skills, null);
+  state.wrong = undefined;
+  delete state.scopes.private[0].blockedByAgentFilter;
+  assert.equal((await machine.refresh()).agents[1].skills, null);
+});
+
+test('skill replacement preserves locked items, uses a conditional write and verifies the selected agent', async t => {
+  const { machine, state, calls, send } = fixture(t);
+  const set = skills => send('agent.skills', { agent: 'main', skills });
+  for (const list of [[], ['notes'], ['weather','journal'], ['weather','notes','notes'], ['../notes']]) {
+    assert.equal((await set(list)).ok, false);
+  }
+  assert.equal((await send('agent.skills', { agent: 'private', skills: [] })).ok, false);
+  state.fail = 'main';
+  assert.equal((await set(['weather','notes'])).ok, false);
+  state.fail = undefined;
+  assert.equal(calls.some(([cmd,verb]) => cmd === 'config' && verb === 'set'), false);
+  assert.equal((await set(['weather','notes'])).ok, true);
+  assert.deepEqual(calls.find(a => a[1] === 'set'), [
+    'config','set','agents.entries.main.skills','["weather","notes"]','--strict-json','--expect-current-json','["weather"]',
+  ]);
+  assert.equal(machine.snapshot.agents[0].skills[0].eligible, true);
+  assert.deepEqual(machine.snapshot.agents[1].skills.map(s => s.name), ['journal']);
+  assert.deepEqual(state.filters.main, ['weather','notes']);
+  state.wrongReadback = true;
+  assert.equal((await set(['weather'])).ok, false);
+});
+
+test('empty scope is explicit, preserves other agents and never guesses unavailable data', async t => {
+  const { machine, state, send, calls } = fixture(t);
+  state.scopes.main = [{ name: 'notes', eligible: true, blockedByAgentFilter: false, modelVisible: true }];
+  delete state.filters.main;
+  assert.equal((await send('agent.skills', { agent: 'main', skills: [] })).ok, true);
+  assert.ok(calls.some(a => a.join(' ') === 'config set agents.entries.main.skills [] --strict-json --expect-current-absent'));
+  assert.equal(machine.snapshot.agents[0].skills[0].enabled, false);
+  assert.equal(machine.snapshot.agents[1].skills[0].enabled, true);
+  state.filters.main = ['missing-skill'];
+  assert.equal((await send('agent.skills', { agent: 'main', skills: ['notes'] })).ok, false);
+});
+
+test('large rosters rotate a bounded sample and require matching model readback', async t => {
+  const { machine, state, calls, send, directory } = fixture(t);
+  for (let i=0; i<12; i++) state.agents.push({ id: 'node' + i, workspace: directory + '/node' + i });
+  const sample = await machine.refresh();
+  assert.equal(calls.filter(c => c[2] === '--agent').length, 8);
+  assert.equal(sample.agents.filter(a => a.skills === null).length, 6);
+  assert.equal((await machine.refresh()).agents.filter(a => a.skills === null).length, 0);
+  state.wrongModel = true;
+  assert.equal((await send('model.set',{agent:'main',model:'demo/large'})).ok, false);
+});
+
+test('mock scopes and global switches vary independently across agents', async () => {
+  const machine = createMachine({ id: 'demo', agents: ['writer','reviewer'], mock: true });
+  const set = (kind, args) => machine.command({ id: randomUUID(), kind, args });
+  assert.equal((await set('agent.skills', { agent: 'writer', skills: [] })).ok, true);
+  assert.deepEqual(machine.snapshot.agents.map(a => a.skills[0].eligible), [false,true]);
+  await set('skill.disable', { skill: 'demo' });
+  assert.deepEqual(machine.snapshot.agents.map(a => a.skills[0].eligible), [false,false]);
+  await set('skill.enable', { skill: 'demo' });
+  assert.deepEqual(machine.snapshot.agents.map(a => a.skills[0].eligible), [false,true]);
 });

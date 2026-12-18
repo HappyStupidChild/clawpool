@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/admin.css">
   <script defer src="/admin.js"></script>
+  <script defer src="/node.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -113,11 +114,17 @@
     <form id="jobForm">
       <label>任务指令<textarea name="prompt" rows="5" required placeholder="描述任务、所需信息和交付格式…" autofocus></textarea></label>
       <div class="pair">
-        <label>智能体 ID<input name="agent" list="agentList" autocomplete="off" required placeholder="如 main"></label>
+        <label>派单方式<select name="byRole">
+          <option value="agent">指定智能体</option>
+          <option value="role">按角色自动分配</option>
+        </select></label>
+        <label><span id="agentLabel">智能体 ID</span><input name="agent" list="agentList" autocomplete="off" required placeholder="如 main"></label>
+      </div>
+      <div class="pair">
         <label>标签要求（可选）<input name="tag" list="tagList" autocomplete="off" placeholder="不限标签"></label>
+        <label>执行节点<select name="pin"></select></label>
       </div>
       <datalist id="agentList"></datalist><datalist id="tagList"></datalist>
-      <label>执行节点<select name="pin"></select></label>
       <div id="knowledgePicker" hidden></div>
       <p id="availability" aria-live="polite"></p>
       <details id="scheduling">

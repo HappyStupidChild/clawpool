@@ -192,6 +192,12 @@ function jobAction(job) {
   return '';
 }
 
+// A queued retry can retain the previous attempt's routing metadata internally.
+const awaitingDispatch = job => ['queued','cancelled'].includes(job.status);
+const actualAgent = job => awaitingDispatch(job) ? '' : job.assignedAgent;
+const actualNode = job => awaitingDispatch(job) ? '' : job.node;
+const agentLabel = job => actualAgent(job) || (job.byRole?'角色 '+job.agent:job.agent);
+const nodeLabel = job => actualNode(job) || (job.status==='queued'?'待分配':'—');
 function jobTable(jobs) {
   if (!jobs.length) return empty(pool.jobs.length ? '没有匹配的任务' : role() === 'viewer' ? '暂无任务' : '暂无任务。点击「新建任务」提交第一条指令。');
   return `<div class="panel table"><table>
@@ -200,8 +206,8 @@ function jobTable(jobs) {
       <tr>
         <td>${action('job', j.id, esc(role()==='viewer'?j.id:String(j.prompt || j.id).slice(0,160)))}</td>
         <td>${pill(j.status)}</td>
-        <td>${esc(j.agent)}</td>
-        <td>${esc(j.node || j.pin || '—')}</td>
+        <td title="${esc(j.byRole?'路由角色 '+j.agent:'指定智能体')}">${esc(agentLabel(j))}</td>
+        <td>${esc(nodeLabel(j))}</td>
         <td title="${date(j.createdAt)}">${clock(j.createdAt)}</td>
         <td>${jobAction(j)}${action('job', j.id, '详情')}</td>
       </tr>`).join('')}</tbody></table></div>`;
@@ -218,7 +224,7 @@ function render() {
     case 'workflows': html = workflowsPage(); break;
     case 'files': html = filesPage(); break;
     case 'jobs': html = jobTable(jobs.filter(j =>
-      statusMatch(j.status) && match(j.id, j.agent, j.prompt, j.node, j.pin, j.tag, j.skill))); break;
+      statusMatch(j.status) && match(j.id, j.agent, actualAgent(j), j.prompt, actualNode(j), j.pin, j.tag, j.skill))); break;
     case 'usage': html = reportTable(); break;
     case 'events': {
       const logs = events.filter(e => match(e.kind, e.detail));
@@ -236,9 +242,11 @@ const views = new WeakMap();
 function update(element, html) {
   if (views.get(element) === html && element.hasChildNodes()) return;
   const focused = element.contains(document.activeElement) ? document.activeElement.dataset : null;
+  const scrolls = new Map([...element.querySelectorAll('[data-scroll-key]')].map(box=>[box.dataset.scrollKey,box.scrollTop]));
   views.set(element, html);
   element.innerHTML = html;
-  if (focused) {
+  for (const box of element.querySelectorAll('[data-scroll-key]')) box.scrollTop = scrolls.get(box.dataset.scrollKey) || 0;
+  if (focused?.action) {
     const previous = [...element.querySelectorAll('button')].find(button =>
       button.dataset.action === focused.action && button.dataset.id === focused.id);
     previous?.focus({preventScroll: true});
@@ -262,19 +270,20 @@ async function showDetail() {
   $('#detailTitle').textContent = '任务详情';
   const j = data;
   const html = pill(j.status) + rows({
-      '任务 ID': j.id, '智能体': j.agent, '执行节点': j.node || '待分配',
+      '任务 ID': j.id, '派单方式': j.byRole?'按角色 '+j.agent:'指定智能体',
+      '智能体': actualAgent(j) || (j.byRole ? (j.status==='queued'?'待分配':'—') : j.agent), '执行节点': nodeLabel(j),
       '节点要求': j.pin || '自动调度', '标签要求': j.tag || '不限', '优先级': j.priority,
       '所需技能': j.skill || '不限', '独占桌面': j.desktop ? '是' : '否',
       '执行次数': j.attempts + ' 次（自动尝试上限 ' + j.maxAttempts + '）', '超时限制': j.timeoutSec + ' 秒',
       '失联处理': j.safeToReplay ? '剩余次数内重派' : '待核查', '提交时间': date(j.createdAt), '上次更新': date(j.updatedAt)
     }) + (role() === 'viewer' ? '<p>只读角色不显示任务正文和执行结果。</p>' :
-      '<h3>任务指令</h3><pre>' + esc(j.prompt) + '</pre><h3>执行结果</h3><pre>' +
+      '<h3>任务指令</h3><pre>' + esc(j.prompt) + '</pre><h3>' + (awaitingDispatch(j) && j.attempts ? '上次尝试' : '执行结果') + '</h3><pre>' +
       esc(j.output || '暂无结果') + '</pre>') + jobAction(j);
   update($('#detailBody'), html);
   if (!$('#detail').open) $('#detail').showModal();
 }
 
-function compose(knowledgeId = '') {
+function compose(knowledgeId = '', targetAgent = '') {
   const { nodes } = pool;
   const employee = role() === 'employee';
   const agents = employee ? pool.user.agents || [] : list(nodes, 'agents');
@@ -287,37 +296,35 @@ function compose(knowledgeId = '') {
   form.elements.agent.value = agents.includes('main') ? 'main' : (agents[0] || 'main');
   form.elements.pin.innerHTML = option('', '自动调度') +
     nodes.map(n => option(n.id, n.id + ' · ' + nodeStates[nodeStatus(n)])).join('');
-  for (const field of [form.elements.pin, form.elements.tag]) field.closest('label').hidden = employee;
+  for (const field of [form.elements.pin, form.elements.tag, form.elements.byRole]) field.closest('label').hidden = employee;
   $('#scheduling').hidden = employee;
   if (deviceId && canOperate()) {
     form.elements.pin.value = deviceId;
     const candidates = usableAgents(findNode(deviceId));
     if (candidates.length) form.elements.agent.value = candidates[0];
+    if (targetAgent) form.elements.agent.value = targetAgent;
   }
+  const offered=routeSuggestions();
+  if (!targetAgent && offered.length && !offered.includes(form.elements.agent.value)) form.elements.agent.value=offered[0];
   displayKnowledge(knowledgeId);
   availability();
   $('#composer').showModal();
 }
-
-function compatibleNodes() {
-  const { agent, tag, pin } = form.elements;
-  return pool.nodes.filter(n=>usableAgents(n).includes(agent.value) &&
-    (!tag.value || n.tags.includes(tag.value)) && (!pin.value || pin.value===n.id));
-}
-const eligibleSkills = n => (n.machine?.skills || []).filter(s=>s.enabled===true && s.eligible===true).map(s=>s.name);
 
 function availability() {
   if (role() === 'employee') {
     $('#availability').textContent = '可用智能体：' + (pool.user.agents?.join('、') || '请联系管理员分配');
     return;
   }
-  const compatible = compatibleNodes();
+  const compatible = routeCandidates();
   const skill = form.elements.skill.value.trim();
-  const names = [...new Set(compatible.flatMap(eligibleSkills))].sort();
+  const names = [...new Set(compatible.flatMap(pair=>pair.skills))].sort();
   update($('#skillList'),selectItems(names));
-  const candidates = compatible.filter(n=>nodeStatus(n)==='online' && (!skill || eligibleSkills(n).includes(skill)));
+  const candidates = compatible.filter(({node,skills})=>nodeStatus(node)==='online' && (!skill || skills.includes(skill)));
+  const nodes = new Set(candidates.map(c=>c.node.id));
+  const free = candidates.filter(c=>c.active<c.limit && c.node.active<c.node.slots);
   $('#availability').textContent = candidates.length ?
-    `符合条件的在线节点共 ${candidates.length} 台，空闲后可接单。` : '暂无匹配的在线节点，任务可能长时间排队。';
+    `已匹配 ${nodes.size} 台在线设备、${candidates.length} 个智能体，${free.length} 个有空闲并发。` : '暂无匹配的在线节点，任务可能长时间排队。';
 }
 
 form.addEventListener('input', () => { form.dataset.requestId = crypto.randomUUID(); availability(); });
@@ -341,10 +348,11 @@ form.addEventListener('submit', async event => {
     }
     job = {agent: job.agent, prompt: job.prompt};
   } else {
+    job.byRole = form.elements.byRole.value==='role';
     job.desktop = form.elements.desktop.checked;
     job.skill = job.skill.trim();
     if (!job.skill) delete job.skill;
-    else if (!compatibleNodes().some(n=>eligibleSkills(n).includes(job.skill))) {
+    else if (!routeCandidates().some(pair=>pair.skills.includes(job.skill))) {
       $('#scheduling').open = true;
       $('#formError').textContent = '没有符合条件且技能已启用并验证可用的节点，请检查技能名称和调度范围。';
       form.elements.skill.focus();
@@ -426,6 +434,7 @@ $('#create').onclick = () => compose();
 $('#search').oninput = render;
 $('#status').onchange = render;
 initializeWorkspace();
+initializeRouting();
 window.addEventListener('hashchange', route);
 refresh();
 setInterval(() => { if (pool && !syncing && !submitting) refresh(); }, 3000);

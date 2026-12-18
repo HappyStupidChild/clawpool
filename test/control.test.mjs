@@ -218,6 +218,9 @@ test('eligible skills and a per-node desktop lock constrain scheduling, accounti
   assert.equal(await claim('a'),null);
   a.skills[0].eligible=true;
   await beat('a',{machine:a});
+  assert.equal(await claim('a'),null,'legacy machine-wide discovery cannot certify an agent');
+  a.agents[0].skills=a.skills;
+  await beat('a',{machine:a});
   const j=await claim('a');
   assert.equal(j.id,first.id);
   const next=await call('jobs',{...input,prompt:'two'});

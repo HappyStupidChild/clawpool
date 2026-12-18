@@ -129,3 +129,19 @@ test('controller HTTP workflow start and cancellation coexist with audit transac
   assert.equal(data.workflows[0].status,'cancelled');
   assert.equal(data.jobs[0].status,'cancelled');
 });
+
+test('steps retain role, skill, desktop lock and device pin, and reject invalid follow-up constraints upfront',t=>{
+  const {p,w,complete}=setup(t);
+  const second={...steps[1],pin:'n',skill:'excel.v2',desktop:true,byRole:true};
+  assert.throws(()=>w.start({...spec,steps:[steps[0],{...second,skill:'../traversal'}]},'a'));
+  w.start({...spec,steps:[steps[0],second]},'a');
+  assert.throws(()=>w.start(spec,'a'),{status:409});
+  complete(p.claim('n').job,'text');
+  w.tick();
+  const next=p.get(w.list()[0].jobId);
+  assert.equal(next.byRole,true);
+  assert.equal(next.desktop,true);
+  assert.equal(next.skill,second.skill);
+  assert.equal(next.pin,'n');
+  assert.equal(p.claim('n').job,null);
+});

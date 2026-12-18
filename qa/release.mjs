@@ -52,25 +52,37 @@ try {
   };
   writeFileSync(join(root,'openclaw'),`#!/usr/bin/env node
 const first=process.argv[2];
-const output={'--version':'OpenClaw 2026.12.14',health:{ok:true},agents:[{id:'main',model:'fixture/ok'}],
- models:{defaultModel:'fixture/ok'},skills:{skills:[]},agent:{status:'ok',result:{payloads:[{text:'archived worker'}]}}};
+const index=process.argv.indexOf('--agent');
+const target=index>=0?process.argv[index+1]:'';
+const output={'--version':'OpenClaw 2026.12.14',health:{ok:true},agents:[{id:'main',model:'fixture/ok',isDefault:true},{id:'editor',model:'fixture/edit',isDefault:false}],
+ models:{defaultModel:'fixture/ok'},skills:{agentId:target,skills:target==='editor'?[{name:'copy.edit',blockedByAgentFilter:false,modelVisible:true,eligible:true}]:[]},
+ agent:{status:'ok',result:{payloads:[{text:'archived worker '+target}]}}};
 if(!Object.hasOwn(output,first)) process.exit(2);
 console.log(JSON.stringify(output[first]));
 `,{mode:0o700});
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   const {invitations:[ticket]}=await api('invitations',{ids:['verified']});
-  run(worker,'ops/enroll.mjs',['--url',url,'--id','verified','--agents','main'],ticket.code+'\n');
+  run(worker,'ops/enroll.mjs',['--url',url,'--id','verified','--agents','main,editor'],ticket.code+'\n');
   start(worker,'ops/verified.env','worker.mjs');
   const {id}=await api('jobs',{agent:'main',pin:'verified',prompt:'fixture'});
   await waitFor(async()=>(await api('jobs/'+id)).status==='succeeded');
-  assert.equal((await api('jobs/'+id)).output,'archived worker');
+  assert.equal((await api('jobs/'+id)).output,'archived worker main');
+  for (const a of ['main','editor']) await api('nodes/verified/agents/'+a,{limit:1,paused:false,roles:['office']});
+  const routed=await api('jobs',{agent:'office',byRole:true,skill:'copy.edit',pin:'verified',prompt:'role test'});
+  await waitFor(async()=>(await api('jobs/'+routed.id)).status==='succeeded');
+  const job=await api('jobs/'+routed.id);
+  assert.equal(job.agent,'office');
+  assert.equal(job.assignedAgent,'editor');
+  assert.equal(job.output,'archived worker editor');
   await waitFor(async()=>(await api('state')).evidence.lastBackup?.kind==='备份完成');
+  const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--json']));
+  assert.equal(acceptance.nodes[0].agentsPassed,2);
   const files=readdirSync(join(control,'data/snapshots')).filter(x=>x.endsWith('.cps'));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller and Worker ZIPs verified: registration, discovery, simulated job, encrypted snapshot and verification.');
+  console.log('Controller and Worker ZIPs verified: registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

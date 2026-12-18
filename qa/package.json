@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "smoke": "node browser.mjs"
+    "smoke": "node browser.mjs && node node-console.mjs"
   },
   "dependencies": {
     "playwright-core": "1.66.1"

@@ -165,3 +165,78 @@ button[data-action="revoke"], button[data-action="deleteFile"], button[data-acti
   .deviceTabs { gap:0; justify-content:space-between; padding-inline:9px; }
   .deviceTabs a { font-size:clamp(10px,3.2vw,12px); }
 }
+
+/* One host, several individually scheduled agents. */
+.agentWorkspace {
+  display:grid;
+  grid-template-columns:minmax(230px,.85fr) minmax(0,2fr);
+  gap:20px;
+  align-items:start;
+}
+.agentRoster { min-width:0; overflow:hidden; }
+.agentRoster .sectionHead { gap:8px; flex-wrap:wrap; }
+.agentRoster > p { padding:16px 20px; border-top:1px solid var(--rule); }
+.roster { max-height:560px; overflow:auto; }
+.roster a {
+  padding:15px 21px;
+  display:grid;
+  gap:6px;
+  border-top:1px solid var(--rule);
+  color:var(--ink);
+  border-left:3px solid transparent;
+}
+.roster a[aria-current], .roster a:hover { background:#f2f6ff; border-left-color:var(--blue); }
+.roster a[aria-current] strong { color:var(--blue); }
+.roster a:focus-visible { outline-offset:-3px; }
+.roster a > div { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.roster small { color:var(--muted); font-size:12px; flex:none; }
+.roster strong { font-size:15px; font-weight:600; overflow-wrap:anywhere; }
+.roster p { overflow-wrap:anywhere; }
+.agentLoad span { flex:none; color:#364c75; font-size:13px; }
+.agentLoad progress { flex:1; width:0; --bar:#4476eb; }
+.agentPanel { min-width:0; }
+.agentPanel h2 { overflow-wrap:anywhere; }
+.agentPanel .tools { gap:9px 18px; }
+.agentPanel .tools .primary { border-color:var(--blue); }
+.agentPanel .entry button { text-align:left; }
+.skillGrid { max-height:364px; overflow:auto; margin-top:14px; }
+.capability {
+  display:grid;
+  grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.3fr);
+  align-items:center;
+  gap:12px;
+  padding:11px 12px;
+  font-size:13px;
+  border-top:1px solid #ebeff6;
+}
+.capability:first-child { background:#f6f8fc; position:sticky; top:0; color:var(--muted); border:0; }
+.capability strong { font-weight:600; }
+.capability .readyText { color:#0a765c; }
+.skillPicks { max-height:280px; }
+.skillPicks .tick:has(:disabled) { color:var(--muted); }
+.skillPicks .tick input:disabled { cursor:default; }
+.powerOperations .entry { padding:15px 0; }
+.powerOperations > button { margin:12px 0 0; }
+.powerOperations .entry > span { flex:none; }
+.powerOperations .entry > p { margin:0; text-align:right; }
+button.danger { color:#ab2c3d; border-color:#f1c6ce; }
+button.danger:hover { background:#fff4f5; }
+@media(max-width:920px) {
+  .agentWorkspace { gap:12px; }
+  .roster a { padding-inline:13px; }
+  .agentRoster > p { padding:13px 15px; }
+  .agentRoster .sectionHead { padding:12px 15px; }
+  .deviceTabs { gap:20px; }
+}
+@media(max-width:740px) {
+  .agentWorkspace { grid-template-columns:minmax(0,1fr); }
+  .agentRoster .sectionHead { padding:11px 14px; }
+  .agentRoster > p { padding:10px 14px; font-size:12px; }
+  .roster { max-height:194px; }
+  .roster a { padding:10px 13px; gap:4px; }
+  .roster a strong { font-size:14px; }
+  .deviceTabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 6px; padding-inline:10px; }
+  .deviceTabs a { justify-content:center; padding:10px 0 8px; font-size:13px; }
+  .capability { font-size:12px; padding-inline:4px; gap:7px; }
+  .capability:nth-child(1) span { font-size:12px; }
+}

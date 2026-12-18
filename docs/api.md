@@ -8,6 +8,11 @@
 | --- | --- | --- |
 | GET /healthz | 无 | 进程在线检查 |
 | GET /api/state | 已登录用户，各角色内容不同 | 节点、任务统计、最近的任务与事件 |
+| POST /api/nodes/:id/agents/:agent | 管理员 | 覆盖指定节点上单个 Agent 的暂停、并发、角色策略 |
+| POST /api/nodes/:id/start | 管理员 | 使用预先绑定的 LOM 或 Home Assistant 送出开机请求 |
+| POST /api/nodes/:id/unlock | 管理员 | 取得事先核验的 SSH 别名，操作员自行在终端解锁 |
+| POST /api/nodes/:id/vault | 管理员 | 仅保存 Bitwarden 项目 UUID，空字符串解除关联 |
+| POST /api/nodes/:id/vault/open | 管理员 | 按用途生成受限的保险库项目链接并记录事件 |
 | POST /api/nodes/:id/settings | 管理员 | 设备名、部门、分组、Agent 限定和自动降载 |
 | POST /api/nodes/:id/remote 或 connect | 管理员 | 绑定或解绑 RustDesk ID，记录原因并返回连接入口 |
 | POST /api/policies | 管理员 | 配置全局或分组的调度约束 |
@@ -53,6 +58,14 @@ JS
 ```
 
 `agent` 和 `prompt` 必填。可选字段包括 `skill`（需实际启用且可用）、`desktop`（同一台机器标记为 true 的任务互斥）、`pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。如任务允许重复执行，可在 maxAttempts 大于 1 时显式设置 `safeToReplay:true` 开启失联重派。默认关闭。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
+
+## 一个节点内的角色、技能与电源
+
+- `POST /api/nodes/mini-03/agents/writer` 示例请求为 `{"paused":false,"limit":2,"roles":["brief"]}`。上限可为 1 到 64 或 `null`。`roles` 为至多 32 个不重复的 ID。授权交集独立计算。详见[调度规则](operations.md)。
+- 管理员和运维员可在新任务或工作流步骤中传 `{"agent":"brief","byRole":true,"pin":"mini-03","skill":"report.export","prompt":"起草简报"}`。省略 `byRole` 时按实际 ID 选择。技能名最多 100 字符，允许单个点分隔。任务记录保留原 `agent` 和实际 `assignedAgent`，执行端领取的是具体 Agent ID。
+- `POST /api/commands` 的 `agent.skills` 参数为 `{"agent":"writer","skills":["report.export"]}`，一次覆盖完整范围，0 到 256 个条目，必须保留不可编辑项。`GET /api/state` 的 `nodes[].machine.agents[]` 包含 `policy`、`active`、`queued`、`usage` 及独立 `skills`。`skills:null` 表示尚未核验。
+- 电源动作仅正式环境管理员可提交，`nodes` 只能有一个 ID。`power.restart` 和 `power.shutdown` 在 `args` 中传 `{"confirm":"mini-03"}`，必须先暂停并排空。`power.autorestart` 另传布尔值 `enabled`，`power.schedule` 另传未来 5 分钟到 30 天内整分钟的 Unix 毫秒值 `at`。执行端收不到确认字段，指令附加 `expiresAt`，30 秒超时。
+- `start` 与 `unlock` 仅接受 `{"confirm":"mini-03"}`。`vault` 必须同时传入 `login`、`recovery`、`remote` 三个 UUID 或空字符串。`vault/open` 传 `{"purpose":"login"}`，也可选择另外两种用途。详见[开机与解锁](start-and-unlock.md)。
 
 ## 可选的 Paperclip 工单接入
 

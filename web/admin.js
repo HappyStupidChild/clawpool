@@ -12,7 +12,8 @@ const commandNames = {
   'model.set':'设置模型', 'agent.add':'添加智能体', 'agent.remove':'解绑智能体', 'skill.enable':'启用技能',
   'skill.disable':'停用技能', backup:'备份主配置', restore:'恢复主配置', upgrade:'升级 OpenClaw'
 };
-const deviceTabs = {summary:'运行状态', agents:'智能体与技能', backups:'配置备份', commands:'运维记录', jobs:'执行任务'};
+const operationName = kind => kind==='agent.skills' ? '设置智能体技能' : powerNames[kind] || commandNames[kind] || kind;
+const deviceTabs = {summary:'运行状态', agents:'智能体与技能', power:'电源与安全', backups:'配置备份', commands:'运维记录', jobs:'执行任务'};
 const button = (verb,id,label,style='') =>
   `<button type="button" data-action="${verb}" data-id="${esc(id)}" class="${style}">${label}</button>`;
 const selectItems = values => values.map(s=>option(s,s)).join('');
@@ -59,7 +60,7 @@ function setupRoute() {
   const [name,id,tab] = location.hash.slice(1).split('/');
   page = canOpen(name) ? name : role()==='employee' ? 'jobs' : 'overview';
   deviceId = page==='nodes' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id || '') ? id : '';
-  deviceTab = Object.hasOwn(deviceTabs,tab) && (tab!=='commands' || canOperate()) ? tab : 'summary';
+  deviceTab = Object.hasOwn(deviceTabs,tab) && (tab!=='commands' || canOperate()) && (tab!=='power' || isAdmin()) ? tab : 'summary';
   batch.clear();
   hits = selected = null;
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
@@ -235,12 +236,12 @@ function nodeManagement() {
       ${isAdmin()?button('settings',n.id,'设备设置'):''}
       ${isAdmin() && !pool.demo && n.remoteId ? button('connect',n.id,'远程桌面'):''}
       ${button('command',n.id,'发起运维','primary')}</div>` : '';
-  const tabs = Object.entries(deviceTabs).filter(([key])=>key!=='commands'||canOperate()).map(([id,label])=>
+  const tabs = Object.entries(deviceTabs).filter(([key])=>(key!=='commands'||canOperate()) && (key!=='power'||isAdmin())).map(([id,label])=>
     `<a href="#nodes/${encodeURIComponent(n.id)}/${id}" ${id===deviceTab?'aria-current="page"':''}>${label}</a>`).join('');
   const body = {
-    summary:()=>deviceOverview(n,m),agents:()=>deviceAgents(n,m),backups:()=>deviceBackups(n,m),
+    summary:()=>deviceOverview(n,m),agents:()=>deviceAgents(n,m),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
     commands:()=>commandRows(pool.commands.filter(c=>c.node===n.id)),
-    jobs:()=>jobTable(pool.jobs.filter(j=>j.node===n.id || j.pin===n.id))
+    jobs:()=>jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
   };
   return `${back}<section class="panel machine">
     <div class="machineTitle">
@@ -300,27 +301,13 @@ function deviceOverview(n,m) {
         ${toolsFor(n,'gateway.stop','停止网关')}${toolsFor(n,'model.set','设置模型')}${toolsFor(n,'upgrade','升级 OpenClaw')}</div>
     </section>${remote}</div>
     <div><section class="panel inset">
-      <h2>设备信息</h2>${settings}
+      <div class="tools"><h2>设备信息</h2>${isAdmin() && validFingerprint(m.fingerprint) ? action('copyFingerprint',n.id,'复制指纹') : ''}</div>${settings}
       ${canOperate() ? '<p>设备本机设置 WORKER_MANAGED=1 才能执行写操作。可用模型、技能、升级版本和允许解绑的智能体分别由 WORKER_MODELS、WORKER_SKILLS、WORKER_UPGRADES 和 WORKER_REMOVABLE 控制。</p>' : ''}
       ${isAdmin() && !pool.demo && n.dynamic && !n.active && (!n.online || n.paused) ?
         action('revoke',n.id,'注销设备') : ''}
     </section>${nodeUsage(n.usage)}</div></div>`;
 }
 
-function deviceAgents(n,m) {
-  return `<div class="overviewGrid"><section class="panel inset">
-    <div class="tools"><h2>本机智能体</h2>${toolsFor(n,'agent.add','添加智能体')}</div>
-    <p>Worker 授权范围为 ${esc((n.reportedAgents || n.agents).join('、') || '空')}。新增 ID 也需加入本机 AGENTS。</p>
-    ${(m.agents || []).map(a=>`<div class="entry">
-      <div><strong>${esc(a.id)}</strong><p>${esc(a.model || '默认模型')} · ${n.agents.includes(a.id)?'调度候选':'未参与调度'}</p></div>
-      <div class="tools">${toolsFor(n,'model.set','设置模型',a.id)}${toolsFor(n,'agent.remove','解绑',a.id)}</div>
-    </div>`).join('') || '<p>未收到智能体清单，请先刷新设备信息。</p>'}
-    </section><section class="panel inset">
-      <h2>已识别技能</h2>
-      ${(m.skills || []).map(s=>`<div class="entry"><div>${esc(s.name)}<p>${s.enabled?'已启用':'已停用'} · ${s.eligible===true?'可用':s.eligible===false?'依赖或授权不满足':'未验证'}</p></div>
-        ${toolsFor(n,s.enabled?'skill.disable':'skill.enable',s.enabled?'停用':'启用',s.name)}</div>`).join('') || '<p>节点尚未上报技能清单。</p>'}
-    </section></div>`;
-}
 function deviceBackups(n,m) {
   return `<div class="panel inset">
     <div class="tools"><h2>主配置备份</h2>${toolsFor(n,'backup','备份主配置')}</div>
@@ -417,7 +404,7 @@ function connectEditor(n) {
     });
 }
 function commandPage() {
-  const rows = pool.commands.filter(c=>statusMatch(c.status) && match(c.actor,c.node,c.kind,commandNames[c.kind],c.message));
+  const rows = pool.commands.filter(c=>statusMatch(c.status) && match(c.actor,c.node,c.kind,operationName(c.kind),c.message));
   return `<p class="hint">已批准的操作会等节点完成在途任务后执行。失败或结果不明时，先核查本机状态，再恢复接单。</p>${commandRows(rows)}`;
 }
 function commandRows(rows) {
@@ -432,7 +419,7 @@ function commandRows(rows) {
     if ((c.status==='queued' && isAdmin()) || (['pending','queued'].includes(c.status) && c.actor===pool.user?.id))
       controls.push(action('cancelCommand',c.id,'取消'));
     return `<div class="record">
-      <div><strong>${esc(commandNames[c.kind] || c.kind)}</strong><p>${findNode(c.node)?action('node',c.node,esc(c.node)):esc(c.node)}</p></div>
+      <div><strong>${esc(operationName(c.kind))}</strong><p>${findNode(c.node)?action('node',c.node,esc(c.node)):esc(c.node)}</p></div>
       <div>${pill(c.status)}</div>
       <div><span>${args}</span><p>${esc(c.message || commandStates[c.status])}</p></div>
       <div><span>发起人 ${esc(c.actor)}</span><p>${date(c.createdAt)}</p></div>
@@ -563,10 +550,12 @@ function workflowEditor() {
   edit('新建工作流',`<label>流程名称<input name="name" required maxlength="64"></label>
     <p>设置 2 至 12 个步骤。每步最多 2000 字，前一步的结果会作为下一步的参考资料。</p>
     <datalist id="flowAgents">${selectItems(list(pool.nodes,'agents'))}</datalist>
+    <datalist id="flowRoles">${selectItems([...new Set(pool.nodes.flatMap(n=>(n.machine?.agents||[]).flatMap(a=>a.policy?.roles||[])))])}</datalist>
     <div id="steps"></div>${button('addStep','','添加步骤')}`,'启动工作流',async d=>{
       const steps = [...$('#steps').children].map(row=>{
         const input = name=>row.querySelector(`[name="${name}"]`).value.trim();
-        return {agent:input('agent'),prompt:input('prompt'),tag:input('tag'),pin:input('pin')};
+        return {agent:input('agent'),byRole:input('route')==='role',prompt:input('prompt'),tag:input('tag'),
+          pin:input('pin'),skill:input('skill'),desktop:row.querySelector('[name=desktop]').checked};
       });
       await request('workflows',{name:d.get('name').trim(),steps,requestId});
       return '工作流已启动';
@@ -588,10 +577,20 @@ function addStep() {
   const section = document.createElement('div');
   section.className = 'flowStep';
   section.innerHTML = `<div class="entry"><strong></strong>${action('removeStep','','移除')}</div>
-    <label>智能体 ID<input name="agent" list="flowAgents" required maxlength="64" placeholder="如 main"></label>
+    <div class="pair"><label>派单方式<select name="route"><option value="agent">指定智能体</option><option value="role">按角色分配</option></select></label>
+      <label><span data-agent>智能体 ID</span><input name="agent" list="flowAgents" required maxlength="64"></label></div>
     <label>步骤指令<textarea name="prompt" rows="2" required maxlength="2000"></textarea></label>
     <div class="pair"><label>标签要求<input name="tag" maxlength="64" placeholder="可选"></label>
       <label>执行节点<select name="pin">${option('','自动调度')}${selectItems(pool.nodes.map(n=>n.id))}</select></label></div>`;
+  section.insertAdjacentHTML('beforeend',`<div class="pair"><label>技能要求<input name="skill" maxlength="100" placeholder="可选"></label>
+    <label class="tick"><input type="checkbox" name="desktop">独占桌面</label></div>`);
+  section.querySelector('[name=route]').onchange=e=>{
+    const byRole=e.target.value==='role';
+    section.querySelector('[data-agent]').textContent=byRole?'路由角色':'智能体 ID';
+    const field=section.querySelector('[name=agent]');
+    field.value='';
+    field.setAttribute('list',byRole?'flowRoles':'flowAgents');
+  };
   $('#steps').append(section);
   stepLabels();
   $('#fields').oninput();
@@ -711,6 +710,23 @@ async function handleWorkspaceAction(control) {
     case 'remote': return remoteEditor(node);
     case 'connect': return connectEditor(node);
     case 'command': return commandEditor([id],kind,preset);
+    case 'editSkills': {
+      const current = findNode(deviceId);
+      return skillScopeEditor(current,machineAgent(current,id));
+    }
+    case 'agentTask': return compose('',id);
+    case 'profile':
+    case 'toggleAgent': {
+      if (!isAdmin()) return;
+      const current=findNode(deviceId), member=machineAgent(current,id);
+      if (!member) return toast('目标智能体已变化，请刷新后重试');
+      return verb==='profile'?agentSettings(current,member):toggleAgent(current,member);
+    }
+    case 'unlock': return unlockGuide(findNode(id));
+    case 'copyCommand': case 'copyFingerprint': return copyVerified(control,verb,id);
+    case 'powerAction': return isAdmin() && powerEditor(findNode(deviceId),id);
+    case 'vault': return isAdmin() && vaultEditor(findNode(deviceId));
+    case 'vaultOpen': return isAdmin() && vaultOpen(findNode(deviceId),id);
     case 'addStep': addStep(); return $('#steps .flowStep:last-child input').focus();
     case 'removeStep':
       if ($('#steps').children.length>2) {
@@ -742,12 +758,12 @@ async function handleWorkspaceAction(control) {
       if (!operation) return toast('记录已更新，请重新选择');
       const c = operation, args = JSON.stringify(c.args);
       if (verb==='inspect') return info('运维详情',infoRows({
-        '操作 ID':id,'目标节点':c.node,'操作':commandNames[c.kind],'参数':args,'状态':commandStates[c.status],
+        '操作 ID':id,'目标节点':c.node,'操作':operationName(c.kind),'参数':args,'状态':commandStates[c.status],
         '发起人':c.actor,'提交时间':date(c.createdAt),'更新时间':date(c.updatedAt),'执行消息':c.message
       }));
       const prompt = {approve:'批准后将排空节点并执行操作。',reject:'确定拒绝此申请？',
         cancelCommand:'确定取消此操作？',resolve:'确认已在目标设备核查结果？此记录将标为失败，不会重放。请另行恢复接单。'};
-      if (confirm(`${prompt[verb]}\n${c.node} · ${commandNames[c.kind]}\n${args}`)) {
+      if (confirm(`${prompt[verb]}\n${c.node} · ${operationName(c.kind)}\n${args}`)) {
         return change(endpoint('commands',id,verb==='cancelCommand'?'cancel':verb),{},'运维记录已更新');
       }
       return;

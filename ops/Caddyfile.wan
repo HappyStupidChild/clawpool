@@ -5,7 +5,7 @@ https://{$CLAWPOOL_DOMAIN} {
 	}
 	handle @worker {
 		request_body {
-			max_size 524288
+			max_size 2097152
 		}
 		reverse_proxy pool:4310
 	}

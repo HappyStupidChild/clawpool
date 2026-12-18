@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.1"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.1-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.2"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.2-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./ops/README.md"><img alt="Docker Compose" src="https://img.shields.io/badge/deploy-Docker%20Compose-3164df?style=flat-square&amp;labelColor=142548"></a>
@@ -58,26 +58,34 @@ cd clawpool
 node demo.mjs
 ```
 
-打开 [http://127.0.0.1:4311](http://127.0.0.1:4311)。在「新建任务」选择 `main`、填写标签 `report`，观察任务进入 `mini-02`。暂停它并再次提交，恢复后查看执行结果。演示只监听本机，数据存于内存，无需登录。请勿输入敏感内容或转发演示端口。
+打开 [http://127.0.0.1:4311](http://127.0.0.1:4311)。在「新建任务」选择 `main`、填写标签 `report`，观察任务进入 `mini-02`。暂停它并再次提交，恢复后查看执行结果。要试同一台 Mac 内分发，请在新任务选择按角色分配，填写 `brief` 并选择 `mini-03`，连续派两项任务观察 `research` 和 `writer`。演示只监听本机，数据存于内存，无需登录。请勿输入敏感内容或转发演示端口。
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.1)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.2)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，选择执行机能够访问的 HTTPS 地址，每台领取独立的一次性接入码，有效期 30 分钟。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.1/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 以运行 OpenClaw 的普通用户双击「接入或启动执行机.command」。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.2/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 以运行 OpenClaw 的普通用户双击「接入或启动执行机.command」。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **验证**　进入设备详情，核对真实硬件、网关、模型和可接单岗位。用受限 Agent 先做无副作用的单机试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.1 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。旧版 Worker 升级前无法通过新版健康检查。
+> 当前是 **v1.0.0-rc.2 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。请配套升级 Worker，独立技能检查和电源操作需要新版执行端。
 
 ## 版本动态
 
-### v1.0.0-rc.1
+### v1.0.0-rc.2
+
+- **同机分发**　给每台 Mac 的多个 Agent 分别设置角色、并发上限和接单状态。任务和工作流可直接指定某个 Agent，也可自动选择同一角色的空闲 Agent。
+- **独立技能**　按 Agent 的工作区探测可用技能，管理许可范围。执行、用量与费用归到实际节点及 Agent。
+- **电源与恢复**　支持受限的关机、重启、定时开机和断电恢复操作。选配开源 NanoMDM 或 Home Assistant 处理离线开机。Bitwarden 保存凭据，管理员按设备获取 SSH 解锁指引。[升级说明](CHANGELOG.md)
+
+<details>
+  <summary>v1.0.0-rc.1 · 集群管理与业务接入</summary>
 
 - **设备管理**　区分 Worker 在线和 OpenClaw 可接单。新增硬件识别、重复实例检查、技能状态、分组策略与自动降载。
 - **远程维护**　支持单机及批量操作、运维员申请、管理员审批、Gateway 启停、模型设置、Agent 管理、主配置快照、固定版本升级及 RustDesk 入口。
 - **企业协作**　个人身份、部门资料、知识检索、多步工作流、飞书和企业微信回调、Paperclip 可选结果回写与多设备外部调度。
 - **可靠性**　新增加密在线快照、隔离恢复、运维回执和投产检查工具。[升级说明](CHANGELOG.md)
+</details>
 
 <details>
   <summary>v0.2.0 · 首个多机试点</summary>
@@ -104,6 +112,24 @@ node demo.mjs
 | Worker 异常时排障 | 管理员填写原因，启动已绑定设备的 RustDesk 客户端，由对端另行授权 |
 | 核算和恢复 | 查看单机用量、按 Agent 映射的部门预估成本，检查快照与待核查任务 |
 
+### 单机多智能体
+
+<p align="center">
+  <img src="./docs/images/agents.png" alt="一台模拟 Mac 上的六个 Agent，展示独立并发、角色、任务与技能" width="100%">
+  <br><sub>智能体与技能 · 在一台设备上分别管理岗位、用量和技能</sub>
+</p>
+
+<details>
+  <summary>查看设备电源、开机通道与凭据管理</summary>
+
+  <p align="center">
+    <img src="./docs/images/power.png" alt="模拟设备的电源与安全管理页" width="100%">
+    <br><sub>电源与安全 · 模拟设备，实际操作按本机权限与硬件条件开放</sub>
+  </p>
+
+  关机后，需要独立的开机通道。启用 FileVault 的设备仍需授权解锁，用户级 Worker 依赖用户登录。[接入与验证指南](docs/start-and-unlock.md)
+</details>
+
 ## 系统架构
 
 ```mermaid
@@ -122,6 +148,8 @@ flowchart LR
   H -.-> L
   M[Prometheus / Grafana] -.-> C
   U -.->|独立授权| T[RustDesk 远程桌面]
+  C -.->|预先绑定| O[NanoMDM 或 Home Assistant]
+  U -.->|另行认证| V[Bitwarden 企业保险库]
 ```
 
 调度器只运行一个实例，执行机主动领取任务。队列、运维和文件保存在控制端，原有模型凭据、工作区和配置副本保留在各台 Mac。第三方服务按需部署，核心控制端和执行端仅使用 Node.js 内置模块。
@@ -132,6 +160,7 @@ flowchart LR
 | --- | --- |
 | 网络与安装 | [同一办公室](docs/lan.md) · [VPN 与公网](docs/network.md) · [混合接入](docs/mixed.md) · [容器与后台运行](ops/README.md) |
 | 管理 Mac | [执行机接入](docs/worker-quickstart.md) · [本地授权与配置恢复](docs/worker-management.md) · [RustDesk 自托管](docs/remote.md) |
+| 电源与加密 | [关机、定时启动和断电恢复](docs/power.md) · [NanoMDM 与 LOM](docs/lom.md) · [送电、Bitwarden 与 FileVault](docs/start-and-unlock.md) |
 | 业务与权限 | [调度与权限](docs/operations.md) · [工作流与消息](docs/business.md) · [API](docs/api.md) |
 | OpenClaw | [执行与会话](docs/worker.md) · [岗位模板及技能分发](fleet/README.md) · [OpenClaw 官方文档](https://docs.openclaw.ai/) |
 | 基础服务 | [BullMQ 和 Temporal](connectors/README.md) · [LiteLLM、Prometheus、Grafana](observability/README.md) · [费用计算](docs/accounting.md) |
@@ -151,7 +180,7 @@ node qa/release.mjs
 浏览器测试默认使用 macOS 上的 Google Chrome，其他安装路径设置 `CHROME_PATH`。调度验证在回环网络模拟 100 个节点领取 300 个任务，不代表模型吞吐量。打包命令读取 Git 最新提交，发布验证使用本机解压工具和模拟 CLI。真实测试机完成授权和试单后，在调度器本机运行只读检查，可省略 `--nodes` 以检查所有设备。
 
 ```sh
-node --env-file=ops/server.env ops/acceptance.mjs --nodes mini-01,mini-02 --agent main --hours 24
+node --env-file=ops/server.env ops/acceptance.mjs --nodes mini-01,mini-02 --all-agents --hours 24
 ```
 
 **当前边界**　控制端宕机期间无法继续派发新任务。快照支持人工灾备恢复。系统级设备管理、企业单点登录、模型硬预算及机外存储由企业已有基础设施负责。知识库提供文本检索与引用，工作流传递文本，跨机浏览器、文件系统及登录状态不会自动迁移。RustDesk 会话由独立客户端授权和审计。

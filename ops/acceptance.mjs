@@ -8,14 +8,20 @@ const slug=x=>typeof x==='string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(x);
 const count=x=>Number.isSafeInteger(x) && x>=0;
 class Fault extends Error {}
 function check(ok,msg) { if (!ok) throw new Fault(msg); }
-const usage='node --env-file=ops/server.env ops/acceptance.mjs [--nodes mini-01,mini-02] [--agent main] [--hours 24] [--url http://127.0.0.1:4310] [--json]';
+const usage='node --env-file=ops/server.env ops/acceptance.mjs [--nodes mini-01,mini-02] [--agent main | --all-agents] [--require-power-status] [--hours 24] [--url http://127.0.0.1:4310] [--json]';
+
+function checkSelection(agent,allAgents) {
+  check(!allAgents || agent===undefined,'--agent 和 --all-agents 不能同时使用');
+}
 
 function settings(args,env) {
   const str={type:'string'};
   const {values:v}=parseArgs({args,options:{
-    nodes:str, agent:str, hours:str, url:str, json:{type:'boolean'}, help:{type:'boolean'}
+    nodes:str, agent:str, hours:str, url:str, json:{type:'boolean'}, help:{type:'boolean'},
+    'all-agents':{type:'boolean'},'require-power-status':{type:'boolean'}
   }});
   if (v.help) return v;
+  checkSelection(v.agent,v['all-agents']);
   const url=v.url??env.ACCEPTANCE_URL??'http://127.0.0.1:4310';
   const m=/^(https?):\/\/(127\.0\.0\.1|localhost|\[::1\]):([1-9]\d{0,4})\/?$/.exec(url);
   check(m && Number(m[3])<=65535,'仅接受带端口的本机回环根地址');
@@ -27,6 +33,7 @@ function settings(args,env) {
   const hours=v.hours??'24';
   check(/^[1-9]\d{0,3}$/.test(hours) && Number(hours)<=8760,'检查时段应为 1 至 8760 小时');
   return {nodes,agent:v.agent,hours:Number(hours),json:v.json,token,https:m[1]==='https',
+    allAgents:v['all-agents'],requirePowerStatus:v['require-power-status'],
     host:m[2]==='[::1]'?'::1':'127.0.0.1',port:Number(m[3]),localhost:m[2]==='localhost'};
 }
 
@@ -64,9 +71,11 @@ function readState(opts,authenticated) {
   });
 }
 
-export function evaluate(state,{nodes,agent,hours=24}={}) {
+export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowerStatus=false}={}) {
+  checkSelection(agent,allAgents);
   check(state?.demo===false,'拒绝演示或无法识别的控制端');
   check(['admin','operator'].includes(state.user?.role),'请使用管理员或操作员身份，其他角色看不到完整验收数据');
+  check(!requirePowerStatus || state.user.role==='admin','--require-power-status 需要管理员身份');
   check(Number.isSafeInteger(state.now) && Math.abs(Date.now()-state.now)<300_000 &&
     ['nodes','jobs','events','commands','workflows'].every(k=>Array.isArray(state[k])) &&
     state.nodes.every(n=>slug(n.id)) && state.counts && count(state.counts.review??0),
@@ -80,8 +89,11 @@ export function evaluate(state,{nodes,agent,hours=24}={}) {
   const successes=evidence?.successes??state.jobs.filter(j=>j.status==='succeeded' && j.attempts>0);
   const latestByNode=new Map();
   for (const j of successes) {
-    if (!recent(j.updatedAt) || !slug(j.agent) || !slug(j.node)) continue;
-    const key=j.node+':'+j.agent;
+    // Older controllers return jobs rather than grouped evidence. In a role
+    // dispatch the role name is not proof that an agent of that name ran.
+    const actual=j.byRole?j.assignedAgent:j.agent;
+    if (!recent(j.updatedAt) || !slug(actual) || !slug(j.node)) continue;
+    const key=j.node+':'+actual;
     latestByNode.set(key,Math.max(latestByNode.get(key)??0,j.updatedAt));
   }
   const blockers=[], warnings=[];
@@ -101,13 +113,20 @@ export function evaluate(state,{nodes,agent,hours=24}={}) {
     test(n.paused===false,'已暂停或暂停状态未知');
     test(n.maintenance===false,'运维锁定或运维状态未知');
     test(count(n.slots) && n.slots>0 && count(n.active),'并发配置异常');
-    const usable=n.agents?.filter(a=>slug(a) && (!agent || a===agent) &&
-      n.machine?.agents?.some(entry=>entry.id===a))??[];
+    const installed=new Set(n.machine?.agents?.map(entry=>entry.id));
+    const usable=[...new Set(n.agents?.filter(a=>slug(a) && (!agent || a===agent) && installed.has(a)))];
     test(usable.length>0,'目标 Agent 未安装或不在有效授权中');
-    const latest=n.mock===false?Math.max(0,...usable.map(a=>latestByNode.get(id+':'+a)??0)):0;
-    test(latest>0,'窗口内缺少可用 Agent 的成功执行记录');
+    const times=n.mock===false?usable.map(a=>latestByNode.get(id+':'+a)).filter(Boolean):[];
+    const latest=Math.max(0,...times);
+    if (allAgents) test(times.length===usable.length,'窗口内部分有效 Agent 缺少成功执行记录');
+    else test(latest>0,'窗口内缺少可用 Agent 的成功执行记录');
+    const power=n.machine?.power;
+    const powerStatusKnown=['on','off'].includes(power?.fileVault) && typeof power?.autoRestart==='boolean';
+    if (requirePowerStatus) test(powerStatusKnown,'FileVault 或来电自启状态未明确上报');
     const remote=state.user.role!=='admin'?'角色不可见':n.remoteId?'已登记':'未登记';
     return {id,issues,latestSuccess:latest?new Date(latest).toISOString():null,
+      ...(allAgents?{agentsPassed:times.length,agentsRequired:usable.length}:{}),
+      ...(requirePowerStatus?{powerStatusKnown}:{}),
       nodeConfigBackups:Array.isArray(n.machine?.backups)?n.machine.backups.length:null,slots:count(n.slots)?n.slots:null,
       busy:count(n.active)&&n.active>=n.slots,rustDesk:remote};
   });
@@ -130,16 +149,20 @@ export function evaluate(state,{nodes,agent,hours=24}={}) {
     'RustDesk 仅检查绑定标记，需另行确认目标设备身份、授权、实际连通性及审计。',
     '另行核对机外备份、密钥托管和隔离恢复演练。检查更早的待核查及审批记录。'
   ];
+  if (requirePowerStatus) manual.push('电源与 FileVault 仅检查状态上报。请现场验证断电恢复、开机、解锁和执行机重新上线。');
   return {automaticPass:!blockers.length && rows.every(r=>!r.issues.length),
+    ...(allAgents?{allAgents:true}:{}),...(requirePowerStatus?{requirePowerStatus:true}:{}),
     checkedAt:new Date(state.now).toISOString(),evidenceSource:evidence?'database':'recent',hours,agent:agent??null,nodes:rows,
     snapshot,review,blockers,warnings,manual};
 }
 
 function format(r) {
   const result=r.automaticPass?'自动检查通过，仍须人工验收':'自动检查未通过';
-  const lines=[result,r.checkedAt+'  ·  最近 '+r.hours+' 小时  ·  Agent '+(r.agent??'任一有效岗位')];
+  const lines=[result,r.checkedAt+'  ·  最近 '+r.hours+' 小时  ·  Agent '+(r.allAgents?'全部有效岗位':r.agent??'任一有效岗位')];
   for (const n of r.nodes) lines.push([
     n.id,n.issues.length?n.issues.join('、'):'通过',
+    ...(r.allAgents?['Agent 达标 '+(n.agentsRequired===undefined?'未知':n.agentsPassed+'/'+n.agentsRequired)]:[]),
+    ...(r.requirePowerStatus?['电源状态上报 '+(n.powerStatusKnown?'完整':'未知')]:[]),
     '近期成功 '+(n.latestSuccess??'无可见记录'),'RustDesk '+(n.rustDesk??'未知')
   ].join('  ·  '));
   lines.push('控制端快照 '+r.snapshot,
