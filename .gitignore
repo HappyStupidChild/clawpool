@@ -1,0 +1,15 @@
+.DS_Store
+.env*
+*.env
+*.env.*
+*.pem
+*.key
+*.db*
+*.sqlite*
+*.log
+*.plist
+data/
+node_modules/
+coverage/
+
+.local/

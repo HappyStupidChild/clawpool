@@ -1,0 +1,8 @@
+*.env
+*.crt
+*.key
+*.pem
+*.plist
+*.log
+.env.*
+secrets/

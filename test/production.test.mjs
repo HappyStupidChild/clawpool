@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, copyFileSync, statSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { resolve, delimiter } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseEnv } from 'node:util';
+
+test('production entrypoints, generated credentials and local OpenClaw protocol fixture', {timeout:20000}, async t=>{
+  mkdirSync('.local/tmp',{recursive:true});
+  const root = resolve(mkdtempSync('.local/tmp/entry-'));
+  const children = [];
+  t.after(async()=>{
+    for (const child of children.reverse()) {
+      if (child.exitCode === null && child.signalCode === null) {
+        const done = once(child,'exit');
+        child.kill('SIGTERM');
+        await done;
+      }
+    }
+    rmSync(root,{recursive:true,force:true});
+  });
+  const probe = createServer();
+  probe.listen(0,'127.0.0.1');
+  await once(probe,'listening');
+  const port = probe.address().port;
+  await new Promise(r=>probe.close(r));
+  const url = 'http://127.0.0.1:'+port;
+  copyFileSync('ops/init.mjs',root+'/init.mjs');
+  execFileSync(process.execPath,[root+'/init.mjs',url,'mini-01']);
+  assert.equal(statSync(root+'/server.env').mode & 0o777,0o600);
+  const {ADMIN_TOKEN:admin} = parseEnv(readFileSync(root+'/server.env','utf8'));
+  // No installed OpenClaw binary, user home, provider keys or Gateway are used.
+  writeFileSync(root+'/openclaw',`#!/usr/bin/env node
+import {readFileSync} from 'node:fs';
+const args = process.argv.slice(2);
+if (process.env.WORKER_TOKEN || !args.includes('--session-key') || args.includes('--deliver')) process.exit(1);
+const text = 'fixture: ' + readFileSync(0,'utf8');
+console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o700});
+  function start(script,envFile) {
+    const child = spawn(process.execPath,['--env-file='+root+'/'+envFile,script], {
+      env:{ PORT:String(port), DB_PATH:root+'/state.db', HOME:root, TMPDIR:root,
+        PATH:[root,resolve(process.execPath,'..'),'/usr/bin','/bin'].join(delimiter) },
+      stdio:'ignore'
+    });
+    children.push(child);
+  }
+  async function until(fn) {
+    for (let i=0;i<120;i++) {
+      assert.ok(children.every(c=>c.exitCode===null),'unexpected CLI exit');
+      if (await fn()) return;
+      await sleep(100);
+    }
+    assert.fail('timeout');
+  }
+  start('server.mjs','server.env');
+  await until(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
+  const headers = {authorization:'Bearer '+admin,'content-type':'application/json'};
+  const r = await fetch(url+'/api/jobs',{headers,method:'POST',body:JSON.stringify({agent:'main',prompt:'验证'})});
+  assert.equal(r.status,201);
+  const {id} = await r.json();
+  start('worker.mjs','mini-01.env');
+  let result;
+  await until(async()=>{
+    result = await (await fetch(url+'/api/jobs/'+id,{headers})).json();
+    return !['running','queued'].includes(result.status);
+  });
+  assert.equal(result.status,'succeeded');
+  assert.equal(result.output,'fixture: 验证');
+  assert.equal(result.node,'mini-01');
+});

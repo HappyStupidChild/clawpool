@@ -1,0 +1,8 @@
+{
+	auto_https disable_redirects
+}
+
+https://{$CLAWPOOL_DOMAIN} {
+	tls internal
+	reverse_proxy pool:4310
+}

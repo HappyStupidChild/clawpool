@@ -1,0 +1,22 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      pool:
+        condition: service_healthy
+    ports:
+      - "${CLAWPOOL_BIND_IP:?Set the server private IPv4 address}:443:443"
+    environment:
+      CLAWPOOL_DOMAIN: "${CLAWPOOL_DOMAIN:?Set the private DNS name}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      options:
+        max-size: 10m
+        max-file: '3'
+volumes:
+  caddy_data:
+  caddy_config:

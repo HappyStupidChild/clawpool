@@ -1,0 +1,12 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+RUN mkdir /app/data && chown node:node /app/data && chmod 700 /app/data
+COPY package.json server.mjs ./
+COPY lib/ ./lib/
+COPY web/ ./web/
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=4310 DB_PATH=/app/data/clawpool.db
+USER node
+EXPOSE 4310
+HEALTHCHECK --interval=15s --timeout=4s --start-period=5s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:4310/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+CMD ["node", "server.mjs"]

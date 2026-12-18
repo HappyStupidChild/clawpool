@@ -1,0 +1,25 @@
+name: clawpool
+services:
+  pool:
+    build:
+      context: ..
+    env_file: ./server.env
+    environment:
+      HOST: 0.0.0.0
+      PORT: '4310'
+      DB_PATH: /app/data/clawpool.db
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4310:4310"
+    volumes:
+      - database:/app/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 30s
+    logging:
+      options:
+        max-size: 10m
+        max-file: '3'
+volumes:
+  database:

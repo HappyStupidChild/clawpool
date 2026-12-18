@@ -1,0 +1,10 @@
+# Merge the job into an existing Prometheus server on the scheduler host.
+scrape_configs:
+  - job_name: clawpool
+    scrape_interval: 15s
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/clawpool.token
+    static_configs:
+      - targets: ['127.0.0.1:4310']

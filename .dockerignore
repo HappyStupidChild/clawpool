@@ -1,0 +1,10 @@
+**
+!server.mjs
+!package.json
+!lib/
+!lib/*.mjs
+!web/
+!web/*.css
+!web/*.js
+!web/*.html
+!web/*.svg

@@ -1,0 +1,14 @@
+{
+  "name": "clawpool",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mac mini 上的 OpenClaw 多智能体任务调度与监控",
+  "engines": { "node": ">=24.2" },
+  "scripts": {
+    "start": "node --env-file-if-exists=ops/server.env server.mjs",
+    "demo": "node demo.mjs",
+    "worker": "node worker.mjs",
+    "test": "node --test"
+  }
+}
