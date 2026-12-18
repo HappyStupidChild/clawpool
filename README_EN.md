@@ -1,0 +1,37 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/hero-dark.svg">
+    <img src="./docs/images/hero-light.svg" alt="ClawPool · Manage OpenClaw across a fleet of Mac minis" width="100%">
+  </picture>
+</p>
+
+<p align="center"><a href="./README.md">简体中文</a> · <b>English</b></p>
+<p align="center"><a href="#overview">Overview</a> · <a href="#quick-start">Quick start</a> · <a href="#operations">Operations</a> · <a href="#verification">Verification</a></p>
+
+## Overview
+
+ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Worker and can offer several agents. Workers pull tasks over HTTPS. The dashboard distinguishes an online Worker from a healthy OpenClaw Gateway with authorized agents.
+
+<img src="./docs/images/overview.png" width="100%" alt="ClawPool console with simulated devices and workload">
+
+## Quick start
+
+Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
+
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.1) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Operations
+
+A locally authorized Worker can inspect agents and skills, control the Gateway, change permitted models, maintain the main config and upgrade to an approved version. Operations drain ongoing tasks before starting. An unknown outcome requires review. Desktop tasks marked exclusive run one at a time per Mac. RustDesk connections require separate client authorization.
+
+<img src="./docs/images/device.png" width="100%" alt="Device overview in the simulated ClawPool environment">
+
+- [Worker guide](docs/worker-quickstart.md) · [Permissions and device controls](docs/worker-management.md) · [RustDesk OSS](docs/remote.md)
+- [Roles and scheduling](docs/operations.md) · [API](docs/api.md) · [Chat, Paperclip and workflows](docs/business.md)
+- [Monitoring and model gateway](observability/README.md) · [Queues](connectors/README.md) · [Backups and recovery](docs/recovery.md)
+
+## Verification
+
+Run `node --test` from the repository root. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available.
+
+This release candidate uses a single SQLite controller. Store snapshot keys and encrypted copies separately. Failover between execution nodes can restart expressly replayable work. Controller recovery is manual. Use the [acceptance checks](docs/acceptance.md) on the target network before sending live workloads.

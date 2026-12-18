@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1200" height="285" viewBox="0 0 1200 285" role="img" aria-labelledby="title desc">
+  <title id="title">ClawPool · 集中管理 Mac mini 与 OpenClaw</title>
+  <desc id="desc">一组银色 Mac mini 通过分发线路相连，正面亮起绿色状态灯。</desc>
+  <defs>
+    <!-- Background and a 2:1 isometric grid -->
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2=".16">
+      <stop stop-color="#0a152c"/><stop offset=".48" stop-color="#0b1d3d"/><stop offset="1" stop-color="#0b1a34"/>
+    </linearGradient>
+    <radialGradient id="aura">
+      <stop stop-color="#1f51a4" stop-opacity=".65"/><stop offset="1" stop-color="#1f51a4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fade">
+      <stop stop-color="#fff" stop-opacity="0"/><stop offset=".32" stop-color="#fff"/>
+      <stop offset=".87" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity=".38"/>
+    </linearGradient>
+    <mask id="grid-fade" maskUnits="userSpaceOnUse" x="470" y="0" width="730" height="285">
+      <rect x="470" width="730" height="285" fill="url(#fade)"/>
+    </mask>
+    <pattern id="grid" width="76" height="38" patternUnits="userSpaceOnUse">
+      <path d="M0 0 76 38M0 38 76 0" fill="none" stroke="#699ce9" stroke-width=".7"/>
+      <circle cx="38" cy="19" r="1.15" fill="#699ce9"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1200" height="285" rx="23"/></clipPath>
+    <filter id="soft" x="-60%" y="-100%" width="220%" height="300%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <filter id="glow" x="-200%" y="-200%" width="500%" height="500%">
+      <feGaussianBlur stdDeviation="2.8"/>
+    </filter>
+
+    <!-- The three-layer mark also appears on the top of each machine. -->
+    <linearGradient id="badge" x1=".18" y1="0" x2=".78" y2="1">
+      <stop stop-color="#558cff"/><stop offset="1" stop-color="#214ada"/>
+    </linearGradient>
+    <g id="mark" stroke-linejoin="round">
+      <path d="M7 21.5 18 28l11-6.5M7 16.5 18 23l11-6.5" fill="none" stroke="#a4edff" stroke-width="2.5"/>
+      <path d="M7 12 18 6l11 6-11 6.1z" fill="#fff"/>
+    </g>
+
+    <!-- Brushed aluminium, rolled outside edges, two USB-C ports and a 3.5 mm jack -->
+    <linearGradient id="lid" x1=".9" y1="1" x2=".3" y2="0">
+      <stop stop-color="#bdcff3"/><stop offset=".55" stop-color="#e5f1ff"/><stop offset="1" stop-color="#b7d1f1"/>
+    </linearGradient>
+    <linearGradient id="case">
+      <stop stop-color="#859fc6"/><stop offset=".045" stop-color="#c4d6ed"/>
+      <stop offset=".11" stop-color="#d8e5f7"/><stop offset=".43" stop-color="#b5cce9"/>
+      <stop offset=".48" stop-color="#d3e4f5"/><stop offset=".52" stop-color="#8cadd8"/>
+      <stop offset=".6" stop-color="#6084b7"/><stop offset=".945" stop-color="#86a4cf"/>
+      <stop offset=".985" stop-color="#b8cee9"/><stop offset="1" stop-color="#7796c2"/>
+    </linearGradient>
+    <linearGradient id="foot">
+      <stop stop-color="#1d3456"/><stop offset=".35" stop-color="#4b6897"/>
+      <stop offset=".65" stop-color="#102449"/><stop offset="1" stop-color="#234373"/>
+    </linearGradient>
+    <path id="face" d="M-84-6-14-39Q0-45 14-39L84-6Q98 0 84 7L14 40Q0 46-14 40L-84 7Q-98 0-84-6Z"/>
+    <g id="mini">
+      <ellipse cy="34" rx="61" ry="31" fill="url(#foot)"/>
+      <path d="M-91 0V28Q-91 32-84 35L-14 68Q0 74 14 68L84 35Q91 32 91 28V0Z"
+            fill="url(#case)" stroke="#799bcb" stroke-width=".65"/>
+      <path d="M-89 30Q-88 32-83 34L-14 66Q0 72 14 66L83 34Q88 32 89 30"
+            fill="none" stroke="#eff8ff" stroke-opacity=".58" stroke-width="1.1"/>
+      <use xlink:href="#face" fill="url(#lid)" stroke="#fff" stroke-width="1.25"/>
+      <path d="M-15-2 0 5 15-2 0-9Z" fill="#7492bb"/>
+      <path d="M-15 2 0 9 15 2M-15 6 0 13 15 6" fill="none" stroke="#7492bb" stroke-width="2.35" stroke-linejoin="round"/>
+      <g transform="matrix(1 .47 0 1 -71 27)">
+        <path d="M0 0h8m7 0h8" stroke="#eff8ff" stroke-width="5" stroke-linecap="round"/>
+        <path d="M0-.6h8m7 0h8" stroke="#223a63" stroke-width="4.5" stroke-linecap="round"/>
+        <ellipse cx="34" cy="0" rx="2.4" ry="3.2" fill="#203557" stroke="#e9f3ff" stroke-width=".75"/>
+      </g>
+      <circle cx="-15" cy="53" r="5.6" fill="#21f7ba" filter="url(#glow)"/>
+      <circle cx="-15" cy="53" r="2.6" fill="#77ffdc" stroke="#17ae94" stroke-width=".95"/>
+      <circle cx="-15.5" cy="52.4" r="1.15" fill="white"/>
+    </g>
+    <g id="carrier">
+      <use xlink:href="#face" transform="translate(0 44) scale(1.1 1.16)" fill="#010914" opacity=".3" filter="url(#soft)"/>
+      <use xlink:href="#face" transform="translate(0 40) scale(1.16 1.18)" stroke="#6bc6ff" stroke-width="1.1" fill="#6bc6ff" fill-opacity=".095"/>
+    </g>
+    <g id="satellite"><use xlink:href="#carrier"/><use xlink:href="#mini"/></g>
+    <g id="port">
+      <circle r="5.8" fill="#0b1b39" stroke="#5398fd" stroke-width="1.55"/>
+      <circle r="2.55" fill="#b4daff"/>
+    </g>
+    <g id="pulse">
+      <circle r="5" fill="#46f9c3" opacity=".42" filter="url(#glow)"/>
+      <circle r="3.5" fill="#46f9c3" stroke="#0b1b39" stroke-width="1.35"/>
+    </g>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="285" fill="url(#sky)"/>
+    <ellipse cx="883" cy="142" rx="385" ry="257" fill="url(#aura)"/>
+    <g mask="url(#grid-fade)">
+      <rect x="470" width="730" height="285" fill="url(#grid)" opacity=".24"/>
+      <g stroke="#5398fd" stroke-width="1.2" fill="none" opacity=".42" stroke-linejoin="round">
+        <path d="M430 228 548 169 597 193 714 134 799 177 894 129 1053 208 1210 130"/>
+        <path d="M469 78 570 129 749 39 813 71 962-4M910 286 1039 222 1128 267 1210 226"/>
+        <path d="M490 250 549 220 619 255 744 193M878 77 1025 3 1174 78 1211 59"/>
+      </g>
+      <g fill="#b4daff" opacity=".6">
+        <circle cx="548" cy="169" r="3"/><circle cx="619" cy="255" r="3"/>
+        <circle cx="749" cy="39" r="3"/><circle cx="1128" cy="267" r="3"/>
+        <circle cx="1174" cy="78" r="3"/>
+      </g>
+    </g>
+
+    <!-- Distribution paths with terminal sockets; the central node has two tiers. -->
+    <g stroke="#5398fd" stroke-width="2.1" fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M644 146 644 185 735 231 846 175 958 231 1056 182"/>
+      <path d="M845 175 974 111 1005 126 1117 70 1157 90 1157 166 1101 194"/>
+      <path d="M648 132 734 89 806 125M854 108 946 62 987 82" stroke-dasharray="5 6" opacity=".75"/>
+    </g>
+    <use xlink:href="#port" x="735" y="231"/><use xlink:href="#port" x="958" y="231"/>
+    <use xlink:href="#port" x="1005" y="126"/><use xlink:href="#port" x="1157" y="166"/>
+    <use xlink:href="#pulse" x="686" y="206"/><use xlink:href="#pulse" x="1157" y="118"/>
+    <use xlink:href="#pulse" x="974" y="111"/><use xlink:href="#pulse" x="734" y="89"/>
+    <use xlink:href="#satellite" transform="translate(643 106) scale(.8)"/>
+    <use xlink:href="#satellite" transform="translate(1046 57) scale(.74)"/>
+    <use xlink:href="#satellite" transform="translate(1055 181) scale(.83)"/>
+    <g transform="translate(845 92) scale(1.16)">
+      <use xlink:href="#carrier" y="34"/>
+      <use xlink:href="#mini" y="34"/>
+      <use xlink:href="#face" y="32" fill="#263d65" opacity=".96"/>
+      <use xlink:href="#mini"/>
+    </g>
+
+    <!-- System typefaces keep the bilingual lockup portable and editable. -->
+    <g transform="translate(68 78)">
+      <rect y="6" width="76" height="76" rx="21" fill="#1144ce" opacity=".18" filter="url(#soft)"/>
+      <rect width="76" height="76" rx="21" fill="url(#badge)"/>
+      <use xlink:href="#mark" transform="scale(2.1111)"/>
+    </g>
+    <g font-family="'Avenir Next',-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+      <text x="163" y="144" font-weight="700" font-size="77" letter-spacing="-2.7" fill="#f3f8ff">ClawPool</text>
+      <text x="70" y="208" font-weight="500" font-size="28" letter-spacing=".15" fill="#b8cef0">集中管理 Mac mini 与 OpenClaw</text>
+    </g>
+  </g>
+</svg>

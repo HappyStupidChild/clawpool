@@ -1,5 +1,8 @@
 **
 !server.mjs
+!ops/
+ops/**
+!ops/recovery.mjs
 !package.json
 !lib/
 !lib/*.mjs

@@ -146,13 +146,16 @@ test('HTTP role boundaries, payload validation, metrics, no secrets, large multi
   assert.equal((await request('/api/worker/heartbeat',admin,beat)).status,401);
   assert.equal((await request('/api/worker/heartbeat',token,{...beat,id:'n2'})).status,401);
   assert.equal((await request('/api/worker/heartbeat',token,{...beat,mock:true})).status,403);
-  assert.ok((await request('/api/worker/heartbeat',token,beat)).ok);
+  const instance='worker-1';
+  assert.ok((await request('/api/worker/heartbeat',token,{...beat,instance,machine:{
+    fingerprint:'e'.repeat(64),ready:true,gateway:true,agents:[{id:'main'}],skills:[],checkedAt:Date.now()
+  }})).ok);
   assert.equal((await request('/api/jobs',admin,{...job,agent:'../bad'})).status,400);
   assert.equal((await request('/api/jobs',admin,{...job,prompt:'x'.repeat(600000)})).status,413);
   assert.equal((await request('/api/jobs',admin,job)).status,201);
-  const {job:j} = await (await request('/api/worker/claim',token,{id:beat.id})).json();
+  const {job:j} = await (await request('/api/worker/claim',token,{id:beat.id,instance})).json();
   const output = '您好'.repeat(32000);
-  assert.ok((await request('/api/worker/finish',token,{id:beat.id,jobId:j.id,lease:j.lease,ok:true,output})).ok);
+  assert.ok((await request('/api/worker/finish',token,{id:beat.id,instance,jobId:j.id,lease:j.lease,ok:true,output})).ok);
   assert.equal((await (await request('/api/jobs/'+j.id,admin)).json()).output,output);
   assert.equal((await request('/metrics',token)).status,401);
   assert.match(await (await request('/metrics',metrics)).text(),/clawpool_jobs\{status="succeeded"\} 1/);

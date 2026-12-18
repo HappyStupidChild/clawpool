@@ -1,0 +1,23 @@
+# Overlay on compose.yaml. Public and private worker-only HTTPS ingress share one controller.
+services:
+  mixed:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      pool: {condition: service_healthy}
+    ports:
+      - "${CLAWPOOL_EDGE_IP:?Set the local IP accepting forwarded traffic}:80:80"
+      - "${CLAWPOOL_EDGE_IP}:443:443"
+      - "${CLAWPOOL_PRIVATE_IP:?Set the private LAN or VPN address}:9443:9443"
+    environment:
+      PUBLIC_NAME: "${CLAWPOOL_DOMAIN:?Set the public DNS hostname}"
+      PRIVATE_NAME: "${CLAWPOOL_PRIVATE_IP}"
+    volumes:
+      - ./Caddyfile.mixed:/etc/caddy/Caddyfile:ro
+      - mixed_data:/data
+      - mixed_config:/config
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+volumes:
+  mixed_data:
+  mixed_config:

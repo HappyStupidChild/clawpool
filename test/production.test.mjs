@@ -36,12 +36,24 @@ test('production entrypoints, generated credentials and local OpenClaw protocol 
   writeFileSync(root+'/openclaw',`#!/usr/bin/env node
 import {readFileSync} from 'node:fs';
 const args = process.argv.slice(2);
-if (process.env.WORKER_TOKEN || !args.includes('--session-key') || args.includes('--deliver')) process.exit(1);
+if (process.env.WORKER_TOKEN || args.includes('--deliver')) process.exit(1);
+const stats = {
+  '--version': 'OpenClaw 2026.12.14',
+  health: {ok:true},
+  agents: [{id:'main',model:'fixture/test',isDefault:true}],
+  models: {defaultModel:'fixture/test'},
+  skills: {skills:[{name:'sample',disabled:false}]},
+};
+if (Object.hasOwn(stats,args[0])) {
+  console.log(JSON.stringify(stats[args[0]]));
+  process.exit(0);
+}
+if (!args.includes('--session-key')) process.exit(1);
 const text = 'fixture: ' + readFileSync(0,'utf8');
 console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o700});
   function start(script,envFile) {
     const child = spawn(process.execPath,['--env-file='+root+'/'+envFile,script], {
-      env:{ PORT:String(port), DB_PATH:root+'/state.db', HOME:root, TMPDIR:root,
+      env:{ PORT:String(port), DB_PATH:root+'/state.db', SNAPSHOT_DIR:root+'/snapshots', HOME:root, TMPDIR:root,
         PATH:[root,resolve(process.execPath,'..'),'/usr/bin','/bin'].join(delimiter) },
       stdio:'ignore'
     });

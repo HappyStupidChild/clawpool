@@ -5,6 +5,6 @@ const cwd = new URL('../',import.meta.url);
 mkdirSync(new URL('dist/',cwd),{recursive:true});
 execFileSync('git',['archive','--format=zip','--prefix=ClawPool-Worker/',
   '--output=dist/ClawPool-Worker.zip','HEAD','--','worker.mjs','lib/worker.mjs',
-  'lib/accounting.mjs','ops/enroll.mjs','ops/launchd.mjs','docs/worker-quickstart.md',
-  '接入或启动执行机.command'],{cwd});
+  'lib/accounting.mjs','lib/machine.mjs','docs/worker-management.md','ops/enroll.mjs','ops/launchd.mjs','docs/worker-quickstart.md',
+  '接入或启动执行机.command','配置执行机.command','ops/worker-settings.mjs'],{cwd});
 console.log('已从最新本地提交生成 dist/ClawPool-Worker.zip');

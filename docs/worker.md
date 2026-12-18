@@ -1,6 +1,6 @@
 # 让一台 Mac mini 同时服务多个 Agent
 
-每台 Mac 运行一个 ClawPool Worker。它主动连接调度器，汇报本机负载、领取任务并调用本机的 OpenClaw CLI。无需把 OpenClaw Gateway 端口开放给调度器。
+每台 Mac 运行一个 ClawPool Worker。它主动连接调度器，汇报本机负载、领取任务并调用本机的 OpenClaw CLI。无需把 OpenClaw Gateway 端口开放给调度器。部署后先检查[自动发现、远程管理权限和备份](worker-management.md)。
 
 ## 接入第一台 Mac
 
@@ -50,7 +50,7 @@ SLOTS=2
 
 ## 执行和故障处理
 
-每个任务使用独立会话键 `agent:<Agent ID>:clawpool:<任务 ID>`。正文由标准输入传给 [OpenClaw CLI](https://docs.openclaw.ai/cli/agent)，命令行禁用 shell，不附加 `--deliver`。Worker 只上报文本结果，超过 64,000 个 UTF-16 代码单元的文本会带截断标记，CLI 原始 JSON 超过 4 MiB 时任务失败。Worker 不会转发原始错误日志或自身令牌。请提前在本机配置 OpenClaw Gateway 及模型授权。
+每个任务使用独立会话键 `agent:<Agent ID>:clawpool:<任务 ID>`。正文由标准输入传给 [OpenClaw CLI](https://docs.openclaw.ai/cli/agent)，命令行禁用 shell，不附加 `--deliver`。Worker 上报文本结果和可用的模型用量，超过 64,000 个 UTF-16 代码单元的文本会带截断标记，CLI 原始 JSON 超过 4 MiB 时任务失败。Worker 不会转发原始错误日志或自身令牌。请提前在本机配置 OpenClaw Gateway 及模型授权。
 
 Worker 使用独立心跳续租，网络异常期间暂停新任务。连续失联约半分钟后请求终止本机 CLI。上报失败时仅重试回传，最多尝试六次，租约失效时停止回传。未确认的结果不在本地持久化。任务超时、断线或进程退出时，Gateway 端操作仍可能继续。重派前检查原机执行记录，避免重复写入或重复发送。
 
@@ -62,7 +62,7 @@ Worker 使用独立心跳续租，网络异常期间暂停新任务。连续失�
 | --- | --- |
 | 心跳 HTTP 401 或 403 | 核对节点 ID、对应令牌以及控制端是否已重载配置 |
 | 心跳连接异常 | 检查内网域名、证书链、控制端端口和反向代理 |
-| 节点在线但无任务 | 检查节点暂停状态、Agent ID、能力标签和可用并发 |
+| 节点在线但无任务 | 检查 Gateway 健康、发现列表与本机 AGENTS、控制端策略的交集、暂停状态和可用并发 |
 | 无法启动 OpenClaw | 在同一个 macOS 账号下检查 `command -v openclaw` 和服务的 PATH |
 | CLI 执行异常 | 检查 `openclaw gateway status`、模型授权、CLI 支持的参数及本机 Gateway 日志 |
 | HTTP 409 | 核实任务是否已经过期、已被处理或节点存在重复实例 |

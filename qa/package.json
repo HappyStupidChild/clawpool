@@ -1,0 +1,11 @@
+{
+  "name": "clawpool-ui-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "smoke": "node browser.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

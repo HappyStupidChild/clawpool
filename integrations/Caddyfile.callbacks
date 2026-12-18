@@ -1,0 +1,26 @@
+# For a native Caddy process on the bridge host, on a dedicated HTTPS hostname.
+https://{$CHAT_DOMAIN} {
+    @feishu {
+        method POST
+        path /callbacks/feishu
+    }
+    handle @feishu {
+        request_body {
+            max_size 131072
+        }
+        reverse_proxy 127.0.0.1:4322
+    }
+    @wecom {
+        method GET POST
+        path /callbacks/wecom
+    }
+    handle @wecom {
+        request_body {
+            max_size 131072
+        }
+        reverse_proxy 127.0.0.1:4323
+    }
+    handle {
+        respond 404
+    }
+}

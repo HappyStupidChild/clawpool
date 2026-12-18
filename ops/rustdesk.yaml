@@ -1,0 +1,24 @@
+name: clawpool-remote
+x-common: &common
+  image: ghcr.io/rustdesk/rustdesk-server:1.1.16@sha256:8ecdab65deb7c84652a626380e31d11a8f1fbafd97916d57f95c20628f943c00
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  volumes: ["identity:/root"]
+  logging:
+    options: {max-size: "10m", max-file: "3"}
+services:
+  hbbs:
+    <<: *common
+    command: ["hbbs", "-r", "${RUSTDESK_HOST:?Set the reachable RustDesk DNS name or IP}:21117", "-k", "_"]
+    ports:
+      - "${RUSTDESK_BIND:?Set the local IPv4 interface}:21115:21115/tcp"
+      - "${RUSTDESK_BIND}:21116:21116/tcp"
+      - "${RUSTDESK_BIND}:21116:21116/udp"
+  hbbr:
+    <<: *common
+    command: ["hbbr", "-k", "_"]
+    depends_on: [hbbs]
+    ports:
+      - "${RUSTDESK_BIND}:21117:21117/tcp"
+volumes:
+  identity:

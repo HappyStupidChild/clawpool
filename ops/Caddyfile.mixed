@@ -1,0 +1,22 @@
+(worker_routes) {
+  @worker {
+    method POST
+    path /api/enroll /api/worker/heartbeat /api/worker/claim /api/worker/finish
+  }
+  handle @worker {
+    request_body {
+      max_size 524288
+    }
+    reverse_proxy pool:4310
+  }
+  handle {
+    respond 404
+  }
+}
+https://{$PUBLIC_NAME} {
+  import worker_routes
+}
+https://{$PRIVATE_NAME}:9443 {
+  tls internal
+  import worker_routes
+}

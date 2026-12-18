@@ -17,7 +17,7 @@ node ops/init.mjs https://pool.example.com mini-01 mini-02
 
 同机联调可改用 `node ops/init.mjs http://127.0.0.1:4310 mini-01`。脚本以私有权限创建文件，遇到重名会停止。已有部署扩容见下文。不要将这些文件上传 GitHub 或贴入工单。
 
-- `ops/server.env` 包含登录控制台的 `ADMIN_TOKEN` 和所有节点令牌，仅保存在调度器。Docker 管理员可读取容器环境变量。
+- `ops/server.env` 包含登录控制台的 `ADMIN_TOKEN`、静态节点令牌和新版初始化生成的 `SNAPSHOT_KEY`，已注册动态节点的凭据摘要保存在数据库中，仅保存在调度器。Docker 管理员可读取容器环境变量。
 - 通过企业密钥分发渠道将 `ops/mini-01.env` 单独交给 mini-01，将 `ops/mini-02.env` 单独交给 mini-02。每台机器只保留自己的配置。
 - 核对每台机器的 `openclaw agents list`。将配置中的 `AGENTS=main` 换成该机可用的 Agent ID，多个用逗号分隔。可按能力填写 `TAGS=research,web`。默认 `SLOTS=2`，共享同一桌面的 GUI 操作建议从 1 开始。详见 [Worker 说明](../docs/worker.md)。
 

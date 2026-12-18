@@ -6,6 +6,8 @@
   <meta name="color-scheme" content="light">
   <title>ClawPool · OpenClaw 控制台</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/admin.css">
+  <script defer src="/admin.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -15,6 +17,10 @@
       <path d="M7 21.5 18 28l11-6.5M7 16.5 18 23l11-6.5" stroke="#a4e8ff" stroke-width="2.5" stroke-linejoin="round" fill="none"/>
       <path d="m7 12 11-6 11 6-11 6.1z" fill="#fff"/>
     </symbol>
+    <symbol id="controls" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M3 19V5a1 1 0 0 1 1-1h6l3 3h7a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zm0-9h18"/></symbol>
+    <symbol id="flow" viewBox="0 0 24 24"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="13" r="3"/><circle cx="6" cy="19" r="3"/><path d="M6 8v8m0-6q0 3 4 3h5"/></symbol>
+    <symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3a6 6 0 0 1 4 5"/></symbol>
     <symbol id="usage" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V9"/></symbol>
     <symbol id="home" viewBox="0 0 24 24">
       <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
@@ -51,8 +57,8 @@
     <form id="login" class="panel">
       <div class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>ClawPool</div>
       <h1>登录控制台</h1>
-      <p>请输入管理端令牌。令牌仅保存在当前浏览器会话中。</p>
-      <label>管理员令牌<input type="password" name="token" autocomplete="off" required></label>
+      <p>请输入个人访问令牌。令牌仅保存在当前浏览器会话中。</p>
+      <label>访问令牌<input type="password" name="token" autocomplete="off" required></label>
       <p class="error" role="alert" id="authError"></p>
       <button class="primary" type="submit">登录</button>
     </form>
@@ -64,9 +70,13 @@
       <nav aria-label="主导航">
         <a href="#overview"><svg class="icon"><use href="#home"/></svg>集群概览</a>
         <a href="#nodes"><svg class="icon"><use href="#server"/></svg>节点管理</a>
+        <a href="#commands"><svg class="icon"><use href="#controls"/></svg>运维审批<span id="pendingCount" hidden></span></a>
         <a href="#jobs"><svg class="icon"><use href="#jobs"/></svg>任务队列</a>
+        <a href="#workflows"><svg class="icon"><use href="#flow"/></svg>工作流</a>
+        <a href="#files"><svg class="icon"><use href="#file"/></svg>资料库</a>
         <a href="#usage"><svg class="icon"><use href="#usage"/></svg>用量统计</a>
         <a href="#events"><svg class="icon"><use href="#events"/></svg>操作日志</a>
+        <a href="#users"><svg class="icon"><use href="#people"/></svg>用户权限</a>
       </nav>
       <div class="foot">
         <div id="mode"></div>
@@ -82,6 +92,7 @@
         <div class="actions">
           <button type="button" id="reload" aria-label="立即刷新" title="立即刷新"><svg class="icon"><use href="#refresh"/></svg></button>
           <button type="button" id="addDevice"><svg class="icon"><use href="#server"/></svg>接入设备</button>
+          <button type="button" id="contextAction" class="primary" hidden></button>
           <button type="button" id="create" class="primary"><svg class="icon"><use href="#add"/></svg>新建任务</button>
         </div>
       </header>
@@ -107,9 +118,15 @@
       </div>
       <datalist id="agentList"></datalist><datalist id="tagList"></datalist>
       <label>执行节点<select name="pin"></select></label>
+      <div id="knowledgePicker" hidden></div>
       <p id="availability" aria-live="polite"></p>
-      <details>
+      <details id="scheduling">
         <summary>调度选项</summary>
+        <label>所需技能（可选）<input name="skill" maxlength="100" list="skillList" autocomplete="off" placeholder="不限技能"></label>
+        <datalist id="skillList"></datalist>
+        <p>只列出符合上方条件且已启用、已验证可用的技能。填写后只分派给匹配的设备。</p>
+        <label class="tick"><input type="checkbox" name="desktop"> 独占桌面</label>
+        <p>需要使用鼠标、键盘或前台窗口时，请手动勾选。同一设备同时只运行一个已勾选的任务，其他任务仍可并行。</p>
         <div class="pair">
           <label>优先级（9 最高）<input type="number" name="priority" min="0" max="9" value="0" required></label>
           <label>超时秒数<input type="number" name="timeoutSec" min="30" max="3600" value="300" required></label>
@@ -132,8 +149,8 @@
       <p id="enrollHint"></p>
       <label>节点 ID，可批量输入<textarea name="ids" rows="2" required placeholder="mini-01, mini-02, mini-03"></textarea></label>
       <label>设备和调度服务器的位置<select name="network">
-        <option value="lan">在同一局域网或 VPN 内</option>
-        <option value="wan">异地办公，使用公网 HTTPS</option>
+        <option value="lan">使用任意可达的 HTTPS 地址</option>
+        <option value="wan">使用公网 HTTPS 域名</option>
         <option value="local">在同一台 Mac 上测试</option>
       </select></label>
       <label>调度服务器地址<input type="url" name="endpoint" required placeholder="https://pool.example.com"></label>
@@ -152,6 +169,19 @@
       <button class="simple" type="button" data-action="close" aria-label="关闭"><svg class="icon"><use href="#x"/></svg></button>
     </div>
     <div id="detailBody"></div>
+  </dialog>
+  <dialog id="editor" aria-labelledby="editorTitle">
+    <div class="dialogHead"><h2 id="editorTitle"></h2>
+      <button class="simple" type="button" data-action="close" aria-label="关闭"><svg class="icon"><use href="#x"/></svg></button>
+    </div>
+    <form id="editForm" autocomplete="off">
+      <div id="fields"></div>
+      <p class="error" role="alert" id="editError"></p>
+      <div class="dialogFoot">
+        <button type="button" data-action="close">关闭</button>
+        <button type="submit" class="primary" id="save"></button>
+      </div>
+    </form>
   </dialog>
   <div id="toast" role="status" hidden></div>
 </body>

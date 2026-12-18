@@ -53,7 +53,7 @@ test('BullMQ and Temporal submitters use stable IDs, scoped data and duplicate p
 });
 
 test('integration HTTP, duplicate submission, scoped routing and real lease completion', async t => {
-  const {pool,server} = createPoolServer({
+  const {pool,server,fleet} = createPoolServer({
     file: ':memory:', workers:{mini:'w'.repeat(48)}, admin:'a'.repeat(48),
     integration:{token,agent:'reviewer',pin:'mini'}
   });
@@ -65,7 +65,8 @@ test('integration HTTP, duplicate submission, scoped routing and real lease comp
   await assert.rejects(api.submit({...input,prompt:'changed'}), /409/);
   assert.equal(pool.get(id).pin,'mini');
   assert.equal(pool.get(id).agent,'reviewer');
-  pool.heartbeat({id:'mini', agents:['reviewer'], tags:[], slots:1, mock:false, cpu:1, memory:2, running:[]});
+  fleet.heartbeat({id:'mini', instance:'session', agents:['reviewer'], tags:[], slots:1, mock:false, cpu:1, memory:2, running:[],
+    machine:{fingerprint:'f'.repeat(64),ready:true,gateway:true,agents:[{id:'reviewer'}],skills:[],checkedAt:Date.now()}});
   const {job} = pool.claim('mini');
   assert.equal(await temporal.status(id),'running');
   pool.finish({id:'mini',jobId:id,lease:job.lease,ok:true,output:'private'});

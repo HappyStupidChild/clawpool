@@ -6,6 +6,8 @@
 *.key
 *.db*
 *.sqlite*
+*.cps
+*.crt
 *.log
 *.plist
 data/
@@ -15,3 +17,5 @@ coverage/
 .local/
 
 dist/
+
+ops/remote-server.pub

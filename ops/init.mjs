@@ -22,7 +22,7 @@ for (const id of ids) {
 const token = () => randomBytes(32).toString('base64url');
 const workers = Object.fromEntries(ids.map(id => [id, token()]));
 const config = new Map([
-  ['server', `WORKER_URL=${url.origin}\nADMIN_TOKEN=${token()}\nWORKER_TOKENS='${JSON.stringify(workers)}'\n`],
+  ['server', `WORKER_URL=${url.origin}\nADMIN_TOKEN=${token()}\nWORKER_TOKENS='${JSON.stringify(workers)}'\nSNAPSHOT_DIR=data/snapshots\nSNAPSHOT_KEY=${randomBytes(32).toString('hex')}\n`],
   ...ids.map(id => [id, `POOL_URL=${url.origin}
 WORKER_ID=${id}
 WORKER_TOKEN=${workers[id]}
