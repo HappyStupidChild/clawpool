@@ -19,10 +19,10 @@ if [[ ! -e "ops/$id.env" ]]; then
   read 'agents?本机已配置的智能体 ID，逗号分隔（默认 main）：'
   read 'tags?本机标签，逗号分隔（可留空）：'
   read 'slots?并发上限（默认 2，桌面操作建议 1）：'
-  options=(--url "$endpoint" --id "$id" --agents "${agents:-main}" --slots "${slots:-2}")
-  if [[ -n "$tags" ]]; then options+=(--tags "$tags"); fi
-  if [[ -f ops/root.crt && "$endpoint" = https:* ]]; then options+=(--ca ops/root.crt); fi
-  node ops/enroll.mjs "${options[@]}"
+  enrollArgs=(--url "$endpoint" --id "$id" --agents "${agents:-main}" --slots "${slots:-2}")
+  if [[ -n "$tags" ]]; then enrollArgs+=(--tags "$tags"); fi
+  if [[ -f ops/root.crt && "$endpoint" = https:* ]]; then enrollArgs+=(--ca ops/root.crt); fi
+  node ops/enroll.mjs "${enrollArgs[@]}"
 fi
 echo '正在连接调度服务器。按 Control+C 停止接单。'
 exec node --env-file="ops/$id.env" worker.mjs
