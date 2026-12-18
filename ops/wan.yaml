@@ -1,0 +1,23 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      pool:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      CLAWPOOL_DOMAIN: "${CLAWPOOL_DOMAIN:?Set the public DNS hostname}"
+    volumes:
+      - ./Caddyfile.wan:/etc/caddy/Caddyfile:ro
+      - wan_data:/data
+      - wan_config:/config
+    logging:
+      options:
+        max-size: 10m
+        max-file: '3'
+volumes:
+  wan_data:
+  wan_config:

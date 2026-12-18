@@ -3,8 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { writeFileSync, existsSync, unlinkSync } from 'node:fs';
 
 const [base, ...ids] = process.argv.slice(2);
-if (!base || !ids.length) {
-  throw new Error('用法 node ops/init.mjs https://pool.example.com mini-01 mini-02');
+if (!base) {
+  throw new Error('用法 node ops/init.mjs https://pool.example.com [mini-01 mini-02]');
 }
 const url = URL.parse(base);
 const local = ['127.0.0.1', '[::1]', 'localhost'].includes(url?.hostname);
@@ -22,7 +22,7 @@ for (const id of ids) {
 const token = () => randomBytes(32).toString('base64url');
 const workers = Object.fromEntries(ids.map(id => [id, token()]));
 const config = new Map([
-  ['server', `ADMIN_TOKEN=${token()}\nWORKER_TOKENS='${JSON.stringify(workers)}'\n`],
+  ['server', `WORKER_URL=${url.origin}\nADMIN_TOKEN=${token()}\nWORKER_TOKENS='${JSON.stringify(workers)}'\n`],
   ...ids.map(id => [id, `POOL_URL=${url.origin}
 WORKER_ID=${id}
 WORKER_TOKEN=${workers[id]}
@@ -46,4 +46,5 @@ try {
   throw error;
 }
 console.log(`已生成 ops/server.env 和 ${ids.length} 份节点配置。每台机器只分发对应的 <id>.env。`);
+if (!ids.length) console.log('打开节点管理，点击「接入设备」生成一次性接入码。');
 if (local) console.log('当前地址仅适用于调度器同机测试或专用本地隧道。多机请使用内网 HTTPS 域名。');

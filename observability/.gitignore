@@ -1,0 +1,7 @@
+*.env
+.env*
+*.token
+*.key
+*.pem
+*.crt
+keys/

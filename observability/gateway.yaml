@@ -1,0 +1,33 @@
+name: clawpool-gateway
+services:
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.113.6
+    restart: unless-stopped
+    ports: ["127.0.0.1:4000:4000"]
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    volumes:
+      - ./litellm.yaml:/app/config.yaml:ro
+    environment:
+      OPENAI_API_KEY: "${OPENAI_API_KEY:?Please set the upstream API key}"
+      LITELLM_MASTER_KEY: "${LITELLM_MASTER_KEY:?Missing gateway admin key}"
+      LITELLM_SALT_KEY: "${LITELLM_SALT_KEY:?Missing gateway encryption salt}"
+      DATABASE_URL: "postgresql://litellm:${LITELLM_DB_PASSWORD:?Missing database password}@db:5432/litellm"
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: "${LITELLM_DB_PASSWORD:?Missing database password}"
+      POSTGRES_DB: litellm
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "litellm"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    volumes:
+      - database:/var/lib/postgresql/data
+volumes:
+  database:

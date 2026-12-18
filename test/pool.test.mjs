@@ -18,6 +18,34 @@ function report(p,j,ok=true,id='n1') {
   return p.finish({id,jobId:j.id,lease:j.lease,ok,output:'结果'});
 }
 
+test('heartbeat samples stay ordered, independent and limited to the last 24 per node', t=>{
+  const {p,advance} = setup(t);
+  for (let i=1; i<=30; i++) {
+    advance(1000);
+    p.heartbeat({...beat,cpu:i,memory:100-i});
+  }
+  p.heartbeat({...beat,id:'n2',cpu:0,memory:100});
+  assert.throws(()=>p.heartbeat({...beat,cpu:101}));
+  const [a,b] = p.state().nodes;
+  assert.deepEqual(a.cpuHistory,Array.from({length:24},(_,i)=>i+7));
+  assert.deepEqual(a.memoryHistory,Array.from({length:24},(_,i)=>93-i));
+  assert.deepEqual(b.cpuHistory,[0]);
+  assert.deepEqual(b.memoryHistory,[100]);
+  assert.equal(a.cpu,30);
+  assert.equal(a.memory,70);
+});
+test('offline nodes return no samples and reconnect starts fresh even without intervening reads', t=>{
+  const {p,advance} = setup(t);
+  p.heartbeat({...beat,id:'n2'});
+  advance(20_001);
+  p.heartbeat({...beat,cpu:0,memory:42});
+  const [a,b] = p.state().nodes;
+  assert.deepEqual(a.cpuHistory,[0]);
+  assert.deepEqual(a.memoryHistory,[42]);
+  assert.equal(b.online,false);
+  assert.deepEqual(b.cpuHistory,[]);
+  assert.deepEqual(b.memoryHistory,[]);
+});
 test('priority, FIFO, slot limits, labels and pause survive heartbeat',t=>{
   const {p} = setup(t);
   p.create({...job,tag:'missing',priority:9});
@@ -97,6 +125,8 @@ test('persistent queue and paused state survive controller restart', t=>{
   const b = new Pool({file});
   assert.equal(b.get(id).prompt,job.prompt);
   assert.equal(b.nodes()[0].paused,true);
+  assert.deepEqual(b.nodes()[0].cpuHistory,[]);
+  assert.deepEqual(b.nodes()[0].memoryHistory,[]);
   b.close();
 });
 test('HTTP role boundaries, payload validation, metrics, no secrets, large multibyte responses',async t=>{
@@ -128,4 +158,30 @@ test('HTTP role boundaries, payload validation, metrics, no secrets, large multi
   assert.match(await (await request('/metrics',metrics)).text(),/clawpool_jobs\{status="succeeded"\} 1/);
   const state = await (await request('/api/state',admin)).text();
   for (const secret of [token,admin,metrics,j.lease]) assert.equal(state.includes(secret),false);
+});
+test('an explicitly replayable task can fail over after the original worker disappears', t=>{
+  const {p,advance} = setup(t);
+  p.create({...job,maxAttempts:2,safeToReplay:true});
+  const original = p.claim('n1').job;
+  advance(46_000);
+  p.heartbeat({...beat,id:'n2'});
+  assert.equal(p.get(original.id).status,'queued');
+  const retry = p.claim('n2').job;
+  assert.equal(retry.id,original.id);
+  assert.throws(()=>report(p,original));
+  advance(46_000);
+  assert.equal(p.get(original.id).status,'review');
+});
+test('control plane can lower the local slot limit without killing active tasks', t=>{
+  const {p} = setup(t);
+  p.heartbeat({...beat,slots:2});
+  p.create(job);
+  p.create(job);
+  const first=p.claim('n1').job;
+  p.capacity('n1',1);
+  assert.equal(p.claim('n1').job,null);
+  assert.throws(()=>p.capacity('n1',3));
+  p.capacity('n1',null);
+  assert.ok(p.claim('n1').job);
+  assert.equal(p.get(first.id).status,'running');
 });

@@ -6,6 +6,11 @@
 | --- | --- | --- |
 | GET /healthz | 无 | 进程在线检查 |
 | GET /api/state | 管理员 | 节点、任务统计、最近的任务与事件 |
+| GET /api/report | 管理员 | 按 Agent 汇总的用量与费用 |
+| POST /api/invitations | 管理员 | 批量签发接入码，见[接入文档](network.md) |
+| POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
+| POST /api/nodes/:id/revoke | 管理员 | 注销已排空的动态节点或撤销未使用的接入码，请求体为 {} |
+| POST /api/nodes/:id/capacity | 管理员 | 设置 limit 为 1 至本机并发数之间的整数，或 null 恢复本机上限 |
 | POST /api/jobs | 管理员 | 新建任务，返回 id |
 | GET /api/jobs/:id | 管理员 | 查询状态和文本输出 |
 | POST /api/jobs/:id/cancel | 管理员 | 取消排队任务，请求体为 {} |
@@ -34,7 +39,7 @@ console.log(await (await fetch(url+'/'+result.id,{headers,redirect:'error'})).js
 JS
 ```
 
-`agent` 和 `prompt` 必填。可选字段包括 `pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
+`agent` 和 `prompt` 必填。可选字段包括 `pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。如任务允许重复执行，可在 maxAttempts 大于 1 时显式设置 `safeToReplay:true` 开启失联重派。默认关闭。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
 
 ## 可选的 Paperclip 工单接入
 

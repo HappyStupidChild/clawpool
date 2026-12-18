@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 480 210" fill="none">
+ <defs>
+  <linearGradient id="side">
+   <stop stop-color="#90aed5"/><stop offset=".05" stop-color="#dfeaff"/><stop offset=".16" stop-color="#c3d5f4"/><stop offset=".53" stop-color="#9ab9e7"/><stop offset=".60" stop-color="#bdd7fa"/><stop offset=".69" stop-color="#6791cd"/><stop offset=".97" stop-color="#4c73af"/><stop offset="1" stop-color="#99bfeb"/>
+  </linearGradient>
+  <linearGradient id="top" x1="0.9" x2=".05" y1="0" y2=".55">
+   <stop stop-color="#daeaff"/><stop offset=".72" stop-color="#fafcff"/><stop offset="1" stop-color="#e3efff"/>
+  </linearGradient>
+  <linearGradient id="trace"><stop stop-color="#85caff" stop-opacity="0"/><stop offset=".55" stop-color="#9ce5ff"/><stop offset="1" stop-color="#69b0fb" stop-opacity=".22"/></linearGradient>
+  <filter id="b" x="-90%" y="-90%" width="280%" height="280%"><feGaussianBlur stdDeviation="4"/></filter>
+  <pattern id="grid" width="62" height="30" patternUnits="userSpaceOnUse">
+   <path d="M0 0 62 30M0 30 62 0" stroke="#bbdbff" stroke-width=".6" opacity=".32"/>
+  </pattern>
+  <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".72" stop-color="white"/></linearGradient>
+  <mask id="mask"><rect width="480" height="210" fill="url(#fade)"/></mask>
+  <g id="machine">
+   <path d="M0 43v22q0 7 13 11l86 29q15 5 28-1l65-32q8-4 8-10V40Z" fill="url(#side)" stroke="#a4cafa" stroke-width=".6"/>
+   <path d="m5 72 95 32q14 5 28-1l69-34" stroke="#eaf5ff" opacity=".6"/>
+   <path d="M7 35 72 4q12-6 28-1l87 27q25 9 3 19l-64 31q-13 7-29 1L10 53Q-9 46 7 35Z" fill="url(#top)" stroke="white" stroke-width="1.3"/>
+   <path d="m28 66 8 2.7m6 2.1 8 2.7" stroke="#314e7c" stroke-width="3.5" stroke-linecap="round"/>
+   <ellipse cx="60" cy="76.5" rx="2.2" ry="2.9" fill="#304977"/>
+   <circle cx="98" cy="89" r="4" fill="#c3ffff" filter="url(#b)"/>
+   <circle cx="98" cy="89" r="1.8" fill="#fff"/>
+   <path d="m82 43 19 6 15-7m-34-3 19 6 15-7" stroke="#7799c8" stroke-width="2.5" stroke-linejoin="round"/>
+   <path d="m82 35 15-7 19 6-15 7z" fill="#90acd3"/>
+  </g>
+ </defs>
+ <path fill="url(#grid)" mask="url(#mask)" d="M0 0h480v210H0z"/>
+ <g stroke="url(#trace)" stroke-linejoin="round" stroke-width="1.3">
+  <path d="m0 112 82-39 76 37 58-28 126 54 140-68M12 176l100-48 44 21 60-30 140-90 51 25L483 17M51 216l94-46 46 23 64-31 45-5 88 43 94-45M398 152l29 14 60-29M171 0l52 25-63 31-43-21L36 74"/>
+ </g>
+ <g stroke="#acfaff" fill="#2f66c6"><circle cx="158" cy="110" r="3"/><circle cx="112" cy="128" r="3"/><circle cx="191" cy="193" r="3"/><circle cx="407" cy="54" r="3"/><circle cx="427" cy="166" r="3"/><circle cx="160" cy="56" r="3"/></g>
+ <g transform="translate(179 14)">
+  <path d="M-8 118 77 75l132 42-89 46z" transform="translate(0 21)" fill="#021749" opacity=".8" filter="url(#b)"/>
+  <path d="m-15 114 92-45 142 45q13 5 1 11l-92 44q-13 6-26 2L-14 132q-19-7-1-18Z" transform="translate(0 10)" stroke="#82e2ff" stroke-width="1.6"/>
+  <use xlink:href="#machine" y="60"/>
+  <path d="M6 103 85 76l108 23-67 34q-15 7-29 1Z" fill="#254577" opacity=".94"/>
+  <use xlink:href="#machine" y="30"/>
+  <path d="M6 73 85 46l108 23-67 34q-15 7-29 1Z" fill="#254577" opacity=".94"/>
+  <use xlink:href="#machine"/>
+ </g>
+</svg>

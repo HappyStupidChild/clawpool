@@ -1,0 +1,15 @@
+https://{$CLAWPOOL_DOMAIN} {
+	@worker {
+		method POST
+		path /api/enroll /api/worker/heartbeat /api/worker/claim /api/worker/finish
+	}
+	handle @worker {
+		request_body {
+			max_size 524288
+		}
+		reverse_proxy pool:4310
+	}
+	handle {
+		respond 404
+	}
+}

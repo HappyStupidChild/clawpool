@@ -1,0 +1,149 @@
+// One-time invitations are accepted only via stdin, never via argv or a URL.
+import { openSync, closeSync, writeFileSync, readFileSync, unlinkSync, fsyncSync } from 'node:fs';
+import { request as http } from 'node:http';
+import { request as https } from 'node:https';
+import { parseArgs } from 'node:util';
+
+class EnrollmentError extends Error {}
+function requireValue(ok, message) {
+  if (!ok) throw new EnrollmentError(message);
+}
+
+function settings() {
+  const string = { type: 'string' };
+  let values;
+  try {
+    ({ values } = parseArgs({ options: {
+      url: string, id: string, agents: string, tags: string, slots: string, ca: string,
+    } }));
+  } catch {
+    throw new EnrollmentError('用法 node ops/enroll.mjs --url https://pool.example.com --id mini-01 [--agents main] [--tags web] [--slots 2] [--ca ops/root.crt]');
+  }
+  const { id, slots = '2' } = values;
+  const url = URL.parse(values.url);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url?.hostname);
+  requireValue(url && (url.protocol === 'https:' || (local && url.protocol === 'http:')) &&
+    url.pathname === '/' && !url.username && !url.password && !url.hash && !url.search,
+  '请指定 HTTPS 站点根地址，仅回环地址可用 HTTP');
+  const valid = s => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(s);
+  requireValue(valid(id) && !['server', 'constructor', 'prototype'].includes(id.toLowerCase()), '无效或保留的节点 ID');
+  requireValue(/^[1-9][0-9]?$/.test(slots) && Number(slots) <= 64, '并发数应为 1 到 64 的整数');
+  const list = s => {
+    const names = [...new Set(s.split(',').map(x => x.trim()))];
+    requireValue(names.length <= 256 && names.every(valid), '请检查 Agent 和标签列表');
+    return names.join(',');
+  };
+  const agents = list(values.agents ?? 'main');
+  const tags = values.tags ? list(values.tags) : '';
+  let ca;
+  if (values.ca !== undefined) {
+    requireValue(url.protocol === 'https:', '仅 HTTPS 支持 --ca');
+    try { ca = readFileSync(values.ca); }
+    catch { throw new EnrollmentError('无法读取内部 CA 证书'); }
+    requireValue(ca.includes('-----BEGIN CERTIFICATE-----'), '请提供 PEM 格式的内部 CA 证书');
+  }
+  return { id, agents, tags, slots, origin: url.origin, ca };
+}
+
+async function readCode() {
+  const input = process.stdin;
+  const tty = input.isTTY;
+  const originalRaw = input.isRaw;
+  let code = '';
+  if (tty) {
+    input.setRawMode(true);
+    process.stderr.write('请输入一次性接入码（隐藏输入），然后按回车 ');
+  }
+  try {
+    read: for await (const chunk of input.iterator({ destroyOnReturn: false })) {
+      for (const c of chunk.toString()) {
+        if (c === '\n' || c === '\r') break read;
+        if (c === '\x03' || c === '\x04') throw new EnrollmentError('已取消接入');
+        if (c === '\b' || c === '\x7f') code = code.slice(0, -1);
+        else code += c;
+        requireValue(code.length <= 128, '接入码过长');
+      }
+    }
+  } finally {
+    if (tty) {
+      input.setRawMode(originalRaw);
+      process.stderr.write('\n');
+    }
+    input.pause();
+    input.destroy();
+  }
+  code = code.trim();
+  requireValue(/^[A-Za-z0-9_-]{32}$/.test(code), '请核对 32 位一次性接入码');
+  return code;
+}
+
+function redeem({ id, origin, ca }, code) {
+  const request = origin.startsWith('https:') ? https : http;
+  const body = JSON.stringify({ id, code });
+  const failure = new EnrollmentError('无法确认接入结果，请检查网络、证书和管理端的登记状态');
+  return new Promise((resolve, reject) => {
+    // Native http(s) does not follow redirects. Never replay a one-time code.
+    const req = request(origin + '/api/enroll', {
+      method: 'POST', agent: false, ca, rejectUnauthorized: true,
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+      signal: AbortSignal.timeout(15_000),
+    }, res => {
+      res.on('error', () => reject(failure));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        reject(new EnrollmentError(`接入失败（HTTP ${res.statusCode}），请核对节点 ID、接入码和入口地址`));
+        res.destroy();
+        return;
+      }
+      let raw = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => {
+        raw += chunk;
+        if (raw.length > 8192) {
+          reject(failure);
+          res.destroy();
+        }
+      });
+      res.on('end', () => {
+        let token;
+        try { token = JSON.parse(raw).token; } catch { /* Reject malformed responses below. */ }
+        if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{32,256}$/.test(token)) reject(failure);
+        else resolve(token);
+      });
+    });
+    req.on('error', () => reject(failure));
+    req.end(body);
+  });
+}
+
+async function enroll() {
+  const options = settings();
+  const { id, origin, agents, tags, slots } = options;
+  const code = await readCode();
+  const target = new URL(`./${id}.env`, import.meta.url);
+  // Reserve the output before spending a single-use invitation. No overwrite or symlink traversal.
+  let fd;
+  try { fd = openSync(target, 'wx', 0o600); }
+  catch { throw new EnrollmentError(`无法独占创建 ops/${id}.env，请检查已有文件和目录权限。未提交接入码。`); }
+  try {
+    const token = await redeem(options, code);
+    writeFileSync(fd, `POOL_URL=${origin}
+WORKER_ID=${id}
+WORKER_TOKEN=${token}
+AGENTS=${agents}
+TAGS=${tags}
+SLOTS=${slots}
+`);
+    fsyncSync(fd);
+  } catch (e) {
+    unlinkSync(target);
+    throw e;
+  } finally {
+    closeSync(fd);
+  }
+  console.log(`已登记 ${id}，凭据仅存于 ops/${id}.env。启动 Worker 后节点才会上线。`);
+}
+
+enroll().catch(error => {
+  console.error(error instanceof EnrollmentError ? error.message : '接入异常，请检查文件权限并核对管理端的登记状态');
+  process.exitCode = 1;
+});

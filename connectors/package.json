@@ -1,0 +1,23 @@
+{
+  "name": "clawpool-connectors",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "scripts": {
+    "test": "node --test checks/*.spec.mjs",
+    "bull:worker": "node --env-file-if-exists=queue.env --env-file-if-exists=connector.env bull.mjs worker",
+    "bull:submit": "node --env-file-if-exists=queue.env bull.mjs submit",
+    "temporal:worker": "node --env-file-if-exists=queue.env --env-file-if-exists=connector.env temporal.mjs worker",
+    "temporal:submit": "node --env-file-if-exists=queue.env temporal.mjs submit"
+  },
+  "dependencies": {
+    "@temporalio/client": "1.28.0",
+    "@temporalio/worker": "1.28.0",
+    "@temporalio/workflow": "1.28.0",
+    "bullmq": "6.7.15",
+    "ioredis": "5.11.1"
+  }
+}
