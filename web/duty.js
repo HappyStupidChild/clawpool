@@ -42,7 +42,11 @@ function dutyPanel(){
   if(review?.operations)add(review.operations+' 项运维待核查','确认设备状态后再恢复接单',link('commands/review','查看运维'),true);
   if(queue.total)add(queue.total+' 项任务排队超过 '+queue.thresholdSeconds/60+' 分钟',
     '最长等待 '+elapsedLabel(pool.now,queue.oldestAt)+'，按本轮入队时间计算',action('waiting','','排队诊断'),true);
-  if(isAdmin()&&approvalCount())add(approvalCount()+' 项外部请求待审批','请核对原文和授权范围，提交一小时后过期',link('apps','审核请求'));
+  if(isAdmin()&&approvalCount()){
+    const first=pool.appApprovals[0]?.expiresAt;
+    add(approvalCount()+' 项外部请求待审批',(first?'最早于 '+date(first)+' 到期。':'')+'请核对原文和授权范围',
+      action('approvals','','审批中心'),first-pool.now<=600000);
+  }
   const plans=pool.blueprintSummary;
   if(plans?.drift || plans?.unavailable)add('岗位方案需要核对',
     plans.assigned+' 个已关联智能体，'+plans.drift+' 个配置有偏差，'+plans.unavailable+' 个暂无法应用',

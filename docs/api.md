@@ -91,15 +91,19 @@
 
 | 方法与路径 | 请求或返回 |
 | --- | --- |
-| `GET /api/state` | 管理员可见 `appUrl`、`apps`、`appApprovals`、`appApprovalCount`。待审列表按时间从早到晚最多返回 100 条 |
+| `GET /api/state` | 管理员可见 `appUrl`、`apps`、`appApprovals`、`appApprovalCount`。待审摘要按有效审批截止时间升序最多返回 100 条。`prompt` 最多包含前 81 个字符，审批前须读取单条原文 |
 | `POST /api/apps` | 下例创建应用，201 返回 `{id,token,expiresAt}`，明文令牌仅返回一次 |
 | `POST /api/apps/{app}/grants/preview` | 预览替换完整能力清单和两项额度的影响 |
 | `POST /api/apps/{app}/grants/apply` | 确认后同时更新授权、处理受影响的等待任务并记入审计 |
 | `GET /api/apps/{app}/grants/history` | 按页或按变更编号查询记录 |
 | `POST /api/apps/{app}/rotate` | 传 `{"days":30}`，200 返回新令牌及到期时间。旧令牌立即失效，可续发过期但未撤销的应用 |
 | `POST /api/apps/{app}/revoke` | 传 `{}`，返回 `{id,cancelled}`，`cancelled` 为撤销时取消的待审或排队任务数。已撤销应用不能轮换 |
-| `POST /api/apps/{app}/jobs/{id}/approve` | 传 `{}`，批准有效应用的待审请求，返回 `{id,status:"queued"}` |
-| `POST /api/apps/{app}/jobs/{id}/reject` | 传 `{}`，拒绝待审请求，返回 `{id,status:"cancelled"}` |
+| `GET /api/apps/approvals` | 查询全部有效待审任务，支持筛选与分页 |
+| `GET /api/apps/{app}/jobs/{id}/review` | 单项核对、查询决定和当前状态 |
+| `POST /api/apps/{app}/jobs/{id}/approve` | 批准并排队，状态为 `queued` |
+| `POST /api/apps/{app}/jobs/{id}/reject` | 拒绝，状态为 `cancelled` |
+
+下面是 `POST /api/apps` 的示例请求。
 
 ```json
 {
@@ -128,6 +132,29 @@
 - 每项至少提供 `id`、`description`、`nodes` 和 `agent`。`nodes` 为 1 至 256 台已登记且具有设备指纹的受管节点 ID，不可重复。`byRole` 默认 `false`，设为 `true` 时将 `agent` 作为角色匹配。可选 `tag` 限定设备标签，`skill` 要求智能体有已启用且可用的对应技能。`timeoutSec` 为 30 至 3600，默认 300。
 - `approval` 默认 `true`。`desktop` 默认 `false`，若为 `true` 则必须保留逐次审批。调度条件不能取代对实际执行端的安全限制。
 - `apps[]` 包含授权范围、可用性、时间及 `stats` 的使用量与费用估算，不返回明文令牌。轮换只替换令牌和有效期。调整授权与额度使用下方接口，首次修改前 `revision` 为 0。过期或撤销会取消待审与排队任务，运行中任务需另行跟踪。
+
+### 应用审批中心
+
+以下读写入口仅限管理员。应用令牌、执行机身份和普通个人账号不能审批。列表与单项读取不会修改队列、用量、访问时间或审计。外部调用方继续用 `GET /api/v1/jobs/{id}` 查询任务状态。
+
+**查询待审批任务**　`GET /api/apps/approvals?appId=sales-pilot&urgent=1`，参数可省略。各条件取交集，每个键只能传一次。
+
+| 参数 | 含义 |
+| --- | --- |
+| `appId`、`capability`、`requestId` | 分别按应用 ID、能力 ID、业务方原请求号精确匹配，区分大小写 |
+| `urgent=1` | 只看 10 分钟内到期的有效请求，含恰好 10 分钟 |
+| `desktop=1` | 只看需要独占桌面的请求 |
+| `after` | 上页 `nextAfter` 的原值，同时保留原筛选参数 |
+
+返回 `{now,total,urgent,desktop,items,nextAfter}`。三个计数均覆盖筛选后的全部匹配项，分类可重叠。每页至多 25 条，按有效审批截止时间升序，同一时刻按入队顺序。`nextAfter` 为 null 表示结束。分页期间允许任务离开队列，重新查询第一页获取新到达或新进入紧急范围的请求。影响待审顺序的令牌轮换会使旧游标返回 409，请从第一页重查。无效参数或跨筛选条件复用游标返回 400。
+
+每项含 `id,appId,name,capability,requestId,createdAt,expiresAt,desktop,agent,byRole`。`name` 为来源应用名。`expiresAt` 为提交后 1 小时与当前应用令牌到期时间的较早者。时间为 Unix 毫秒，刚到截止时即不再允许批准。
+
+**核对与决定**　`GET /api/apps/{app}/jobs/{id}/review` 必须匹配该应用与任务，无查询参数。返回上述字段及 `now,status,prompt,rule,decision`。仅有效的 `pending` 请求提供完整指令和含 `availability` 的授权能力。其他状态返回 `prompt:""` 和 `rule:null`，此时 `expiresAt` 不代表历史实际审批时间。`decision` 为 null 表示当前无决定凭证，不能推断为批准或拒绝。
+
+逐项核对后，向 `POST /api/apps/{app}/jobs/{id}/approve` 或 `…/reject` 提交 `{"decisionId":"b441b27e-f4ec-4fcd-bc4a-152f51ca6f57"}`。每次审批生成新的 UUID，事先在本地保留。成功返回 `{id,status,decision}`，其中 `decision` 包含 `decisionId,actor,action,at`，`action` 是 `approve` 或 `reject`。同一应用的编号不能复用。任务已处理、审批已过期或编号已使用返回 409。旧客户端可继续传 `{}`，成功返回 `{id,status}`，记录的 `decisionId` 为 null。
+
+**网络中断**　只读查询同一任务的 `review`，比对编号和审批动作。即使随后任务完成、被撤回或应用停用，原决定仍然可查。恢复备份只包含备份时已有的记录，恢复后的任务状态需另行核实。更早版本的历史决定不会从当前任务状态推断。查询流程见[手机操作手册](apps.md#应用审批中心)。
 
 ### 应用授权变更
 
@@ -397,7 +424,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.18`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.19`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -483,7 +510,8 @@ JS
 - 查询失败或待核查任务时，`retryBlocked` 给出禁止重试的原因。原账户已停用、工作流已结束或步骤已变更、外部应用申请、标准试单、定时派单和恢复前的任务均不能直接重试。调用取消或重试时建议发送 `{"expectedAttempt":1}`，数值取刚核对的 `attempts`，不匹配会返回 409。旧客户端的空对象仍兼容，无法校验页面对应的执行次数。
 
 - 管理员、运维员和员工可用 `GET /api/jobs?status=review&limit=100` 获取 `{jobs,nextBefore}`。省略 `status` 查询全部，除常规状态外还可筛选应用待审的 `pending`。按创建时间从新到旧排序，`limit` 为 1 至 200，默认 100。下一页按原筛选条件增加 `before=<nextBefore>`，游标为 null 时结束。
-- `q` 可选，去除首尾空白后最多 120 个 UTF-16 码元。按字面子串查询任务 ID、智能体名称、指令开头 320 个字符，ASCII 字母不区分大小写。员工仅查自己的任务。管理侧还可匹配角色、指定节点、标签、技能、应用和能力 ID，以及实际分配的设备和智能体。执行结果不参与搜索。只支持 `q`、`limit`、`status`、`before` 各一次。
+- `q` 可选，去除首尾空白后最多 120 个 UTF-16 码元。按字面子串查询任务 ID、智能体名称、指令开头 320 个字符，ASCII 字母不区分大小写。员工仅查自己的任务。管理侧还可匹配角色、指定节点、标签、技能、应用和能力 ID，以及实际分配的设备和智能体。执行结果不参与搜索。各参数仅允许一次。
+- 仅管理员能用 `GET /api/jobs?appRequestId=order-42` 精确匹配应用原请求号，区分大小写。可与 `limit`、`status`、`before` 组合，与 `q` 互斥。此查询和管理员的单条任务详情会返回 `appRequestId`。普通历史搜索不匹配此字段。跨应用可出现同号任务，核对 `appId` 后再查看审批记录。
 - `GET /api/state` 的任务列表最多 200 条。允许翻页的用户可见 `nextBefore`，仅管理员和运维员可见最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。
 - 必须先在执行设备和业务系统核对实际影响。管理员对仍为 `review` 的记录调用 `POST /api/jobs/:id/resolve`，例如 `{"expectedAttempt":1,"note":"已与业务方核对原单并登记处理情况"}`。`expectedAttempt` 使用刚核查的 `attempts`，说明为单行 4 至 160 个 UTF-16 码元。状态或尝试次数已变时返回 409。成功后仅将调度记录标为 `cancelled`，保留核查人、说明及时间，未撤销外部操作。
 
@@ -612,6 +640,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.18"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.19"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

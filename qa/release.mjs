@@ -167,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -317,13 +317,31 @@ console.log(JSON.stringify(output[first]));
   assert.ok(audit.rows.some(row=>row.action==='enroll' && row.target==='verified'));
   assert.ok(!JSON.stringify(audit.rows).includes(ticket.code));
   assert.ok(!JSON.stringify(state).includes(token));
-  await api('apps/demo/jobs/'+pending.id+'/approve',{});
+  const approvals='apps/approvals?appId=demo&requestId=demo-001';
+  const target='apps/demo/jobs/'+pending.id+'/';
+  const inbox=await api(approvals);
+  assert.equal(inbox.total,1);
+  assert.equal(inbox.items[0].id,pending.id);
+  assert.equal(inbox.items[0].prompt,undefined);
+  const detail=await api(target+'review');
+  assert.equal(detail.prompt,'operator approved fixture');
+  assert.equal(detail.rule.id,'brief');
+  const decisionId=randomUUID();
+  const approved=await api(target+'approve',{decisionId});
+  assert.equal(approved.decision.decisionId,decisionId);
+  assert.equal(approved.decision.action,'approve');
   const done=cli(['wait','--id',pending.id,'--seconds','15']);
   assert.equal(done.status,'succeeded');
   assert.equal(done.output,'archived worker editor');
   assert.equal(done.node,undefined);
   assert.equal(done.assignedAgent,undefined);
   await verifyRun(pending.id,'editor');
+  assert.equal((await api(approvals)).total,0);
+  const outcome=await api(target+'review');
+  assert.equal(outcome.status,'succeeded');
+  assert.equal(outcome.prompt,'');
+  assert.deepEqual(outcome.decision,approved.decision);
+  assert.equal(done.decision,undefined);
   const grantPath='apps/demo/grants/';
   const updateApp={revision:0,dailyLimit:25,maxActive:3,capabilities:[{
     id:'digest',agent:'editor',nodes:['verified'],description:'digest',approval:true
@@ -343,6 +361,10 @@ console.log(JSON.stringify(output[first]));
   const next=cli(['submit','--capability','digest','--request-id','demo-002'],'new capability fixture');
   assert.equal(next.status,'pending');
   await api('apps/demo/jobs/'+next.id+'/reject',{});
+  const legacyResponse=await api('apps/demo/jobs/'+next.id+'/review');
+  assert.equal(legacyResponse.decision.action,'reject');
+  assert.equal(legacyResponse.decision.decisionId,null);
+  assert.deepEqual((await api(target+'review')).decision,approved.decision);
   const succeeded=await api('nodes/verified/impact?group=succeeded');
   assert.equal(succeeded.counts.succeeded,3);
   assert.deepEqual(succeeded.jobs.map(j=>j.id).sort(),[id,routed.id,pending.id].sort());
@@ -436,7 +458,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, application approval, in-place grant changes, CLI receipt recovery after removal and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, application approval inbox, durable decisions, in-place grant changes, CLI receipt recovery after removal and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

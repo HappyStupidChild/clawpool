@@ -32,7 +32,7 @@ try {
     id:'summarize',description:'仅供验证',nodes:['mini'],agent:'main',approval:true
   }]});
   const full='模拟审批 · '+'确认'.repeat(200);
-  const pending=apps.submit(apps.authenticate('Bearer '+app.token),{requestId:'demo',capability:'summarize',prompt:full});
+  const pending=apps.submit(apps.authenticate('Bearer '+app.token),{requestId:'finance-Order_109',capability:'summarize',prompt:full});
   const keyword='简报_% +QA';
   const create=(member,prompt)=>pool.access.job(member,{agent:'main',prompt}).id;
   const cross=create(bob,keyword+' 他人资料');
@@ -176,6 +176,25 @@ try {
   await search('<i>摘要转义</i>');
   assert.equal(await count(),1);
   assert.equal(await p.locator('tbody i').count(),0);
+  await search('finance-order_109');
+  assert.equal(await count(),0);
+  await click('#requestLookup');
+  const lookup=async value=>{
+    await p.fill('#search',value);
+    const request=await query(()=>p.press('#search','Enter'));
+    assert.equal(request.get('appRequestId'),value);
+    assert.ok(!request.has('q'));
+  };
+  await lookup('finance-order_109');
+  assert.equal(await count(),0);
+  await lookup('finance-Order_109');
+  await wait(row(pending.id));
+  assert.match(await p.innerText('tbody'),/原请求号 finance-Order_109/);
+  await p.setViewportSize({width:320,height:650});
+  await fits();
+  await click('#clearHistory');
+  assert.ok(!await p.isChecked('#requestLookup'));
+  await p.setViewportSize({width:1360,height:900});
   await search('outside-app');
   await wait(row(pending.id));
   await click('[data-action=appReview]');
@@ -224,7 +243,11 @@ try {
   await fits();
   await click('#logout');
   await login(ops.token);
+  assert.equal(await p.locator('#requestLookup').count(),0);
+  await search('finance-order_109');
+  assert.equal(await count(),0);
   await search('summarize');
+  assert.doesNotMatch(await p.innerText('tbody'),/finance-Order_109/);
   await wait(row(pending.id));
   assert.equal(await p.locator('[data-action=appReview]').count(),0);
   await click('#logout');

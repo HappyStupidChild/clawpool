@@ -107,7 +107,21 @@ function configureJobSearch(){
   filters.insertAdjacentHTML('beforeend',`
     <button type="button" data-job-filter class="primary" id="searchHistory">搜索历史</button>
     <button type="button" data-job-filter class="simple" id="clearHistory">重置</button>
-    <p data-job-filter id="jobSearchHint">${scope}指令仅检索前 320 个字符，执行结果不参与搜索。请勿输入敏感信息。</p>`);
+    <div data-job-filter id="jobSearchHint">
+      ${isAdmin()?'<label class="tick"><input id="requestLookup" type="checkbox">精确查原请求号</label>':''}
+      <span>${scope}指令仅检索前 320 个字符，执行结果不参与搜索。请勿输入敏感信息。</span>
+    </div>`);
+  const mode=$('#requestLookup');
+  if(mode){
+    const initial=search.placeholder,hint=$('#jobSearchHint span'),normal=hint.textContent;
+    mode.onchange=()=>{
+      resetHistory();
+      search.placeholder=mode.checked?'粘贴完整原请求号，区分大小写':initial;
+      hint.textContent=mode.checked?'仅查询应用任务。相同请求号可来自不同应用，请核对来源。':normal;
+      $('#searchHistory').textContent=mode.checked?'查询请求':'搜索历史';
+      render();
+    };
+  }
   search.oninput=()=>{resetHistory();render();};
   search.onkeydown=event=>{
     if(event.isComposing || event.keyCode===229 || event.key!=='Enter') return;
@@ -126,13 +140,19 @@ function jobStatusChanged(){
   render();
 }
 
-const invalidHistoryInput=value=>value.length>120 || /[\x00-\x1f\x7f]/.test(value) ||
+const requestLookupEnabled=()=>isAdmin()&&!!$('#requestLookup')?.checked;
+const invalidRequestLookup=value=>requestLookupEnabled()&&!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(value.trim());
+const invalidHistoryInput=value=>(!!activeToken&&value.includes(activeToken)) || value.length>120 || /[\x00-\x1f\x7f]/.test(value) ||
   /\b(?:bearer\s+\S+|cp_[a-z0-9_-]{43})/i.test(value);
 async function openHistory(direction){
   if(!maySearchJobs()) return;
   if(['latest','clear','review'].includes(direction)){
     resetHistory();
     $('#search').value='';
+    if(requestLookupEnabled()){
+      $('#requestLookup').checked=false;
+      $('#requestLookup').onchange();
+    }
     if(direction==='review') $('#status').value='review';
     if(direction==='clear') {
       $('#status').value='';
@@ -142,7 +162,7 @@ async function openHistory(direction){
     window.scrollTo(0,0);
     return;
   }
-  if(direction==='search' && invalidHistoryInput($('#search').value)) return render();
+  if(direction==='search' && (invalidHistoryInput($('#search').value)||invalidRequestLookup($('#search').value))) return render();
   if(direction==='search') resetHistory();
   if(historyRequest) return;
   const previous=direction==='retryPage'?historyFailure:jobHistory;
@@ -159,8 +179,9 @@ async function openHistory(direction){
   const query=new URLSearchParams({limit:'100'});
   if(trail.length) query.set('before',trail.at(-1));
   if(status) query.set('status',status);
-  if(q) query.set('q',q);
-  const ticket=historyRequest={search,trail,q};
+  const exact=direction==='search'?requestLookupEnabled():previous?.exact;
+  if(q)query.set(exact?'appRequestId':'q',q);
+  const ticket=historyRequest={search,trail,q,exact};
   historyFailure=null;
   render();
   try {
@@ -198,7 +219,11 @@ function jobQueueView(){
     <div class="tools">${control('retryPage','重试查询')}${control('latest','返回最新')}</div></div>`;
   const keyword=foldKeyword($('#search').value.trim());
   const invalid=invalidHistoryInput($('#search').value);
-  $('#searchHistory').disabled=invalid;
+  $('#searchHistory').disabled=invalid||invalidRequestLookup($('#search').value);
+  if(requestLookupEnabled()&&!jobHistory&&!invalid){
+    const message=invalidRequestLookup($('#search').value)?'请输入 1 至 64 位完整请求号，以字母或数字开头，只支持字母、数字、短横线和下划线。':'点击「查询请求」查找所有状态下匹配的应用任务，也可按状态筛选。';
+    return '<div class="panel historyMessage" role="status">'+message+'</div>';
+  }
   if(invalid) return '<div class="panel historyMessage" role="alert">搜索词最多 120 个字符，请勿输入令牌或控制字符。</div>';
   const filtered=(jobHistory?.jobs || pool.jobs).filter(j=>statusMatch(j.status));
   const ids=new Set(filtered.map(j=>j.id));
@@ -220,7 +245,7 @@ function jobQueueView(){
     (newer?control('newer','较新一页'):'')+
     (hasOlder?control('older','较早一页'):'');
   const label=jobHistory?
-    (jobHistory.search?'历史搜索 · 第 '+(jobHistory.trail.length+1)+' 页':'历史快照')+
+    (jobHistory.search?(jobHistory.exact?'原请求号 · 第 ':'历史搜索 · 第 ')+(jobHistory.trail.length+1)+' 页':'历史快照')+
       ' · 本页 '+matches.length+' 条 · '+clock(jobHistory.at)+' 手动刷新':
     '实时列表'+(supplemental.length?' · 另含 '+supplemental.length+' 条最早待核查记录':'');
   const nav=`<div class="jobPaging"><span role="status">${label}</span><div class="tools">${tools}</div></div>`;
@@ -238,6 +263,7 @@ function jobNote(j){
     if(j.resolution) items.push('已核查结案 · '+j.resolution.actor);
     if(j.retryBlocked) items.push(j.retryBlocked);
     if(j.appId) items.push('应用 '+j.appId+' / '+j.capability);
+    if(isAdmin()&&j.appRequestId)items.push('原请求号 '+j.appRequestId);
     if(['queued','pending'].includes(j.status) && j.waitReason) items.push(j.waitReason);
   }
   return items.length ? `<small class="jobNote">${esc(items.join(' · '))}</small>` : '';
@@ -249,7 +275,9 @@ function serviceBar(){
   return `<div class="integrationIntro">
     <div><h2>外部 Agent 如何使用 Mac</h2>
     <p>在平台上选择 MCP 或 HTTP，绑定一组经过授权的能力。${pool.demo?'演示仅供本机试用，请勿转发令牌或提交业务数据。':matching}</p>
-    <div class="tools">${action('openGuide','','查看接入方式')}
+    <div class="tools">
+      ${pool.approvalDemo&&!appById('approval-lab')?button('approvalDemo','','演练应用审批','primary'):''}
+      ${action('openGuide','','查看接入方式')}
       ${pool.appUrl||localAppOrigin()?`<a href="${esc(origin)}/api/v1/openapi.json" target="_blank" rel="noopener noreferrer">OpenAPI 描述文件 ${icon('next')}</a>`:''}</div></div>
     <div class="bridge" aria-label="应用通过 ClawPool 调用 Mac"><span>${icon('plug')}<small>第三方应用</small></span>
       <i></i><span><svg aria-hidden="true"><use href="#mark"/></svg><small>ClawPool</small></span><i></i>
@@ -258,12 +286,13 @@ function serviceBar(){
 }
 
 function approvalQueue(){
-  if (!pool.appApprovals.length) return '';
-  return `<section class="panel inset approvalQueue"><h2>待审批请求 <small>${approvalCount()}</small></h2>
-    <p>最多展示 100 条待审请求。请在提交后一小时内处理，超时自动取消。</p>
-    <div class="appInbox" data-scroll-key="appInbox">${pool.appApprovals.map(j=>`<div class="entry"><div>
+  if (!pool.appApprovals.length) return pool.apps.length?'<div class="apInboxLink">当前没有待审批请求'+action('approvals','','审批中心')+'</div>':'';
+  return `<section class="panel inset approvalQueue"><div class="apInboxLink"><h2>待审批请求 <small>${approvalCount()}</small></h2>
+    ${button('approvals','','审批中心'+icon('next'))}</div>
+    <p>按到期时间展示前 3 项。进入审批中心可查看全部请求，按原请求号精确查找。</p>
+    <div class="appInbox" data-scroll-key="appInbox">${pool.appApprovals.slice(0,3).map(j=>`<div class="entry"><div>
       <strong>${esc((appById(j.appId)?.name||j.appId)+' / '+j.capability)}</strong>
-      <p>${esc(date(j.createdAt))}　${esc(String(j.prompt).slice(0,80))}${String(j.prompt).length>80?'…':''}</p>
+      <p>原请求号　${esc(j.requestId)}　<span class="${j.expiresAt-pool.now<=600000?'apSoon':''}">${esc(clock(j.expiresAt))} 到期</span></p>
     </div>${button('appReview',j.id,'审核请求')}</div>`).join('')}</div></section>`;
 }
 
@@ -307,6 +336,7 @@ function appProfile(app){
       <span>${app.revokedAt?'撤销时间':'令牌到期'}　${date(app.revokedAt||app.expiresAt)}</span>
       <span>最近使用　${app.lastUsedAt?date(app.lastUsedAt):'暂无记录'}</span>
       ${Number.isInteger(app.revision)?`<span>授权版本 ${app.revision}　${action('appGrantHistory',app.id,'变更记录')}</span>`:''}
+      ${action('approvals',app.id,'本应用待审批')}
       ${action('appJobs',app.id,'查看任务')}
     </div>
     <div class="scopeTitle"><h3>授权能力 · ${app.capabilities.length}</h3><p>可用性取决于当前的节点、智能体及技能状态。</p></div>
@@ -581,36 +611,6 @@ async function resolveJob(id){
 }
 
 const pendingAppJob=id=>pool.appApprovals.find(j=>j.id===id) || (jobHistory?.jobs||pool.jobs).find(j=>j.id===id&&j.appId&&j.status==='pending');
-async function reviewApplicationJob(id){
-  const current=pendingAppJob(id);
-  if (!current) return toast('待审任务已变更，请刷新后核对');
-  const job=await request('jobs/'+encodeURIComponent(id));
-  if (job.status!=='pending' || job.appId!==current.appId || job.capability!==current.capability || !job.prompt?.trim())
-    return toast('任务已处理或授权有变，请刷新');
-  const app=appById(job.appId);
-  const cap=app?.capabilities?.find(c=>c.id===job.capability);
-  if (!cap) return toast('找不到授权，请核对应用状态');
-  $('#detail').close();
-  edit('审核外部任务',`<p class="notice">请逐项核对来源、全文和执行范围。提交的内容来自外部平台，批准后可能会产生费用和实际操作。</p>
-    ${infoRows({'来源应用':app.name+' · '+app.id,'任务 ID':id,'提交时间':date(job.createdAt),'能力 ID':cap.id,'任务范围':cap.description,'允许执行':cap.nodes.join('、'),'派单方式':(cap.byRole?'按角色 ':'指定智能体 ')+cap.agent,'所需技能':cap.skill||'不限','节点标签':cap.tag||'不限','独占桌面':cap.desktop?'是':'否','超时限制':cap.timeoutSec+' 秒'})}
-    <h3>完整任务指令</h3><pre dir="auto" class="approvalText"></pre>
-    <label class="tick"><input name="checked" type="checkbox" required>已核对指令和可能的外部影响</label>
-    ${button('appReject',id,'拒绝请求','danger')}`,'批准并排队',async()=>{
-      if(!pendingAppJob(job.id)) throw Error('任务已被处理，请刷新');
-      await request(appEndpoint(job.appId,'jobs/'+encodeURIComponent(id)+'/approve'),{});
-      return '任务已批准，请在任务队列中查看状态';
-    });
-  showReviewText(job.prompt);
-}
-async function rejectApplicationJob(id){
-  const job=pendingAppJob(id);
-  if (!job || !confirm('确定拒绝此请求？提交方可查看取消状态。')) return;
-  try{
-    await change(appEndpoint(job.appId,'jobs/'+encodeURIComponent(id)+'/reject'),{},'已拒绝外部请求');
-    editor.close();
-  } catch(error) { $('#editError').textContent=error.message; }
-}
-
 function apiGuide(app){
   const origin=apiOrigin();
   const code=(id,title,value)=>`<div class="guideCode"><div class="tools"><strong>${title}</strong>
@@ -713,6 +713,27 @@ async function portalAction(control){
         return change(endpoint('nodes',id,'revoke'),{invitationOnly:true,expiresAt:ticket.expiresAt,inviteId:ticket.inviteId},'接入码已撤销');
       return;
     case 'copyText': return copyGuide(control,id);
+    case 'approvalDemo': {
+      if(!pool.approvalDemo||appById('approval-lab'))return;
+      return edit('演练应用审批',`<div id="practiceApproval">
+        <p>创建一个模拟应用，提交 3 条需要你逐一审批的请求。无需配置令牌或连接外部平台。</p>
+        <ol><li>打开一条请求，核对原文、岗位、智能体和允许使用的 Mac。</li>
+        <li>尝试批准一条、拒绝一条。第三条可用来观察独占桌面的审批。</li>
+        <li>到「任务队列」打开任务，查看审批记录和模拟执行结果。</li></ol>
+        <p class="notice">仅使用本机模拟数据，不调用模型，也不会操作真实桌面。每次启动演示可创建一组。</p>
+      </div>`,'创建 3 条模拟请求',async()=>{
+        const origin=$('#practiceApproval');
+        try{
+          const {id}=await request('apps/approvals/demo',{});
+          await refresh();
+          if(editor.open&&origin.isConnected&&pool?.approvalDemo&&page==='apps')openApprovals(id);
+        }catch{
+          await refresh();
+          if(editor.open&&origin.isConnected&&pool?.approvalDemo&&appById('approval-lab'))openApprovals('approval-lab');
+          else throw Error('暂未确认演练结果，请刷新应用列表查看。');
+        }
+      });
+    }
     case 'appCreate': return appEditor();
     case 'appEdit': return app && openAppGrants(id);
     case 'appGrantHistory': return app && openAppGrants(id,true);
@@ -721,8 +742,10 @@ async function portalAction(control){
       if ($('#grantEditor').children.length<2) return;
       control.closest('.grantEntry').remove(); labelCaps();
       return;
-    case 'appReview': return reviewApplicationJob(id);
-    case 'appReject': return rejectApplicationJob(id);
+    case 'approvals': return openApprovals(id);
+    case 'appDecision': return openApprovals(control.dataset.app,{id,appId:control.dataset.app},true);
+    case 'appReview': return control.closest('#apList')?approvalSession?.review(id):reviewApplicationJob(id);
+    case 'appReject': return approvalSession?.reject?.(id);
     case 'appClone': return app && appEditor(app);
     case 'appJobs':
       if (!app) return;

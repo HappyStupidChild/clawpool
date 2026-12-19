@@ -367,9 +367,11 @@ async function showDetail() {
   const employee=role()==='employee';
   const trace=canOperate()?button('attempts',j.id,icon('flow')+'执行轨迹'):'';
   const schedule=j.scheduleId?button('schedule',j.scheduleId,icon('clock')+'查看计划'):'';
-  const html = '<div class="detailState">'+pill(j.status)+trace+schedule+'</div>' + rows({
+  const decision=isAdmin()&&j.appId&&j.status!=='pending'?
+    `<button type="button" data-action="appDecision" data-id="${esc(j.id)}" data-app="${esc(j.appId)}">审批记录</button>`:'';
+  const html = '<div class="detailState">'+pill(j.status)+trace+schedule+decision+'</div>' + rows({
       ...(j.scheduleDueAt!=null?{'定时派单':date(j.scheduleDueAt)+'（本地时间）'}:{}),
-      '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability}:{}),
+      '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability,...(isAdmin()&&j.appRequestId?{'原请求号':j.appRequestId}:{})}:{}),
       ...(j.waitReason && ['pending','queued'].includes(j.status)?{'等待原因':j.waitReason}:{}),
       ...(employee?{'派单方式':j.byRole?'按岗位分配':'指定智能体',[employeeLabel(j.byRole)]:j.agent}:{
       '派单方式': j.byRole?'按角色 '+j.agent:'指定智能体',

@@ -17,7 +17,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.13':'e393b9bed550ae3458621cff37ff972d6a4cc396','rc.14':'4b815c80fe44d08dbbb0305d808a3e512e15a0f3',
   'rc.15':'6df36b5d2c018dee4f35212d9084d682fac0f8d2',
   'rc.16':'f895537deb1bc072d7759f93d83c73ab7531facd',
-  'rc.17':'fde63538c16488a8c4b45aa603678808be1c337b'};
+  'rc.17':'fde63538c16488a8c4b45aa603678808be1c337b',
+  'rc.18':'117e79f3893fdc959f7a8bb3fb09ad2c8f28b912'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -324,6 +325,15 @@ async function upgrade(label,previous){
     assert.equal(state.appApprovalCount,1);
     assert.equal((await current.api('v1/jobs/'+pending.id,null,app.token)).status,'pending');
     assert.equal((await current.api('audit/history')).rows.length,before+Number(metered));
+    const inbox='apps/approvals?appId=briefs&capability=news&requestId=one';
+    const reviewPath='apps/briefs/jobs/'+pending.id+'/';
+    const checkInbox=await current.api(inbox);
+    assert.deepEqual(checkInbox.items.map(i=>i.id),[pending.id]);
+    assert.equal(checkInbox.items[0].expiresAt,pending.createdAt+3600000);
+    const review=await current.api(reviewPath+'review');
+    assert.equal(review.prompt,'sample');
+    assert.equal(review.decision,null);
+    assert.equal(review.rule.byRole,true);
     const grantBase='apps/briefs/grants/';
     const originalApp=state.apps.find(a=>a.id==='briefs');
     assert.equal(originalApp.revision,0);
@@ -375,6 +385,11 @@ async function upgrade(label,previous){
     assert.equal((await restart.api('v1/capabilities',null,app.token)).limits.dailyLimit,35);
     const oldReceipt=await restart.api('v1/jobs',{prompt:'sample',requestId:'one',capability:'news'},app.token);
     assert.ok(oldReceipt.duplicate&&oldReceipt.id===pending.id&&oldReceipt.status==='pending');
+    const intentDecision={decisionId:randomUUID()};
+    const decided=await restart.api(reviewPath+'reject',intentDecision);
+    assert.equal(decided.decision.decisionId,intentDecision.decisionId);
+    assert.equal(decided.decision.action,'reject');
+    assert.equal((await restart.api(inbox)).total,0);
     await restart.api('state',null,employeeToken,401);
     await restart.api(rotate,intent,admin,409);
     assert.equal((await restart.api(account)).version,2);
@@ -423,6 +438,11 @@ async function upgrade(label,previous){
     await restart.stop();
     offset+=21000;
     const verified=await connect(createPoolServer,file,'replacement');
+    await verified.api(reviewPath+'approve',intentDecision,admin,409);
+    const checkedDecision=await verified.api(reviewPath+'review');
+    assert.deepEqual(checkedDecision.decision,decided.decision);
+    assert.equal(checkedDecision.status,'cancelled');
+    assert.equal(checkedDecision.prompt,'');
     // A new rate and department must not affect either pre-upgrade attempts or
     // attempts metered against the previous claim-time configuration.
     assert.equal((await verified.api('budgets/history?month=2024-06&department=current-office')).items[0].limitUsd,20);
@@ -510,7 +530,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -578,6 +598,10 @@ async function upgrade(label,previous){
       assert.equal((await incident.api(grantBase+'history')).revision,0);
       await incident.api(grantBase+'preview',grant,admin,409);
       assert.equal((await incident.api('jobs/'+pending.id)).status,'cancelled');
+      assert.equal((await incident.api(inbox)).total,0);
+      const archivedReview=await incident.api(reviewPath+'review');
+      assert.equal(archivedReview.status,'cancelled');
+      assert.equal(archivedReview.decision,null);
       const interrupted=await incident.trace(legacy.id);
       assert.equal(interrupted.status,'review');
       assert.equal(interrupted.missing,traced?0:1);

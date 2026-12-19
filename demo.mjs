@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createPoolServer } from './lib/http.mjs';
 import { master } from './lib/access.mjs';
+import { check } from './lib/pool.mjs';
 import { startWorker } from './lib/worker.mjs';
 
 const token = () => randomBytes(32).toString('base64url');
@@ -17,7 +18,26 @@ const accountingEnv={
   AGENT_DEPARTMENTS:JSON.stringify({research:'调研组',writer:'运营组'}),
   MODEL_RATES:JSON.stringify({'demo/assistant':{input:2,output:8}})
 };
-const { server, pool, fleet, budgets } = createPoolServer({demo:true,admin:token(),workers,accountingEnv});
+// Optional, once per local demonstration. The three requests pass through the
+// normal application quota, grants, approval and queue path. Never return a key.
+function approvalDemo(pool,apps){
+  const id='approval-lab';
+  check(!pool.sql('SELECT 1 FROM apps WHERE id=?').get(id),'演练应用已存在，请在应用接入中核对原任务',409);
+  const jobs=[
+    {id:'report',agent:'brief',byRole:true,nodes:['mini-03'],description:'汇总三条模拟调研结论'},
+    {id:'translate',agent:'writer',nodes:['mini-02'],description:'将模拟会议摘要译成英文'},
+    {id:'layout',agent:'research',desktop:true,nodes:['mini-01'],description:'模拟核对报告的桌面排版'}
+  ];
+  const {token}=apps.issue({id,name:'审批演练 · 模拟业务平台',days:1,
+    capabilities:jobs.map(cap=>({...cap,approval:true})),maxActive:3,dailyLimit:3});
+  const app=apps.authenticate('Bearer '+token);
+  for(const cap of jobs){
+    apps.submit(app,{requestId:'demo-'+cap.id,capability:cap.id,prompt:'仅供演练。'+cap.description+'，输出一条示例结果。'});
+  }
+  pool.access.audit(master,'创建审批演练',id);
+  return {id,count:jobs.length};
+}
+const { server, pool, fleet, budgets } = createPoolServer({demo:true,admin:token(),workers,accountingEnv,approvalDemo});
 server.listen(Number(process.env.PORT ?? 4311), '127.0.0.1');
 await once(server, 'listening');
 const url = 'http://127.0.0.1:' + server.address().port;

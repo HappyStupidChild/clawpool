@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.18) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.19) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -39,6 +39,12 @@ The [mobile console](docs/access.md) runs in a browser. After LAN initialization
 | 9443 | Each Mac running a Worker | Enrollment, heartbeats, assignments and results |
 
 The first two listeners are opt-in. An administrator publishes a capability for selected Macs and agents, adds approval and usage limits, and issues one application token per caller. Keep that credential in the calling service. Use [the first job walkthrough](docs/apps.md), [MCP and CLI instructions](docs/mcp.md) or [OpenClaw, Dify, n8n, Coze and Python examples](docs/platforms.md). Agents process free-form input, so enforce actual tool and data permissions in the execution environment.
+
+## Approve external requests on a phone or desktop
+
+Run `node demo.mjs` and open [应用接入](http://127.0.0.1:4311/#apps). Choose **演练应用审批** and confirm to create three sample requests. Approve one, reject another and check the simulated result in **任务队列**. The exercise runs once per demo session without connecting to another platform.
+
+Administrators can open **审批中心** and filter pending requests by application, capability, exact request ID, desktop access or expiry within ten minutes. The earliest deadline comes first. Check the source, complete prompt and allowed Macs before deciding. After a connection loss, query the decision and compare its ID. To find a processed request, select **精确查原请求号** in the task queue. Check the application as well as the request ID. See the [workflow](docs/apps.md#应用审批中心), [phone screenshot](docs/images/approvals-mobile.png) and [desktop screenshot](docs/images/approvals.png).
 
 ## Change an existing integration from a phone or desktop
 
@@ -153,7 +159,7 @@ Keep `ops/worker-results.key` and `data/worker-results` together on the original
 
 ## Verification
 
-Run `node --test` from the repository root. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available. To include mobile navigation, enrollment, batch history, scheduled dispatch, employee access, token rotation, dispatch preflight, application grant changes, maintenance checks, monthly reports, department budgets and rate editing in WebKit, install the matching Playwright WebKit browser under the project directory and run `CLAWPOOL_TEST_WEBKIT=1 npm run verify` with `PLAYWRIGHT_BROWSERS_PATH` pointing to it.
+Run `node --test` from the repository root. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available. To include mobile navigation, enrollment, batch history, scheduled dispatch, employee access, token rotation, dispatch preflight, application grant changes, approval decisions and recovery, maintenance checks, monthly reports, department budgets and rate editing in WebKit, install the matching Playwright WebKit browser under the project directory and run `CLAWPOOL_TEST_WEBKIT=1 npm run verify` with `PLAYWRIGHT_BROWSERS_PATH` pointing to it.
 
 After installing the locked test dependencies, run `npm run verify` for local checks or `npm run verify -- --release` to build and exercise the three archives from a clean revision. These checks use simulated devices.
 
