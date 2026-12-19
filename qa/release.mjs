@@ -58,7 +58,7 @@ try {
   run(control,'ops/init.mjs',[url]);
   const {ADMIN_TOKEN}=parseEnv(readFileSync(join(control,'ops/server.env'),'utf8'));
   const api=async (path,body,key)=>{
-    const res=await fetch(url+'/api/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+ADMIN_TOKEN,'content-type':'application/json',...(key?{'idempotency-key':key}:{})},body:JSON.stringify(body)});
+    const res=await fetch(url+'/api/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+ADMIN_TOKEN,'content-type':'application/json',...(key?{'idempotency-key':key}:{})},body:body?JSON.stringify(body):undefined});
     assert.ok(res.ok,path+' '+res.status);
     return res.json();
   };
