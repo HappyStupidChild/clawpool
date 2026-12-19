@@ -16,9 +16,13 @@
   <link rel="stylesheet" href="/admin.css">
   <link rel="stylesheet" href="/portal.css">
   <link rel="stylesheet" href="/mobile.css">
+  <link rel="stylesheet" href="/audit.css">
+  <link rel="stylesheet" href="/duty.css">
   <script defer src="/admin.js"></script>
   <script defer src="/portal.js"></script>
   <script defer src="/node.js"></script>
+  <script defer src="/audit.js"></script>
+  <script defer src="/duty.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/mobile.js"></script>
 </head>
@@ -115,6 +119,7 @@
         <div class="actions">
           <button type="button" id="reload" aria-label="立即刷新" title="立即刷新"><svg class="icon"><use href="#refresh"/></svg></button>
           <button type="button" id="addDevice"><svg class="icon"><use href="#server"/></svg>接入设备</button>
+          <button type="button" id="openAudit" class="primary" hidden>审计记录</button>
           <button type="button" id="contextAction" class="primary" hidden></button>
           <button type="button" id="create" class="primary"><svg class="icon"><use href="#add"/></svg>新建任务</button>
         </div>

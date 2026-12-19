@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetAudit();
   resetHistory();
   batch.clear();
   hits = editHandler = null;
@@ -60,6 +61,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetAudit();
   resetHistory();
   const [name,id,tab] = location.hash.slice(1).split('/');
   page = canOpen(name) ? name : role()==='employee' ? 'jobs' : 'overview';
@@ -84,6 +86,7 @@ function setupRoute() {
   $('#contextAction').hidden = !quick || (page==='users' && pool.demo) || (page==='commands' && !canOperate());
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
+  $('#openAudit').hidden = !isAdmin() || page!=='events';
   $('#filters').hidden = page==='overview' || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
@@ -95,6 +98,7 @@ function setupRoute() {
     files:{file:'共享文件',knowledge:'知识资料'},workflows:{running:'执行中',succeeded:'已完成',review:'待核查',failed:'失败',cancelled:'已取消'}};
   $('#status').hidden = !filters[page];
   $('#status').innerHTML = option('',({files:'全部类型',users:'全部角色'})[page] || '全部状态') + options(filters[page] || {});
+  if(['jobs','commands','workflows'].includes(page) && Object.hasOwn(filters[page],id))$('#status').value=id;
   $('#status').setAttribute('aria-label',({files:'类型',users:'角色'})[page] || '状态');
 }
 
@@ -704,6 +708,9 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'waiting': return openWaiting();
+    case 'diagnose': return openDiagnostic(id);
+    case 'snapshotInfo': return canOperate() && backupGuide();
     case 'jobHistory': return openHistory(id);
     case 'resolveJob': case 'firstConnect': case 'firstJob': case 'openGuide': case 'copyText': case 'clearTicket':
     case 'appCreate': case 'appRotate': case 'appRevoke': case 'appReview': case 'appReject':

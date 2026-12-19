@@ -1,6 +1,9 @@
 global:
   scrape_interval: 15s
   scrape_timeout: 5s
+  evaluation_interval: 15s
+rule_files:
+  - clawpool.rules.yml
 scrape_configs:
   - job_name: clawpool
     metrics_path: /metrics

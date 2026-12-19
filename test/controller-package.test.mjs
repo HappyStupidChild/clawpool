@@ -29,7 +29,7 @@ test('the Docker allowlist includes all application, browser and mobile resource
     import './lib/listeners.mjs';
     import assert from 'node:assert/strict';
     const {pool,server}=createPoolServer({admin:'m'.repeat(32),workers:{}});
-    for(const key of ['/mobile.js','/touch.png','/manifest.webmanifest','/portal.js'])assert.ok(assetPaths.has(key));
+    for(const key of ['/mobile.js','/touch.png','/manifest.webmanifest','/portal.js','/audit.js','/audit.css','/duty.js','/duty.css'])assert.ok(assetPaths.has(key));
     server.close();
   `],{cwd:dir,env:{HOME:dir,TMPDIR:dir},timeout:10000});
 });

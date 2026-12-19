@@ -24,7 +24,48 @@
 
 3. 打开 [本机 Grafana](http://127.0.0.1:3000)，以 `admin` 和 `GRAFANA_PASSWORD` 首次登录。打开 [节点与队列](http://127.0.0.1:3000/d/clawpool-fleet)。每 15 秒采样，保留 15 天。若首个面板显示失败，请核对 Docker 网络、调度器服务名和指标令牌。在 Explore 中查询 `up{job="clawpool"}` 应为 1。
 
-面板使用调度器的实时指标。CPU 和内存排除掉线节点。可接单槽位排除暂停节点，不考虑特定任务标签或绑定。任务状态是各状态的当前记录数，失败记录数不代表时间窗口内的失败次数。暂停节点或删除数据库都会影响统计。Grafana 密码文件仅控制初始化，后续改密请通过 Grafana 管理界面操作。
+Grafana 密码文件仅控制初始化，后续改密请通过 Grafana 管理界面操作。升级现有监控部署时请使用上面的 Compose 命令重新创建监控容器，以挂载新增规则文件。不要把 Grafana、Prometheus、`/metrics` 或调度器内部端口直接映射到公网。
+
+### 值班视图与告警
+
+[Prometheus 配置](prometheus.yml)每 15 秒采集和评估一次[告警规则](clawpool.rules.yml)。Grafana 首页展示当前触发数、告警时间段、设备状态、积压、审批及快照。在 Grafana 的 Explore 选择 ClawPool 数据源，输入 `ALERTS{alertname=~"ClawPool.*"}` 查看详情。`pending` 表示条件尚未持续到触发时长，`firing` 表示已触发。Grafana 读不到数据时，请先排查采集状态，不能仅凭触发数为零判定系统正常。
+
+**默认只提供本机看板和 Prometheus 告警状态。** 外部通知需要企业的 Alertmanager 和已获准的值班通知渠道。按 [Prometheus 的 Alertmanager 配置](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#alertmanager_config)向 `prometheus.yml` 增加 `alerting.alertmanagers`，设置可达的目标、企业认证和 TLS。按 `alertname`、`instance`、`kind` 分组，配置 `critical` 和 `warning` 的接收人。上线前在测试环境演练触发、送达和恢复。监控主机自身停机须由独立的外部监测发现。
+
+| 告警名省略 `ClawPool` 前缀 | 默认触发条件 | 值班处理 |
+| --- | --- | --- |
+| `ScrapeFailed`、`MetricsMissing` | 目标失联 1 分钟，或采集成功但新指标缺失 2 分钟 | 检查控制端健康、Docker 网络、指标凭据和版本。不要将凭据写入查询参数 |
+| `AllOffline`、`PartialOffline` | 已登记设备全部离线 1 分钟，或部分离线 5 分钟 | 比对维护计划、Worker 心跳和 VPN。空集群不会触发全离线 |
+| `NoCapacity`、`QueueDelay` | 有排队任务且无余量 2 分钟，或最长等待超过 5 分钟并持续 1 分钟 | 从任务详情检查目标范围、岗位、技能、桌面锁和限额。避免重复提交 |
+| `Review` | 任务、运维或流程存在待核查记录 1 分钟 | 先查实际执行结果，再按权限结案。状态不明时不要重派、重启或自动审批 |
+| `AppApproval`、`OperationApproval` | 应用等待超过 5 分钟，或发现待审批的运维请求 | 分别在应用接入和运维审批中核对调用方、目标和有效期 |
+| `SnapshotFailed`、`SnapshotOverdue` | 最近一次快照失败，或启用后缺失、超过两个配置周期、时间戳超前且持续 5 分钟 | 核实磁盘、目录权限、时间同步和最近可恢复备份。失败期间抑制重复的过期告警 |
+| `SnapshotDisabled` | 内置定时快照关闭 30 分钟 | 确认是否采用受控外部备份和恢复演练。仅在确有替代方案时按环境调整规则 |
+
+- 指标接口使用 [Prometheus 文本格式 0.0.4](https://prometheus.io/docs/instrumenting/exposition_formats/)，可用 `promtool check metrics` 检查临时测试数据。请勿把授权头或真实企业指标复制到外部工具。
+- 采集只含聚合数、固定分类与既有节点 ID。不要用姓名、邮箱或密钥作为节点 ID。令牌只授予指标采集程序。Prometheus 的历史样本在保留期内仍可能含已注销设备 ID。
+- 已登记数量含静态配置和已完成注册的动态设备。未领取的接入码不计入。首个心跳到达前按离线统计。注销或移除配置后，该节点不再产生新样本。CPU、内存图仅展示在线时段，全离线时图中没有新点，节点数与可用槽位仍为零。
+- 可用槽位计入节点及岗位并发上限，排除离线、暂停、维护、未就绪设备。具体任务还受技能、授权、绑定和桌面锁限制。有空位也可能排队。
+- 任务状态统计覆盖完整数据库。失败数是仍处于该状态的历史记录数。最长等待从**本次**进入队列算起，审批、重试前的等待另计。待核查流程可能包含同一条待核查任务，不能把这两个数相加。采样间隔内完成的短请求可能不进入指标，审计以控制台为准。
+- 快照成功时间来自调度器事件，灾备恢复后必须重新产生成功记录。告警只核查内置任务记录，不能发现备份文件后续被删除或异地副本失效，仍需独立校验和定期恢复演练。
+
+### 变更前验证
+
+在源码目录运行内存数据库和本机回环测试。如有与部署版本一致的 `promtool`，可离线执行[规则单测](clawpool.rules.test.yml)，无需安装系统服务或访问真实节点。
+
+```sh
+node --test test/monitoring.test.mjs
+promtool check rules observability/clawpool.rules.yml
+promtool test rules observability/clawpool.rules.test.yml
+```
+
+容器已部署时，可在 Prometheus 容器内校验实际配置与挂载文件。
+
+```sh
+docker compose --env-file observability/monitor.env -f observability/compose.yaml exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+```
+
+使用现有 Prometheus 时，将 `clawpool.rules.yml` 放到其配置目录，在主配置的 `rule_files` 列表中增加该文件，沿用 `job_name: clawpool`。验证通过后按现有运维流程重载。规则阈值在文件中调整，控制台展示的快照过期标准固定为两个快照周期。参考 [告警规则](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/)和[规则测试](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)。
 
 ## LiteLLM 与 PostgreSQL
 

@@ -44,7 +44,6 @@ function onboarding(){
   if (!isAdmin()) return '';
   const ready=pool.nodes.find(hasAgent);
   const verified=pool.evidence?.successes?.length || pool.counts?.succeeded;
-  const approvals=approvalCount();
   let prompt='';
   if (!verified) {
     const headline=ready?'验证第一条任务':'检查执行机连接';
@@ -56,8 +55,7 @@ function onboarding(){
     prompt=`<section class="panel guidance">${icon('plug')}<div><strong>让其他 Agent 平台使用这些 Mac</strong>
       <p>为每个平台分配独立令牌，选择允许它使用的智能体、设备和技能。</p></div><a href="#apps">应用接入 ${icon('next')}</a></section>`;
   }
-  return prompt+pendingTickets()+(approvals ? `<section class="panel guidance">${icon('clock')}
-    <strong>${approvals} 个外部应用任务待审批</strong><a href="#apps">核对请求 ${icon('next')}</a></section>` : '');
+  return prompt+pendingTickets();
 }
 
 function syncTickets(){
@@ -147,6 +145,7 @@ function jobNote(j){
   if (!canOperate()) return '';
   const items=[];
   if(j.resolution) items.push('已核查结案 · '+j.resolution.actor);
+  if(j.retryBlocked) items.push(j.retryBlocked);
   if(j.appId) items.push('应用 '+j.appId+' / '+j.capability);
   if(['queued','pending'].includes(j.status) && j.waitReason) items.push(j.waitReason);
   return items.length ? `<small class="jobNote">${esc(items.join(' · '))}</small>` : '';

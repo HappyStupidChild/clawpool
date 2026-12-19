@@ -155,7 +155,7 @@ function overview() {
   const online = nodes.filter(n => n.online);
   const ready = online.filter(n => nodeStatus(n) === 'online');
   const slots = ready.reduce((sum, n) => sum + n.slots, 0);
-  const free = ready.reduce((sum, n) => sum + Math.max(0,n.slots-n.active), 0);
+  const free = ready.reduce((sum, n) => sum + (n.freeSlots??Math.max(0,n.slots-n.active)), 0);
   const count = key => pool.counts?.[key] ?? 0;
   const stats = [
     ['在线节点', online.length, nodes.length, list(online, 'agents').length + ' 种智能体在线'],
@@ -163,9 +163,10 @@ function overview() {
     ['排队任务', count('queued'), null, count('review') + ' 个待核查'],
     ['已完成任务', count('succeeded'), null, '累计失败 ' + count('failed') + ' 个']
   ];
-  if (isAdmin() && !nodes.length) return welcome();
+  if (isAdmin() && !nodes.length) return welcome()+dutyPanel();
   return `<section class="capacity"><div class="summary">${stats.map(([label,n,total,note]) =>
     `<div><span>${label}</span><div class="figure">${n}${total===null?'':`<small> / ${total}</small>`}</div><p>${note}</p></div>`).join('')}</div></section>
+    ${dutyPanel()}
     ${onboarding()}
     ${alertStrip()}
     <section class="panel block"><div class="sectionHead"><h2>节点负载</h2><a href="#nodes">全部节点 ${icon('next')}</a></div>
@@ -215,10 +216,11 @@ function reportTable() {
 
 function jobAction(job) {
   if (role() === 'viewer') return '';
-  if (job.status === 'queued') return action('cancel', job.id, '取消');
+  const guarded=(verb,label)=>`<button type="button" class="simple" data-action="${verb}" data-id="${esc(job.id)}" data-attempt="${job.attempts}">${label}</button>`;
+  if (job.status === 'queued') return guarded('cancel','取消');
   if (job.status==='pending' && isAdmin() && job.appId) return action('appReview',job.id,'审批');
   const resolve = isAdmin() && job.status==='review' ? action('resolveJob',job.id,'核查结案') : '';
-  const retry = canOperate() && !job.appId && ['failed','review'].includes(job.status) ? action('retry', job.id, '重试') : '';
+  const retry = canOperate() && !job.appId && !job.retryBlocked && ['failed','review'].includes(job.status) ? guarded('retry','重试') : '';
   return resolve + retry;
 }
 
@@ -311,6 +313,7 @@ async function showDetail() {
       '智能体': actualAgent(j) || (j.byRole ? (j.status==='queued'?'待分配':'—') : j.agent), '执行节点': nodeLabel(j),
       '节点要求': j.pin || '自动调度', '标签要求': j.tag || '不限', '优先级': j.priority,
       '所需技能': j.skill || '不限', '独占桌面': j.desktop ? '是' : '否',
+      ...(j.retryBlocked && canOperate()?{'重试限制':j.retryBlocked}:{}),
       '执行次数': j.attempts + ' 次（自动尝试上限 ' + j.maxAttempts + '）', '超时限制': j.timeoutSec + ' 秒',
       '失联处理': j.safeToReplay ? '剩余次数内重派' : '待核查', '提交时间': date(j.createdAt), '上次更新': date(j.updatedAt)
     }) + (role() === 'viewer' ? '<p>只读角色不显示任务正文和执行结果。</p>' :
@@ -318,7 +321,7 @@ async function showDetail() {
       esc(j.output || '暂无结果') + '</pre>') +
     (j.resolution && canOperate() ? '<h3>已核查结案</h3>' + rows({
       '核查人':j.resolution.actor, '结案时间':date(j.resolution.at), '核查说明':j.resolution.note
-    }) : '') + '<div class="tools">'+jobAction(j)+'</div>';
+    }) : '') + '<div class="tools">'+(canOperate()&&j.status==='queued'?button('diagnose',j.id,'派单诊断'):'')+jobAction(j)+'</div>';
   update($('#detailBody'), html);
   if (!$('#detail').open) $('#detail').showModal();
 }
@@ -364,7 +367,8 @@ function availability() {
   update($('#skillList'),selectItems(names));
   const candidates = compatible.filter(({node,skills})=>nodeStatus(node)==='online' && (!skill || skills.includes(skill)));
   const nodes = new Set(candidates.map(c=>c.node.id));
-  const free = candidates.filter(c=>c.active<c.limit && c.node.active<c.node.slots);
+  const free = candidates.filter(c=>c.active<c.limit && c.node.active<c.node.slots &&
+    (!form.elements.desktop.checked || !c.node.desktopBusy));
   $('#availability').textContent = candidates.length ?
     `已匹配 ${nodes.size} 台在线设备、${candidates.length} 个智能体，${free.length} 个有空闲并发。` : '暂无匹配的在线节点，任务可能长时间排队。';
 }
@@ -452,7 +456,8 @@ document.addEventListener('click', async event => {
   const path = ['cancel', 'retry'].includes(verb) ? 'jobs' : 'nodes';
   submitting = button.disabled = true;
   try {
-    await request(`${path}/${encodeURIComponent(id)}/${verb}`, {});
+    const changes=path==='jobs'&&button.dataset.attempt!==undefined?{expectedAttempt:Number(button.dataset.attempt)}:{};
+    await request(`${path}/${encodeURIComponent(id)}/${verb}`, changes);
     $('#detail').close();
     if (verb==='revoke') location.hash = 'nodes';
     toast({revoke:'已注销设备',retry: '已重新排队', cancel: '已取消任务', pause: '已暂停接单，已有任务继续执行', resume: '已恢复接单'}[verb]);
@@ -485,6 +490,7 @@ $('#reload').onclick = async()=>{
   if(pool && $('#warning').hidden) toast('已刷新 · '+clock(pool.now));
 };
 $('#create').onclick = () => compose();
+$('#openAudit').onclick = () => openAudit();
 $('#search').oninput = render;
 $('#status').onchange = () => { resetHistory(); render(); };
 initializeWorkspace();

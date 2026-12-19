@@ -9,6 +9,7 @@ services:
       - --storage.tsdb.retention.time=15d
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./clawpool.rules.yml:/etc/prometheus/clawpool.rules.yml:ro
       - samples:/prometheus
     secrets: [metrics_token]
     networks: [default, scheduler]

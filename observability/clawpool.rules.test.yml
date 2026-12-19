@@ -1,0 +1,110 @@
+rule_files:
+  - clawpool.rules.yml
+evaluation_interval: 15s
+tests:
+  - name: No devices or queued work
+    interval: 15s
+    input_series:
+      - {series: 'up{job="clawpool"}', values: '1x120'}
+      - {series: 'clawpool_queue_oldest_seconds{job="clawpool"}', values: '0x120'}
+      - {series: 'clawpool_nodes{job="clawpool",state="registered"}', values: '0x120'}
+      - {series: 'clawpool_nodes{job="clawpool",state="online"}', values: '0x120'}
+      - {series: 'clawpool_jobs{job="clawpool",status="queued"}', values: '0x120'}
+      - {series: 'clawpool_available_slots{job="clawpool"}', values: '0x120'}
+      - {series: 'clawpool_snapshot_interval_seconds{job="clawpool"}', values: '0x120'}
+    alert_rule_test:
+      - {eval_time: 30m, alertname: ClawPoolAllOffline, exp_alerts: []}
+      - {eval_time: 30m, alertname: ClawPoolNoCapacity, exp_alerts: []}
+      - {eval_time: 30m, alertname: ClawPoolQueueDelay, exp_alerts: []}
+      - {eval_time: 30m, alertname: ClawPoolMetricsMissing, exp_alerts: []}
+      - eval_time: 30m
+        alertname: ClawPoolSnapshotDisabled
+        exp_alerts:
+          - exp_labels: {job: clawpool, severity: warning}
+            exp_annotations: {summary: 内置定时快照未开启，请核实是否有独立且可恢复的备份}
+  - name: Delays, reviews and approvals
+    interval: 15s
+    input_series:
+      - {series: 'up{job="clawpool"}', values: '1x30'}
+      - {series: 'clawpool_queue_oldest_seconds{job="clawpool"}', values: '0+15x30'}
+      - {series: 'clawpool_nodes{job="clawpool",state="registered"}', values: '2x30'}
+      - {series: 'clawpool_nodes{job="clawpool",state="online"}', values: '0x4 1x25'}
+      - {series: 'clawpool_nodes{job="clawpool",state="offline"}', values: '2x4 1x25'}
+      - {series: 'clawpool_available_slots{job="clawpool"}', values: '0x30'}
+      - {series: 'clawpool_jobs{job="clawpool",status="queued"}', values: '2x30'}
+      - {series: 'clawpool_review{job="clawpool",kind="operation"}', values: '3x4 0x25'}
+      - {series: 'clawpool_approvals{job="clawpool",kind="operation"}', values: '1x4 0x25'}
+      - {series: 'clawpool_approval_oldest_seconds{job="clawpool",kind="app"}', values: '0+15x30'}
+    alert_rule_test:
+      - {eval_time: 6m, alertname: ClawPoolQueueDelay, exp_alerts: []}
+      - eval_time: 6m15s
+        alertname: ClawPoolQueueDelay
+        exp_alerts:
+          - exp_labels: {job: clawpool, severity: warning}
+            exp_annotations: {summary: 任务等待超过五分钟，请核查绑定范围、技能和目标岗位}
+      - eval_time: 1m
+        alertname: ClawPoolAllOffline
+        exp_alerts:
+          - exp_labels: {job: clawpool, state: online, severity: critical}
+            exp_annotations: {summary: 已登记设备全部离线，请检查网络和 Worker 心跳}
+      - {eval_time: 2m, alertname: ClawPoolAllOffline, exp_alerts: []}
+      - eval_time: 7m
+        alertname: ClawPoolPartialOffline
+        exp_alerts:
+          - exp_labels: {job: clawpool, state: offline, severity: warning}
+            exp_annotations: {summary: 部分设备持续离线，请核查节点列表与维护计划}
+      - eval_time: 2m
+        alertname: ClawPoolNoCapacity
+        exp_alerts:
+          - exp_labels: {job: clawpool, severity: warning}
+            exp_annotations: {summary: 排队中且没有可用槽位，请核查节点就绪、维护和并发限制}
+      - eval_time: 1m
+        alertname: ClawPoolReview
+        exp_alerts:
+          - exp_labels: {job: clawpool, kind: operation, severity: critical}
+            exp_annotations: {summary: 存在结果不确定的记录，请先核查实际执行结果再处理}
+      - {eval_time: 2m, alertname: ClawPoolReview, exp_alerts: []}
+      - eval_time: 1m
+        alertname: ClawPoolOperationApproval
+        exp_alerts:
+          - exp_labels: {job: clawpool, kind: operation, severity: warning}
+            exp_annotations: {summary: 有运维请求等待他人审批，请核查申请及有效期}
+      - eval_time: 6m
+        alertname: ClawPoolAppApproval
+        exp_alerts:
+          - exp_labels: {job: clawpool, kind: app, severity: warning}
+            exp_annotations: {summary: 有应用请求等待审批超过五分钟，请到应用接入核对}
+  - name: Snapshot failure suppresses duplicate stale alert, then expiry and recovery
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_snapshot_last_failed{job="clawpool"}', values: '1x24 0x24'}
+      - {series: 'clawpool_snapshot_overdue{job="clawpool"}', values: '1x45 0x3'}
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ClawPoolSnapshotFailed
+        exp_alerts:
+          - exp_labels: {job: clawpool, severity: critical}
+            exp_annotations: {summary: 最近一次快照失败，请检查调度器日志、磁盘及目录权限}
+      - {eval_time: 6m, alertname: ClawPoolSnapshotOverdue, exp_alerts: []}
+      - eval_time: 11m15s
+        alertname: ClawPoolSnapshotOverdue
+        exp_alerts:
+          - exp_labels: {job: clawpool, severity: critical}
+            exp_annotations: {summary: 快照缺失、已超过两个周期或时钟异常，请核验恢复后的新备份}
+      - {eval_time: 12m, alertname: ClawPoolSnapshotFailed, exp_alerts: []}
+      - {eval_time: 12m, alertname: ClawPoolSnapshotOverdue, exp_alerts: []}
+  - name: Unreachable or outdated controller
+    interval: 15s
+    input_series:
+      - {series: 'up{job="clawpool",instance="test"}', values: '0x4 1x12'}
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ClawPoolScrapeFailed
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: test, severity: critical}
+            exp_annotations: {summary: 调度器指标采集失败，请检查服务、内网及指标令牌}
+      - eval_time: 4m
+        alertname: ClawPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: test, severity: warning}
+            exp_annotations: {summary: 指标版本不匹配，请检查采集目标和控制端版本}

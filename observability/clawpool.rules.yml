@@ -1,0 +1,73 @@
+groups:
+  - name: clawpool
+    interval: 15s
+    rules:
+      - alert: ClawPoolScrapeFailed
+        expr: up{job="clawpool"} == 0 or absent(up{job="clawpool"})
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: 调度器指标采集失败，请检查服务、内网及指标令牌
+      - alert: ClawPoolMetricsMissing
+        expr: up{job="clawpool"} == 1 unless on(job,instance) clawpool_queue_oldest_seconds{job="clawpool"}
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: 指标版本不匹配，请检查采集目标和控制端版本
+      - alert: ClawPoolAllOffline
+        expr: clawpool_nodes{job="clawpool",state="online"} == 0 and on(job,instance) clawpool_nodes{state="registered"} > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: 已登记设备全部离线，请检查网络和 Worker 心跳
+      - alert: ClawPoolPartialOffline
+        expr: clawpool_nodes{job="clawpool",state="offline"} > 0 and on(job,instance) clawpool_nodes{state="online"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 部分设备持续离线，请核查节点列表与维护计划
+      - alert: ClawPoolNoCapacity
+        expr: clawpool_available_slots{job="clawpool"} == 0 and on(job,instance) clawpool_jobs{status="queued"} > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: 排队中且没有可用槽位，请核查节点就绪、维护和并发限制
+      - alert: ClawPoolQueueDelay
+        expr: clawpool_queue_oldest_seconds{job="clawpool"} > 300
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: 任务等待超过五分钟，请核查绑定范围、技能和目标岗位
+      - alert: ClawPoolReview
+        expr: clawpool_review{job="clawpool"} > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: 存在结果不确定的记录，请先核查实际执行结果再处理
+      - alert: ClawPoolAppApproval
+        expr: clawpool_approval_oldest_seconds{job="clawpool",kind="app"} > 300
+        labels: {severity: warning}
+        annotations:
+          summary: 有应用请求等待审批超过五分钟，请到应用接入核对
+      - alert: ClawPoolOperationApproval
+        expr: clawpool_approvals{job="clawpool",kind="operation"} > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 有运维请求等待他人审批，请核查申请及有效期
+      - alert: ClawPoolSnapshotFailed
+        expr: clawpool_snapshot_last_failed{job="clawpool"} == 1
+        labels: {severity: critical}
+        annotations:
+          summary: 最近一次快照失败，请检查调度器日志、磁盘及目录权限
+      - alert: ClawPoolSnapshotOverdue
+        expr: clawpool_snapshot_overdue{job="clawpool"} == 1 unless on(job,instance) clawpool_snapshot_last_failed == 1
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 快照缺失、已超过两个周期或时钟异常，请核验恢复后的新备份
+      - alert: ClawPoolSnapshotDisabled
+        expr: clawpool_snapshot_interval_seconds{job="clawpool"} == 0
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: 内置定时快照未开启，请核实是否有独立且可恢复的备份

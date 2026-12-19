@@ -1,4 +1,6 @@
 # Merge the job into an existing Prometheus server on the scheduler host.
+# For alerting, also copy observability/clawpool.rules.yml next to the
+# Prometheus configuration and append it to that server's rule_files list.
 scrape_configs:
   - job_name: clawpool
     scrape_interval: 15s

@@ -26,7 +26,20 @@ try{
   const revision=args.length?head():null;
   run(['--test']);
   run(['--test','checks/*.spec.mjs'],join(root,'connectors'));
-  for(const script of ['browser','node-console','portal','mobile','fleet-load'])run(['qa/'+script+'.mjs']);
+  for(const script of ['browser','node-console','portal','mobile','audit','duty','fleet-load'])run(['qa/'+script+'.mjs']);
+  if(process.env.PROMTOOL_PATH){
+    console.log('▶ promtool check metrics');
+    const {Pool}=await import('../lib/pool.mjs');
+    const pool=new Pool({demo:true});
+    try{
+      pool.heartbeat({id:'mini',agents:['main'],tags:[],cpu:1,memory:8,slots:2,running:[],mock:true});
+      execFileSync(process.env.PROMTOOL_PATH,['check','metrics'],{cwd:root,env,input:pool.metrics(),stdio:['pipe','inherit','inherit']});
+    }finally{pool.close();}
+    for(const [action,rule] of [['check','clawpool.rules.yml'],['test','clawpool.rules.test.yml']]){
+      console.log('▶ promtool '+action+' rules '+rule);
+      execFileSync(process.env.PROMTOOL_PATH,[action,'rules','observability/'+rule],{cwd:root,env,stdio:'inherit'});
+    }
+  }
   if(revision){
     if(revision!==head())throw Error('验证期间提交有变动，请重新运行');
     run(['ops/distribute.mjs']);

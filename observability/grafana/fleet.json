@@ -6,7 +6,7 @@
   ],
   "editable": false,
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "timezone": "browser",
   "refresh": "15s",
   "time": {
@@ -75,8 +75,8 @@
       }
     },
     {
-      "id": 2,
-      "title": "在线节点",
+      "id": 11,
+      "title": "触发中告警",
       "type": "stat",
       "gridPos": {
         "x": 4,
@@ -91,8 +91,182 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(clawpool_node_online) or (0 * sum(up{job=\"clawpool\"} == 1))",
+          "expr": "count(ALERTS{alertname=~\"ClawPool.*\",alertstate=\"firing\"}) or vector(0)",
+          "legendFormat": "触发中告警",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "仅计入已触发的 ClawPool 规则。请在下方查看告警类型及时间。"
+    },
+    {
+      "id": 2,
+      "title": "在线节点",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_nodes{job=\"clawpool\",state=\"online\"})",
           "legendFormat": "在线节点",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "orange"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "仅统计已登记且心跳正常的设备。"
+    },
+    {
+      "id": 12,
+      "title": "可用槽位",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_available_slots{job=\"clawpool\"})",
+          "legendFormat": "可用槽位",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "orange"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "已应用节点和岗位并发限制，特定任务还需满足技能、授权和桌面锁等条件。"
+    },
+    {
+      "id": 3,
+      "title": "执行中",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_jobs{job=\"clawpool\",status=\"running\"})",
+          "legendFormat": "执行中",
           "instant": true,
           "range": false
         }
@@ -117,146 +291,12 @@
           ],
           "values": false
         }
-      }
-    },
-    {
-      "id": 3,
-      "title": "执行中",
-      "type": "stat",
-      "gridPos": {
-        "x": 8,
-        "y": 0,
-        "w": 4,
-        "h": 4
       },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "clawpool-prom"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(clawpool_jobs{status=\"running\"}) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "执行中",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "green"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false
-        }
-      }
+      "description": "租约内的执行记录数。"
     },
     {
       "id": 4,
       "title": "排队中",
-      "type": "stat",
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 4,
-        "h": 4
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "clawpool-prom"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(clawpool_jobs{status=\"queued\"}) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "排队中",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "orange"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false
-        }
-      }
-    },
-    {
-      "id": 5,
-      "title": "待核查",
-      "type": "stat",
-      "gridPos": {
-        "x": 16,
-        "y": 0,
-        "w": 4,
-        "h": 4
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "clawpool-prom"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(clawpool_jobs{status=\"review\"}) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "待核查",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "red"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false
-        }
-      }
-    },
-    {
-      "id": 6,
-      "title": "已失败",
       "type": "stat",
       "gridPos": {
         "x": 20,
@@ -271,8 +311,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(clawpool_jobs{status=\"failed\"}) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "已失败",
+          "expr": "sum(clawpool_jobs{job=\"clawpool\",status=\"queued\"})",
+          "legendFormat": "排队中",
           "instant": true,
           "range": false
         }
@@ -282,8 +322,20 @@
           "unit": "short",
           "decimals": 0,
           "color": {
-            "mode": "fixed",
-            "fixedColor": "red"
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "orange"
+              }
+            ]
           }
         },
         "overrides": []
@@ -297,15 +349,721 @@
           ],
           "values": false
         }
-      }
+      },
+      "description": "已通过审批、等待被领取的任务。"
     },
     {
-      "id": 7,
-      "title": "各节点 CPU 使用率",
-      "type": "timeseries",
+      "id": 13,
+      "title": "最长排队时间",
+      "type": "stat",
       "gridPos": {
         "x": 0,
         "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(clawpool_queue_oldest_seconds{job=\"clawpool\"})",
+          "legendFormat": "最长排队时间",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 300,
+                "color": "orange"
+              },
+              {
+                "value": 900,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "按本次入队时间统计。批准或重试后重新计时。"
+    },
+    {
+      "id": 14,
+      "title": "应用待审批",
+      "type": "stat",
+      "gridPos": {
+        "x": 4,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_approvals{job=\"clawpool\",kind=\"app\"})",
+          "legendFormat": "应用待审批",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "orange"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "在应用接入中核实调用方和任务内容。"
+    },
+    {
+      "id": 15,
+      "title": "运维待审批",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_approvals{job=\"clawpool\",kind=\"operation\"})",
+          "legendFormat": "运维待审批",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "orange"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "核实申请人、设备和操作后处理。"
+    },
+    {
+      "id": 5,
+      "title": "任务待核查",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_review{job=\"clawpool\",kind=\"job\"})",
+          "legendFormat": "任务待核查",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "结果不确定时先核查，避免重复执行。"
+    },
+    {
+      "id": 16,
+      "title": "运维待核查",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_review{job=\"clawpool\",kind=\"operation\"})",
+          "legendFormat": "运维待核查",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "核实实际操作结果后再恢复节点接单。"
+    },
+    {
+      "id": 17,
+      "title": "流程待核查",
+      "type": "stat",
+      "gridPos": {
+        "x": 20,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_review{job=\"clawpool\",kind=\"workflow\"})",
+          "legendFormat": "流程待核查",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "一个流程可能关联一条待核查任务，两类数据不可相加。"
+    },
+    {
+      "id": 18,
+      "title": "快照状态",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_snapshot_last_failed{job=\"clawpool\"} + 2 * clawpool_snapshot_overdue{job=\"clawpool\"} + 4 * (clawpool_snapshot_interval_seconds{job=\"clawpool\"} == bool 0)",
+          "legendFormat": "快照状态",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "正常",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "失败",
+                  "color": "red"
+                },
+                "2": {
+                  "text": "缺失或过期",
+                  "color": "red"
+                },
+                "3": {
+                  "text": "失败且过期",
+                  "color": "red"
+                },
+                "4": {
+                  "text": "未启用",
+                  "color": "orange"
+                },
+                "5": {
+                  "text": "停用前失败",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "内置快照最近一次结果和时效。恢复后必须产生新的成功记录。"
+    },
+    {
+      "id": 19,
+      "title": "距上次成功快照",
+      "type": "stat",
+      "gridPos": {
+        "x": 4,
+        "y": 8,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(clamp_min(time() - (clawpool_snapshot_last_success_timestamp_seconds{job=\"clawpool\"} > 0), 0)) or ((clawpool_snapshot_last_success_timestamp_seconds{job=\"clawpool\"} == 0) - 1)",
+          "legendFormat": "距上次成功快照",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "无记录",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "按调度器快照完成时间计算，灾备恢复前的记录不计入。"
+    },
+    {
+      "id": 20,
+      "title": "快照周期",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 8,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_snapshot_interval_seconds{job=\"clawpool\"}",
+          "legendFormat": "快照周期",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "未启用",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "超过两个周期无新成功记录视为过期。"
+    },
+    {
+      "id": 21,
+      "title": "离线节点",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_nodes{job=\"clawpool\",state=\"offline\"})",
+          "legendFormat": "离线节点",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "orange"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "包括已登记但尚未上报首次心跳的设备，排除已移除的设备。"
+    },
+    {
+      "id": 22,
+      "title": "有空位的节点",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 8,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_nodes{job=\"clawpool\",state=\"available\"})",
+          "legendFormat": "有空位的节点",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "orange"
+              },
+              {
+                "value": 1,
+                "color": "green"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "至少有一个可接单槽位的在线设备。"
+    },
+    {
+      "id": 6,
+      "title": "历史失败记录",
+      "type": "stat",
+      "gridPos": {
+        "x": 20,
+        "y": 8,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_jobs{job=\"clawpool\",status=\"failed\"})",
+          "legendFormat": "历史失败记录",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "description": "所有当前仍是失败状态的任务数。时间范围不会过滤历史记录。"
+    },
+    {
+      "id": 23,
+      "title": "触发中的告警",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
         "w": 12,
         "h": 8
       },
@@ -316,7 +1074,272 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "clawpool_node_cpu and on(node) (clawpool_node_online == 1)",
+          "expr": "sum by (alertname,kind) (ALERTS{alertname=~\"ClawPool.*\",alertstate=\"firing\"}) or vector(0)",
+          "legendFormat": "{{alertname}} {{kind}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      },
+      "description": "按规则名称和类别显示已触发时间段。告警处置详见监控运行说明。"
+    },
+    {
+      "id": 24,
+      "title": "最长等待时间",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(clawpool_queue_oldest_seconds{job=\"clawpool\"})",
+          "legendFormat": "排队中",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "max(clawpool_approval_oldest_seconds{job=\"clawpool\",kind=\"app\"})",
+          "legendFormat": "应用审批",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "max(clawpool_approval_oldest_seconds{job=\"clawpool\",kind=\"operation\"})",
+          "legendFormat": "运维审批",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      },
+      "description": "各类别当前最早一条请求的等待时间。"
+    },
+    {
+      "id": 9,
+      "title": "在线节点并发槽位",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_node_slots{job=\"clawpool\"} and on(job,instance,node) (clawpool_node_online{job=\"clawpool\"} == 1)) or (0 * sum(clawpool_nodes{job=\"clawpool\",state=\"online\"}))",
+          "legendFormat": "在线总槽位",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum(clawpool_node_active{job=\"clawpool\"} and on(job,instance,node) (clawpool_node_online{job=\"clawpool\"} == 1)) or (0 * sum(clawpool_nodes{job=\"clawpool\",state=\"online\"}))",
+          "legendFormat": "在线已用",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "sum(clawpool_available_slots{job=\"clawpool\"})",
+          "legendFormat": "可用",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      },
+      "description": "在线总槽位包含暂停与维护中的机器，可用槽位排除了这些限制。"
+    },
+    {
+      "id": 10,
+      "title": "任务状态分布",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(clawpool_jobs{job=\"clawpool\",status=\"pending\"})",
+          "legendFormat": "待审批",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum(clawpool_jobs{job=\"clawpool\",status=\"queued\"})",
+          "legendFormat": "排队中",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "sum(clawpool_jobs{job=\"clawpool\",status=\"running\"})",
+          "legendFormat": "执行中",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "sum(clawpool_jobs{job=\"clawpool\",status=\"review\"})",
+          "legendFormat": "待核查",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      },
+      "description": "显示当前需要关注的任务状态。"
+    },
+    {
+      "id": 7,
+      "title": "各节点 CPU 使用率",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_node_cpu{job=\"clawpool\"} and on(job,instance,node) (clawpool_node_online{job=\"clawpool\"} == 1)",
           "legendFormat": "{{node}}",
           "instant": false,
           "range": true
@@ -359,7 +1382,7 @@
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 4,
+        "y": 28,
         "w": 12,
         "h": 8
       },
@@ -370,7 +1393,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "clawpool_node_memory and on(node) (clawpool_node_online == 1)",
+          "expr": "clawpool_node_memory{job=\"clawpool\"} and on(job,instance,node) (clawpool_node_online{job=\"clawpool\"} == 1)",
           "legendFormat": "{{node}}",
           "instant": false,
           "range": true
@@ -385,147 +1408,6 @@
           },
           "min": 0,
           "max": 100,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "spanNulls": false
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 9,
-      "title": "在线节点并发槽位",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 0,
-        "y": 12,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "clawpool-prom"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(clawpool_node_slots and on(node) (clawpool_node_online == 1)) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "在线容量",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "B",
-          "expr": "sum(clawpool_node_active and on(node) (clawpool_node_online == 1)) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "已占用",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "C",
-          "expr": "sum((clawpool_node_slots - clawpool_node_active) and on(node) (clawpool_node_online == 1) and on(node) (clawpool_node_paused == 0)) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "可接单",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "spanNulls": false
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        },
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": []
-        }
-      }
-    },
-    {
-      "id": 10,
-      "title": "任务状态分布",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 12,
-        "y": 12,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "clawpool-prom"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(clawpool_jobs{status=\"queued\"}) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "排队中",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "B",
-          "expr": "sum(clawpool_jobs{status=\"running\"}) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "执行中",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "C",
-          "expr": "sum(clawpool_jobs{status=\"review\"}) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "待核查",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "D",
-          "expr": "sum(clawpool_jobs{status=\"failed\"}) or (0 * sum(up{job=\"clawpool\"} == 1))",
-          "legendFormat": "已失败",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "color": {
-            "mode": "palette-classic"
-          },
-          "min": 0,
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,

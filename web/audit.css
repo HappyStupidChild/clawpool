@@ -1,0 +1,80 @@
+/* Keep frequently used actions visible while the records scroll independently. */
+#auditDialog {
+  width:min(96vw,1040px); max-width:100%; height:min(92dvh,870px); max-height:94dvh;
+  padding:0; overflow:hidden; overscroll-behavior:contain;
+}
+#auditDialog[open] { display:flex; flex-direction:column; }
+#auditDialog .dialogHead,.auditFoot {
+  flex:none; padding:17px 24px; margin:0; border-bottom:1px solid var(--rule); background:white;
+}
+#auditDialog .dialogHead { position:static; }
+.auditTitle,.auditTools,.auditFoot,.auditOptions { display:flex; align-items:center; gap:12px; }
+.auditTitle > span {
+  display:grid; place-items:center; width:44px; height:44px; flex:none;
+  border-radius:12px; background:#eaf1ff; color:var(--blue);
+}
+.auditTitle svg { width:25px; height:25px; }
+.auditTitle h2 { font-size:19px; }
+.auditTitle p,.auditOptions p { font-size:12px; color:#556582; }
+.auditBody { padding:16px 24px; overflow:auto; flex:1; overscroll-behavior:contain; min-height:0; }
+.auditBody:focus-visible { outline-offset:-3px; }
+#auditFilters { border:1px solid #e8edf6; background:#f7f9fd; border-radius:12px; padding:14px 17px; gap:5px; }
+#auditFilters summary { color:var(--ink); font-size:14px; font-weight:600; }
+#auditFilters summary::marker { color:var(--blue); }
+#auditFilterSummary { font-size:12px; margin-left:12px; font-weight:400; color:var(--muted); }
+#auditSearch { grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px 15px; }
+#auditSearch input,#auditSearch select { min-width:0; padding:8px 10px; font-size:14px; }
+#auditSearch input::placeholder { color:#6c7992; }
+.auditTools,.auditOptions,.auditFoot { justify-content:space-between; flex-wrap:wrap; }
+.auditOptions { grid-column:1/-1; }
+#auditDialog .tools { gap:8px 14px; }
+#auditDialog button { font-size:13px; }
+#auditDialog button:disabled { cursor:default; }
+#auditDialog .tools button.primary { padding-inline:21px; }
+#auditError:not(:empty) { margin-top:12px; }
+.auditTools { padding:14px 0 11px; }
+.auditTools button { font-weight:550; color:var(--blue); border-color:#c9d9fb; }
+#auditCount { color:#354c73; font-size:13px; font-weight:550; }
+.auditTable { border:1px solid var(--rule); border-radius:10px; }
+.auditTable [role=row] {
+  display:grid; grid-template-columns:7% 19% 16% 25% 1fr; padding:12px 15px;
+  gap:10px; font-size:13px; align-items:start; color:#384d6f;
+}
+.auditTable [role=row] > * { min-width:0; overflow-wrap:anywhere; }
+.auditTable .auditLabels { position:sticky; top:-16px; background:#f2f6fc; color:#526381; padding-block:9px; border-radius:10px 10px 0 0; font-weight:550; }
+.auditRecord + .auditRecord { border-top:1px solid #e9edf5; }
+.auditRecord:hover { background:#f8fbff; }
+.auditRecord .auditSeq,.auditRecord time { font-size:12px; color:#586d8e; }
+.auditRecord small { display:none; }
+.auditActor bdi { color:#174fb7; font-weight:550; }
+.auditFoot { border:0; border-top:1px solid var(--rule); color:var(--muted); font-size:13px; padding-block:12px; }
+@media(max-width:920px) {
+  #auditSearch { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #auditSearch input,#auditSearch select { font-size:16px; }
+  .auditTable [role=row] { grid-template-columns:8% 16% 16% 24% 1fr; }
+}
+@media(max-width:680px) {
+  #auditDialog { width:100%; height:94dvh; margin:auto 0 0; border-radius:20px 20px 0 0; }
+  #auditDialog .dialogHead,.auditBody,.auditFoot { padding:12px 15px; }
+  #auditDialog button,#auditFilters summary { min-height:44px; }
+  #auditFilters { padding:0 12px; }
+  #auditFilters summary { line-height:44px; }
+  #auditSearch { grid-template-columns:minmax(0,1fr); padding-bottom:13px; gap:10px; margin:0; }
+  .auditOptions,.auditTools { gap:8px; }
+  .auditOptions .tools { justify-content:space-between; width:100%; }
+  .auditOptions .tools button.primary { flex-grow:1; max-width:65%; }
+  #auditDialog .tools { gap:8px; }
+  .auditTools { padding:9px 0; }
+  .auditTools button { padding-inline:9px; }
+  #auditCount { flex:1; min-width:110px; }
+  .auditTable .auditLabels { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); padding:0; }
+  .auditTable .auditRecord { grid-template-columns:1fr auto; gap:7px; padding:12px; }
+  .auditRecord [role=cell]:nth-child(n+3) { grid-column:1/-1; display:grid; grid-template-columns:52px minmax(0,1fr); gap:8px; }
+  .auditRecord small { display:block; color:var(--muted); font-size:12px; }
+  .auditRecord time { text-align:right; }
+  .auditFoot { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+}
+@media(max-height:480px) {
+  #auditDialog .dialogHead,.auditFoot { padding-block:6px; }
+  .auditTitle p,.auditTitle > span { display:none; }
+}

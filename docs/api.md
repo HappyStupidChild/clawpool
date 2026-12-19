@@ -151,6 +151,9 @@
 | GET /api/knowledge?q=关键词 | 有资料权限的用户 | 检索授权范围内的资料 |
 | GET /api/files/:id、POST /api/files | 有资料权限的用户 | 下载和上传文件 |
 | POST /api/files/:id/delete | 管理员或上传者 | 删除资料 |
+| GET /api/audit/history | 管理员 | 按操作人、操作、目标与时间查询审计，支持游标翻页 |
+| GET /api/queue | 管理员、运维员 | 查本轮等待超过 5 分钟的排队任务 |
+| GET /api/jobs/:id/diagnostics | 管理员、运维员 | 逐台核查可接单范围、技能与并发情况 |
 | GET /api/audit?after=0 | 管理员 | 按 seq 游标读取审计 |
 | GET /api/report | 管理员、运维员、只读用户 | 按 Agent 汇总的用量与费用 |
 | POST /api/invitations | 管理员 | 批量签发接入码，见完整包的 `docs/network.md` |
@@ -160,8 +163,8 @@
 | GET /api/jobs | 管理员、运维员 | 按状态和游标分页查询任务历史 |
 | POST /api/jobs | 管理员、运维员、授权员工 | 新建任务，返回 id |
 | GET /api/jobs/:id | 管理员、运维员、本人任务的员工 | 查询状态和文本输出 |
-| POST /api/jobs/:id/cancel | 管理员、运维员、本人任务的员工 | 取消排队任务，请求体为 {} |
-| POST /api/jobs/:id/retry | 管理员、运维员 | 人工重试失败或待核查任务，请求体为 {}。应用任务禁止重试 |
+| POST /api/jobs/:id/cancel | 管理员、运维员、本人任务的员工 | 取消排队任务，可提交 `expectedAttempt` |
+| POST /api/jobs/:id/retry | 管理员、运维员 | 重试符合条件的失败或待核查任务，可提交 `expectedAttempt` |
 | POST /api/jobs/:id/resolve | 管理员 | 记录核查说明，关闭待核查任务，不触发重试 |
 | POST /api/nodes/:id/pause 或 /resume | 管理员、运维员 | 暂停或恢复接单，请求体为 {} |
 | POST /api/integration/jobs | 集成令牌 | 通过集成专属节点范围及 Agent 提交正文，必须指定 Idempotency-Key |
@@ -189,7 +192,17 @@ JS
 
 `agent` 和 `prompt` 必填。可选字段包括 `skill`（需实际启用且可用）、`desktop`（同一台机器标记为 true 的任务互斥）、`pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。员工仅可提交已授权的指定智能体任务，按本人部门限制设备，不可指定角色、设备或标签。可用 `knowledge` 数组引用至多 3 份可读知识资料，拼入的内容也计入正文长度。管理员和运维员可设置上述路由和资源条件。如任务允许重复执行，可在 maxAttempts 大于 1 时显式设置 `safeToReplay:true` 开启失联重派。默认关闭。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。常规任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
 
+## 值班检查和审计
+
+- `GET /api/state` 的 `nodes[].freeSlots` 是计入各 Agent 上限后的剩余并发。管理员和运维员另可查看 `desktopBusy`、`attention.queue`、`attention.operations` 与 `attention.backup`，分别表示桌面占用、超时等待、待批运维与控制端定时快照。
+- `GET /api/queue` 返回 `{now,thresholdSeconds,jobs,nextAfter}`，按本轮入队时间升序，严格超过 300 秒才显示。每页至多 25 项，下一页将 `nextAfter` 作为查询参数 `after` 发送。值为 null 时结束。队列随派发变动，重新进入队列的任务会按新时间计。响应不含任务原文。
+- `GET /api/jobs/:id/diagnostics` 仅限排队中的任务，离开队列后返回 409。`availability` 为 `ready`、`busy` 或 `unavailable`。`options` 只返回派单授权范围内的设备及各自的原因，`candidate` 是检查时符合条件的候选 Agent，不预留位置。
+- `GET /api/audit/history?actor=admin&action=approve&limit=50` 按序号降序返回 `{rows,nextBefore}`。`actor` 用完整 ID 精确匹配，`action` 和 `target` 按字面子串匹配，ASCII 字母不区分大小写。每个筛选词最多 160 个 UTF-16 码元。`from` 含起点，`until` 不含终点，均为 Unix 毫秒。`limit` 允许 1 至 200，默认 50。按相同条件传入 `before=<nextBefore>`，游标为空时停止。每条记录仅有 `seq`、`at`、`actor`、`action`、`target`。原先的 `GET /api/audit?after=0` 仍按序号升序导出。
+- 请不要把密钥、任务原文或个人信息作为查询参数。数据库管理员可以改动审计记录，合规留存应由独立系统完成。
+
 ## 任务历史和待核查结案
+
+- 查询失败或待核查任务时，`retryBlocked` 给出禁止重试的原因。原账户已停用、工作流已结束或步骤已变更、外部应用申请、恢复前的任务均不能直接重试。调用取消或重试时建议发送 `{"expectedAttempt":1}`，数值取刚核对的 `attempts`，不匹配会返回 409。旧客户端的空对象仍兼容，无法校验页面对应的执行次数。
 
 - 管理员、运维员可用 `GET /api/jobs?status=review&limit=100` 获取 `{jobs,nextBefore}`。省略 `status` 查询全部，除常规状态外还可筛选应用待审的 `pending`。按创建时间从新到旧排序，`limit` 为 1 至 200，默认 100。下一页按原筛选条件增加 `before=<nextBefore>`，游标为 null 时结束。
 - `GET /api/state` 的任务列表最多 200 条，管理员和运维员还可见 `nextBefore` 和最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。

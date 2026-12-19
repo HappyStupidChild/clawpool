@@ -1,0 +1,207 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {readFileSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {createPoolServer} from '../lib/http.mjs';
+import {Devices} from '../lib/devices.mjs';
+import {Fleet} from '../lib/fleet.mjs';
+import {Pool} from '../lib/pool.mjs';
+import {metrics,snapshotHealth} from '../lib/monitoring.mjs';
+
+const key=()=>randomBytes(32).toString('base64url');
+const agent='privateAgent',prompt='privateTask';
+function fixture(t,enabled=['mini']) {
+  let now=1800000000000;
+  const pool=new Pool({clock:()=>now,enabled:new Set(enabled)});
+  t.after(()=>pool.close());
+  return {pool,advance:ms=>now+=ms};
+}
+function heartbeat(p,id='mini') {
+  return {id,instance:'privateInstance',agents:[agent],tags:['privateTag'],slots:4,mock:false,
+    cpu:11,memory:50,running:[],machine:{fingerprint:'a'.repeat(64),gateway:true,ready:true,managed:true,
+      checkedAt:p.clock(),hostname:'privateHost',agents:[{id:agent,skills:[]}],skills:[]}};
+}
+function parse(text) {
+  assert.match(text,/\n$/);
+  assert.doesNotMatch(text,/private|NaN|Infinity|undefined/);
+  const values={};
+  for(const line of text.trimEnd().split('\n')) {
+    if(line.startsWith('#')) continue;
+    const [k,v]=line.split(' ');
+    assert.match(k,/^clawpool_[a-z_]+(?:\{(?:status|state|kind|node)="[a-zA-Z0-9_-]+"\})?$/);
+    assert.ok(Number.isFinite(+v) && +v>=0,line);
+    assert.ok(!Object.hasOwn(values,k),k);
+    values[k]=+v;
+  }
+  return (metric,label)=>values['clawpool_'+metric+(label?'{'+label+'}':'')];
+}
+
+test('empty pools emit explicit zeros for all bounded task and availability states',t=>{
+  const {pool}=fixture(t,[]);
+  const get=parse(pool.metrics());
+  for(const s of ['pending','queued','running','review','succeeded','failed','cancelled']) assert.equal(get('jobs','status="'+s+'"'),0);
+  for(const s of ['registered','online','offline','available']) assert.equal(get('nodes','state="'+s+'"'),0);
+  for(const k of ['available_slots','queue_oldest_seconds','snapshot_interval_seconds','snapshot_last_failed','snapshot_overdue'])
+    assert.equal(get(k),0);
+  for(const k of ['job','operation','workflow']) assert.equal(get('review','kind="'+k+'"'),0);
+  for(const k of ['app','operation']) assert.equal(get('approvals','kind="'+k+'"'),0);
+  assert.doesNotMatch(metrics(pool),/\{node=/);
+});
+
+test('enrollment, stale heartbeats and removal cannot leave phantom capacity or stale node labels',t=>{
+  const {pool,advance}=fixture(t,[]);
+  const fleet=new Fleet(pool),devices=new Devices(pool,{});
+  const [invite]=devices.issue(['mini']).invitations;
+  assert.equal(parse(pool.metrics())('nodes','state="registered"'),0);
+  devices.enroll(invite);
+  assert.equal(parse(pool.metrics())('nodes','state="offline"'),1);
+  fleet.heartbeat(heartbeat(pool));
+  let get=parse(pool.metrics());
+  assert.equal(get('available_slots'),4);
+  assert.equal(get('nodes','state="available"'),1);
+  assert.equal(get('node_cpu','node="mini"'),11);
+  fleet.agentSettings('mini',agent,{paused:false,limit:1,roles:[]},'privateOperator');
+  assert.equal(parse(pool.metrics())('available_slots'),1);
+  pool.create({agent,prompt});
+  const {job}=pool.claim('mini');
+  assert.equal(parse(pool.metrics())('available_slots'),0);
+  pool.finish({id:'mini',jobId:job.id,lease:job.lease,ok:true,output:'privateResult'});
+  pool.action('mini','pause');
+  assert.equal(parse(pool.metrics())('available_slots'),0);
+  pool.action('mini','resume');
+  advance(20_001);
+  get=parse(pool.metrics());
+  assert.equal(get('nodes','state="online"'),0);
+  assert.equal(get('nodes','state="offline"'),1);
+  assert.equal(get('available_slots'),0);
+  assert.equal(get('node_online','node="mini"'),0);
+  devices.revoke('mini');
+  assert.doesNotMatch(pool.metrics(),/mini/);
+  assert.equal(parse(pool.metrics())('nodes','state="registered"'),0);
+  // A static worker can be removed from configuration with an old SQL heartbeat still present.
+  pool.heartbeat(heartbeat(pool,'retired'));
+  assert.doesNotMatch(pool.metrics(),/retired/);
+});
+
+test('queue age resets on retry and ignores closed history, even beyond the console page',t=>{
+  const {pool,advance}=fixture(t);
+  pool.heartbeat(heartbeat(pool));
+  const j=pool.create({agent,prompt,maxAttempts:2});
+  const {job}=pool.claim('mini');
+  advance(8000);
+  pool.finish({id:'mini',jobId:job.id,lease:job.lease,ok:false,output:'privateFailure'});
+  advance(2000);
+  pool.sql("INSERT INTO jobs(id,status,createdAt,updatedAt) VALUES('privateReview','review',?,?)").run(0,0);
+  const add=pool.sql("INSERT INTO jobs(id,status,createdAt,updatedAt) VALUES(?,'succeeded',?,?)");
+  for(let i=0;i<1200;i++) add.run('private'+i,pool.clock(),pool.clock());
+  pool.sql('INSERT INTO jobs(id,status) VALUES(?,?)').run('privateBad','private"\nexposed 1');
+  const text=metrics(pool),get=parse(text);
+  assert.ok(!text.includes(job.id)&&!text.includes(job.lease));
+  assert.equal(get('queue_oldest_seconds'),2);
+  assert.equal(get('review','kind="job"'),1);
+  assert.equal(get('jobs','status="succeeded"'),1200);
+  pool.action(j.id,'cancel');
+  assert.equal(parse(pool.metrics())('queue_oldest_seconds'),0);
+});
+
+test('snapshot status uses the latest restore boundary, event order, configured interval and controller clock',t=>{
+  const {pool,advance}=fixture(t);
+  assert.deepEqual(snapshotHealth(pool),{enabled:false,intervalSeconds:null,lastSuccess:null,lastFailed:false,overdue:false});
+  pool.snapshotIntervalSeconds=60;
+  assert.equal(snapshotHealth(pool).overdue,true);
+  pool.event('备份完成','privatePath');
+  const at=pool.clock();
+  pool.event('备份失败','privateError');
+  for(let i=0;i<300;i++) pool.event('其他','privateDetail');
+  assert.deepEqual(snapshotHealth(pool),{enabled:true,intervalSeconds:60,lastSuccess:at,lastFailed:true,overdue:false});
+  assert.equal(parse(pool.metrics())('snapshot_last_failed'),1);
+  pool.event('备份完成','privatePath');
+  assert.equal(snapshotHealth(pool).lastFailed,false);
+  advance(-1);
+  assert.equal(snapshotHealth(pool).overdue,true);
+  advance(120001);
+  assert.equal(snapshotHealth(pool).overdue,false);
+  advance(1);
+  assert.equal(parse(pool.metrics())('snapshot_overdue'),1);
+  assert.equal(parse(pool.metrics())('snapshot_last_success_timestamp_seconds'),at/1000);
+  pool.event('灾备恢复','privateRecovery');
+  assert.deepEqual(snapshotHealth(pool),{enabled:true,intervalSeconds:60,lastSuccess:null,lastFailed:false,overdue:true});
+  assert.equal(parse(pool.metrics())('snapshot_last_success_timestamp_seconds'),0);
+  pool.event('备份完成','privatePath');
+  assert.equal(snapshotHealth(pool).overdue,false);
+});
+
+test('authenticated metrics report separate app, operation and workflow queues without credentials or identifiers',async t=>{
+  let now=1800000000000;
+  const admin=key(),worker=key(),token=key();
+  const {pool,server,apps,fleet,workflows}=createPoolServer({admin,workers:{mini:worker},metrics:token,clock:()=>now});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port+'/metrics';
+  const fetchMetrics=auth=>fetch(url,{headers:{authorization:'Bearer '+auth}});
+  fleet.heartbeat(heartbeat(pool));
+  const {token:appToken}=apps.issue({id:'privateApp',name:'privateName',capabilities:[
+    {id:'privateAbility',description:'privateDesc',agent,nodes:['mini']}]});
+  const app=apps.authenticate('Bearer '+appToken);
+  const job=apps.submit(app,{capability:'privateAbility',prompt,requestId:'privateRequest'});
+  const {ids:[op]}=fleet.submit({kind:'backup',nodes:['mini']},{id:'privateUser',role:'operator'});
+  const flow=workflows.start({name:'privateFlow',steps:[{agent,prompt},{agent,prompt}]},'privateActor');
+  const {job:step}=pool.claim('mini');
+  now+=46000;
+  pool.expire();
+  workflows.tick();
+  for(const deny of [admin,worker,appToken]) assert.equal((await fetchMetrics(deny)).status,401);
+  const r=await fetchMetrics(token);
+  assert.equal(r.status,200);
+  assert.match(r.headers.get('content-type'),/^text\/plain/);
+  const raw=await r.text(),get=parse(raw);
+  for(const secret of [admin,worker,token,appToken,op,job.id,flow.id,step.id,step.lease]) assert.ok(!raw.includes(secret));
+  for(const k of ['app','operation']){
+    assert.equal(get('approvals','kind="'+k+'"'),1);
+    assert.equal(get('approval_oldest_seconds','kind="'+k+'"'),46);
+  }
+  assert.equal(get('queue_oldest_seconds'),0);
+  assert.equal(get('review','kind="job"'),1);
+  assert.equal(get('review','kind="workflow"'),1);
+  apps.decide(app.id,job.id,'approve');
+  fleet.decide(op,'approve',{role:'admin',id:'privateManager'});
+  fleet.heartbeat(heartbeat(pool));
+  now+=3000;
+  assert.equal(parse(pool.metrics())('available_slots'),0);
+  assert.equal(parse(pool.metrics())('queue_oldest_seconds'),3);
+  now+=900_000;
+  pool.expire();
+  const final=parse(pool.metrics());
+  assert.equal(final('review','kind="operation"'),1);
+  assert.equal(final('approvals','kind="operation"'),0);
+  assert.equal(final('approvals','kind="app"'),0);
+});
+
+test('provisioned dashboard and alert rules only refer to exported metrics, with unique panel positions',t=>{
+  const {pool}=fixture(t);
+  const read=file=>readFileSync(new URL('../observability/'+file,import.meta.url),'utf8');
+  const text=metrics(pool),rules=read('clawpool.rules.yml'),cases=read('clawpool.rules.test.yml');
+  const {panels}=JSON.parse(read('grafana/fleet.json'));
+  const ids=new Set(),used=new Set(),expressions=[];
+  for(const {id,gridPos:{x,y,w,h},targets,datasource} of panels){
+    assert.ok(!ids.has(id));
+    ids.add(id);
+    assert.ok(x>=0&&y>=0&&w>0&&h>0&&x+w<=24);
+    for(let i=x;i<x+w;i++)for(let j=y;j<y+h;j++){
+      assert.ok(!used.has(i+','+j),'panel overlap at '+id);
+      used.add(i+','+j);
+    }
+    assert.equal(datasource.uid,'clawpool-prom');
+    for(const {expr} of targets) expressions.push(expr);
+  }
+  for(const expr of [...expressions,rules]) {
+    for(const name of expr.match(/\bclawpool_[a-z_]+/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
+  }
+  const alertNames=Array.from(rules.matchAll(/- alert: (\w+)/g),m=>m[1]);
+  assert.ok(alertNames.length>=10);
+  for(const name of alertNames) assert.ok(cases.includes('alertname: '+name),name);
+  assert.ok(read('compose.yaml').includes('./clawpool.rules.yml:/etc/prometheus/clawpool.rules.yml:ro'));
+  assert.ok(read('prometheus.yml').includes('  - clawpool.rules.yml'));
+});

@@ -1,0 +1,40 @@
+/* Priority actions stay compact on duty phones. */
+.duty { padding:18px 22px 6px; }
+.duty h2 { margin-bottom:5px; }
+.duty ul,.waitingList { padding:0; margin:0; list-style:none; }
+.duty li,.waitingList li {
+  display:grid; align-items:center; gap:14px; grid-template-columns:auto minmax(0,1fr) auto;
+  padding-block:13px; overflow-wrap:anywhere;
+}
+.duty li+li,.waitingList li+li { border-top:1px solid var(--rule); }
+.duty li > :last-child { font-size:13px; min-height:36px; font-weight:600; }
+.duty a .icon { height:15px; width:15px; }
+.duty p,.waitingList p,.routeHealth p { margin-top:3px; font-size:13px; }
+.dutyMark {
+  width:36px; height:36px; display:grid; place-items:center; border-radius:11px;
+  background:#fff3da; color:#985400;
+}
+.urgent .dutyMark { background:#ffeced; color:#b02942; }
+.queueSummary,.queuePager { display:flex; gap:8px 14px; align-items:center; flex-wrap:wrap; }
+.queueSummary { justify-content:space-between; }
+.queuePager button,.waitingList button { padding:8px 12px; font-size:13px; }
+.waitingList li { grid-template-columns:minmax(0,1fr) auto; font-size:14px; }
+.waitingList li > div > :first-child { font-weight:650; overflow-wrap:anywhere; }
+.waitingList small { color:var(--muted); font-variant-numeric:tabular-nums; }
+.waitingList strong + span { font-size:13px; font-weight:600; color:#955203; margin-left:10px; }
+.routeHealth { padding:14px 16px; background:#edf4ff; border-radius:10px; color:#1e419b; }
+.routeHealth p { color:#304975; }
+.backupSteps { padding-left:20px; margin:0; line-height:1.8; }
+.backupSteps li+li { margin-top:8px; }
+@media(max-width:740px){
+  .duty { padding:14px 14px 3px; }
+  .duty li { grid-template-columns:minmax(0,1fr) auto; gap:10px; }
+  .dutyMark { display:none; }
+  .duty li> :last-child,.queuePager button,.waitingList button { min-height:44px; }
+  .duty li p { font-size:12px; }
+  .duty li.urgent strong { color:#a92e42; }
+  .waitingList li { gap:8px; }
+  .waitingList strong + span { display:block; margin:4px 0 0; }
+  .queuePager { gap:8px; }
+  .queuePager button { padding-inline:9px; flex:1 1 auto; }
+}
