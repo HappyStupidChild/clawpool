@@ -67,7 +67,7 @@ function openSchedules(initialId=''){
   const weekday='一二三四五六日';
   const workdays=[1,2,3,4,5],daily=[...workdays,6,7];
   const frequency=days=>days.length===7?'每天':days.join()===workdays.join()?'周一至周五':(days.length===1?'每周':'周')+days.map(d=>weekday[d-1]).join('、');
-  const target=s=>(s.byRole?'角色 ':'智能体 ')+esc(s.agent)+(employee?'':' · '+(s.pin?'指定 '+esc(s.pin):'自动调度'));
+  const target=s=>(s.byRole?(employee?'岗位 ':'角色 '):'智能体 ')+esc(s.agent)+(employee?'':' · '+(s.pin?'指定 '+esc(s.pin):'自动调度'));
   const time=(ms,zone)=>{
     if(ms==null)return '暂无';
     try{return esc(new Intl.DateTimeFormat('zh-CN',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
@@ -87,6 +87,7 @@ function openSchedules(initialId=''){
     dialog.replaceChildren();
   }
   function screen(title,caption,html,actions=''){
+    session.syncEmployee=null;
     error.textContent='';
     get('#scTitle').textContent=title;
     get('#scCaption').textContent=caption;
@@ -133,6 +134,7 @@ function openSchedules(initialId=''){
     </button>`;
   }
   function syncCount(){
+    if(active())session.syncEmployee?.();
     const control=get('#scReviewOnly');
     if(!active() || !control)return;
     const count=pool.scheduleReviewCount||0;
@@ -226,6 +228,7 @@ function openSchedules(initialId=''){
       <div class="scRow scActions">${btn('List','‹ 返回列表','simple')+refreshBtn()}</div>
       ${notice?`<p role="status" class="scSuccess">${esc(notice)}</p>`:''}
       ${overviewCard(s)}
+      ${employee?'<p id="scAccess" class="scWarning" role="status" hidden>当前未获此目标的派单权限。请联系管理员恢复授权，或将旧计划归档后另选目标。</p>':''}
       ${s.reason?`<p class="scWarning">${esc(s.reason)}</p>`:''}
       ${s.status==='finished'?'<p class="scTip">「次数用完」只表示派单次数已用完。末次任务可能还在排队或执行，请在运行记录中核对结果。</p>':''}
       ${closed && unsettled?'<p class="scTip">还有排队、执行中或待核查的任务。处理完毕后刷新详情，即可复制为新计划。</p>':''}
@@ -237,6 +240,14 @@ function openSchedules(initialId=''){
       ${records?`<p class="scTip">按计划时区 ${esc(s.zone)} 显示，最新记录在前。</p><ul class="scRuns">${records}</ul>`:
         '<p class="scTip">还没有运行记录，触发后可在这里跟踪任务。</p>'}
       ${rules}`,archive || actions?`<span>${archive}</span><div class="tools">${actions}</div>`:'');
+    if(employee){
+      session.syncEmployee=()=>{
+        const allowed=employeeAllowed(s.agent,s.byRole);
+        get('#scAccess').hidden=allowed;
+        if(resume)get('#scResume').disabled=!allowed||!s.slots?.length;
+      };
+      session.syncEmployee();
+    }
     on('Refresh',()=>readOne(s.id));
     on('Pause',()=>confirmStop(s,'pause'));
     on('Archive',()=>confirmStop(s,'archive'));
@@ -299,10 +310,10 @@ function openSchedules(initialId=''){
           <label>计划名称<input name="name" required maxlength="40" placeholder="例如，工作日早报" value="${esc(draft?.name)}"></label>
           ${employee?'':`<label>设备范围<select name="pin">${option('','自动调度 · 全部匹配设备')+registered().map(n=>
             option(n.id,[n.name,n.id,nodeStates[nodeStatus(n)]].filter(Boolean).join(' · '))).join('')}</select></label>`}
-          <div ${employee?'':'class="pair"'}>
-            ${employee?'':'<label>派单方式<select name="mode"><option value="agent">指定智能体</option><option value="role">按角色</option></select></label>'}
+          ${employee?employeeFields('mode'):`<div class="pair">
+            <label>派单方式<select name="mode"><option value="agent">指定智能体</option><option value="role">按角色</option></select></label>
             <label><span id="scAgentLabel">智能体</span><select name="agent" required></select></label>
-          </div>
+          </div>`}
           <p id="scTargetNote"></p>
           <label>任务指令<textarea name="prompt" rows="5" required maxlength="16000" placeholder="整理 {{date}} 的项目进展，列出风险和建议。">${esc(draft?.prompt)}</textarea></label>
           <div class="scRow scInsert">${btn('Date','插入 {{date}}','simple')}<p>替换为当地计划日期 YYYY-MM-DD</p></div>
@@ -339,11 +350,11 @@ function openSchedules(initialId=''){
         fields.pin.setCustomValidity('原设备已移除，请重新选择设备范围。');
       }
     }
-    const byRole=()=>!employee && fields.mode.value==='role';
+    const byRole=()=>fields.mode.value==='role';
     function targetOptions(preferred){
       const select=fields.agent,mode=byRole();
-      const nodes=employee?[]:registered().filter(n=>!fields.pin.value || fields.pin.value===n.id);
-      const ids=employee?pool.user.agents||[]:nodes.flatMap(n=>n.agents.flatMap(id=>{
+      const nodes=registered().filter(n=>!fields.pin.value || fields.pin.value===n.id);
+      const ids=nodes.flatMap(n=>n.agents.flatMap(id=>{
         const a=machineAgent(n,id);
         if(a?.policy?.paused)return [];
         return mode?a?.policy?.roles||[]:[id];
@@ -353,15 +364,16 @@ function openSchedules(initialId=''){
       get('#scAgentLabel').textContent=label;
       select.innerHTML=option('',choices.length?'请选择'+label:'暂无可选'+label)+selectItems(choices);
       select.value=choices.includes(preferred)?preferred:'';
-      get('#scTargetNote').textContent=employee?'仅可选择本人获授权的智能体，由部门设备自动接单。':
-        choices.length?'当前范围有 '+choices.length+' 个可选'+label+'。触发前请确保设备在线。':
+      get('#scTargetNote').textContent=choices.length?'当前范围有 '+choices.length+' 个可选'+label+'。触发前请确保设备在线。':
         mode?'请先在节点管理为智能体设置角色。':'请核对节点接入、智能体授权和暂停状态。';
     }
-    targetOptions(draft?.agent);
-    if(draft?.agent && !fields.agent.value){
-      get('#scTargetNote').textContent='原目标已不可用，请重新选择'+(employee?'已授权的智能体。':'设备范围与派单目标。');
-    }
-    if(!employee){
+    if(employee){
+      const route=bindEmployeeTarget(get('.epControls'),get('#scTargetNote'),draft,true);
+      session.syncEmployee=route.sync;
+    }else{
+      targetOptions(draft?.agent);
+      if(draft?.agent && !fields.agent.value)
+        get('#scTargetNote').textContent='原目标已不可用，请重新选择设备范围与派单目标。';
       fields.mode.onchange=()=>targetOptions();
       fields.pin.onchange=()=>{fields.pin.setCustomValidity('');targetOptions(fields.agent.value);};
     }
@@ -431,9 +443,12 @@ function openSchedules(initialId=''){
       if(!employee){
         targetOptions(input.agent);
         if(!fields.agent.value)return fail('原目标已不可用，请重新选择设备范围与派单目标。');
-        Object.assign(input,{byRole:byRole(),pin:fields.pin.value});
+        input.pin=fields.pin.value;
+      }else if(!employeeAllowed(input.agent,byRole())){
+        session.syncEmployee();
+        return fail('请重新选择已获授权的岗位或智能体。');
       }
-      if(employee && !pool.user.agents?.includes(input.agent))return fail('请选择当前获授权的智能体。');
+      input.byRole=byRole();
       if(!input.name || !input.prompt)return fail('请填写计划名称和任务指令。');
       if(!input.days.length)return fail('至少选择一天。');
       if(input.prompt.replaceAll('{{date}}','2000-01-01').length>16000)return fail('日期替换后指令超过 16000 个字符，请缩短。');
@@ -448,6 +463,7 @@ function openSchedules(initialId=''){
         if(valid(ticket)){
           submit.disabled=f.inert=false;
           fail(e.status?e.message:'预览失败，未创建计划。请检查连接后重试。');
+          if(employee && [403,409].includes(e.status))refresh(false);
         }
         return;
       }
@@ -459,6 +475,7 @@ function openSchedules(initialId=''){
     const ticket=screen(resume?'复核并恢复':'确认定时计划','仅在确认后启用 · 预览不会派单',`
       <div class="scReview">
         <section>${overviewCard(s)}
+          ${employee?'<p id="scAccess" class="epHint" role="status"></p>':''}
           ${s.reason?`<p class="scWarning">${esc(s.reason)}</p>`:''}
           <h3>计划指令</h3><pre class="scReviewPrompt">${esc(s.prompt)}</pre>
           ${s.prompt.includes('{{date}}')?'<p>每次派单时，{{date}} 替换为所选时区的计划日期。</p>':''}
@@ -471,10 +488,21 @@ function openSchedules(initialId=''){
         </section>
       </div>`,btn('Back',resume?'返回详情':'返回修改')+btn('Confirm',resume?'确认恢复':'确认启用','primary',true));
     const consent=get('#scConsent');
-    consent.onchange=()=>get('#scConfirm').disabled=!consent.checked;
+    const permitted=()=>!employee||employeeAllowed(s.agent,s.byRole);
+    if(employee){
+      session.syncEmployee=()=>{
+        const allowed=permitted();
+        update(get('#scAccess'),employeeHint(s.agent,s.byRole,true,!allowed));
+        if(!allowed)consent.checked=false;
+        consent.disabled=!allowed;
+        get('#scConfirm').disabled=!consent.checked;
+      };
+      session.syncEmployee();
+    }
+    consent.onchange=()=>get('#scConfirm').disabled=!consent.checked||!permitted();
     on('Back',()=>resume?detail(s):composeSchedule(s,copied));
     on('Confirm',()=>{
-      if(!valid(ticket) || !consent.checked || writing)return;
+      if(!valid(ticket) || !consent.checked || writing||!permitted())return;
       if(resume)mutate(s,'resume');
       else create(s,slots[0],copied);
     });
@@ -504,6 +532,7 @@ function openSchedules(initialId=''){
         forget(id);
         composeSchedule(s,copied);
         fail(e.message);
+        if(employee && [403,409].includes(e.status))refresh(false);
       }else lookup();
       return;
     }

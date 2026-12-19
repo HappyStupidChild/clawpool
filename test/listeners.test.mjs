@@ -122,7 +122,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
   });
-  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/schedules.js','/schedules.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
+  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/schedules.js','/schedules.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
     assert.equal((await call(MOBILE_PORT,file)).status,200);
   }
   for(const p of ['/api/worker/hello','/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
@@ -146,7 +146,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   for(const port of [WORKER_PORT,APP_PORT]){
     assert.equal((await call(port,previewPath,{key:admin,body:selected})).status,404);
     assert.equal((await call(port,'/api/invitations/batches',{key:admin})).status,404);
-    for(const file of ['enroll-history.js','enroll-history.css','onboard.js','onboard.css'])
+    for(const file of ['members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','onboard.js','onboard.css'])
       assert.equal((await call(port,'/'+file,{key:admin})).status,404);
   }
   assert.equal((await call(MOBILE_PORT,'/api/state',{key:worker})).status,401);
@@ -167,6 +167,23 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const viewer=JSON.parse(created.raw).token;
   assert.equal((await call(MOBILE_PORT,previewPath,{key:viewer,body:selected})).status,403);
   assert.equal((await call(MOBILE_PORT,'/api/users',{key:viewer,body:{}})).status,403);
+  const staff={id:'mobile-writer',role:'employee',department:'内容',agents:['main']};
+  const grant=await call(MOBILE_PORT,'/api/users',{key:admin,body:staff});
+  assert.equal(grant.status,201);
+  const employeeToken=JSON.parse(grant.raw).token;
+  const scopePath='/api/users/mobile-writer/scope';
+  const next={agents:[],roles:['reports'],revision:1};
+  const scopeCheck=await call(MOBILE_PORT,scopePath+'/preview',{key:admin,body:next});
+  assert.equal(scopeCheck.status,200);
+  const save={...next,confirmation:JSON.parse(scopeCheck.raw).confirmation};
+  for(const port of [WORKER_PORT,APP_PORT]){
+    assert.equal((await call(port,scopePath+'/preview',{key:admin,body:next})).status,404);
+    assert.equal((await call(port,scopePath,{key:admin,body:save})).status,404);
+  }
+  assert.equal((await call(MOBILE_PORT,scopePath,{key:employeeToken,body:save})).status,403);
+  assert.equal((await call(MOBILE_PORT,scopePath,{key:admin,body:save})).status,200);
+  const self=await call(MOBILE_PORT,'/api/state',{key:employeeToken});
+  assert.deepEqual(JSON.parse(self.raw).user.roles,['reports']);
   // Exercise the real TLS listeners with synthetic reports, including a lost response.
   const beat={id:'mini',instance:'one',mock:false,slots:2,cpu:10,memory:20,agents:['main'],tags:[],running:[],
     machine:{ready:true,gateway:true,checkedAt:Date.now(),fingerprint:'a'.repeat(64),agents:[{id:'main'}],skills:[]}};

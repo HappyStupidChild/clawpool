@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.12) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.13) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -34,11 +34,22 @@ The [mobile console](docs/access.md) runs in a browser. After LAN initialization
 
 | Default port | Audience | Purpose |
 | --- | --- | --- |
-| 9445 | Authorized operators | Responsive dashboard, jobs, devices and role-based approvals |
+| 9445 | Team members | Responsive dashboard, jobs, devices and role-based approvals |
 | 9444 | Other agent platforms | Scoped MCP at `/mcp`, OpenAPI schema at `/api/v1/openapi.json` |
 | 9443 | Each Mac running a Worker | Enrollment, heartbeats, assignments and results |
 
 The first two listeners are opt-in. An administrator publishes a capability for selected Macs and agents, adds approval and usage limits, and issues one application token per caller. Keep that credential in the calling service. Use [the first job walkthrough](docs/apps.md), [MCP and CLI instructions](docs/mcp.md) or [OpenClaw, Dify, n8n, Coze and Python examples](docs/platforms.md). Agents process free-form input, so enforce actual tool and data permissions in the execution environment.
+
+## Delegate work to a department
+
+Assign a department to each Mac and give eligible agents a shared routing role such as `brief`. In **用户权限 → 添加用户**, create a personal employee account in that department. Select the role to let the scheduler choose a matching agent, or grant specific agent IDs. A role and an agent with the same name require independent grants. Future eligible members of that role can also receive work.
+
+Employees can use the phone or desktop dashboard to check availability, dispatch a task or schedule a recurring report. They see their own history and results. An administrator can use **修改范围** to preview the effects of a grant change. On confirmation the controller cancels affected queued work, preserves active leases and pauses affected schedules. The employee keeps their token. Restoring a grant requires the owner to resume each paused schedule manually. See the [operator guide](docs/operations.md#给员工分配岗位) and [upgrade notes](CHANGELOG.md).
+
+<p align="center">
+  <img src="./docs/images/employee-mobile.png" width="32%" alt="Employee dispatch from a phone">
+  <img src="./docs/images/members-mobile.png" width="32%" alt="Administrator review of affected jobs and schedules">
+</p>
 
 ## Operations
 

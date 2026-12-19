@@ -88,8 +88,8 @@ function setupRoute() {
   $('#addDevice').hidden = !isAdmin() || !['overview','nodes'].includes(page) || !!deviceId;
   $('#create').hidden = role()==='viewer' || !['overview','nodes','jobs'].includes(page);
   const quick = {files:['上传资料',uploadEditor],workflows:['新建工作流',workflowEditor],
-    apps:['接入应用',appEditor],users:['添加用户',userEditor],commands:['发起运维',()=>commandEditor([])]}[page];
-  $('#contextAction').hidden = !quick || (page==='users' && pool.demo) || (page==='commands' && !canOperate());
+    apps:['接入应用',appEditor],users:[pool.demo?'查看派单目标':'添加用户',()=>userEditor()],commands:['发起运维',()=>commandEditor([])]}[page];
+  $('#contextAction').hidden = !quick || (page==='commands' && !canOperate());
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
@@ -97,7 +97,7 @@ function setupRoute() {
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
-    events:'搜索最近 200 条日志',commands:'搜索节点、操作或发起人',users:'搜索用户或部门',
+    events:'搜索最近 200 条日志',commands:'搜索节点、操作或发起人',users:'搜索用户、部门、智能体或岗位',
     files:'搜索文件名、部门或上传者',workflows:'搜索工作流或发起人'
   })[page] || '';
   const filters = {nodes:nodeStates,jobs:states,apps:appStatusNames,commands:commandStates,users:roles,
@@ -149,7 +149,11 @@ function initializeWorkspace() {
       const message = err.message || '操作失败，请检查网络后核对记录';
       if (editor.open) $('#editError').textContent = message;
       else toast(message);
-    } finally { submitting = $('#save').disabled = false; }
+    } finally {
+      submitting = false;
+      // A preview can replace this editor with a confirmation step that starts locked.
+      if (editHandler === handler) $('#save').disabled = false;
+    }
   };
   $('#content').addEventListener('change',event=>{
     const input = event.target;
@@ -520,45 +524,6 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
 }
 
 
-function usersPage() {
-  const rows = pool.users.filter(u=>statusMatch(u.role)&&match(u.id,u.department,...u.agents));
-  return `<p class="hint">${pool.demo?'模拟环境不签发真实凭据。':'此处列出已签发令牌且仍启用的用户。'} 员工只能向获授权的智能体派发本部门任务，运维员的设备写入申请需管理员审批。</p>`+
-    (!rows.length?empty('暂无匹配的用户'):`<div class="records panel users">${rows.map(u=>`<div class="record">
-      <div><strong>${esc(u.id)}</strong><p>${esc(roles[u.role])}</p></div>
-      <div><p>所属部门</p>${esc(u.department || '未指定')}</div>
-      <div><p>智能体范围</p>${u.role==='employee'?esc(u.agents.join('、')):u.role==='viewer'?'只读':'全部'}</div>
-      <div class="tools">${!pool.demo && u.id!==pool.user.id && (u.role!=='admin'||pool.user.id==='admin') ?
-        action('revokeUser',u.id,'停用') : ''}</div></div>`).join('')}</div>`);
-}
-function userEditor() {
-  const availableRoles = {employee:'员工',viewer:'只读用户',operator:'运维员'};
-  if (pool.user.id==='admin') availableRoles.admin='管理员';
-  edit('添加用户',`<label>用户 ID<input name="id" required maxlength="64" placeholder="字母、数字、短横线或下划线"></label>
-    <label>角色<select name="role">${options(availableRoles)}</select></label>
-    <p id="roleHelp"></p>
-    <label>所属部门<input name="department" maxlength="64" placeholder="与目标设备的部门一致"></label>
-    <label id="userAgents">允许派单的智能体<input name="agents" placeholder="多个 ID 用逗号分隔"></label>
-    <p>访问令牌仅显示一次，请通过安全渠道分发。</p>`,'创建并显示令牌',async d=>{
-      const id = d.get('id').trim(), role = d.get('role');
-      if (role==='admin' && !confirm(`确定授予 ${id} 管理权限吗？`)) return;
-      const {token} = await request('users',{id,role,department:d.get('department').trim(),
-        agents:role==='employee'?splitIds(d.get('agents')):[]});
-      info('已添加用户',`<p>${esc(id)} 的访问令牌仅显示一次。请立即保存到密码管理器。</p><pre class="secret">${esc(token)}</pre>`);
-    });
-  const select = editForm.elements.role;
-  select.onchange = ()=>{
-    $('#userAgents').hidden = select.value!=='employee';
-    editForm.elements.agents.required = editForm.elements.department.required = select.value==='employee';
-    $('#roleHelp').textContent = {
-      employee:'仅查看自己的任务及部门资料。请同时分配部门和智能体。',
-      viewer:'只读，无法查阅任务正文、执行结果和资料。',
-      operator:'可管理任务、查看各部门资料及申请设备运维。',
-      admin:'可维护设备，审批操作及管理业务用户。'
-    }[select.value];
-  };
-  select.onchange();
-}
-
 function workflowsPage() {
   const rows = pool.workflows.filter(w=>statusMatch(w.status)&&match(w.id,w.name,w.actor));
   return `<p class="hint">步骤按顺序执行，下一步会收到上一步的输出。点击当前任务查看详情与完整结果。</p>`+
@@ -784,6 +749,7 @@ async function handleWorkspaceAction(control) {
       if (confirm('取消工作流后不会继续后续步骤。已经执行中的任务仍可能完成，确定取消吗？'))
         return change(endpoint('workflows',id,'cancel'),{},'工作流已取消');
       return;
+    case 'memberScope': return isAdmin() && !pool.demo && userEditor(id);
     case 'revokeUser':
       if (confirm(`确定停用用户 ${id}？令牌将立即失效，待处理任务和未完成流程将取消。该 ID 不可复用。`))
         return change(endpoint('users',id,'revoke'),{},'已停用用户');

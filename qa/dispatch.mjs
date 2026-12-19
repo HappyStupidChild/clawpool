@@ -121,7 +121,8 @@ try{
     assert.ok(!await page.isChecked('[name=safeToReplay]'));
     await click('#jobForm [type=submit]');
     assert.equal(calls.length,0);
-    await page.fill('#jobForm [name=agent]','main');
+    if(mobile)await page.selectOption('#jobForm [name=agent]','main');
+    else await page.fill('#jobForm [name=agent]','main');
     await fit();
     drop='after';
     await click('#jobForm [type=submit]');
@@ -220,7 +221,8 @@ try{
     assert.equal(await page.inputValue('#jobForm [name=agent]'),'');
     assert.equal(await page.locator('[name=knowledge]:checked').count(),0);
     assert.equal(count(),before+3);
-    await page.fill('#jobForm [name=agent]','main');
+    if(mobile)await page.selectOption('#jobForm [name=agent]','main');
+    else await page.fill('#jobForm [name=agent]','main');
     delayState=true;
     await click('#jobForm [type=submit]');
     await page.waitForSelector('#composer',{state:'hidden'});

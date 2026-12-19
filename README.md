@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.12"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.12-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.13"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.13-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./ops/README.md"><img alt="Docker Compose" src="https://img.shields.io/badge/deploy-Docker%20Compose-3164df?style=flat-square&amp;labelColor=142548"></a>
@@ -63,27 +63,42 @@ node demo.mjs
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.12)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.13)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，按部署方式填写 Worker 入口。用「批量编号」生成设备 ID，填写同批 Mac 已有的智能体，预览确认后签发。每台分别交付单行配置和专属一次性接入码，30 分钟内兑换。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.12/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 用运行 OpenClaw 的普通账号双击「接入或启动执行机.command」。粘贴配置，核对目标与证书，输入 `yes`。预检通过后再输入接入码。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.13/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 用运行 OpenClaw 的普通账号双击「接入或启动执行机.command」。粘贴配置，核对目标与证书，输入 `yes`。预检通过后再输入接入码。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **验证**　在「接入设备 → 接入批次」检查心跳和配置差异。进入设备详情，核对真实硬件、网关、模型和可接单岗位。在「节点管理 → 投产检查」查看哪些智能体缺少成功记录。确认权限和费用后，可对受限 Agent 发出标准试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
+5. **交给同事使用**　在「设备设置」填写部门，为可互换的智能体分配相同角色。进入「用户权限 → 添加用户」，给员工授予本部门的岗位或具体智能体。员工用个人令牌从手机或电脑提交任务。[分配和收回权限](docs/operations.md#给员工分配岗位)
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.12 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
+> 当前是 **v1.0.0-rc.13 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
 
 ### 手机与其他 Agent 平台怎么接入
 
 | 使用者 | 默认地址示例 | 使用方式 |
 | --- | --- | --- |
-| 手机、平板上的管理员 | `https://192.168.1.50:9445` | 在可信内网或 VPN 打开[移动控制台](docs/access.md)，用个人令牌登录 |
+| 手机、平板上的团队成员 | `https://192.168.1.50:9445` | 在可信内网或 VPN 打开[移动控制台](docs/access.md)，用个人令牌登录 |
 | Dify、n8n、另一套 OpenClaw 等 | `https://192.168.1.50:9444` | [创建应用](docs/apps.md)，只交付应用令牌。远程 MCP 使用 `/mcp`，OpenAPI 使用 `/api/v1/openapi.json` |
 | 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
 
-请将示例 IP 换成调度器地址。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.12/ClawPool-Apps.zip)，无需在执行机上安装它。
+请将示例 IP 换成调度器地址。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.13/ClawPool-Apps.zip)，无需在执行机上安装它。
 
 ## 版本动态
 
-### v1.0.0-rc.12
+### v1.0.0-rc.13
+
+- **按岗位派单**　员工可以在手机或电脑上选择获授权的岗位，普通任务和定时计划都能使用。下拉列表显示本部门有哪些目标可以接单。系统根据负载和并发选择实际智能体。[首次派单](docs/dispatch.md)
+- **调整员工权限**　管理员按部门查找智能体和岗位，预览哪些排队任务会取消、多少运行任务将继续、多少定时计划会暂停。确认时再次检查，原有个人令牌继续有效。[权限说明](docs/operations.md#给员工分配岗位) · [升级说明](CHANGELOG.md)
+
+<table>
+  <tr>
+    <td width="26%"><img src="./docs/images/employee-mobile.png" width="100%" alt="手机选择市场部的简报岗位并查看接单状态"></td>
+    <td width="26%"><img src="./docs/images/members-mobile.png" width="100%" alt="管理员在手机上核对权限调整影响"></td>
+    <td width="48%" valign="top"><strong>同事只需要选岗位</strong><br><br>例如，给市场部两台 Mac 上的三个智能体配置共同角色 <code>brief</code>。给负责周报的同事授权这个岗位后，三位智能体都可以接单。<br><br>同事可以看到排队进度和结果。管理员在执行轨迹中核对实际设备和智能体。<br><br><sub>手机截图使用合成数据。<a href="./docs/access.md">如何从手机登录 →</a></sub></td>
+  </tr>
+</table>
+
+<details>
+  <summary>v1.0.0-rc.12 · 批量接入、预检和进度跟踪</summary>
 
 - **批量接入**　手机和电脑都能批量编号，一批最多 100 台。签发前逐台检查 ID 冲突，遇到有效码先确认替换。其他管理员更改了同一批设备时，请重新预览。[接入指南](docs/network.md)
 - **执行机预检**　每台复制一行配置，单独交付接入码。执行机核对 OpenClaw、Gateway、智能体清单、证书及调度器入口后才提示输入接入码。已登记设备仍可输入原 ID 启动。[执行机操作](docs/worker-quickstart.md)
@@ -96,6 +111,8 @@ node demo.mjs
     <td width="48%" valign="top"><strong>如何接入第一批 Mac？</strong><br><br>按网络和配置分批。例如同一办公室的 30 台 Mac，设置前缀 mini-、起始值 1、数量 30 和最少位数 2。<br><br>同一台 Mac 上的多个智能体只填一次。设备启动后，从「接入批次」筛选「需核对」，再去「节点管理 → 投产检查」验证任务。<br><br><sub>截图使用合成数据。<a href="./docs/images/onboard.png">查看电脑界面 →</a></sub></td>
   </tr>
 </table>
+
+</details>
 
 <details>
   <summary>v1.0.0-rc.11 · 企业用量月报与模型单价管理</summary>
@@ -350,6 +367,7 @@ node demo.mjs
 | 调整一批设备 | 按组设定并发及岗位范围，选中设备提交运维，等待当前任务排空 |
 | 运行桌面自动化 | 标记「独占桌面」，同一台 Mac 的这类任务逐个执行 |
 | 调研、初稿、复核 | 创建 2 至 12 步工作流，把前一步文本交给下一位 Agent |
+| 给员工分配岗位 | 在「用户权限」授权同部门岗位，员工可按岗位派单或定时执行。变更前预览任务影响 |
 | 员工查找业务资料 | 在本部门资料库检索关键词，选择最多三份知识资料交给受权 Agent |
 | Worker 异常时排障 | 管理员填写原因，启动已绑定设备的 RustDesk 客户端，由对端另行授权 |
 | 核算和恢复 | 按部门核对月报、导出费用预估、维护模型单价，检查快照与待核查任务 |
@@ -449,7 +467,7 @@ CLAWPOOL_TEST_WEBKIT=1 npm run verify
 
 如果本机已有 Caddy，可设置 `CADDY_PATH` 为可执行文件的绝对路径，`npm run verify` 将额外验证混合入口与应用入口的回环代理。执行机预检测试使用隔离的模拟 OpenClaw、伪终端和回环 HTTPS。
 
-完整 Git 克隆还可运行 `node qa/upgrade.mjs`，从已固定的 rc.3 至 rc.11 提交生成隔离数据库，验证正常升级和灾备恢复。它不会访问真实部署。浏览器测试默认使用 macOS 上的 Google Chrome，其他安装路径设置 `CHROME_PATH`。调度验证在回环网络模拟 100 个节点领取 300 个任务，并在 30 台模拟 Mac、600 个 Agent 上验证 60 批标准试单与备份阻断条件。另有 150 份计划在 30 台模拟 Mac 上同时到期的测试，覆盖长时间停机、跳过与撤回。月报验证使用 173,001 条合成记录，覆盖跨月补传、不同分组与导出上限。实际模型吞吐量需要现场压测。打包命令读取 Git 最新提交，发布验证使用本机解压工具和模拟 CLI。真实测试机完成授权和试单后，在调度器本机运行只读检查，可省略 `--nodes` 以检查所有设备。
+完整 Git 克隆还可运行 `node qa/upgrade.mjs`，从已固定的 rc.3 至 rc.12 提交生成隔离数据库，验证正常升级和灾备恢复。它不会访问真实部署。浏览器测试默认使用 macOS 上的 Google Chrome，其他安装路径设置 `CHROME_PATH`。员工派单演练在 3 个部门的 30 台模拟 Mac 上配置 600 个智能体，并发领取 150 条任务，检查撤权和跨部门隔离。调度验证在回环网络模拟 100 个节点领取 300 个任务，并在 30 台模拟 Mac、600 个 Agent 上验证 60 批标准试单与备份阻断条件。另有 150 份计划在 30 台模拟 Mac 上同时到期的测试，覆盖长时间停机、跳过与撤回。月报验证使用 173,001 条合成记录，覆盖跨月补传、不同分组与导出上限。实际模型吞吐量需要现场压测。打包命令读取 Git 最新提交，发布验证使用本机解压工具和模拟 CLI。真实测试机完成授权和试单后，在调度器本机运行只读检查，可省略 `--nodes` 以检查所有设备。
 
 ```sh
 node --env-file=ops/server.env ops/acceptance.mjs --nodes mini-01,mini-02 --all-agents --require-attempts --require-version --require-outbox --hours 24

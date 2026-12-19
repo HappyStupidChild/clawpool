@@ -91,8 +91,8 @@ try {
   const url='http://127.0.0.1:'+env.PORT;
   run(control,'ops/init.mjs',[url]);
   const {ADMIN_TOKEN}=parseEnv(readFileSync(join(control,'ops/server.env'),'utf8'));
-  const api=async (path,body,key)=>{
-    const res=await fetch(url+'/api/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+ADMIN_TOKEN,'content-type':'application/json',...(key?{'idempotency-key':key}:{})},body:body?JSON.stringify(body):undefined});
+  const api=async (path,body,key,credential=ADMIN_TOKEN)=>{
+    const res=await fetch(url+'/api/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+credential,'content-type':'application/json',...(key?{'idempotency-key':key}:{})},body:body?JSON.stringify(body):undefined});
     assert.ok(res.ok,path+' '+res.status);
     return res.json();
   };
@@ -151,7 +151,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -324,11 +324,36 @@ console.log(JSON.stringify(output[first]));
   await waitFor(async()=>(await api('state')).nodes.some(n=>n.id==='verified' &&
     n.lastSeen>uncertainTrace.runs[0].endedAt && n.delivery?.pending===0));
   await verifyDelivery();
+  // Use an employee credential against the extracted controller and an actual
+  // extracted Worker process (with only the local fake OpenClaw CLI).
+  await api('nodes/verified/settings',{department:'editorial'});
+  await api('nodes/verified/agents/editor',{roles:['draft'],limit:1,paused:false});
+  const {token:personal}=await api('users',{id:'author',role:'employee',department:'editorial',roles:['draft']});
+  const asEmployee=(path,body,key)=>api(path,body,key,personal);
+  await waitFor(async()=>(await asEmployee('state')).employeeTargets[0].status==='ready');
+  const written=await asEmployee('jobs',{agent:'draft',byRole:true,prompt:'employee report'},'report');
+  await waitFor(async()=>(await asEmployee('jobs/'+written.id)).status==='succeeded');
+  const own=await asEmployee('jobs/'+written.id);
+  assert.equal(own.output,'archived worker editor');
+  assert.equal(own.agent,'draft');
+  assert.equal(own.byRole,true);
+  assert.equal(own.node,'');
+  assert.equal(own.assignedAgent,undefined);
+  await verifyRun(written.id,'editor');
+  await api('nodes/verified/pause',{});
+  const waiting=await asEmployee('jobs',{agent:'draft',byRole:true,prompt:'withdraw test'});
+  const scope='users/author/scope',range={revision:1,agents:['main'],roles:[]};
+  const preview=await api(scope+'/preview',range);
+  assert.deepEqual(preview.impact,{queued:1,running:0,schedules:0});
+  await api(scope,{...range,confirmation:preview.confirmation});
+  assert.equal((await asEmployee('jobs/'+waiting.id)).status,'cancelled');
+  assert.deepEqual((await asEmployee('state')).user,{id:'author',role:'employee',department:'editorial',...range,revision:2});
+  await api('nodes/verified/resume',{});
   const files=readdirSync(join(control,'data/snapshots')).filter(x=>x.endsWith('.cps'));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

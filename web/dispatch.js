@@ -31,7 +31,8 @@ function initializeTemplates(){
       const item=await request('templates/'+encodeURIComponent(id));
       if(!current(start))return;
       open('使用模板','<strong>'+esc(item.name)+'</strong><pre>'+esc(item.prompt)+'</pre>'+
-        '<p>填入后会替换当前指令，保留本次选择的设备和资料，关闭自动重试。请重新选择智能体或角色并核对后提交。</p>',
+        (role()==='employee'?'<p>填入后会替换当前指令并保留已选资料。请重新选择授权的派单目标。</p>':
+          '<p>填入后会替换当前指令，保留本次选择的设备和资料，关闭自动重试。请重新选择智能体或角色并核对后提交。</p>'),
         '填入指令',()=>{
           const f=form.elements;
           f.prompt.value=item.prompt;
@@ -40,7 +41,7 @@ function initializeTemplates(){
           f.agent.value='';
           f.prompt.dispatchEvent(new Event('input',{bubbles:true}));
           $('#formError').textContent='';
-          status.textContent='已填入，请选择'+(f.byRole.value==='role'?'角色':'智能体');
+          status.textContent='已填入，请选择'+(f.byRole.value==='role'?(role()==='employee'?'岗位':'角色'):'智能体');
           dialog.close();
           f.agent.focus();
         },listAll);
@@ -185,7 +186,7 @@ function initializeReceipts(){
           form.elements.pin.value='';
           form.elements.agent.value='';
           form.elements.prompt.value=prompt;
-          routeSuggestions();
+          if(role()!=='employee')routeSuggestions();
           availability();
           $('#templateStatus').textContent='已取回指令，请重新核对派单设置和资料';
           form.elements.prompt.focus();

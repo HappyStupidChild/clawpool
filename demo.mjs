@@ -27,6 +27,7 @@ const started = configs.map((n,i) => startWorker({...n, url, token:workers[n.id]
 for (let turn=0;turn<60 && pool.nodes().length<configs.length;turn++)
   await new Promise(resolve=>setTimeout(resolve,50));
 for (const n of pool.nodes()) {
+  fleet.settings(n.id,{department:n.id==='mini-01'?'调研组':'运营组'});
   for (const id of n.agents) {
     const roles=id==='main'?['office']:id==='writer'?['office','brief']:['brief'];
     fleet.agentSettings(n.id,id,{limit:id==='main'?null:1,paused:false,roles},'demo');

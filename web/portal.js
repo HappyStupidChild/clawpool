@@ -97,7 +97,7 @@ function configureJobSearch(){
     search.setAttribute('aria-label',search.placeholder);
   }
   if(!enabled) return;
-  search.placeholder=canOperate()?'任务 ID、指令摘要、岗位、节点或应用':'任务 ID、指令摘要或智能体';
+  search.placeholder=canOperate()?'任务 ID、指令摘要、岗位、节点或应用':'任务 ID、指令摘要、岗位或智能体';
   search.setAttribute('aria-label','搜索任务');
   search.setAttribute('aria-describedby','jobSearchHint');
   search.setAttribute('enterkeyhint','search');

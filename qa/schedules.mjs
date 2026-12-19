@@ -197,7 +197,7 @@ try{
 
   await switchUser(staff);
   await showList();await newPlan();
-  assert.equal(await count('#scForm [name=mode],#scForm [name=pin]'),0);
+  assert.equal(await count('#scForm [name=mode]:visible,#scForm [name=pin]'),0);
   assert.deepEqual(await p.locator('#scForm [name=agent] option').evaluateAll(xs=>xs.map(x=>x.value)),['','writer']);
   const personal='仅供本人使用的测试指令';
   await fill('内容进度简报',personal);
@@ -213,7 +213,7 @@ try{
   await p.route('**/api/schedules/receipt',route=>route.abort(),{times:1});
   await accept();await wait('#scReceipt');await widths();
   assert.equal(posts.length,2);
-  assert.ok(!('pin' in posts[1]) && !('byRole' in posts[1]));
+  assert.ok(!('pin' in posts[1]) && posts[1].byRole===false);
   assert.equal(posts[1].agent,'writer');
   assert.deepEqual(checks,[posts[1].id]);
   const storage=await p.evaluate(()=>JSON.stringify([sessionStorage,localStorage]));
@@ -251,7 +251,7 @@ try{
   assert.match(await text('.scTag'),/已归档/);
   await click('#scCopy');await wait('#scDraft');await widths();
   assert.match(await text('#scDraft'),/这是新草稿，次数重新计算，核对后再启用/);
-  assert.equal(await count('#scForm [name=mode],#scForm [name=pin]'),0);
+  assert.equal(await count('#scForm [name=mode]:visible,#scForm [name=pin]'),0);
   assert.equal(await p.inputValue(fields('name')),employeePlan.name);
   assert.equal(await p.inputValue(fields('prompt')),personal);
   assert.equal(await p.inputValue(fields('agent')),'writer');

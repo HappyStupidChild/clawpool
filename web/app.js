@@ -63,6 +63,9 @@ function signOut(message = '') {
   $('#toast').textContent='';
   $('#appCount').textContent='';
   $('#appCount').hidden=true;
+  resetEmployeeComposer();
+  $('#availability').replaceChildren();
+  $('#formError').textContent='';
   receipts.reset();
   resetSchedules();
   resetLedger();
@@ -166,6 +169,8 @@ function markStale(){
   $('#syncText').textContent='上次同步 · '+clock(pool.now);
   $('.sync').classList.add('stale');
   if ($('#enroll').open) syncTickets();
+  if ($('#composer').open) employeeComposer?.sync();
+  scheduleSession?.syncEmployee?.();
 }
 
 function route() {
@@ -265,20 +270,21 @@ function jobAction(job) {
 
 // A queued retry can retain the previous attempt's routing metadata internally.
 const awaitingDispatch = job => !job.resolution && ['queued','pending','cancelled'].includes(job.status);
-const actualAgent = job => awaitingDispatch(job) ? '' : job.assignedAgent;
-const actualNode = job => awaitingDispatch(job) ? '' : job.node;
-const agentLabel = job => actualAgent(job) || (job.byRole?'角色 '+job.agent:job.agent);
+const actualAgent = job => role()==='employee' || awaitingDispatch(job) ? '' : job.assignedAgent;
+const actualNode = job => role()==='employee' || awaitingDispatch(job) ? '' : job.node;
+const agentLabel = job => role()==='employee' ? employeeLabel(job.byRole)+' · '+job.agent : actualAgent(job) || (job.byRole?'角色 '+job.agent:job.agent);
 const nodeLabel = job => actualNode(job) || (job.status==='queued'?'待分配':'—');
 function jobTable(jobs) {
+  const employee=role()==='employee';
   if (!jobs.length) return empty(pool.jobs.length ? '没有匹配的任务' : role() === 'viewer' ? '暂无任务' : '暂无任务。点击「新建任务」提交第一条指令。');
-  return `<div class="panel table"><table>
-    <thead><tr><th>${role()==='viewer'?'任务 ID':'任务指令'}</th><th>状态</th><th>智能体</th><th>执行节点</th><th>提交时间</th><th>操作</th></tr></thead>
+  return `<div class="panel table${employee?' epJobs':''}"><table>
+    <thead><tr><th>${role()==='viewer'?'任务 ID':'任务指令'}</th><th>状态</th><th>${employee?'派单目标':'智能体'}</th><th ${employee?'hidden':''}>执行节点</th><th>提交时间</th><th>操作</th></tr></thead>
     <tbody>${jobs.map(j => `
       <tr>
         <td>${action('job', j.id, esc(role()==='viewer'?j.id:String(j.prompt || j.id).slice(0,160)))}${jobNote(j)}</td>
         <td>${pill(j.status)}</td>
         <td title="${esc(j.byRole?'路由角色 '+j.agent:'指定智能体')}">${esc(agentLabel(j))}</td>
-        <td>${esc(nodeLabel(j))}</td>
+        <td ${employee?'hidden':''}>${employee?'':esc(nodeLabel(j))}</td>
         <td title="${date(j.createdAt)}">${submissionTime(j.createdAt)}</td>
         <td>${jobAction(j)}${action('job', j.id, '详情')}</td>
       </tr>`).join('')}</tbody></table></div>`;
@@ -346,16 +352,18 @@ async function showDetail() {
     .map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join('') + '</dl>';
   $('#detailTitle').textContent = '任务详情';
   const j = data;
+  const employee=role()==='employee';
   const trace=canOperate()?button('attempts',j.id,icon('flow')+'执行轨迹'):'';
   const schedule=j.scheduleId?button('schedule',j.scheduleId,icon('clock')+'查看计划'):'';
   const html = '<div class="detailState">'+pill(j.status)+trace+schedule+'</div>' + rows({
       ...(j.scheduleDueAt!=null?{'定时派单':date(j.scheduleDueAt)+'（本地时间）'}:{}),
       '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability}:{}),
       ...(j.waitReason && ['pending','queued'].includes(j.status)?{'等待原因':j.waitReason}:{}),
+      ...(employee?{'派单方式':j.byRole?'按岗位分配':'指定智能体',[employeeLabel(j.byRole)]:j.agent}:{
       '派单方式': j.byRole?'按角色 '+j.agent:'指定智能体',
       '智能体': actualAgent(j) || (j.byRole ? (j.status==='queued'?'待分配':'—') : j.agent), '执行节点': nodeLabel(j),
       '节点要求': j.pin || '自动调度', '标签要求': j.tag || '不限', '优先级': j.priority,
-      '所需技能': j.skill || '不限', '独占桌面': j.desktop ? '是' : '否',
+      '所需技能': j.skill || '不限', '独占桌面': j.desktop ? '是' : '否'}),
       ...(j.retryBlocked && canOperate()?{'重试限制':j.retryBlocked}:{}),
       '执行次数': j.attempts + ' 次（自动尝试上限 ' + j.maxAttempts + '）', '超时限制': j.timeoutSec + ' 秒',
       '失联或结果不明': j.safeToReplay ? '剩余次数内重派' : '待核查', '提交时间': date(j.createdAt), '上次更新': date(j.updatedAt)
@@ -374,7 +382,8 @@ function compose(knowledgeId = '', targetAgent = '') {
   if(!receipts.mayCompose())return false;
   const { nodes } = pool;
   const employee = role() === 'employee';
-  const agents = employee ? pool.user.agents || [] : list(nodes, 'agents');
+  resetEmployeeComposer();
+  const agents = employee ? [] : list(nodes, 'agents');
   form.reset();
   delete form.dataset.guided;
   $('#testNote').hidden=true;
@@ -386,9 +395,7 @@ function compose(knowledgeId = '', targetAgent = '') {
   form.elements.agent.value = agents.includes('main') ? 'main' : (agents[0] || 'main');
   form.elements.pin.innerHTML = option('', '自动调度') +
     nodes.map(n => option(n.id, n.id + ' · ' + nodeStates[nodeStatus(n)])).join('');
-  for (const field of [form.elements.pin, form.elements.tag, form.elements.byRole]) field.closest('label').hidden = employee;
   $('#scheduling').hidden = employee;
-  form.elements.agent.closest('.pair').classList.toggle('singleAgent',employee);
   form.elements.pin.closest('.pair').hidden=employee;
   if (deviceId && canOperate()) {
     form.elements.pin.value = deviceId;
@@ -396,8 +403,11 @@ function compose(knowledgeId = '', targetAgent = '') {
     if (candidates.length) form.elements.agent.value = candidates[0];
     if (targetAgent) form.elements.agent.value = targetAgent;
   }
-  const offered=routeSuggestions();
-  if (!targetAgent && offered.length && !offered.includes(form.elements.agent.value)) form.elements.agent.value=offered[0];
+  if(employee)showEmployeeComposer();
+  else {
+    const offered=routeSuggestions();
+    if (!targetAgent && offered.length && !offered.includes(form.elements.agent.value)) form.elements.agent.value=offered[0];
+  }
   displayKnowledge(knowledgeId);
   availability();
   $('#composer').showModal();
@@ -406,7 +416,7 @@ function compose(knowledgeId = '', targetAgent = '') {
 
 function availability() {
   if (role() === 'employee') {
-    $('#availability').textContent = '可用智能体：' + (pool.user.agents?.join('、') || '请联系管理员分配');
+    employeeComposer?.sync();
     return;
   }
   const compatible = routeCandidates();
@@ -436,11 +446,13 @@ form.addEventListener('submit', async event => {
   if (!job.pin) delete job.pin;
   for (const key of ['priority', 'timeoutSec', 'maxAttempts']) job[key] = Number(job[key]);
   if (role() === 'employee') {
-    if (!pool.user.agents?.includes(job.agent)) {
-      $('#formError').textContent = '请选择获授权的智能体';
+    const byRole=job.byRole==='role';
+    if (!employeeAllowed(job.agent,byRole)) {
+      employeeComposer?.sync();
+      $('#formError').textContent = '派单目标未获授权，请重新选择岗位或智能体。';
       return;
     }
-    job = {agent: job.agent, prompt: job.prompt};
+    job = {agent: job.agent, byRole, prompt: job.prompt};
   } else {
     job.byRole = form.elements.byRole.value==='role';
     job.desktop = form.elements.desktop.checked;
@@ -462,6 +474,7 @@ form.addEventListener('submit', async event => {
   const button = form.querySelector('[type=submit]');
   submitting = button.disabled = form.inert = true;
   const guided=!!form.dataset.guided;
+  const employeeView=employeeComposer;
   try {
     const receipt=await receipts.send(job);
     if(!receipt)return;
@@ -479,7 +492,9 @@ form.addEventListener('submit', async event => {
       await showDetail();
     }
   } catch (error) {
+    if(employeeView && employeeView!==employeeComposer)return;
     $('#formError').textContent = error.message || '提交失败，请核实任务队列。';
+    if(employeeView && [403,409].includes(error.status))await refresh(false);
   } finally {
     submitting = button.disabled = form.inert = false;
   }
@@ -527,6 +542,7 @@ document.addEventListener('click', async event => {
 });
 
 $('#detail').addEventListener('close', () => { selected = null; });
+$('#composer').addEventListener('close',()=>{if(!$('#composer').open)resetEmployeeComposer();});
 $('#login').addEventListener('submit', async event => {
   event.preventDefault();
   const input = event.currentTarget.elements.token;
