@@ -29,6 +29,8 @@
   <script defer src="/duty.js"></script>
   <link rel="stylesheet" href="/dispatch.css">
   <script defer src="/dispatch.js"></script>
+  <link rel="stylesheet" href="/preflight.css">
+  <script defer src="/preflight.js"></script>
   <link rel="stylesheet" href="/schedules.css">
   <script defer src="/schedules.js"></script>
   <link rel="stylesheet" href="/ledger.css">
@@ -211,7 +213,12 @@
       </div>
       <datalist id="agentList"></datalist><datalist id="tagList"></datalist>
       <div id="knowledgePicker" hidden></div>
-      <p id="availability" aria-live="polite"></p>
+      <div class="pfPrompt">
+        <p id="availability" aria-live="polite"></p>
+        <button type="button" id="jobPreflight" data-action="jobPreflight" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#flow"/></svg>派单预检
+        </button>
+      </div>
       <details id="scheduling">
         <summary>调度选项</summary>
         <label>所需技能（可选）<input name="skill" maxlength="100" list="skillList" autocomplete="off" placeholder="不限技能"></label>

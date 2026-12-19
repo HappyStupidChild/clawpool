@@ -703,6 +703,8 @@ async function handleWorkspaceAction(control) {
     case 'deliveryQueue': return deliveryQueue();
     case 'impactList': return openImpact();
     case 'budgets': return openBudgets();
+    case 'jobPreflight': case 'capPreflight': case 'appPreflight': case 'memberPreflight':
+      return openPreflight(control);
     case 'impact': return openImpact(id);
     case 'waiting': return openWaiting();
     case 'diagnose': return openDiagnostic(id);

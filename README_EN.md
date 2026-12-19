@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.15) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.16) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -81,6 +81,16 @@ Save a [blueprint](docs/blueprints.md) from a working agent, compare differences
 
 <img src="./docs/images/blueprints.png" width="100%" alt="Simulated cross-Mac agent policy comparison">
 
+### Check routing before dispatch
+
+In **新建任务**, select an agent or role and tap **派单预检**. No prompt is required. The controller checks live capacity, agent-specific skills, device policies, role assignments and desktop locks. Expand a Mac to see eligible agents and suggestions for resolving blockers. The results are a snapshot. The check creates no jobs, calls no models and reserves no slots.
+
+Administrators can also check an employee's current department and permissions, the Mac selection in an application draft or the scope, quotas and approval policy of an existing capability. Operators can preview manual assignments. External callers retain the limited capability catalog.
+
+![Routing preview on a synthetic fleet](docs/images/preflight.png)
+
+[Try a preflight](docs/dispatch.md#派单预检) · [Management API](docs/api.md#派单预检)
+
 ### Dispatching jobs from a phone or desktop
 
 Save a private instruction template, then select an authorized agent and review the inputs for each submission. A lost reply triggers a read-only receipt lookup. In the original tab, a user can explicitly resend the same request with the same key if the first one cannot be found. Reloading keeps the request ID only, so a reload supports lookup but disables resending.
@@ -127,7 +137,7 @@ Keep `ops/worker-results.key` and `data/worker-results` together on the original
 
 ## Verification
 
-Run `node --test` from the repository root. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available. To include mobile navigation, enrollment, batch history, scheduled dispatch, employee access, token rotation, monthly reports, department budgets and rate editing in WebKit, install the matching Playwright WebKit browser under the project directory and run `CLAWPOOL_TEST_WEBKIT=1 npm run verify` with `PLAYWRIGHT_BROWSERS_PATH` pointing to it.
+Run `node --test` from the repository root. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available. To include mobile navigation, enrollment, batch history, scheduled dispatch, employee access, token rotation, dispatch preflight, monthly reports, department budgets and rate editing in WebKit, install the matching Playwright WebKit browser under the project directory and run `CLAWPOOL_TEST_WEBKIT=1 npm run verify` with `PLAYWRIGHT_BROWSERS_PATH` pointing to it.
 
 After installing the locked test dependencies, run `npm run verify` for local checks or `npm run verify -- --release` to build and exercise the three archives from a clean revision. These checks use simulated devices.
 

@@ -168,6 +168,7 @@
 | GET /api/queue | 管理员、运维员 | 查本轮等待超过 5 分钟的排队任务 |
 | GET /api/jobs/late | 管理员、运维员 | 补传证据列表，仅元数据 |
 | GET /api/jobs/:id/attempts/:attempt/late | 管理员 | 审计后返回指定尝试的补传原文 |
+| POST /api/dispatch/preview | 管理员、运维员 | 只读派单预检，员工与应用范围限管理员 |
 | GET /api/jobs/:id/diagnostics | 管理员、运维员 | 逐台核查可接单范围、技能与并发情况 |
 | GET /api/audit?after=0 | 管理员 | 按 seq 游标读取审计 |
 | GET /api/readiness | 管理员、运维员 | 投产检查，仅读取设备和汇总证据 |
@@ -261,6 +262,29 @@ JS
 - 请求字段或 ID 确认错误返回 400，无权操作返回 403，找不到在用账号返回 404，版本或停用影响已变化返回 409。冲突时重新核对，断网后先检查最新版本、账号状态和 `GET /api/audit/history`，不要自动重试。
 - 为兼容 rc.13 及以前的管理客户端，已授权管理员仍可用空对象 `{}` 直接停用，旧方式不校验影响预览。此兼容入口沿用旧版的 ID 大小写规则。新版控制台使用完整确认。不要将校验失败的请求降级为空对象。
 
+## 派单预检
+
+`POST /api/dispatch/preview` 使用管理员或运维员的管理凭据，在本机控制台或受管手机入口调用。请求体为 JSON，最大 32 KiB，不接受 URL 查询参数。只读操作，无需幂等键。不会提交任务、预留并发、调用模型、查询指令正文或消耗应用额度。[界面与判断方法](https://github.com/HappyStupidChild/clawpool/blob/main/docs/dispatch.md#派单预检)
+
+每次使用一种请求体。不要附带指令、资料、令牌、角色权限、配额或其他额外字段。
+
+| 场景 | 示例请求体 | 权限和范围 |
+| --- | --- | --- |
+| 手动派单 | `{"agent":"brief","byRole":true,"pin":"mini-03","tag":"docs","skill":"copy.edit","desktop":true}` | 管理员和运维员。只有 `agent` 必填，`pin` 可指定设备，否则检查已登记设备 |
+| 员工账号 | `{"employeeId":"author","agent":"brief","byRole":true}` | 仅管理员。服务器核对员工当前岗位或智能体授权与部门，拒绝自行指定节点、标签、技能、部门或独占桌面 |
+| 应用草稿 | `{"nodes":["mini-01","mini-02"],"agent":"brief","byRole":true,"skill":"copy.edit"}` | 仅管理员。除 `agent` 外必填 `nodes`，指定 1 到 256 台已登记并上报身份的不同设备。可选 `byRole`、`tag`、`skill`、`desktop` |
+| 已发布能力 | `{"appId":"weekly","capability":"summary"}` | 仅管理员。只传这两个 ID，服务器读取该应用当前有效的授权及配额。此请求不用应用令牌 |
+
+`agent` 表示具体智能体 ID，`byRole:true` 时表示岗位。`byRole` 与 `desktop` 默认 `false`，标签、设备和技能的可选值省略或传空字符串表示不限。目标与技能的命名规则和提交任务相同。请求中的 ID 须与实际大小写一致。
+
+**响应**
+
+- `now` 是调度器快照时间，单位为毫秒。`query` 返回规范化条件。`scope.kind` 分别为 `manual`、`employee`、`draft` 或 `application`。员工范围包含 `employeeId` 与 `department`。已发布能力包含 `appId`、`capability`、`approval`、`limits`，其中 `today` 与 `dailyLimit` 按 UTC 日历日统计，`active` 与 `maxActive` 反映未完成任务。
+- `availability` 为 `ready`、`busy` 或 `unavailable`，描述设备当前接单状态。`reason` 解释原因。应用即使显示设备可用，额度耗尽时也无法新提交任务，审批要求继续有效。
+- `summary.total` 为范围内设备数，`ready`、`busy`、`unavailable` 为三种设备数量，`preferred` 为优先设备数。`freeSlots` 为相同条件下此刻的空闲并发，已扣除智能体上限、整机上限和独占桌面约束。预检不推演已排队工作，不承诺最终领取结果。
+- `options` 每台返回 `id`、`name`、`availability`、`reason`、`action`、`active`、`slots`、`freeSlots`、`candidate`、`preferred` 和 `agents`。`candidate` 为本机候选智能体 ID，无候选时为 `null`。`agents` 只展示相关目标的 `id`、`availability`、`reason`、`action`、`active`、`limit` 和 `freeSlots`。同机各智能体共享设备并发，不可直接累加。
+- 授权缺失返回 403，未找到当前员工、应用或能力返回 404，应用失效返回 409。校验失败返回 400，过大的请求体返回 413。返回 200 且无可接单设备时，展开各项原因和建议，调整配置后重新预检。
+
 ## 员工派单授权
 
 仅允许在控制端管理入口使用个人身份。外部 Agent 平台请走[应用接口](#外部应用接口)。员工的 `role` 是账号类型，`roles` 是允许派单的岗位 ID 列表。分配岗位前请管理员确认该部门内现有和未来的岗位成员均可处理相关业务。
@@ -337,7 +361,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.15`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.16`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -529,6 +553,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.15"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.16"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

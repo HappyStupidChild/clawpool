@@ -267,7 +267,7 @@ function approvalQueue(){
     </div>${button('appReview',j.id,'审核请求')}</div>`).join('')}</div></section>`;
 }
 
-function grantPreview(cap){
+function grantPreview(cap,app){
   return `<article class="routeRow"><div><strong>${esc(cap.id)}</strong>
       <span class="pill ${({ready:'online',busy:'queued',unavailable:'offline'})[cap.availability]}">
       <span class="dot"></span>${capStatusNames[cap.availability]||'待确认'}</span>
@@ -275,7 +275,9 @@ function grantPreview(cap){
     <div><strong>${esc((cap.byRole?'角色 ':'智能体 ')+cap.agent)}</strong>
       <p>${esc(cap.nodes.join('、'))}</p>
       ${cap.skill?`<p>技能 ${esc(cap.skill)}</p>`:''}${cap.tag?`<p>标签 ${esc(cap.tag)}</p>`:''}</div>
-    <div>${cap.approval?'逐次审批':'自动排队'}<p>${cap.desktop?'独占桌面 · ':''}${Number(cap.timeoutSec)} 秒超时</p></div>
+    <div>${cap.approval?'逐次审批':'自动排队'}<p>${cap.desktop?'独占桌面 · ':''}${Number(cap.timeoutSec)} 秒超时</p>
+      ${appStatus(app)==='active'?`<button type="button" class="simple" data-action="appPreflight"
+        data-id="${esc(app.id)}" data-capability="${esc(cap.id)}">派单预检</button>`:''}</div>
   </article>`;
 }
 
@@ -306,7 +308,7 @@ function appProfile(app){
       ${action('appJobs',app.id,'查看任务')}
     </div>
     <div class="scopeTitle"><h3>授权能力 · ${app.capabilities.length}</h3><p>可用性取决于当前的节点、智能体及技能状态。</p></div>
-    ${app.capabilities.map(grantPreview).join('')}
+    ${app.capabilities.map(cap=>grantPreview(cap,app)).join('')}
     ${status!=='active'?'<p class="notice">当前令牌不可用。能力列表仅用于核对授权记录。</p>':''}
     <p class="appHint">调整授权时，先复制授权并修改范围，核对新应用后撤销旧应用。</p>
   </section>`;
@@ -426,7 +428,7 @@ function addCap(initial={}){
       <label>设备标签<input name="tag" list="tags${serial}" maxlength="64" placeholder="可选" value="${esc(initial.tag||'')}"></label>
     </div>
     <datalist data-suggestions="tag" id="tags${serial}"></datalist><datalist data-suggestions="skill" id="skills${serial}"></datalist>
-    <p data-readiness aria-live="polite"></p>
+    <div class="pfPrompt"><p data-readiness aria-live="polite"></p>${button('capPreflight','','派单预检')}</div>
     <div class="pair">
       ${numberControl('超时秒数','timeoutSec',initial.timeoutSec||300,3600,30)}
       <div class="grantChecks"><label class="tick"><input type="checkbox" name="desktop" ${initial.desktop?'checked':''}>独占桌面</label>

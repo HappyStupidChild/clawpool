@@ -14,7 +14,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.7':'b383b26698215676f57d8ff9bc80e541e37f9824','rc.8':'24aac82b0d5743f626f8bedccc16e0e7d2af2ab9',
   'rc.9':'269613cf4811c47025ad870ea6f6b7386a644888','rc.10':'3aad6ec4b71227c7ae467c7eda8c5f2930af99d4',
   'rc.11':'107d94e99a1f42250b58ee34ccff29bd9d03dba2','rc.12':'2fbf5b2f22f98655a7b0aa449a4f65f416baa2cc',
-  'rc.13':'e393b9bed550ae3458621cff37ff972d6a4cc396','rc.14':'4b815c80fe44d08dbbb0305d808a3e512e15a0f3'};
+  'rc.13':'e393b9bed550ae3458621cff37ff972d6a4cc396','rc.14':'4b815c80fe44d08dbbb0305d808a3e512e15a0f3',
+  'rc.15':'6df36b5d2c018dee4f35212d9084d682fac0f8d2'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -206,6 +207,9 @@ async function upgrade(label,previous){
     }
     const olderBatches=release>=12?await pilot.api('invitations/batches'):{page:1,total:0,items:[]};
     assert.equal(olderBatches.total,release>=12?2:0);
+    const pilotBudget={action:'set',month:'2024-06',department:'previous-office',
+      limitTokens:10,limitUsd:null,warningPct:75,revision:0,confirm:true};
+    if(release>=15)assert.equal((await pilot.api('budgets',pilotBudget)).revision,1);
     const before=(await pilot.api('audit')).length;
     const backup=await snapshot(pilot.pool.db,credentials);
     await pilot.stop();
@@ -235,7 +239,22 @@ async function upgrade(label,previous){
       assert.ok(row.inviteId);
       assert.deepEqual(Object.keys(row).sort(),['claimed','expiresAt','id','inviteId']);
     }
-    assert.equal((await current.api('budgets')).summary.configured,0);
+    const migratedBudgets=await current.api('budgets');
+    assert.equal(migratedBudgets.summary.configured,Number(release>=15));
+    if(release>=15){
+      const prior=migratedBudgets.items.find(x=>x.department===pilotBudget.department);
+      assert.equal(prior.status,'exceeded');
+      assert.equal(prior.revision,1);
+    }
+    const appGrant=await current.api('dispatch/preview',{appId:'briefs',capability:'news'});
+    assert.equal(appGrant.scope.limits.active,1);
+    assert.equal(appGrant.scope.approval,true);
+    assert.deepEqual(appGrant.options.map(row=>row.id),['mini']);
+    assert.equal(appGrant.query.agent,'office');
+    assert.equal(appGrant.query.byRole,true);
+    const checkEmployee=await current.api('dispatch/preview',{employeeId:'author',agent:'writer'});
+    assert.equal(checkEmployee.scope.department,originalEmployee.department);
+    await current.api('dispatch/preview',{employeeId:'author',agent:'office',byRole:true},admin,403);
     if(outbox){
       const pendingNode=state.enrollments.find(n=>n.id==='pending-mac');
       assert.ok(pendingNode.claimed && pendingNode.registrationId);
@@ -464,7 +483,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -481,6 +500,15 @@ async function upgrade(label,previous){
       await incident.api(rotate,intent,admin,404);
       await incident.api(editPath+'/preview',scope,admin,404);
       assert.deepEqual((await incident.api('state')).registeredNodes,['mini']);
+      const afterRecovery=await incident.api('dispatch/preview',{agent:'writer'});
+      assert.equal(afterRecovery.summary.freeSlots,0);
+      assert.equal(afterRecovery.options[0].id,'mini');
+      assert.equal(afterRecovery.options[0].availability,'unavailable');
+      assert.equal(afterRecovery.options[0].slots,0);
+      assert.deepEqual(afterRecovery.options[0].agents,[]);
+      await incident.api('dispatch/preview',{employeeId:'author',agent:'writer'},admin,404);
+      await incident.api('dispatch/preview',{appId:'briefs',capability:'news'},admin,409);
+      if(release>=15)assert.equal((await incident.api('budgets')).summary.configured,1);
       for(const ticket of tickets){
         assert.ok(ticket.expiresAt>clock());
         await incident.api('enroll',ticket,admin,401);

@@ -17,7 +17,8 @@ function usersPage(){
       <div><p>所属部门</p>${esc(u.department||'未指定')}</div>
       <div class="memberGrants">${u.role==='employee'?targets('智能体',u.agents)+targets('岗位',u.roles||[]):
         u.role==='viewer'?'只读':'全部部门'}</div>
-      <div class="tools">${canManageAccount(u)?(u.role==='employee'?button('memberScope',u.id,'修改范围','memberChange'):'')+
+      <div class="tools">${u.role==='employee'&&isAdmin()?action('memberPreflight',u.id,'派单预检'):''}
+        ${canManageAccount(u)?(u.role==='employee'?button('memberScope',u.id,'修改范围','memberChange'):'')+
         action('rotateUser',u.id,'换发令牌')+action('revokeUser',u.id,'停用'):''}</div>
     </div>`).join('')}</div>`;
 }

@@ -167,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -259,6 +259,10 @@ console.log(JSON.stringify(output[first]));
   const {node,agent,version}=targets.find(t=>t.agent==='editor');
   const update=await api(path+'/apply',{targets:[{node,agent,version}]});
   assert.equal((await api('state')).blueprintSummary.assigned,1);
+  const routePath='dispatch/preview';
+  const beforeRoute=await api(routePath,{agent:'draft',byRole:true,skill:'copy.edit',pin:'verified'});
+  assert.equal(beforeRoute.summary.ready,1);
+  assert.equal(beforeRoute.options[0].candidate,'editor');
   const routed=await api('jobs',{agent:'draft',byRole:true,skill:'copy.edit',pin:'verified',prompt:'role test'});
   await waitFor(async()=>(await api('jobs/'+routed.id)).status==='succeeded');
   const job=await api('jobs/'+routed.id);
@@ -268,6 +272,9 @@ console.log(JSON.stringify(output[first]));
   await verifyRun(routed.id,'editor');
   assert.deepEqual(await api(path+'/undo',{changeId:update.changeId}),{changed:1});
   assert.equal((await api('state')).blueprintSummary.assigned,0);
+  const draft=await api(routePath,{agent:'office',byRole:true,skill:'copy.edit',nodes:['verified']});
+  assert.equal(draft.scope.kind,'draft');
+  assert.equal(draft.options[0].candidate,'editor');
   const {token}=await api('apps',{id:'demo',name:'测试',capabilities:[{
     id:'brief',agent:'office',byRole:true,skill:'copy.edit',nodes:['verified'],description:'summary',approval:true
   }]});
@@ -275,6 +282,10 @@ console.log(JSON.stringify(output[first]));
   const cli=(args,input)=>JSON.parse(execFileSync(process.execPath,['integrations/agent-cli.mjs',...args],{
     cwd:apps,env:{...env,CLAWPOOL_URL:url,CLAWPOOL_APP_TOKEN:token},input,encoding:'utf8',timeout:22000
   }));
+  const published=await api(routePath,{appId:'demo',capability:'brief'});
+  assert.equal(published.scope.limits.today,0);
+  assert.equal(published.scope.approval,true);
+  assert.deepEqual(published.query,draft.query);
   const {capabilities}=cli(['capabilities']);
   assert.equal(capabilities[0].id,'brief');
   const submit=()=>cli(['submit','--capability','brief','--request-id','demo-001'],'operator approved fixture');
@@ -353,6 +364,9 @@ console.log(JSON.stringify(output[first]));
   const {token:personal}=await api('users',{id:'author',role:'employee',department:'editorial',roles:['draft']});
   const asEmployee=(path,body,key)=>api(path,body,key,personal);
   await waitFor(async()=>(await asEmployee('state')).employeeTargets[0].status==='ready');
+  const personalRoute=await api(routePath,{employeeId:'author',byRole:true,agent:'draft'});
+  assert.equal(personalRoute.scope.department,'editorial');
+  assert.equal(personalRoute.options[0].candidate,'editor');
   const written=await asEmployee('jobs',{agent:'draft',byRole:true,prompt:'employee report'},'report');
   await waitFor(async()=>(await asEmployee('jobs/'+written.id)).status==='succeeded');
   const own=await asEmployee('jobs/'+written.id);
@@ -392,7 +406,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

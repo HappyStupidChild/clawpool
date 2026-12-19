@@ -70,6 +70,8 @@ function signOut(message = '') {
   resetSchedules();
   resetLedger();
   resetBudgets();
+  resetPreflight();
+  $('#jobPreflight').hidden=true;
   resetPricing();
   resetEnrollmentHistory();
   $('#openBudgets').hidden=$('#openLedger').hidden=$('#pricingOpen').hidden=true;
@@ -180,6 +182,7 @@ function route() {
   resetSchedules();
   resetLedger();
   resetBudgets();
+  resetPreflight();
   resetPricing();
   resetEnrollmentHistory();
   resetOnboarding();
@@ -399,6 +402,7 @@ function compose(knowledgeId = '', targetAgent = '') {
   form.elements.pin.innerHTML = option('', '自动调度') +
     nodes.map(n => option(n.id, n.id + ' · ' + nodeStates[nodeStatus(n)])).join('');
   $('#scheduling').hidden = employee;
+  $('#jobPreflight').hidden = !canOperate();
   form.elements.pin.closest('.pair').hidden=employee;
   if (deviceId && canOperate()) {
     form.elements.pin.value = deviceId;
@@ -428,10 +432,9 @@ function availability() {
   update($('#skillList'),selectItems(names));
   const candidates = compatible.filter(({node,skills})=>nodeStatus(node)==='online' && (!skill || skills.includes(skill)));
   const nodes = new Set(candidates.map(c=>c.node.id));
-  const free = candidates.filter(c=>c.active<c.limit && c.node.active<c.node.slots &&
-    (!form.elements.desktop.checked || !c.node.desktopBusy));
   $('#availability').textContent = candidates.length ?
-    `已匹配 ${nodes.size} 台在线设备、${candidates.length} 个智能体，${free.length} 个有空闲并发。` : '暂无匹配的在线节点，任务可能长时间排队。';
+    `初步匹配 ${nodes.size} 台在线设备、${candidates.length} 个智能体。无需填写指令即可预检空闲并发。` :
+    '暂无匹配的在线设备，可预检具体原因。';
 }
 
 form.addEventListener('input', () => { form.dataset.requestId = crypto.randomUUID(); availability(); });
