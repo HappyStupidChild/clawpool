@@ -10,11 +10,18 @@ const configs = [
   {id:'mini-03', agents:['main','research','writer'], tags:['web','docs'], slots:4},
 ];
 const workers = Object.fromEntries(configs.map(n => [n.id, token()]));
-const { server, pool, fleet } = createPoolServer({demo:true, admin:token(),workers});
+// This self-contained environment never uses real rates or usage.
+const accountingEnv={
+  NODE_AGENT_DEPARTMENTS:JSON.stringify({'mini-01/main':'调研组','mini-02/main':'运营组','mini-03/main':'客服组'}),
+  AGENT_DEPARTMENTS:JSON.stringify({research:'调研组',writer:'运营组'}),
+  MODEL_RATES:JSON.stringify({'demo/assistant':{input:2,output:8}})
+};
+const { server, pool, fleet } = createPoolServer({demo:true,admin:token(),workers,accountingEnv});
 server.listen(Number(process.env.PORT ?? 4311), '127.0.0.1');
 await once(server, 'listening');
 const url = 'http://127.0.0.1:' + server.address().port;
 const started = configs.map((n,i) => startWorker({...n, url, token:workers[n.id], mock:true,
+  mockUsage:{provider:'demo',model:'assistant',input:1200+300*i,output:450+150*i},
   intervalMs:500, mockDelayMs:3500+1000*i}));
 // Seed only the in-memory demo after discovery so a role can be tried on one Mac.
 for (let turn=0;turn<60 && pool.nodes().length<configs.length;turn++)
@@ -31,7 +38,7 @@ for (const [agent,prompt] of [
   ['main','把上周的售后问题按主题分类'],
   ['writer','根据周报草拟下周工作计划'],
 ]) pool.create({agent,prompt});
-console.log('ClawPool 本机演示 · 模拟节点，不调用模型 ·', url);
+console.log('ClawPool 本机演示 · 模拟节点、用量与单价，不调用模型 ·', url);
 async function stop() {
   await Promise.all(started.map(w=>w.stop()));
   server.close();

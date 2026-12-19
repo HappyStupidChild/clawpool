@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {normalizeCalendar,nextSlots,localDate} from '../lib/calendar.mjs';
+import {normalizeCalendar,nextSlots,localDate,currentMonth,monthRange} from '../lib/calendar.mjs';
 
 const office={zone:'Asia/Shanghai',time:'09:00',days:[1,2,3,4,5]};
 const daily={zone:'UTC',time:'00:00',days:[1,2,3,4,5,6,7]};
@@ -112,4 +112,69 @@ test('the full ten-slot preview is ordered, consistent with single-step advances
   for(const zone of Intl.supportedValuesOf('timeZone').slice(0,80))
     assert.match(localDate({...daily,zone},start),/^2025-02-2[23]$/);
   assert.deepEqual(nextSlots(schedule,start,10),slots);
+});
+
+test('monthly reporting requires YYYY-MM in 2000–2099 and an explicit region or UTC',()=>{
+  for(const month of [undefined,null,202511,['2025-11'],'1999-12','2100-01','2025-00','2025-13','2025-1',
+    '2025-02-01',' 2025-02','2025-02\n'])bad(()=>monthRange(month,'UTC'));
+  for(const zone of [undefined,null,1,'UTC+08:00','+08','CST','No/Zone']) {
+    bad(()=>monthRange('2025-11',zone));
+    bad(()=>currentMonth(zone,0));
+  }
+  for(const ms of [undefined,null,'0',1.5,NaN,Infinity])bad(()=>currentMonth('UTC',ms));
+  assert.deepEqual(monthRange('2000-01','Etc/UTC'),{month:'2000-01',zone:'UTC',
+    from:Date.UTC(2000,0,1),until:Date.UTC(2000,1,1)});
+  assert.deepEqual(monthRange('2099-12','asia/shanghai'),{month:'2099-12',zone:'Asia/Shanghai',
+    from:Date.parse('2099-11-30T16:00Z'),until:Date.parse('2099-12-31T16:00Z')});
+});
+
+test('month edges use local inclusive starts and exclusive ends across leap days, year changes and offset shifts',()=>{
+  for(const [month,zone,begin,end] of [
+    ['2024-02','UTC','2024-02-01T00:00Z','2024-03-01T00:00Z'],
+    ['2024-12','Asia/Kathmandu','2024-11-30T18:15Z','2024-12-31T18:15Z'],
+    ['2025-01','Pacific/Kiritimati','2024-12-31T10:00Z','2025-01-31T10:00Z'],
+    ['2025-03','America/New_York','2025-03-01T05:00Z','2025-04-01T04:00Z'],
+    ['2025-11','America/New_York','2025-11-01T04:00Z','2025-12-01T05:00Z'],
+    ['2025-04','Australia/Lord_Howe','2025-03-31T13:00Z','2025-04-30T13:30Z'],
+    ['2011-12','Pacific/Apia','2011-12-01T10:00Z','2011-12-31T10:00Z']
+  ]) {
+    const {from,until,segments}=monthRange(month,zone);
+    assert.equal(segments,undefined);
+    assert.equal(from,Date.parse(begin));
+    assert.equal(until,Date.parse(end));
+    assert.notEqual(currentMonth(zone,from-1),month);
+    assert.equal(currentMonth(zone,from),month);
+    assert.equal(currentMonth(zone,until-1),month);
+    assert.notEqual(currentMonth(zone,until),month);
+    assert.equal(monthRange(currentMonth(zone,until),zone).from,until);
+  }
+});
+
+test('a missing midnight begins at the first valid instant and a repeated midnight includes both hours',()=>{
+  const early=monthRange('2023-10','America/Asuncion');
+  assert.equal(early.from,Date.parse('2023-10-01T04:00Z'));
+  assert.equal(currentMonth(early.zone,early.from-1),'2023-09');
+  assert.equal(currentMonth(early.zone,early.from),'2023-10');
+  assert.equal(monthRange('2023-09',early.zone).until,early.from);
+  const repeated=monthRange('2015-11','America/Havana');
+  assert.equal(repeated.segments,undefined);
+  assert.equal(repeated.from,Date.parse('2015-11-01T04:00Z'));
+  assert.equal(monthRange('2015-10',repeated.zone).until,repeated.from);
+  assert.equal(currentMonth(repeated.zone,repeated.from-1),'2015-10');
+  for(const offset of [0,3599999,3600000])
+    assert.equal(currentMonth(repeated.zone,repeated.from+offset),'2015-11');
+});
+
+test('a fold crossing into the previous month partitions the two reports without loss or double counting',()=>{
+  const zone='America/St_Johns';
+  const oct=monthRange('2009-10',zone),nov=monthRange('2009-11',zone);
+  const first=Date.parse('2009-11-01T02:30Z'),back=first+60_000,second=first+3600_000;
+  assert.equal(oct.until,second);
+  assert.equal(nov.from,first);
+  assert.deepEqual(oct.segments,[{from:oct.from,until:first},{from:back,until:second}]);
+  assert.deepEqual(nov.segments,[{from:first,until:back},{from:second,until:nov.until}]);
+  for(const ms of [first-1,first,back-1,back,second-1,second]) {
+    const matches=[oct,nov].filter(m=>m.segments.some(({from,until})=>from<=ms && ms<until));
+    assert.deepEqual(matches.map(m=>m.month),[currentMonth(zone,ms)]);
+  }
 });

@@ -27,6 +27,10 @@
   <script defer src="/dispatch.js"></script>
   <link rel="stylesheet" href="/schedules.css">
   <script defer src="/schedules.js"></script>
+  <link rel="stylesheet" href="/ledger.css">
+  <script defer src="/ledger.js"></script>
+  <link rel="stylesheet" href="/pricing.css">
+  <script defer src="/pricing.js"></script>
   <link rel="stylesheet" href="/blueprints.css">
   <script defer src="/blueprints.js"></script>
   <link rel="stylesheet" href="/readiness.css">
@@ -142,6 +146,8 @@
           <button type="button" id="reload" aria-label="立即刷新" title="立即刷新"><svg class="icon"><use href="#refresh"/></svg></button>
           <button type="button" id="addDevice"><svg class="icon"><use href="#server"/></svg>接入设备</button>
           <button type="button" id="openAudit" class="primary" hidden>审计记录</button>
+          <button type="button" id="pricingOpen" hidden>模型单价</button>
+          <button type="button" id="openLedger" class="primary" hidden><svg class="icon" aria-hidden="true"><use href="#usage"/></svg>用量月报</button>
           <button type="button" id="contextAction" class="primary" hidden></button>
           <button type="button" id="openSchedules" hidden><svg class="icon" aria-hidden="true"><use href="#clock"/></svg>定时派单<span id="scheduleCount" hidden></span></button>
           <button type="button" id="create" class="primary"><svg class="icon"><use href="#add"/></svg>新建任务</button>

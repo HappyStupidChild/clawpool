@@ -1,0 +1,81 @@
+#pricingDialog {
+  --pcGap:22px; width:min(94vw,760px); max-width:100%; max-height:92dvh;
+  padding:0; overflow:hidden; overscroll-behavior:contain; overflow-wrap:anywhere;
+}
+#pricingDialog[open] { display:flex; flex-direction:column; }
+#pricingDialog .dialogHead,#pcFoot { flex:none; position:static; padding:15px var(--pcGap); margin:0; border-bottom:1px solid var(--rule); }
+#pcFoot,.pcLine,.pcIntro,#pcFind,.pcHistory li div { display:flex; gap:12px; align-items:center; }
+#pcFoot,.pcIntro,.pcHistory li div { justify-content:space-between; flex-wrap:wrap; }
+#pcFoot { border:0; border-top:1px solid var(--rule); padding-block:12px max(12px,env(safe-area-inset-bottom)); font-size:13px; color:#46597b; }
+#pcFoot:empty { display:none; }
+.pcGlyph { display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:12px; background:#eaf1ff; color:#2351d1; }
+.pcGlyph svg { width:25px; height:25px; }
+#pcTitle { font-size:19px; outline:none; }
+#pricingDialog p,#pricingDialog small { color:#506281; font-size:13px; line-height:1.6; }
+#pricingDialog .dialogHead p { font-size:12px; }
+#pricingDialog button { font-size:13px; }
+#pricingDialog h3 { font-size:16px; letter-spacing:normal; min-width:0; }
+#pcBody { overflow:auto; overscroll-behavior:contain; flex:1 1 auto; min-height:0; padding:var(--pcGap); }
+#pcBody:focus-visible { outline-offset:-3px; }
+#pcSaved,.pcNote,#pcError:not(:empty),.pcIntro { padding:12px 16px; border:1px solid #dbe6fe; background:#f3f7ff; border-radius:12px; }
+#pcError:not(:empty) { margin:12px var(--pcGap) 0; background:#fff2f3; color:#a72536; border-color:#f9cdd5; max-height:19dvh; overflow:auto; }
+#pcSaved { margin-bottom:16px; border-color:#b6e9dd; background:#e9fbf7; color:#006756; }
+.pcIntro p { margin-top:4px; }
+.pcIntro > div { flex:1 1 220px; }
+.pcNote { margin-top:17px; }
+.pcNote:first-child { margin:0 0 15px; }
+#pcFind { margin:15px 0; }
+#pcFind input { flex:1; min-width:0; }
+#pcFind button { flex:none; }
+.pcRows,.pcGrid,.pcValues { display:grid; gap:10px; }
+.pcCard { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) 80px 18px; align-items:center; gap:12px;
+  padding:14px; text-align:left; border-radius:12px; width:100%; border-color:#dbe6f9; }
+#pricingDialog .pcCard small { display:block; font-size:12px; font-weight:450; }
+.pcCard strong { font-size:14px; font-variant-numeric:tabular-nums; }
+.pcChip { justify-self:end; flex:none; color:#2154c7; background:#edf3ff; border-radius:9px; padding:5px 9px; font-size:12px; font-weight:600; }
+.pcChip.unknown { background:#fff5e4; color:#8c4c00; }
+.pcChip.override { background:#e5f7f1; color:#046859; }
+.pcGrid,.pcValues { grid-template-columns:repeat(2,minmax(0,1fr)); margin:17px 0; gap:16px; }
+.pcGrid label { min-width:0; }
+.pcGrid input,#pcModel input { width:100%; margin-top:5px; }
+#pcModel p,.pcBase p { margin:10px 0; }
+.pcBase,.pcHistory,.pcCompare { margin:16px 0; border:1px solid var(--rule); border-radius:12px; }
+#pricingDialog summary { padding:13px; color:#224db0; cursor:pointer; font-size:14px; font-weight:600; }
+.pcBase[open] { padding:0 14px 14px; }
+.pcBase[open] summary { padding-inline:0; }
+.pcBase[open] .pcValues { margin:4px 0; }
+.pcValues div { display:grid; background:#f6f9ff; padding:9px; border-radius:8px; }
+.pcValues span { font-size:12px; color:#455e84; }
+.pcHistory ol { list-style:none; padding:0 14px; margin:0; }
+.pcHistory li { padding:12px 0; border-top:1px solid var(--rule); }
+.pcHistory li p { margin-top:5px; }
+.pcCompare { overflow:hidden; font-size:14px; font-variant-numeric:tabular-nums; }
+.pcCompare div { display:grid; padding:12px 15px; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.pcCompare div:first-child { background:#edf3ff; color:#425c80; font-size:13px; }
+.pcCompare div+div { border-top:1px solid var(--rule); }
+.pcCompare strong { color:#1943bd; }
+.pcConsent { margin-top:18px; min-height:42px; }
+.pcEmpty { padding:45px 5px; text-align:center; }
+@media(max-width:600px){
+  #pricingDialog { --pcGap:15px; width:100%; max-height:94dvh; }
+  #pcBody { min-height:0; }
+  #pricingDialog .dialogHead { padding-block:10px; }
+  #pricingDialog input:not([type=checkbox]) { font-size:16px; }
+  .pcCard { grid-template-columns:minmax(0,1fr) auto; gap:9px; padding:12px; }
+  .pcCard .icon { display:none; }
+  .pcRate { grid-row:2; grid-column:1/-1; border-top:1px solid var(--rule); padding-top:8px; }
+  #pricingDialog .pcRate small { display:inline-block; margin-right:10px; }
+  .pcIntro,.pcNote { padding:12px; }
+  .pcGrid,.pcValues,#pcFind,#pcFoot { gap:9px; }
+  #pcFind button,#pcFoot button { padding-inline:10px; }
+  .pcCompare div { padding:12px 9px; }
+}
+@media(max-width:360px){
+  #pricingDialog { --pcGap:11px; }
+  .pcGrid { grid-template-columns:1fr; }
+}
+@media(max-height:480px){
+  #pricingDialog .dialogHead,#pcFoot { padding-block:5px; }
+  .pcGlyph,#pricingDialog .dialogHead p { display:none; }
+}
+#pricingDialog .pcGapNote { color:#92430c; font-weight:600; }

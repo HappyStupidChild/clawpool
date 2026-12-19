@@ -65,6 +65,9 @@ function signOut(message = '') {
   $('#appCount').hidden=true;
   receipts.reset();
   resetSchedules();
+  resetLedger();
+  resetPricing();
+  $('#openLedger').hidden=$('#pricingOpen').hidden=true;
   pool = selected = null;
   updateScheduleEntry();
   clearWorkspace();
@@ -167,7 +170,11 @@ function route() {
   if (!pool) return;
   $('#detail').close();
   resetSchedules();
+  resetLedger();
+  resetPricing();
   setupRoute();
+  $('#openLedger').hidden=page!=='usage' || !canOperate();
+  $('#pricingOpen').hidden=page!=='usage' || !isAdmin();
   render();
   window.scrollTo(0, 0);
   const profile=page==='apps' && location.hash.startsWith('#apps/') && matchMedia('(max-width:800px)').matches && $('.appProfile');
@@ -237,7 +244,7 @@ function reportTable() {
     grouped.set(r.department,total);
   }
   return `<section class="panel report"><div class="sectionHead"><h2>累计执行记录</h2></div>
-    <p>按当前筛选的回传记录统计。结果不明单列在失败次数下方。用量或单价缺失时，费用显示为待核算。</p>
+    <p>${canOperate()?'累计记录使用当前部门映射与单价重算。用量月报保留领取时的部门与单价。':'按当前筛选的回传记录统计。'}结果不明单列在失败次数下方。用量或单价缺失时，费用显示为待核算。</p>
     <div class="reportRows"><div><span>部门</span><span>智能体</span><span>成功</span><span>失败</span><span>Token</span><span>预估费用</span></div>
     ${[...grouped.values(),...rows].map(r=>`<div><span>${esc(r.department)}</span><strong>${esc(r.agent)}</strong><span>${r.succeeded}</span><span>${r.failed}${r.uncertain?'<small>不明 '+r.uncertain+'</small>':''}</span><span>${r.tokens?.toLocaleString()??'—'}</span><span>${money(r.costUsd)}</span></div>`).join('')}</div></section>`;
 }
@@ -537,6 +544,8 @@ $('#reload').onclick = async()=>{
 };
 $('#create').onclick = () => compose();
 $('#openSchedules').onclick = () => openSchedules();
+$('#openLedger').onclick = () => openLedger();
+$('#pricingOpen').onclick = () => openPricing();
 $('#openAudit').onclick = () => openAudit();
 $('#search').oninput = render;
 $('#status').onchange = () => { if(page==='jobs') return jobStatusChanged(); resetHistory(); render(); };

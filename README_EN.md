@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.10) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.11) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Mobile and external applications
 
@@ -62,6 +62,10 @@ Save a private instruction template, then select an authorized agent and review 
 
 Employees can search their full job history by ID, agent or the first 320 characters of the instruction. Operators and administrators can also search routing and application metadata. Batch pause and resume apply to up to 50 Macs in one transaction and leave running jobs untouched. See the [dispatch guide](docs/dispatch.md).
 
+### Monthly usage and model rates
+
+On a phone open **更多 → 用量统计 → 用量月报**. Operators and administrators can group by department, Mac, agent, model or task source and compare unpriced results with missing reports. Only administrators can export the matching groups or change model rates. The [monthly report](docs/ledger.md) uses the department and rates at claim time and counts reports in the month they arrive. Historical claims without a snapshot have no monthly price estimate. The cumulative report continues to use current rates. Check estimates against provider invoices.
+
 ### Scheduled dispatch
 
 Open **任务队列 → 定时派单** on a phone or desktop. Pick an agent or a role, set a named time zone, choose weekdays and set a limit of 1 to 90 runs. Review the next dates and confirm before enabling a plan. The controller runs it even when the browser is closed. Use `{{date}}` for the scheduled date. Plans are never created automatically during an upgrade.
@@ -70,7 +74,7 @@ Scheduled jobs use the owner's authority and do not retry. A missed window of at
 
 ### On-call operations
 
-The overview highlights unresolved work, tasks waiting longer than five minutes, pending approvals, backup issues and expiring app tokens. Open a queued job to compare eligible Macs and check agent capacity, skills and desktop contention. Administrators can search and export the current page of audit metadata in JSON. The [Prometheus and Grafana guide](observability/README.md) includes 25 alert rules and 36 dashboard panels.
+The overview highlights unresolved work, tasks waiting longer than five minutes, pending approvals, backup issues and expiring app tokens. Open a queued job to compare eligible Macs and check agent capacity, skills and desktop contention. Administrators can search and export the current page of audit metadata in JSON. The [Prometheus and Grafana guide](observability/README.md) includes 29 alert rules and 38 dashboard panels.
 
 The [device tracking guide](docs/tracking.md) covers jobs outside the recent activity list, previous attempts on other Macs, and requeues after an uncertain result. An interrupted CLI run normally requires review. Only explicitly replayable work with remaining attempts and valid permissions can be requeued automatically after an inconclusive result. Worker reports are deduplicated at the controller. A successful later attempt cannot prove that earlier business operations had no effect.
 
@@ -90,7 +94,7 @@ Keep `ops/worker-results.key` and `data/worker-results` together on the original
 
 ## Verification
 
-Run `node --test` from the repository root. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available. To include mobile and scheduled dispatch tests in WebKit, install the matching Playwright WebKit browser under the project directory and run `CLAWPOOL_TEST_WEBKIT=1 npm run verify` with `PLAYWRIGHT_BROWSERS_PATH` pointing to it.
+Run `node --test` from the repository root. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available. To include mobile navigation, scheduled dispatch, monthly reports and rate editing in WebKit, install the matching Playwright WebKit browser under the project directory and run `CLAWPOOL_TEST_WEBKIT=1 npm run verify` with `PLAYWRIGHT_BROWSERS_PATH` pointing to it.
 
 After installing the locked test dependencies, run `npm run verify` for local checks or `npm run verify -- --release` to build and exercise the three archives from a clean revision. These checks use simulated devices.
 

@@ -6,7 +6,7 @@
   ],
   "editable": false,
   "schemaVersion": 39,
-  "version": 7,
+  "version": 8,
   "timezone": "browser",
   "refresh": "15s",
   "time": {
@@ -2233,6 +2233,153 @@
         }
       },
       "description": "按计划到期时间统计已创建任务的当前状态。仅含最近 24 小时到期的记录，可随任务状态变更或移出窗口而减少。"
+    },
+    {
+      "id": 37,
+      "title": "用量回传 · 近 24 小时",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 84,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_usage_24h{job=\"clawpool\",state=\"priced\"}",
+          "legendFormat": "已计价",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_usage_24h{job=\"clawpool\",state=\"legacy\"}",
+          "legendFormat": "旧记录",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "clawpool_usage_24h{job=\"clawpool\",state=\"unreported\"}",
+          "legendFormat": "执行结束未回传",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "已计价和旧记录按回传时间统计，未收到回传按执行结束时间统计。历史记录缺少领取时的计价依据。迟到的回传会解除对应缺口。"
+    },
+    {
+      "id": 38,
+      "title": "用量待核对 · 近 24 小时",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 84,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_usage_24h{job=\"clawpool\",state=\"missing_rate\"}",
+          "legendFormat": "缺少单价",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_usage_24h{job=\"clawpool\",state=\"incomplete_usage\"}",
+          "legendFormat": "用量不完整",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "clawpool_usage_24h{job=\"clawpool\",state=\"overflow\"}",
+          "legendFormat": "金额溢出",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "clawpool_usage_24h{job=\"clawpool\",state=\"other\"}",
+          "legendFormat": "记录异常",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "按收到回传的时间统计无法计价的记录。缺少用量或单价时无法确定成本，不能当作零费用。"
     }
   ]
 }

@@ -5,6 +5,8 @@ import {readFileSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {createPoolServer} from '../lib/http.mjs';
 import {Access,master} from '../lib/access.mjs';
+import {Accounting} from '../lib/accounting.mjs';
+import {Ledger} from '../lib/ledger.mjs';
 import {Devices} from '../lib/devices.mjs';
 import {prepareDeliveries} from '../lib/deliveries.mjs';
 import {Fleet} from '../lib/fleet.mjs';
@@ -17,6 +19,7 @@ import {quarantine} from '../lib/snapshot.mjs';
 const versionStates=['current','mismatch','unknown','unseen'];
 const scheduleStates=['active','paused','review','finished','archived'];
 const runStates=['skipped','expired','pending','queued','running','review','succeeded','failed','cancelled','other'];
+const usageStates=['priced','legacy','missing_rate','incomplete_usage','unreported','overflow','other'];
 
 const key=()=>randomBytes(32).toString('base64url');
 const agent='privateAgent',prompt='privateTask';
@@ -45,6 +48,122 @@ function parse(text) {
   }
   return (metric,label)=>values['clawpool_'+metric+(label?'{'+label+'}':'')];
 }
+
+const detailed={provider:'privateProvider',model:'privateModel',input:20,output:30};
+function setupUsage(pool){
+  const rates={'privateProvider/privateModel':{input:654321.12345,output:10},
+    'privateProvider/privateHuge':{input:Number.MAX_VALUE,output:0},
+    'privateProvider/privateFree':{input:0,output:0}};
+  const accounting=new Accounting(pool,{MODEL_RATES:JSON.stringify(rates),
+    AGENT_DEPARTMENTS:JSON.stringify({[agent]:'privateDepartment'})});
+  new Ledger(pool,accounting);
+  return accounting;
+}
+function usageSnapshot(pool){
+  const raw=pool.metrics(),read=parse(raw);
+  assert.equal(raw.match(/^clawpool_usage_24h\{/gm)?.length,usageStates.length);
+  assert.doesNotMatch(raw,/654321\.12345/);
+  return Object.fromEntries(usageStates.map(state=>[state,read('usage_24h','state="'+state+'"')]));
+}
+
+test('usage telemetry distinguishes a missing ledger or trace table from an empty reporting window',t=>{
+  const {pool}=fixture(t);
+  new Accounting(pool,{});
+  assert.doesNotMatch(pool.metrics(),/clawpool_usage_24h/);
+  setupUsage(pool);
+  for(const n of Object.values(usageSnapshot(pool)))assert.equal(n,0);
+  pool.db.exec('DROP TABLE job_attempts');
+  assert.doesNotMatch(pool.metrics(),/clawpool_usage_24h/);
+  assert.equal(parse(pool.metrics())('queue_oldest_seconds'),0);
+});
+
+test('usage categories distinguish zero prices, missing rates, incomplete reports and legacy rows without exposing labels',t=>{
+  const {pool,advance}=fixture(t);
+  new Accounting(pool,{});
+  const old=pool.sql('INSERT INTO usage_runs(jobId,attempt,agent,recordedAt) VALUES(?,1,?,?)');
+  const now=pool.clock(),day=86400_000;
+  old.run('privateOld',agent,now-day-1);
+  old.run('privateBoundary',agent,now-day);
+  old.run('privateFuture',agent,now+1000);
+  const accounting=setupUsage(pool);
+  pool.heartbeat(heartbeat(pool));
+  const submit=(usage,ok=true)=>{
+    const {id}=pool.create({agent,prompt});
+    const {job}=pool.claim('mini');
+    const body={id:'mini',jobId:id,lease:job.lease,ok,usage,output:'privateResult'};
+    pool.transaction(()=>{pool.finish(body);accounting.record(body);accounting.record(body);});
+    return id;
+  };
+  const id=submit(detailed);
+  submit({...detailed,model:'privateFree'},false);
+  submit({...detailed,model:'privateUnknown'});
+  submit({...detailed,cacheRead:3});
+  submit({...detailed,model:'privateHuge'});
+  submit({...detailed,total:100});
+  submit(undefined);
+  assert.deepEqual(usageSnapshot(pool),{priced:2,legacy:1,missing_rate:2,incomplete_usage:2,
+    unreported:0,overflow:1,other:0});
+  assert.ok(!pool.metrics().includes(id));
+  pool.sql("UPDATE ledger_entries SET priceState='privateUnexpected' WHERE jobId=?").run(id);
+  assert.equal(usageSnapshot(pool).other,1,'unrecognized price states cannot become labels');
+  advance(1);
+  assert.equal(usageSnapshot(pool).legacy,0);
+  advance(999);
+  assert.equal(usageSnapshot(pool).legacy,1);
+  advance(day);
+  assert.equal(usageSnapshot(pool).priced,0);
+  assert.equal(usageSnapshot(pool).legacy,1);
+  advance(1);
+  for(const n of Object.values(usageSnapshot(pool)))assert.equal(n,0);
+});
+
+test('an expired attempt stays unreported across a successful retry until its own late receipt arrives',t=>{
+  const {pool,advance}=fixture(t);
+  const accounting=setupUsage(pool);
+  pool.heartbeat(heartbeat(pool));
+  const {id}=pool.create({agent,prompt,maxAttempts:2,safeToReplay:true});
+  pool.claim('mini');
+  assert.equal(usageSnapshot(pool).unreported,0,'in-flight attempts are excluded');
+  advance(45000);
+  pool.expire();
+  assert.equal(usageSnapshot(pool).unreported,1);
+  pool.heartbeat(heartbeat(pool));
+  const {job}=pool.claim('mini');
+  const body={id:'mini',jobId:id,lease:job.lease,ok:true,output:'privateReply',usage:detailed};
+  pool.transaction(()=>{pool.finish(body);accounting.record(body);});
+  const before=usageSnapshot(pool);
+  assert.equal(before.unreported,1);
+  assert.equal(before.priced,1);
+  advance(60000);
+  const late={id:'mini',jobId:id,usage:detailed};
+  for(let i=0;i<2;i++)accounting.recordLate(late,1,pool.clock());
+  const after=usageSnapshot(pool);
+  assert.equal(after.unreported,0);
+  assert.equal(after.priced,2);
+  advance(86400_000-59_999);
+  assert.equal(usageSnapshot(pool).priced,1,'late receipt window starts when received');
+  advance(60000);
+  assert.equal(usageSnapshot(pool).priced,0);
+});
+
+test('the unreported window follows the end of each attempt, including a restored in-flight record',t=>{
+  const {pool,advance}=fixture(t);
+  setupUsage(pool);
+  pool.heartbeat(heartbeat(pool));
+  pool.create({agent,prompt});
+  const {job}=pool.claim('mini');
+  assert.equal(usageSnapshot(pool).unreported,0);
+  quarantine(pool.db);
+  const {endedAt}=pool.sql('SELECT endedAt FROM job_attempts WHERE jobId=?').get(job.id);
+  advance(endedAt-pool.clock()-1);
+  assert.equal(usageSnapshot(pool).unreported,0);
+  advance(1);
+  assert.equal(usageSnapshot(pool).unreported,1);
+  advance(86400_000);
+  assert.equal(usageSnapshot(pool).unreported,1);
+  advance(1);
+  assert.equal(usageSnapshot(pool).unreported,0);
+});
 
 function schedule(pool,requestId='privateRequest') {
   const draft={name:'privatePlan',prompt,agent,zone:'UTC',time:'00:00',days:[1,2,3,4,5,6,7],limit:5};
@@ -437,7 +556,8 @@ test('delivery gauges include offline reports, distinguish unknown workers, clam
 test('accepted late reports produce one aggregate sample per attempt without late content, even after a retry',async t=>{
   let now=1800000000000;
   const worker=key(),token=key();
-  const {pool,server,fleet}=createPoolServer({admin:key(),workers:{mini:worker},metrics:token,clock:()=>now,recoveryEnv:{}});
+  const {pool,server,fleet}=createPoolServer({admin:key(),workers:{mini:worker},metrics:token,clock:()=>now,
+    accountingEnv:{},recoveryEnv:{}});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -458,6 +578,7 @@ test('accepted late reports produce one aggregate sample per attempt without lat
     pool.expire();
     fleet.heartbeat(heartbeat(pool));
     assert.equal(sample(),0);
+    assert.equal(usageSnapshot(pool).unreported,i+1);
   }
   const last=(await send('claim')).job;
   await send('finish',{jobId:id,lease:last.lease,ok:true,output:'privateCurrent'});
@@ -467,6 +588,7 @@ test('accepted late reports produce one aggregate sample per attempt without lat
     assert.equal((await send('finish',report)).late,true);
     assert.equal((await send('finish',report)).duplicate,true);
     assert.equal(sample(),i+1);
+    assert.equal(usageSnapshot(pool).unreported,1-i);
   }
   assert.equal(pool.get(id).status,'succeeded');
   pool.enabled.delete('mini');
@@ -474,6 +596,9 @@ test('accepted late reports produce one aggregate sample per attempt without lat
   assert.equal(response.status,200);
   const text=await response.text();
   assert.deepEqual(text.match(/^clawpool_late_reports_24h.*$/gm),['clawpool_late_reports_24h 2']);
+  const exported=parse(text);
+  assert.equal(exported('usage_24h','state="incomplete_usage"'),3);
+  assert.equal(exported('usage_24h','state="unreported"'),0);
   for(const field of [id,last.lease,...leases,'private','mini',token,worker,'1234567'])assert.ok(!text.includes(field));
   now-=1;
   assert.equal(sample(),1,'future-dated reports are excluded');
@@ -573,6 +698,7 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
   const {pool}=fixture(t);
   prepareDeliveries(pool);
   new Schedules(pool,new Access(pool));
+  setupUsage(pool);
   const read=file=>readFileSync(new URL('../observability/'+file,import.meta.url),'utf8');
   const text=metrics(pool),rules=read('clawpool.rules.yml'),cases=read('clawpool.rules.test.yml');
   const {panels}=JSON.parse(read('grafana/fleet.json'));
@@ -592,8 +718,12 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
     for(const name of expr.match(/\bclawpool_[a-z_][a-z0-9_]*/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
   }
   const alertNames=Array.from(rules.matchAll(/- alert: (\w+)/g),m=>m[1]);
-  assert.ok(alertNames.length>=25);
-  assert.ok(panels.length>=36);
+  assert.ok(alertNames.length>=29);
+  assert.ok(panels.length>=38);
+  for(const suffix of ['UsageMissingRate','UsageIncomplete','UsageUnreported','UsageInvalid'])
+    assert.ok(alertNames.includes('ClawPool'+suffix));
+  for(const state of usageStates)
+    assert.ok(expressions.includes('clawpool_usage_24h{job="clawpool",state="'+state+'"}'));
   for(const suffix of ['ScheduleDelay','ScheduleReview','ScheduleExpired','ScheduleSkipped'])
     assert.ok(alertNames.includes('ClawPool'+suffix));
   for(const state of ['active','review','paused'])

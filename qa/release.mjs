@@ -129,7 +129,7 @@ const target=index>=0?process.argv[index+1]:'';
 const output={'--version':'OpenClaw 2026.12.14',health:{ok:true},agents:[{id:'main',model:'fixture/ok',isDefault:true},{id:'editor',model:'fixture/edit',isDefault:false}],
  models:{defaultModel:'fixture/ok'},skills:{agentId:target,skills:target==='editor'?[{name:'copy.edit',blockedByAgentFilter:false,modelVisible:true,eligible:true}]:[]},
  agent:{status:'ok',result:{payloads:[{text:'archived worker '+target}],
-   meta:{agentMeta:{usage:{input:5,output:3,total:8}}}}}};
+   meta:{agentMeta:{provider:'fixture',model:'ok',usage:{input:5,output:3,total:8}}}}}};
 if(!Object.hasOwn(output,first)) process.exit(2);
 const input=first==='agent'?readFileSync(0,'utf8').trim():'';
 if(input===${JSON.stringify(trialPrompt)})output.agent.result.payloads=[{text:' CLAWPOOL_OK '}];
@@ -147,7 +147,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','pricing.js','pricing.css','ledger.js','ledger.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -176,6 +176,9 @@ console.log(JSON.stringify(output[first]));
   const archived=await api(planPath+'/archive',{revision:paused.revision});
   assert.equal(archived.status,'archived');
   assert.equal((await api(planPath)).used,0);
+  const prices=await api('pricing');
+  const price=await api('pricing',{model:'fixture/ok',action:'set',revision:prices.revision,rate:{input:1,output:5},confirm:true});
+  assert.equal(price.origin,'override');
   const {id}=await api('jobs',{agent:'main',pin:'verified',prompt},'archive-one');
   assert.equal((await api('jobs/receipt',null,'archive-one')).id,id);
   assert.equal((await api('jobs',{agent:'main',pin:'verified',prompt},'archive-one')).duplicate,true);
@@ -185,6 +188,18 @@ console.log(JSON.stringify(output[first]));
   await waitFor(async()=>(await api('jobs/'+id)).status==='succeeded');
   assert.equal((await api('jobs/'+id)).output,'archived worker main');
   await verifyRun(id,'main');
+  const month=new Date((await api('jobs/'+id)).updatedAt).toISOString().slice(0,7);
+  const filter='?month='+month+'&zone=UTC&group=model&agent=main';
+  const ledger=await api('ledger'+filter);
+  assert.equal(ledger.items[0].key,'fixture/ok');
+  assert.equal(ledger.summary.priced,1);
+  assert.equal(ledger.summary.costUsd,20/1_000_000);
+  const reset=await api('pricing',{model:'fixture/ok',action:'reset',revision:price.revision,confirm:true});
+  assert.equal(reset.origin,'unknown');
+  const exported=await api('ledger/export'+filter,{format:'json'});
+  assert.deepEqual(JSON.parse(exported.content).summary,ledger.summary);
+  const csv=await api('ledger/export'+filter,{format:'csv'});
+  assert.match(csv.content,/fixture\/ok/);
   for(const paused of [true,false]){
     const change=await api('nodes/intake',{ids:['verified'],paused});
     assert.deepEqual(change,{changed:1,unchanged:0});
@@ -298,7 +313,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

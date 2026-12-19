@@ -27,9 +27,9 @@ try{
   const revision=args.length?head():null;
   run(['--test']);
   run(['--test','checks/*.spec.mjs'],join(root,'connectors'));
-  for(const script of ['browser','node-console','portal','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','late','readiness','schedules','fleet-load','blueprint-load','schedule-load'])run(['qa/'+script+'.mjs']);
+  for(const script of ['browser','node-console','portal','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','late','readiness','schedules','ledger','pricing','fleet-load','blueprint-load','schedule-load','ledger-load'])run(['qa/'+script+'.mjs']);
   if(process.env.CLAWPOOL_TEST_WEBKIT==='1'){
-    for(const script of ['mobile','schedules'])run(['qa/'+script+'.mjs','--webkit']);
+    for(const script of ['mobile','schedules','ledger','pricing'])run(['qa/'+script+'.mjs','--webkit']);
   }
   if(process.env.PROMTOOL_PATH){
     console.log('▶ promtool check metrics');

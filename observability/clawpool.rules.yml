@@ -22,6 +22,8 @@ groups:
              and on(job,instance) (count by(job,instance)
                (clawpool_schedule_runs_24h{job="clawpool",state=~"skipped|expired"}) == 2)
              and on(job,instance) (count by(job,instance)
+               (clawpool_usage_24h{job="clawpool",state=~"priced|missing_rate|incomplete_usage|overflow|legacy|other|unreported"}) == 7)
+             and on(job,instance) (count by(job,instance)
                (clawpool_worker_versions{job="clawpool",state=~"current|mismatch|unknown|unseen"}) == 4))
         for: 2m
         labels: {severity: warning}
@@ -127,6 +129,29 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: 近 24 小时收到补传结果，请核对补传记录、执行轨迹和业务结果
+      - alert: ClawPoolUsageMissingRate
+        expr: clawpool_usage_24h{job="clawpool",state="missing_rate"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 近 24 小时有用量因缺少单价无法估算，请核对领取任务时的计价配置
+      - alert: ClawPoolUsageIncomplete
+        expr: clawpool_usage_24h{job="clawpool",state="incomplete_usage"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 近 24 小时有回传缺少完整用量，请核对执行端的用量明细和供应商记录
+      - alert: ClawPoolUsageUnreported
+        expr: clawpool_usage_24h{job="clawpool",state="unreported"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 近 24 小时有执行已结束但未收到回传，请检查执行轨迹和补传队列
+      - alert: ClawPoolUsageInvalid
+        expr: clawpool_usage_24h{job="clawpool",state=~"overflow|other"} > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 近 24 小时有计价溢出或记录状态异常，请核对费率和用量账本
       - alert: ClawPoolAppApproval
         expr: clawpool_approval_oldest_seconds{job="clawpool",kind="app"} > 300
         labels: {severity: warning}

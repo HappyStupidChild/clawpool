@@ -167,7 +167,11 @@
 | GET /api/readiness | 管理员、运维员 | 投产检查，仅读取设备和汇总证据 |
 | POST /api/trials | 管理员、运维员 | 逐项确认后发出标准试单，使用 `Idempotency-Key` |
 | GET /api/trials、/api/trials/:id | 管理员、运维员 | 查询本人的试单批次和逐项回执 |
-| GET /api/report | 管理员、运维员、只读用户 | 按 Agent 汇总的用量与费用 |
+| GET /api/report | 管理员、运维员、只读用户 | 按 Agent 汇总的累计用量，按当前单价估算 |
+| GET /api/ledger | 管理员、运维员 | 按月分组统计，保留每次领取时的部门及价格 |
+| POST /api/ledger/export | 管理员 | 导出所有匹配分组，记录审计 |
+| GET /api/pricing | 管理员 | 查询模型列表、单价、缺项及最近变更 |
+| POST /api/pricing | 管理员 | 确认设置或撤回控制台单价 |
 | POST /api/invitations | 管理员 | 批量签发接入码，见完整包的 `docs/network.md` |
 | POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
 | POST /api/nodes/:id/withdraw | 管理员 | 只撤销已登记且从未发来心跳的动态设备，须提交当前登记标识和节点 ID |
@@ -261,7 +265,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.10`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.11`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -386,3 +390,27 @@ JS
 Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PAPERCLIP_COMPANY_ID 和 PAPERCLIP_TASK_ID。没有指定工单时不提交。脚本只读取 [工单 API](https://docs.paperclip.ing/api/issues/) 中属于当前公司、分配给当前 Agent 且状态为 todo 或 in_progress 的工单。只转发标题和描述。公司、Agent、工单 ID、标题与描述共同生成去重标识，内容改变会形成新的请求。
 
 完成时结果写入进程标准输出，可能保存在 Paperclip 运行日志中。默认不修改工单。可按完整包 `docs/business.md` 的回写配置启用 `PAPERCLIP_WRITEBACK=document`，签出并向原工单保存结果文档。等待超过约六分钟会退出，集群任务可能仍在排队或运行，需在 ClawPool 核查。测试用的是本地协议替身，首次接入须先用无敏感内容的工单联调。
+
+## 用量月报与模型单价
+
+仅限登录控制台或移动管理入口。应用和 Worker 接口不提供月报或单价管理。详见[月报指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/ledger.md)。
+
+### 查询与导出
+
+- `GET /api/ledger?month=2027-03&zone=Asia%2FShanghai&group=department&page=1`。月份范围为 `2000-01` 到 `2099-12`，默认上海时区的当前月。`zone` 接受 IANA 时区，`group` 可选 `department`（默认）、`node`、`agent`、`model`、`source`。页码从 1 开始，每页最多 20 组。
+- 同名维度参数用于精确筛选。如 `node=mini-01&agent=main`，`model=` 仅选缺少模型的记录。来源取 `manual`、`schedule`、`trial`、`app`、`workflow`、`integration`、`other`，旧记录可能为空。`quality` 可选 `unpriced`、`unreported`、`legacy`，全部记录请省略。拒绝重复或未知参数。
+- `total` 是分组数，`items` 含分组键 `key` 和各项汇总。`summary` 汇总全部匹配分组。`reported` 等于 `succeeded + failed + uncertain`，也等于 `priced + unpriced`。`legacy` 是缺领取快照的已回传记录，包含在 `unpriced` 内。`unreported` 单列已结束但无回传的执行。补传会消除原结束月份的缺口，按实际收到月份入账。
+- `tokens`、`costUsd` 在对应总量不完整时为 `null`，`knownTokens`、`knownCostUsd` 表示有依据的部分，超出安全精度时可能为 `null`。月报用领取时的部门和单价，`GET /api/report` 按当前配置重算累计用量。
+- 管理员调用 `POST /api/ledger/export`，沿用查询条件，去掉 `page`，请求体为 `{"format":"json"}` 或 `{"format":"csv"}`。成功返回 `{filename,mime,content}` 并写入审计。上限为 5,000 组，超过返回 413。JSON 的 `filters` 记录维度和质量筛选。CSV 含 UTF-8 BOM，首行标题，第二行合计，之后为各组明细。可能被识别为公式的标签会加单引号。
+
+### 管理单价
+
+1. `GET /api/pricing?q=example&page=1` 按关键词查已回传或已配置模型，每页最多 20 项。`unconfigured` 是无单价模型数，`incomplete` 是已设输入输出价、历史回传有缓存用量但当前缺相应缓存价格的模型数。`missing` 列出缺项，不追溯更改历史月报。
+2. `GET /api/pricing?model=example%2Fassistant` 单独查询。核对当前单价 `rate`、部署配置 `base`、来源 `origin`（`config`、`override`、`unknown`）、最近 10 条控制台变更 `history` 和全表版本 `revision`。
+3. `POST /api/pricing` 使用刚获取的 `revision`。以下请求以美元 / 百万 Token 为单位。输入、输出必填，缓存读写未知时省略。零表示免费。
+
+```json
+{"model":"example/assistant","action":"set","rate":{"input":2,"output":8,"cacheRead":0.5},"revision":"替换为刚读取的版本","confirm":true}
+```
+
+4. 撤回时将 `action` 改为 `reset`，去掉 `rate`，保留其余字段并重新获取版本。撤回会沿用当前部署配置。变更会写入审计，返回 `seq` 及新版本。遇到 409 或响应丢失，重新读取该模型的价格与历史，核对后再决定是否变更。
