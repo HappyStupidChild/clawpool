@@ -75,6 +75,7 @@ try {
       outcome:'succeeded',requeued:false,tokens:8}]);
   };
   writeFileSync(join(root,'openclaw'),`#!/usr/bin/env node
+import {readFileSync} from 'node:fs';
 const first=process.argv[2];
 const index=process.argv.indexOf('--agent');
 const target=index>=0?process.argv[index+1]:'';
@@ -83,12 +84,17 @@ const output={'--version':'OpenClaw 2026.12.14',health:{ok:true},agents:[{id:'ma
  agent:{status:'ok',result:{payloads:[{text:'archived worker '+target}],
    meta:{agentMeta:{usage:{input:5,output:3,total:8}}}}}};
 if(!Object.hasOwn(output,first)) process.exit(2);
-if(first==='agent' && require('node:fs').readFileSync(0,'utf8').trim()==='incomplete fixture'){
+if(first==='agent' && readFileSync(0,'utf8').trim()==='incomplete fixture'){
   process.stdout.write('{"status":"ok","result":');
   process.exit(0);
 }
 console.log(JSON.stringify(output[first]));
 `,{mode:0o700});
+  // Catch fixture startup errors before polling the worker for a completion.
+  const probeCli=input=>execFileSync(join(root,'openclaw'),['agent','--agent','main'],{env,cwd:worker,
+    input,encoding:'utf8',timeout:5000});
+  assert.equal(JSON.parse(probeCli('fixture')).result.payloads[0].text,'archived worker main');
+  assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
