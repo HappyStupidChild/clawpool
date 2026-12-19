@@ -14,7 +14,9 @@ groups:
             (clawpool_queue_oldest_seconds{job="clawpool"}
              and on(job,instance) clawpool_uncertain_replays_24h{job="clawpool"}
              and on(job,instance) clawpool_late_reports_24h{job="clawpool"}
-             and on(job,instance) clawpool_delivery_pending{job="clawpool"})
+             and on(job,instance) clawpool_delivery_pending{job="clawpool"}
+             and on(job,instance) (count by(job,instance)
+               (clawpool_worker_versions{job="clawpool",state=~"current|mismatch|unknown|unseen"}) == 4))
         for: 2m
         labels: {severity: warning}
         annotations:
@@ -26,11 +28,30 @@ groups:
         annotations:
           summary: 已登记设备全部离线，请检查网络和 Worker 心跳
       - alert: ClawPoolPartialOffline
-        expr: clawpool_nodes{job="clawpool",state="offline"} > 0 and on(job,instance) clawpool_nodes{state="online"} > 0
+        expr: |
+          (clawpool_nodes{job="clawpool",state="offline"} > 0
+            and on(job,instance) clawpool_nodes{job="clawpool",state="online"} > 0)
+          unless on(job,instance) (clawpool_nodes{job="clawpool",state="offline"}
+            == on(job,instance) clawpool_worker_versions{job="clawpool",state="unseen"})
         for: 5m
         labels: {severity: warning}
         annotations:
           summary: 部分设备持续离线，请核查节点列表与维护计划
+      - alert: ClawPoolAwaitingHeartbeat
+        expr: |
+          clawpool_worker_versions{job="clawpool",state="unseen"} > 0
+            and on(job,instance) clawpool_nodes{job="clawpool",state="online"} > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: 有设备登记后仍未收到首次心跳，请核对执行机启动、接入地址和网络
+      - alert: ClawPoolWorkerVersion
+        expr: |
+          sum by(job,instance) (clawpool_worker_versions{job="clawpool",state=~"mismatch|unknown"}) > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: 存在版本未上报或与控制端不一致的 Worker，请在验收报告中逐台核对
       - alert: ClawPoolNoCapacity
         expr: clawpool_available_slots{job="clawpool"} == 0 and on(job,instance) clawpool_jobs{status="queued"} > 0
         for: 2m

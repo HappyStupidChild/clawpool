@@ -6,7 +6,7 @@
   ],
   "editable": false,
   "schemaVersion": 39,
-  "version": 5,
+  "version": 6,
   "timezone": "browser",
   "refresh": "15s",
   "time": {
@@ -1855,6 +1855,83 @@
         }
       },
       "description": "各执行机上报的过期清理次数之和。更换设备、回传身份或失去报告时可下降，不能用作单调计数器。"
+    },
+    {
+      "id": 32,
+      "title": "执行机 Worker 版本 · 已登记设备",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_worker_versions{job=\"clawpool\",state=\"current\"}",
+          "legendFormat": "与控制端一致",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_worker_versions{job=\"clawpool\",state=\"mismatch\"}",
+          "legendFormat": "版本不一致",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "clawpool_worker_versions{job=\"clawpool\",state=\"unknown\"}",
+          "legendFormat": "未报版本",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "clawpool_worker_versions{job=\"clawpool\",state=\"unseen\"}",
+          "legendFormat": "待首次心跳",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "按最近一次心跳比较 Worker 与当前控制端版本。离线后保留最后报告，尚未收到心跳的设备单独计数。请在验收报告中逐台核对版本与就绪状态。"
     }
   ]
 }

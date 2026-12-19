@@ -20,7 +20,9 @@ function pendingTickets(){
     ${pool.enrollments.map(t=>`<div class="entry"><div><strong>${esc(t.id)}</strong><p>${t.claimed?
       '已注册，等待第一条心跳。请检查执行机窗口是否仍在运行。':
       t.expiresAt<=pool.now?'接入码已过期':'接入码有效至 '+date(t.expiresAt)}</p></div>
-      ${t.claimed?'':action('clearTicket',t.id,'撤销接入码')}</div>`).join('')}
+      ${t.claimed?
+        `<button type="button" class="simple" data-action="clearTicket" data-id="${esc(t.id)}" data-registration="${esc(t.registrationId)}">撤销未上线登记</button>`:
+        action('clearTicket',t.id,'撤销接入码')}</div>`).join('')}
   </section>`;
 }
 
@@ -692,6 +694,20 @@ async function portalAction(control){
     case 'firstJob': return guidedJob(id);
     case 'openGuide': return apiGuide();
     case 'clearTicket':
+      if (control.hasAttribute('data-registration')) {
+        const registrationId=control.dataset.registration;
+        if(!pool.enrollments.some(t=>t.id===id&&t.claimed&&t.registrationId===registrationId))
+          return toast('设备登记状态已变化，请刷新');
+        return edit('撤销未上线登记',`<p>设备 <strong>${esc(id)}</strong> 已经兑换接入码，尚未发来首次心跳。</p>
+          <p>若本机配置仍在，请先检查 Worker 是否启动、HTTPS 地址和证书是否正确。仅当无法继续原登记时才撤销。</p>
+          <p>撤销后原设备令牌立即失效。如需重新接入，请重新签发接入码。</p>
+          <label>输入节点 ID 确认<input name="checkedNode" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>`,
+          '确认撤销登记',async data=>{
+            if(data.get('checkedNode')!==id)throw Error('请输入完整且大小写一致的节点 ID');
+            await request(endpoint('nodes',id,'withdraw'),{registrationId,confirm:id});
+            return '已撤销未上线登记，可以重新签发接入码';
+          });
+      }
       const ticket=pool.enrollments.find(t=>t.id===id&&!t.claimed);
       if (!ticket) return toast('设备接入状态已变化，请刷新');
       if (confirm('确定撤销 '+id+' 的接入码？如果执行机已经使用此码，请先核实设备状态。'))

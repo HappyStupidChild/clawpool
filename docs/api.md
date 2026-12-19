@@ -164,9 +164,13 @@
 | GET /api/jobs/:id/attempts/:attempt/late | 管理员 | 审计后返回指定尝试的补传原文 |
 | GET /api/jobs/:id/diagnostics | 管理员、运维员 | 逐台核查可接单范围、技能与并发情况 |
 | GET /api/audit?after=0 | 管理员 | 按 seq 游标读取审计 |
+| GET /api/readiness | 管理员、运维员 | 投产检查，仅读取设备和汇总证据 |
+| POST /api/trials | 管理员、运维员 | 逐项确认后发出标准试单，使用 `Idempotency-Key` |
+| GET /api/trials、/api/trials/:id | 管理员、运维员 | 查询本人的试单批次和逐项回执 |
 | GET /api/report | 管理员、运维员、只读用户 | 按 Agent 汇总的用量与费用 |
 | POST /api/invitations | 管理员 | 批量签发接入码，见完整包的 `docs/network.md` |
 | POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
+| POST /api/nodes/:id/withdraw | 管理员 | 只撤销已登记且从未发来心跳的动态设备，须提交当前登记标识和节点 ID |
 | POST /api/nodes/:id/revoke | 管理员 | 注销已排空的动态节点或撤销未使用的接入码，请求体为 {}。只撤销尚未使用的接入码时传 `{"invitationOnly":true,"expiresAt":1800000000000}`，用原接入码的到期毫秒值替换示例时间 |
 | POST /api/nodes/:id/capacity | 管理员、运维员 | 设置 limit 为 1 至本机并发数之间的整数，或 null 恢复本机上限 |
 | GET /api/jobs | 管理员、运维员、员工 | 按关键词、状态和游标分页。员工仅查本人 |
@@ -213,6 +217,48 @@ JS
 - `GET /api/jobs/:id/diagnostics` 仅限排队中的任务，离开队列后返回 409。`availability` 为 `ready`、`busy` 或 `unavailable`。`options` 只返回派单授权范围内的设备及各自的原因，`candidate` 是检查时符合条件的候选 Agent，不预留位置。
 - `GET /api/audit/history?actor=admin&action=approve&limit=50` 按序号降序返回 `{rows,nextBefore}`。`actor` 用完整 ID 精确匹配，`action` 和 `target` 按字面子串匹配，ASCII 字母不区分大小写。每个筛选词最多 160 个 UTF-16 码元。`from` 含起点，`until` 不含终点，均为 Unix 毫秒。`limit` 允许 1 至 200，默认 50。按相同条件传入 `before=<nextBefore>`，游标为空时停止。每条记录仅有 `seq`、`at`、`actor`、`action`、`target`。原先的 `GET /api/audit?after=0` 仍按序号升序导出。
 - 请不要把密钥、任务原文或个人信息作为查询参数。数据库管理员可以改动审计记录，合规留存应由独立系统完成。
+
+## 投产检查与标准试单
+
+这些管理接口支持手机入口。请使用个人管理员或运维员凭据。应用令牌和 Worker 凭据均不能调用。
+
+### 只读检查
+
+`GET /api/readiness` 从当前已登记设备及控制端汇总证据生成报告。查询条件同名只可出现一次。示例 `GET /api/readiness?nodes=mini-01,mini-02&hours=24&requireTrials=1`。只读检查不会安排任务、发出设备指令或生成快照。
+
+| 查询参数 | 默认值 | 作用 |
+| --- | --- | --- |
+| `nodes` | 已登记的全部设备 | 逗号分隔的 1 至 100 个不同 ID。第一次心跳未到的登记也参与检查 |
+| `hours` | `24` | 成功证据和最近备份的时间窗口，整数 1 至 8760 |
+| `agent`、`allAgents` | 全部有效 Agent | 填 `agent` 检查每台特定 Agent，不与 `allAgents=1` 同用。只设 `allAgents=0` 表示每台至少一个 |
+| `requireVersion`、`requireOutbox`、`requireAttempts` | `1` | 分别要求 Worker 与调度器同版本、已上报健康且空的本地队列、成功执行轨迹 |
+| `requireTrials` | `0` | 仅接受当前配置下最新标准试单成功且回复匹配，自动要求轨迹 |
+| `requireBlueprints`、`requirePowerStatus` | `0` | 分别启用全群岗位方案检查、目标设备电源状态上报检查。电源检查仅管理员可用 |
+
+布尔参数仅支持 `1` 和 `0`。返回 `automaticPass,checkedAt,demo,controllerVersion,nodes,blockers,warnings,manual` 及本次检查条件、快照和全群待核查汇总。节点的 `issues` 仅列本机问题。`trialReady` 表示当前是否能尝试派发，不能替代验收结论。`agents[]` 返回 `id,latestSuccess,version`，其中 `latestSuccess` 为匹配当前规则的 ISO 时间或 null。`version` 为目标校验值，仅供提交时核对，用途不同于 Worker 的软件版本号。网页导出会去掉校验值并替换节点和 Agent ID。演示环境始终无法通过正式检查。
+
+### 发送与查回执
+
+1. 先核对目标、权限和额度。正式环境将调用各设备的 OpenClaw，可能产生模型费用。发送 `POST /api/trials`，为本批设置唯一请求头 `Idempotency-Key`，使用 UUID 即可。仅在明确确认后提交以下结构，`version` 替换为刚检查的目标原值。
+
+   ```json
+   {
+     "confirm": true,
+     "targets": [
+       {"node": "mini-01", "agent": "writer", "version": "<该设备该智能体的目标校验值>"}
+     ]
+   }
+   ```
+
+2. 每批 1 至 10 对，不能重复或附加任意指令。所有目标均通过校验后才会原子建单。按本人和请求号去重。首次 HTTP 201，同号同参数同顺序返回 HTTP 200 和 `duplicate:true`。目标已变、存在同目标在途试单或同号不同参数返回 409。每次新建按目标写入审计。
+3. 断网时先 `GET /api/trials/:id`，`id` 为原请求号。404 也可能是原请求尚未完成。请勿用新编号自动补发。`GET /api/trials` 从新到旧每页最多 20 批，下一页使用 `?before=<nextBefore>`，游标为空时结束。只提供本人批次，批次 ID 不跨用户共享。
+4. 批次格式为 `{id,createdAt,items:[{node,agent,jobId,status,matched}]}`。`createdAt` 为毫秒，只有 `succeeded` 的 `matched` 是布尔值，严格比较去除首尾空白的文本与 `CLAWPOOL_OK`。其他状态为 null。普通任务详情仍按原权限提供结果。每项固定设备及 Agent，任务超时设为 120 秒，排队满 10 分钟仍未领取则取消，不重派。配置变化会使原证明失效。结果不明确时须核查外部业务。
+
+### 首次上线和版本
+
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.9`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
+- 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
 ## 设备影响和逐次执行
 

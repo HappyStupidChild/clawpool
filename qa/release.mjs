@@ -1,5 +1,6 @@
 // Smoke-test all distribution archives on loopback with isolated homes and a fake CLI.
 import {spawn,execFileSync} from 'node:child_process';
+import {trialPrompt,releaseVersion} from '../lib/protocol.mjs';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
@@ -26,7 +27,7 @@ function verifyContents(archive,name){
     assert.ok(path.startsWith(prefix) && !path.split('/').includes('..'),'unexpected archive path');
     assert.doesNotMatch(path,/(^|\/)(?:\.git|\.local|\.env|\.DS_Store|node_modules|data|dist)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i);
   }
-  if(name==='Worker')for(const file of ['lib/outbox.mjs','lib/return-queue.mjs','docs/delivery.md']){
+  if(name==='Worker')for(const file of ['lib/protocol.mjs','lib/outbox.mjs','lib/return-queue.mjs','docs/delivery.md']){
     assert.ok(entries.includes(prefix+file),'missing '+file);
   }
 }
@@ -98,6 +99,8 @@ try {
   const verifyDelivery=async()=>{
     const state=await api('state');
     const node=state.nodes.find(n=>n.id==='verified');
+    assert.equal(state.controllerVersion,releaseVersion);
+    assert.equal(node.workerVersion,releaseVersion);
     assert.deepEqual(node.delivery,{pending:0,oldestAt:null,expired:0,blocked:false,fault:false});
     assert.ok(!Object.hasOwn(node.machine,'delivery'));
     assert.deepEqual(state.attention.late,{total:0,latestAt:null});
@@ -128,7 +131,9 @@ const output={'--version':'OpenClaw 2026.12.14',health:{ok:true},agents:[{id:'ma
  agent:{status:'ok',result:{payloads:[{text:'archived worker '+target}],
    meta:{agentMeta:{usage:{input:5,output:3,total:8}}}}}};
 if(!Object.hasOwn(output,first)) process.exit(2);
-if(first==='agent' && readFileSync(0,'utf8').trim()==='incomplete fixture'){
+const input=first==='agent'?readFileSync(0,'utf8').trim():'';
+if(input===${JSON.stringify(trialPrompt)})output.agent.result.payloads=[{text:' CLAWPOOL_OK '}];
+if(input==='incomplete fixture'){
   process.stdout.write('{"status":"ok","result":');
   process.exit(0);
 }
@@ -142,7 +147,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -238,12 +243,26 @@ console.log(JSON.stringify(output[first]));
   const fresh=(await api(path)).targets.find(t=>t.agent===agent);
   const last=await api(path+'/apply',{targets:[{node,agent,version:fresh.version}]});
   await waitFor(async()=>(await api('state')).nodes.some(n=>n.id==='verified' && n.delivery?.pending===0));
-  const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--require-blueprints','--require-attempts','--require-outbox','--json']));
+  const before=await api('readiness?requireTrials=1&requireBlueprints=1');
+  assert.equal(before.nodes[0].agentsPassed,0);
+  assert.equal(before.automaticPass,false);
+  assert.equal(before.nodes[0].trialReady,true);
+  const proof={confirm:true,targets:before.nodes[0].agents.map(({id,version})=>({node:'verified',agent:id,version}))};
+  assert.equal(proof.targets.length,2);
+  const check=await api('trials',proof,'verify-rc');
+  assert.equal((await api('trials',proof,'verify-rc')).duplicate,true);
+  assert.equal((await api('trials')).items.length,1);
+  await waitFor(async()=>(await api('trials/'+check.id)).items.every(t=>t.matched===true));
+  await waitFor(async()=>(await api('readiness?requireTrials=1&requireBlueprints=1')).automaticPass===true);
+  const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--require-blueprints','--require-attempts','--require-outbox','--require-trials','--require-version','--json']));
   await api(path+'/undo',{changeId:last.changeId});
   assert.equal(acceptance.nodes[0].agentsPassed,2);
   assert.deepEqual(acceptance.blueprintSummary,{assigned:1,drift:0,unavailable:0});
   assert.equal(acceptance.requireBlueprints,true);
   assert.equal(acceptance.requireAttempts,true);
+  assert.equal(acceptance.requireTrials,true);
+  assert.equal(acceptance.requireVersion,true);
+  assert.equal(acceptance.controllerVersion,releaseVersion);
   assert.equal(acceptance.requireOutbox,true);
   assert.deepEqual(acceptance.nodes[0].outbox,{pending:0,expired:0,blocked:false,fault:false});
   const uncertain=await api('jobs',{agent:'main',pin:'verified',prompt:'incomplete fixture',maxAttempts:2});
@@ -263,7 +282,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

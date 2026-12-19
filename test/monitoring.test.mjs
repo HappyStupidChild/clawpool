@@ -9,6 +9,9 @@ import {prepareDeliveries} from '../lib/deliveries.mjs';
 import {Fleet} from '../lib/fleet.mjs';
 import {Pool} from '../lib/pool.mjs';
 import {metrics,snapshotHealth} from '../lib/monitoring.mjs';
+import {releaseVersion} from '../lib/protocol.mjs';
+
+const versionStates=['current','mismatch','unknown','unseen'];
 
 const key=()=>randomBytes(32).toString('base64url');
 const agent='privateAgent',prompt='privateTask';
@@ -42,6 +45,7 @@ test('empty pools emit explicit zeros for all bounded task and availability stat
   const {pool}=fixture(t,[]);
   prepareDeliveries(pool);
   const get=parse(pool.metrics());
+  for(const state of versionStates)assert.equal(get('worker_versions','state="'+state+'"'),0);
   for(const state of ['reported','unknown','blocked','fault'])assert.equal(get('delivery_nodes','state="'+state+'"'),0);
   for(const key of ['delivery_pending','delivery_expired','delivery_oldest_seconds','late_reports_24h'])assert.equal(get(key),0);
   for(const s of ['pending','queued','running','review','succeeded','failed','cancelled']) assert.equal(get('jobs','status="'+s+'"'),0);
@@ -86,6 +90,45 @@ test('enrollment, stale heartbeats and removal cannot leave phantom capacity or 
   // A static worker can be removed from configuration with an old SQL heartbeat still present.
   pool.heartbeat(heartbeat(pool,'retired'));
   assert.doesNotMatch(pool.metrics(),/retired/);
+});
+
+test('Worker versions use the active registry and distinguish absence of heartbeat from missing version',t=>{
+  const {pool,advance}=fixture(t,['current','old','legacy']);
+  const fleet=new Fleet(pool),devices=new Devices(pool,{current:key(),old:key(),legacy:key()});
+  const different='333.222.111-rc.99';
+  const send=(id,fingerprint,workerVersion)=>{
+    const message=heartbeat(pool,id);
+    message.machine.fingerprint=fingerprint.repeat(64);
+    fleet.heartbeat({...message,workerVersion});
+  };
+  const verify=(...expected)=>{
+    const raw=pool.metrics(),get=parse(raw);
+    assert.deepEqual(versionStates.map(state=>get('worker_versions','state="'+state+'"')),expected);
+    assert.equal(get('nodes','state="registered"'),expected.reduce((n,v)=>n+v,0));
+    assert.equal(raw.match(/^clawpool_worker_versions\{/gm).length,4);
+    for(const text of [releaseVersion,different,'privateInstance','privateHost'])assert.ok(!raw.includes(text));
+  };
+  const [ticket]=devices.issue(['waiting']).invitations;
+  verify(0,0,0,3);
+  devices.enroll(ticket);
+  verify(0,0,0,4);
+  send('current','a',releaseVersion);
+  send('old','b',different);
+  send('legacy','c',undefined);
+  verify(1,1,1,1);
+  advance(21000);
+  assert.equal(parse(pool.metrics())('nodes','state="online"'),0);
+  verify(1,1,1,1);
+  send('waiting','d',releaseVersion);
+  send('old','b',releaseVersion);
+  verify(3,0,1,0);
+  pool.enabled.delete('old');
+  devices.revoke('waiting');
+  verify(1,0,1,0);
+  send('current','a',undefined);
+  verify(0,0,2,0);
+  pool.sql('UPDATE nodes SET lastSeen=0 WHERE id=?').run('legacy');
+  verify(0,0,1,1);
 });
 
 test('queue age resets on retry and ignores closed history, even beyond the console page',t=>{
@@ -360,8 +403,10 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
     for(const name of expr.match(/\bclawpool_[a-z_][a-z0-9_]*/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
   }
   const alertNames=Array.from(rules.matchAll(/- alert: (\w+)/g),m=>m[1]);
-  assert.ok(alertNames.length>=19);
-  for(const suffix of ['LateReports','DeliveryFault','DeliveryBlocked','DeliveryBacklog'])
+  assert.ok(alertNames.length>=21);
+  for(const state of versionStates)
+    assert.ok(expressions.includes('clawpool_worker_versions{job="clawpool",state="'+state+'"}'));
+  for(const suffix of ['WorkerVersion','AwaitingHeartbeat','LateReports','DeliveryFault','DeliveryBlocked','DeliveryBacklog'])
     assert.ok(alertNames.includes('ClawPool'+suffix));
   for(const name of ['delivery_nodes','delivery_pending','delivery_expired','delivery_oldest_seconds','late_reports_24h'])
     assert.ok(expressions.some(expr=>expr.includes('clawpool_'+name+'{job="clawpool"')),name);

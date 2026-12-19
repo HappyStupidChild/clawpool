@@ -75,7 +75,7 @@ console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o
   const {id} = await r.json();
   const fixture=root+'/execution';
   mkdirSync(fixture+'/lib',{recursive:true});
-  for(const name of ['worker.mjs',...['worker','outbox','return-queue','machine','power','accounting'].map(m=>'lib/'+m+'.mjs')]){
+  for(const name of ['worker.mjs',...['worker','protocol','outbox','return-queue','machine','power','accounting'].map(m=>'lib/'+m+'.mjs')]){
     copyFileSync(name,fixture+'/'+name);
   }
   start(fixture+'/worker.mjs','mini-01.env');
@@ -87,6 +87,10 @@ console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o
   assert.equal(result.status,'succeeded');
   assert.equal(result.output,'fixture: 验证');
   assert.equal(result.node,'mini-01');
+  const report=await (await fetch(url+'/api/readiness',{headers})).json();
+  assert.equal(report.controllerVersion,JSON.parse(readFileSync('package.json','utf8')).version);
+  assert.equal(report.nodes[0].workerVersion,report.controllerVersion);
+  assert.equal(report.nodes[0].openClawVersion,'2026.12.14');
   assert.equal(statSync(fixture+'/data/worker-results/outbox.sqlite').mode&0o777,0o600);
   assert.equal(statSync(fixture+'/ops/worker-results.key').mode&0o777,0o600);
 });

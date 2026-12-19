@@ -6,6 +6,10 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { createPoolServer } from '../lib/http.mjs';
 import { evaluate } from '../ops/acceptance.mjs';
+import { evaluate as sharedEvaluate, evaluateConsole } from '../lib/readiness.mjs';
+import { releaseVersion } from '../lib/protocol.mjs';
+import { startTrials } from '../lib/trials.mjs';
+import { trialVersion } from '../lib/trial-target.mjs';
 
 const token=randomBytes(32).toString('hex');
 const healthyOutbox={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
@@ -531,4 +535,303 @@ test('outbox CLI only reads loopback state and does not echo extra fields or mal
   n.delivery.expired='DO_NOT_DISCLOSE';
   assert.match(await run(2,'--json'),/回传队列状态格式无效/);
   assert.deepEqual(seen,Array.from({length:8},(_,i)=>['GET','/api/state',i%2===1]));
+});
+
+function consoleState(){
+  const {now,nodes,user,demo,counts,evidence}=multiAgentState();
+  for(const n of nodes){
+    n.workerVersion=releaseVersion;
+    n.machine.version='2026.12.14-2';
+    n.delivery={...healthyOutbox};
+  }
+  evidence.tracedSuccesses=structuredClone(evidence.successes);
+  return {now,nodes,user,demo,counts,evidence,controllerVersion:releaseVersion,registeredNodes:nodes.map(n=>n.id),
+    blueprintSummary:{assigned:2,drift:0,unavailable:0}};
+}
+const asCLI=state=>({...state,jobs:[],events:[],commands:[],workflows:[]});
+
+test('graphical and CLI checks share one engine; projection supplies only current Agent evidence and safe version fields',()=>{
+  assert.equal(evaluate,sharedEvaluate);
+  const state=consoleState(),n=state.nodes[0];
+  n.remoteId='987654321098765';
+  n.machine.hostname='DO_NOT_DISCLOSE_HOST';
+  n.machine.fingerprint='DO_NOT_DISCLOSE_FINGERPRINT';
+  n.machine.model='DO_NOT_DISCLOSE_MODEL';
+  n.machine.agents[0].workspace='DO_NOT_DISCLOSE_WORKSPACE';
+  n.machine.agents[2].policy={paused:true};
+  n.agents.push('main','paused','absent');
+  state.user.id='DO_NOT_DISCLOSE_OWNER';
+  state.evidence.tracedSuccesses[0].output='DO_NOT_DISCLOSE_ANSWER';
+  state.evidence.tracedSuccesses[1].updatedAt=state.now-86_400_001;
+  const before=structuredClone(state);
+  const consoleReport=evaluateConsole(state);
+  assert.deepEqual(state,before);
+  assert.equal(consoleReport.demo,false);
+  assert.equal(consoleReport.automaticPass,false);
+  assert.equal(consoleReport.requireTrials,false);
+  assert.equal(consoleReport.hours,24);
+  assert.equal(consoleReport.controllerVersion,releaseVersion);
+  const strict={allAgents:true,requireOutbox:true,requireVersion:true,requireAttempts:true};
+  for(const key of Object.keys(strict)) assert.equal(consoleReport[key],true);
+  const cliReport=evaluate(asCLI(state),strict);
+  assert.equal(cliReport.automaticPass,consoleReport.automaticPass);
+  assert.deepEqual(cliReport.nodes.map(x=>x.issues),consoleReport.nodes.map(x=>x.issues));
+  const first=consoleReport.nodes[0];
+  assert.equal(first.workerVersion,releaseVersion);
+  assert.equal(first.openClawVersion,'2026.12.14-2');
+  assert.equal(first.trialReady,true);
+  assert.equal(first.online,true);
+  assert.deepEqual(first.agents,[{id:'main',latestSuccess:new Date(state.now).toISOString(),version:trialVersion(n,'main')},
+    {id:'editor',latestSuccess:null,version:trialVersion(n,'editor')}]);
+  assert.ok(!JSON.stringify(cliReport).includes(first.agents[0].version));
+  assert.doesNotMatch(JSON.stringify(consoleReport),/DO_NOT_DISCLOSE|987654321098765|absent|paused/);
+  const filtered=evaluateConsole(state,{agent:'main'});
+  assert.equal(filtered.automaticPass,true);
+  assert.deepEqual(filtered.nodes[0].agents,[first.agents[0]]);
+  assert.equal(evaluateConsole(state,{allAgents:false}).automaticPass,true);
+  assert.deepEqual(evaluateConsole(state,{agent:'absent'}).nodes[0].agents,[]);
+  assert.equal(evaluateConsole(state,{agent:'absent'}).nodes[0].trialReady,false);
+});
+
+test('current registrations include unseen static and enrolled Macs, exclude retired rows and keep legacy fallback',()=>{
+  const s=consoleState();
+  s.registeredNodes=['mini-01','static-new','dynamic-new'];
+  s.nodes[1].mock=true;
+  for(const evaluateState of [opts=>evaluateConsole(s,opts),opts=>evaluate(asCLI(s),opts)]){
+    const all=evaluateState();
+    assert.equal(all.automaticPass,false);
+    assert.deepEqual(all.nodes.map(n=>n.id),s.registeredNodes);
+    for(const row of all.nodes.slice(1))assert.match(row.issues.join(' '),/首次心跳/);
+    assert.equal(evaluateState({nodes:['mini-01']}).automaticPass,true);
+    const retired=evaluateState({nodes:['mini-02']});
+    assert.equal(retired.automaticPass,false);
+    assert.match(retired.nodes[0].issues.join(' '),/没有找到/);
+  }
+  const missing=evaluateConsole(s).nodes[1];
+  assert.deepEqual(missing.agents,[]);
+  assert.equal(missing.trialReady,false);
+  assert.equal(missing.online,false);
+  assert.equal(missing.openClawVersion,null);
+  assert.equal(missing.workerVersion,null);
+  s.registeredNodes=[];
+  assert.equal(evaluateConsole(s).automaticPass,false);
+  assert.deepEqual(evaluate(asCLI(s)).nodes,[]);
+  delete s.registeredNodes;
+  s.nodes[1].mock=false;
+  assert.equal(evaluate(asCLI(s)).automaticPass,true);
+  assert.equal(evaluate(asCLI(s)).nodes.length,2);
+  for(const malformed of [null,{},'bad',[1],['invalid id']]){
+    s.registeredNodes=malformed;
+    assert.throws(()=>evaluateConsole(s),/已登记节点清单/);
+  }
+});
+
+test('trial readiness follows dispatch eligibility independently of version, proof, occupancy and backup requirements',()=>{
+  const s=consoleState(),n=s.nodes[0];
+  const opts={nodes:[n.id]};
+  s.evidence.lastBackup=null;
+  s.evidence.tracedSuccesses=[];
+  n.active=n.slots;
+  delete n.workerVersion;
+  delete n.delivery;
+  const result=evaluateConsole(s,opts);
+  assert.equal(result.automaticPass,false);
+  assert.equal(result.nodes[0].trialReady,true);
+  assert.equal(result.nodes[0].busy,true);
+  assert.ok(result.nodes[0].agents.every(a=>a.latestSuccess===null));
+  for(const change of [{online:false},{maintenance:true},{paused:true},{ready:false},{agents:[]},
+    {machine:null},{machine:{...n.machine,gateway:false}},{machine:{...n.machine,ready:false}},
+    {delivery:{...healthyOutbox,blocked:true}},{delivery:{...healthyOutbox,fault:true}}]){
+    assert.equal(evaluateConsole({...s,nodes:[{...n,...change}]},opts).nodes[0].trialReady,false);
+  }
+});
+
+test('demo previews never pass; the console uses controller time and the CLI enforces its local time and identity checks',()=>{
+  const s=consoleState();
+  s.now=500000;
+  s.evidence.lastBackup.at=s.now;
+  for(const t of s.evidence.tracedSuccesses)t.updatedAt=s.now;
+  assert.equal(evaluateConsole(s).automaticPass,true);
+  assert.throws(()=>evaluate(asCLI(s)),/时间/);
+  s.demo=true;
+  for(const n of s.nodes)n.mock=true;
+  const demo=evaluateConsole(s);
+  assert.equal(demo.demo,true);
+  assert.equal(demo.automaticPass,false);
+  assert.match(demo.blockers.join(' '),/演示/);
+  assert.ok(demo.nodes.every(n=>n.trialReady && n.agents.every(a=>a.latestSuccess)));
+  assert.throws(()=>evaluate(asCLI(s),{web:true,allowDemo:true}),/演示/);
+  assert.throws(()=>evaluateConsole({...s,evidence:undefined}),{status:400});
+  for(const bad of [null,[],{hours:0},{hours:8761},{hours:'1'},{nodes:'mini-01'},{nodes:['dup','dup']},
+    {nodes:['bad id']},{agent:'bad id'},{agent:'main',allAgents:true},{requireTrials:'false'},{requireVersion:1}]){
+    assert.throws(()=>evaluateConsole(s,bad),{status:400});
+  }
+  s.user.role='operator';
+  assert.throws(()=>evaluateConsole(s,{requirePowerStatus:true}),{status:403});
+  for(const role of ['employee','viewer']){
+    s.user.role=role;
+    assert.throws(()=>evaluateConsole(s),{status:403});
+  }
+});
+
+test('strict version comparisons require both valid reports and use the selected machines only',()=>{
+  const s=consoleState();
+  s.user.role='operator';
+  const strict={requireVersion:true};
+  s.nodes[1].workerVersion='1.0.0-rc.1';
+  assert.equal(evaluate(asCLI(s)).automaticPass,true);
+  assert.equal(evaluate(asCLI(s),strict).automaticPass,false);
+  assert.equal(evaluateConsole(s).automaticPass,false);
+  assert.equal(evaluateConsole(s,{nodes:['mini-01']}).automaticPass,true);
+  assert.equal(evaluateConsole(s,{requireVersion:false}).automaticPass,true);
+  s.nodes[1].workerVersion=s.controllerVersion;
+  const first=s.nodes[0];
+  first.machine.workerVersion=releaseVersion;
+  first.machine.version='DO_NOT_DISCLOSE';
+  for(const bad of [undefined,null,0,'','DO_NOT_DISCLOSE','1.0.1 extra','1.0.0-rc.100000']){
+    first.workerVersion=bad;
+    const report=evaluateConsole(s);
+    assert.equal(report.automaticPass,false);
+    assert.equal(report.nodes[0].workerVersion,null);
+    assert.equal(report.nodes[0].openClawVersion,null);
+    assert.doesNotMatch(JSON.stringify(report),/DO_NOT_DISCLOSE/);
+    first.workerVersion=releaseVersion;
+    const legacy=evaluate(asCLI({...s,controllerVersion:bad}),strict);
+    assert.equal(legacy.automaticPass,false);
+    assert.equal(legacy.controllerVersion,null);
+    assert.match(legacy.blockers.join(' '),/控制端.*版本/);
+    assert.doesNotMatch(JSON.stringify(legacy),/DO_NOT_DISCLOSE/);
+  }
+});
+
+test('the strict trial mode uses only in-window matched trials for the actual node and Agent',()=>{
+  const state=consoleState();
+  const opts={allAgents:true,requireTrials:true,requireAttempts:false,hours:1};
+  const strict=()=>evaluateConsole(state,opts);
+  assert.equal(evaluateConsole(state).automaticPass,true);
+  const missing=strict();
+  assert.equal(missing.requireTrials,true);
+  assert.equal(missing.requireAttempts,true);
+  assert.equal(missing.automaticPass,false);
+  assert.match(missing.blockers.join(' '),/试单/);
+  assert.ok(missing.nodes.every(n=>n.latestSuccess===null));
+  const evidence=state.evidence;
+  for(const invalid of [null,'bad',[null],[{node:'mini-01',agent:'editor',updatedAt:'bad'}]]){
+    evidence.trialSuccesses=invalid;
+    assert.throws(strict,/成功试单轨迹汇总格式无效/);
+    assert.equal(evaluateConsole(state).automaticPass,true);
+  }
+  const trials=evidence.trialSuccesses=structuredClone(evidence.tracedSuccesses);
+  assert.equal(strict().automaticPass,true);
+  const edge=state.now-3600_000;
+  trials[0].updatedAt=edge;
+  trials[1].updatedAt=edge-1;
+  trials.push({...trials[1],updatedAt:state.now+1},{...trials[3]});
+  const partial=strict();
+  assert.equal(partial.automaticPass,false);
+  assert.equal(partial.nodes[0].agentsPassed,1);
+  assert.equal(partial.nodes[0].agents[1].latestSuccess,null);
+  assert.equal(partial.nodes[0].latestSuccess,new Date(edge).toISOString());
+  assert.equal(evaluate(asCLI(state),opts).automaticPass,false);
+  assert.equal(evaluateConsole(state,{...opts,nodes:['mini-02']}).automaticPass,true);
+  trials[1].updatedAt=edge;
+  delete evidence.tracedSuccesses;
+  assert.equal(strict().automaticPass,true);
+  assert.equal(evaluate(asCLI(state),opts).automaticPass,true);
+  delete state.evidence;
+  const legacy=asCLI(state);
+  legacy.events=[evidence.lastBackup];
+  legacy.jobs=trials.map(t=>({...t,status:'succeeded',attempts:1}));
+  assert.equal(evaluate(legacy).automaticPass,true);
+  assert.equal(evaluate(legacy,opts).automaticPass,false);
+});
+
+test('CLI version and trial checks are opt-in, sanitized and use only the same two local reads',async t=>{
+  const state=asCLI(consoleState()),seen=[];
+  const origin=await listen(t,createServer((req,res)=>{
+    seen.push([req.method,req.url,!!req.headers.authorization]);
+    if(!req.headers.authorization)res.writeHead(401).end();
+    else res.end(JSON.stringify(state));
+  }));
+  const run=async(code,...args)=>{
+    const r=await cli(origin,...args);
+    assert.equal(r.code,code,r.err);
+    assert.doesNotMatch(r.out+r.err,/DO_NOT_DISCLOSE/);
+    assert.ok(!(r.out+r.err).includes(token));
+    return r.out+r.err;
+  };
+  const help=await run(0,'--help');
+  for(const flag of ['--require-version','--require-trials'])assert.ok(help.includes(flag));
+  assert.deepEqual(seen,[]);
+  state.registeredNodes.push('new-worker');
+  assert.match(await run(1),/首次心跳/);
+  const opts=['--nodes','mini-01','--require-version','--require-trials','--all-agents'];
+  assert.match(await run(1,...opts),/未提供成功试单轨迹/);
+  state.evidence.trialSuccesses=state.evidence.successes;
+  const pass=JSON.parse(await run(0,...opts,'--json'));
+  assert.ok(pass.requireTrials && pass.requireAttempts && pass.requireVersion);
+  assert.equal(pass.nodes[0].workerVersion,pass.controllerVersion);
+  const text=await run(0,...opts);
+  assert.match(text,/仅成功试单轨迹/);
+  assert.match(text,/控制端版本/);
+  assert.match(text,/Worker 版本/);
+  state.controllerVersion='DO_NOT_DISCLOSE';
+  assert.equal(JSON.parse(await run(1,...opts,'--json')).controllerVersion,null);
+  state.evidence.trialSuccesses=[{agent:'DO_NOT_DISCLOSE'}];
+  assert.match(await run(2,...opts),/试单轨迹汇总格式无效/);
+  const basic=JSON.parse(await run(0,'--nodes','mini-01','--json'));
+  assert.equal(basic.requireTrials,false);
+  assert.ok(!Object.hasOwn(basic,'controllerVersion'));
+  assert.deepEqual(seen,Array.from({length:14},(_,i)=>['GET','/api/state',i%2===1]));
+});
+
+test('live read-only reports agree on standard trials, version and a provisioned Mac with no first heartbeat',async t=>{
+  const workers={checked:randomBytes(32).toString('hex'),waiting:randomBytes(32).toString('hex')};
+  const {server,pool,fleet}=createPoolServer({admin:token,workers,recoveryEnv:{}});
+  const origin=await listen(t,server);
+  const seen=[];
+  server.on('request',req=>seen.push([req.method,req.url]));
+  fleet.heartbeat({id:'checked',instance:'fixture',mock:false,agents:['main'],tags:[],slots:2,running:[],
+    workerVersion:releaseVersion,delivery:healthyOutbox,cpu:10,memory:20,
+    machine:{fingerprint:'a'.repeat(64),ready:true,gateway:true,agents:[{id:'main'}],skills:[],
+      checkedAt:Date.now(),version:'2026.12.14',hostname:'DO_NOT_DISCLOSE'}});
+  pool.event('备份完成','fixture');
+  const preview=async()=>{
+    const response=await fetch(origin+'/api/readiness?nodes=checked&requireTrials=1',{
+      headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(3000)
+    });
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const issue=async(id,output)=>{
+    const [node]=(await preview()).nodes;
+    assert.equal(node.trialReady,true);
+    const [{id:agent,version}]=node.agents;
+    assert.equal(version,trialVersion(pool.nodes().find(n=>n.id==='checked'),'main'));
+    startTrials(pool,{id:'admin',role:'admin'},{confirm:true,targets:[{node:node.id,agent,version}]},id);
+    const {job}=pool.claim('checked');
+    pool.finish({id:'checked',jobId:job.id,lease:job.lease,ok:true,output});
+  };
+  await issue('fixture-1','CLAWPOOL_OK');
+  const args=['--all-agents','--require-trials','--require-outbox','--require-version','--json'];
+  const group=await cli(origin,...args);
+  assert.equal(group.code,1,group.err);
+  assert.match(JSON.parse(group.out).nodes.find(n=>n.id==='waiting').issues.join(' '),/首次心跳/);
+  const compare=async passed=>{
+    const result=await cli(origin,...args,'--nodes','checked');
+    assert.equal(result.code,passed?0:1,result.err);
+    const fromCLI=JSON.parse(result.out);
+    const web=await preview();
+    assert.equal(web.automaticPass,passed);
+    assert.equal(web.nodes[0].trialReady,true);
+    assert.equal(web.nodes[0].agents[0].latestSuccess,fromCLI.nodes[0].latestSuccess);
+    assert.deepEqual(web.nodes[0].issues,fromCLI.nodes[0].issues);
+    assert.doesNotMatch(JSON.stringify([web,fromCLI]),/DO_NOT_DISCLOSE|CLAWPOOL_OK/);
+  };
+  await compare(true);
+  await issue('fixture-2','CLAWPOOL_OK DO_NOT_DISCLOSE');
+  await compare(false);
+  assert.ok(seen.every(([method,path])=>method==='GET' &&
+    (path==='/api/state' || path==='/api/readiness?nodes=checked&requireTrials=1')));
+  assert.equal(pool.sql('SELECT count(*) n FROM jobs').get().n,2);
 });

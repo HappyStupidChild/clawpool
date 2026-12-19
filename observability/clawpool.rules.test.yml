@@ -10,6 +10,10 @@ tests:
       - {series: 'clawpool_uncertain_replays_24h{job="clawpool"}', values: '0x120'}
       - {series: 'clawpool_late_reports_24h{job="clawpool"}', values: '0x120'}
       - {series: 'clawpool_delivery_pending{job="clawpool"}', values: '0x120'}
+      - {series: 'clawpool_worker_versions{job="clawpool",state="current"}', values: '0x120'}
+      - {series: 'clawpool_worker_versions{job="clawpool",state="mismatch"}', values: '0x120'}
+      - {series: 'clawpool_worker_versions{job="clawpool",state="unknown"}', values: '0x120'}
+      - {series: 'clawpool_worker_versions{job="clawpool",state="unseen"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="registered"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="online"}', values: '0x120'}
       - {series: 'clawpool_jobs{job="clawpool",status="queued"}', values: '0x120'}
@@ -125,6 +129,10 @@ tests:
       - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="test"}', values: '0 1x2 2x6 0x1'}
       - {series: 'clawpool_late_reports_24h{job="clawpool",instance="test"}', values: '0x12'}
       - {series: 'clawpool_delivery_pending{job="clawpool",instance="test"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="current"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="mismatch"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="unknown"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="unseen"}', values: '0x12'}
       - {series: 'clawpool_nodes{job="clawpool",instance="test",state="registered"}', values: '1x3 0x8'}
       - {series: 'clawpool_jobs{job="clawpool",instance="test",status="succeeded"}', values: '0x3 1x8'}
       - {series: 'clawpool_uncertain_replays_24h{job="other"}', values: '3x12'}
@@ -215,8 +223,72 @@ tests:
       - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="old"}', values: '0x12'}
       - {series: 'clawpool_late_reports_24h{job="clawpool",instance="old"}', values: '_x9 0x4'}
       - {series: 'clawpool_delivery_pending{job="clawpool",instance="old"}', values: '_x9 0x4'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="current"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '0x12'}
     alert_rule_test:
       - {eval_time: 1m45s, alertname: ClawPoolMetricsMissing, exp_alerts: []}
+      - eval_time: 2m
+        alertname: ClawPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: old, severity: warning}
+            exp_annotations: {summary: 指标版本不匹配，请检查采集目标和控制端版本}
+      - {eval_time: 3m, alertname: ClawPoolMetricsMissing, exp_alerts: []}
+  - name: Version mismatch or missing version persists fifteen minutes and then resolves
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '1x62 0x5'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="legacy",state="unknown"}', values: '2x62 0x5'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="healthy",state="current"}', values: '3x67'}
+      - {series: 'clawpool_worker_versions{job="other",instance="old",state="mismatch"}', values: '2x67'}
+    alert_rule_test:
+      - {eval_time: 14m45s, alertname: ClawPoolWorkerVersion, exp_alerts: []}
+      - eval_time: 15m
+        alertname: ClawPoolWorkerVersion
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: old, severity: warning}
+            exp_annotations: {summary: 存在版本未上报或与控制端不一致的 Worker，请在验收报告中逐台核对}
+          - exp_labels: {job: clawpool, instance: legacy, severity: warning}
+            exp_annotations: {summary: 存在版本未上报或与控制端不一致的 Worker，请在验收报告中逐台核对}
+      - {eval_time: 16m, alertname: ClawPoolWorkerVersion, exp_alerts: []}
+  - name: Waiting for initial heartbeat has its own grace period without duplicate offline warnings
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_nodes{job="clawpool",instance="partial",state="online"}', values: '1x62 2x5'}
+      - {series: 'clawpool_nodes{job="clawpool",instance="partial",state="offline"}', values: '1x62 0x5'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="partial",state="unseen"}', values: '1x62 0x5'}
+      - {series: 'clawpool_nodes{job="clawpool",instance="offline",state="online"}', values: '0x67'}
+      - {series: 'clawpool_nodes{job="clawpool",instance="offline",state="registered"}', values: '2x67'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="offline",state="unseen"}', values: '2x67'}
+    alert_rule_test:
+      - {eval_time: 14m45s, alertname: ClawPoolAwaitingHeartbeat, exp_alerts: []}
+      - eval_time: 15m
+        alertname: ClawPoolAwaitingHeartbeat
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: partial, state: unseen, severity: warning}
+            exp_annotations: {summary: 有设备登记后仍未收到首次心跳，请核对执行机启动、接入地址和网络}
+      - {eval_time: 15m, alertname: ClawPoolPartialOffline, exp_alerts: []}
+      - {eval_time: 15m, alertname: ClawPoolWorkerVersion, exp_alerts: []}
+      - eval_time: 15m
+        alertname: ClawPoolAllOffline
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: offline, state: online, severity: critical}
+            exp_annotations: {summary: 已登记设备全部离线，请检查网络和 Worker 心跳}
+      - {eval_time: 16m, alertname: ClawPoolAwaitingHeartbeat, exp_alerts: []}
+  - name: A missing Worker version category is a telemetry fault
+    interval: 15s
+    input_series:
+      - {series: 'up{job="clawpool",instance="old"}', values: '1x12'}
+      - {series: 'clawpool_queue_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_late_reports_24h{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_delivery_pending{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="current"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '_x9 0x4'}
+    alert_rule_test:
       - eval_time: 2m
         alertname: ClawPoolMetricsMissing
         exp_alerts:

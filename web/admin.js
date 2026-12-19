@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetReadiness();
   resetAttempts();
   resetBlueprints();
   resetAudit();
@@ -63,6 +64,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetReadiness();
   resetAttempts();
   resetBlueprints();
   resetAudit();
@@ -241,6 +243,7 @@ function nodeManagement() {
     </div>
     </div>${canOperate() ? `<div class="toolbar">
       <strong id="batchSize"></strong>
+      ${button('readiness','',icon('check')+'投产检查','readinessOpen')}
       ${button('clearBatch','','清空选择','simple batchOnly')}
       ${button('batchPause','','暂停接单','batchOnly')}
       ${button('batchResume','','恢复接单','batchOnly')}
@@ -263,7 +266,7 @@ function nodeManagement() {
     commands:()=>commandRows(pool.commands.filter(c=>c.node===n.id)),
     jobs:()=>jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
   };
-  return `${back}<section class="panel machine">
+  return `<div class="rdDeviceLink">${back}${canOperate()?button('readiness',n.id,icon('check')+'投产检查','readinessOpen'):''}</div><section class="panel machine">
     <div class="machineTitle">
       <svg class="machinePic ${nodeStatus(n)}" aria-hidden="true"><use href="#mini"/></svg>
       <div><div class="tools"><h2>${esc(n.name || n.id)}</h2>${pill(nodeStatus(n))}</div>
@@ -314,7 +317,7 @@ function deviceOverview(n,m) {
       <div class="tools"><h2>OpenClaw 健康状态</h2>${toolsFor(n,'probe','刷新设备信息')}</div>
       ${!n.online ? '<p class="notice">节点离线，下方是最后一次上报的数据。</p>' : ''}
       ${m.error?`<p class="notice">${esc(m.error)}</p>`:''}
-      ${infoRows({'版本':m.version,'网关':typeof m.gateway==='boolean' ? m.gateway?'可达':'不可达':'未上报',
+      ${infoRows({'OpenClaw 版本':m.version || '未上报','Worker 版本':n.workerVersion || '未上报','网关':typeof m.gateway==='boolean' ? m.gateway?'可达':'不可达':'未上报',
         '默认模型':m.model,'运维权限':managed,'本机并发上限':String(n.localSlots || n.slots),
         '自动降载':n.autoThrottle?'已开启':'未开启','可接单智能体':n.agents.join('、')})}
       <div class="tools">${toolsFor(n,'gateway.start','启动网关')}${toolsFor(n,'gateway.restart','重启网关')}
@@ -727,6 +730,7 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'readiness': if(canOperate())return openReadiness(id?[id]:[...batch]);return;
     case 'lateList': return openLateList();
     case 'deliveryQueue': return deliveryQueue();
     case 'impactList': return openImpact();

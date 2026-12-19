@@ -28,14 +28,16 @@ Grafana 密码文件仅控制初始化，后续改密请通过 Grafana 管理界
 
 ### 值班视图与告警
 
-[Prometheus 配置](prometheus.yml)每 15 秒采集和评估一次[告警规则](clawpool.rules.yml)。Grafana 首页的 31 张面板展示 19 条规则的告警状态、设备与队列、审批、快照和结果回传情况。在 Grafana 的 Explore 选择 ClawPool 数据源，输入 `ALERTS{alertname=~"ClawPool.*"}` 查看详情。`pending` 表示条件尚未持续到触发时长，`firing` 表示已触发。Grafana 读不到数据时，请先排查采集状态，不能仅凭触发数为零判定系统正常。
+[Prometheus 配置](prometheus.yml)每 15 秒采集和评估一次[告警规则](clawpool.rules.yml)。Grafana 首页的 32 张面板展示 21 条规则的告警状态、设备与队列、Worker 版本、审批、快照和结果回传情况。在 Grafana 的 Explore 选择 ClawPool 数据源，输入 `ALERTS{alertname=~"ClawPool.*"}` 查看详情。`pending` 表示条件尚未持续到触发时长，`firing` 表示已触发。Grafana 读不到数据时，请先排查采集状态，不能仅凭触发数为零判定系统正常。
 
 **默认只提供本机看板和 Prometheus 告警状态。** 外部通知需要企业的 Alertmanager 和已获准的值班通知渠道。按 [Prometheus 的 Alertmanager 配置](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#alertmanager_config)向 `prometheus.yml` 增加 `alerting.alertmanagers`，设置可达的目标、企业认证和 TLS。按 `alertname`、`instance`、`kind` 分组，配置 `critical` 和 `warning` 的接收人。上线前在测试环境演练触发、送达和恢复。监控主机自身停机须由独立的外部监测发现。
 
 | 告警名省略 `ClawPool` 前缀 | 默认触发条件 | 值班处理 |
 | --- | --- | --- |
-| `ScrapeFailed`、`MetricsMissing` | 目标失联 1 分钟，或采集成功但最长排队时间、重派次数、回传积压或补传次数指标缺失 2 分钟 | 检查控制端健康、Docker 网络、指标凭据和版本。不要将凭据写入查询参数 |
-| `AllOffline`、`PartialOffline` | 已登记设备全部离线 1 分钟，或部分离线 5 分钟 | 比对维护计划、Worker 心跳和 VPN。空集群不会触发全离线 |
+| `ScrapeFailed`、`MetricsMissing` | 目标失联 1 分钟，或采集成功但最长排队时间、重派次数、回传积压、补传次数或 Worker 版本分类指标缺失 2 分钟 | 检查控制端健康、Docker 网络、指标凭据和版本。不要将凭据写入查询参数 |
+| `AllOffline`、`PartialOffline` | 已登记设备全部离线 1 分钟，或有设备在线且曾上报过心跳的设备离线 5 分钟 | 比对维护计划、Worker 心跳和 VPN。空集群不会触发全离线 |
+| `AwaitingHeartbeat` | 有设备在线时，另有设备持续 15 分钟等待首次心跳 | 检查新接入设备的 Worker 是否已启动，核对控制端地址和网络。全部离线时由 `AllOffline` 统一提示 |
+| `WorkerVersion` | 连续 15 分钟存在版本与控制端不一致或未报版本的 Worker | 在验收报告中核实版本和升级计划，更新后等待新心跳。期间可能发生多台设备交替不一致 |
 | `NoCapacity`、`QueueDelay` | 有排队任务且无余量 2 分钟，或最长等待超过 5 分钟并持续 1 分钟 | 从任务详情检查目标范围、岗位、技能、桌面锁和限额。避免重复提交 |
 | `Review` | 任务、运维或流程存在待核查记录 1 分钟 | 先查实际执行结果，再按权限结案。状态不明时不要重派、重启或自动审批 |
 | `UncertainReplay` | 近 24 小时至少发生 1 次结果不明后自动重派，在下一次规则评估时告警 | 从任务详情打开「执行轨迹」，逐次核对实际业务记录，确认是否重复执行。后续成功仍需核查此前尝试 |
@@ -53,6 +55,7 @@ Grafana 密码文件仅控制初始化，后续改密请通过 Grafana 管理界
 - `clawpool_blueprint_agents` 只提供集群计数。`state="assigned"` 为关联总数，`drift` 为策略或技能有偏差的数量，`unavailable` 为目前无法应用的数量。后两者会重叠。仅暂停本身不会计为偏差或不可应用。详见[岗位方案](../docs/blueprints.md)。
 - 指标接口使用 [Prometheus 文本格式 0.0.4](https://prometheus.io/docs/instrumenting/exposition_formats/)，可用 `promtool check metrics` 检查临时测试数据。请勿把授权头或真实企业指标复制到外部工具。
 - 采集只含聚合数、固定分类与既有节点 ID。不要用姓名、邮箱或密钥作为节点 ID。令牌只授予指标采集程序。Prometheus 的历史样本在保留期内仍可能含已注销设备 ID。
+- `clawpool_worker_versions` 按已登记设备分类，四项互斥。`current` 表示最近上报版本与当前控制端相同，`mismatch` 表示版本不同，`unknown` 表示收到心跳但缺少有效版本，`unseen` 表示尚未收到首次心跳。离线时保留最近的版本信息，灾备恢复后重新等待心跳。指标中不含版本号。Worker 版本一致仍需核对 OpenClaw、模型和试单结果。
 - 已登记数量含静态配置和已完成注册的动态设备。未领取的接入码不计入。首个心跳到达前按离线统计。注销或移除配置后，该节点不再产生新样本。CPU、内存图仅展示在线时段，全离线时图中没有新点，节点数与可用槽位仍为零。
 - 可用槽位计入节点及岗位并发上限，排除离线、暂停、维护、未就绪设备。具体任务还受技能、授权、绑定和桌面锁限制。有空位也可能排队。
 - 任务状态统计覆盖完整数据库。失败数是仍处于该状态的历史记录数。最长等待从**本次**进入队列算起，审批、重试前的等待另计。待核查流程可能包含同一条待核查任务，不能把这两个数相加。采样间隔内完成的短请求可能不进入指标，审计以控制台为准。

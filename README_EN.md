@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.8) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.9) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Mobile and external applications
 
@@ -64,11 +64,17 @@ Employees can search their full job history by ID, agent or the first 320 charac
 
 ### On-call operations
 
-The overview highlights unresolved work, tasks waiting longer than five minutes, pending approvals, backup issues and expiring app tokens. Open a queued job to compare eligible Macs and check agent capacity, skills and desktop contention. Administrators can search and export the current page of audit metadata in JSON. The [Prometheus and Grafana guide](observability/README.md) includes 19 alert rules and 31 dashboard panels.
+The overview highlights unresolved work, tasks waiting longer than five minutes, pending approvals, backup issues and expiring app tokens. Open a queued job to compare eligible Macs and check agent capacity, skills and desktop contention. Administrators can search and export the current page of audit metadata in JSON. The [Prometheus and Grafana guide](observability/README.md) includes 21 alert rules and 32 dashboard panels.
 
 The [device tracking guide](docs/tracking.md) covers jobs outside the recent activity list, previous attempts on other Macs, and requeues after an uncertain result. An interrupted CLI run normally requires review. Only explicitly replayable work with remaining attempts and valid permissions can be requeued automatically after an inconclusive result. Worker reports are deduplicated at the controller. A successful later attempt cannot prove that earlier business operations had no effect.
 
 The console checks the current attempt before retrying or cancelling. Jobs owned by disabled users, closed workflow steps and historical jobs quarantined during recovery cannot be replayed directly. Check the original business outcome before starting a new task.
+
+### Check each Mac and agent before rollout
+
+Open **节点管理 → 投产检查** on mobile or desktop. The read-only report includes registered Macs that have never sent a heartbeat, compares Worker versions with the controller, checks delivery queues and lists missing agent evidence first. The browser can export a JSON report with device and agent aliases. Administrators can withdraw a stalled enrollment before the first heartbeat if the original registration cannot be completed.
+
+Sending a trial requires separate confirmation. Select up to ten authorized Mac and agent pairs, verify their permissions and allow for model charges. Each task requests a single `CLAWPOOL_OK` response. The controller rejects stale selections and cancels trials still waiting after ten minutes. If a response is lost, check the original batch in **我的试单**. Enable **仅查标准试单** or the CLI's `--require-trials` to check the latest matching trials. Demo mode always fails production acceptance. See the [acceptance guide](docs/acceptance.md).
 
 ### Result delivery across restarts
 
