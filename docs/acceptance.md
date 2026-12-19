@@ -24,6 +24,7 @@ node --env-file=ops/acceptance.env ops/acceptance.mjs --url http://127.0.0.1:431
 | `--nodes` | 用英文逗号分隔节点 ID，不指定则检查全部。没有固定的机器数量门槛，空集或指定 ID 不存在时不通过 |
 | `--agent` | 每个目标节点都必须发现并授权该 Agent，且在检查时段内有该 Agent 的成功记录。与 `--all-agents` 互斥。两者都未指定时，每台至少一个当前有效 Agent 有成功记录即可 |
 | `--all-agents` | 每台目标 Mac 当前有效授权的每个 Agent 都要有独立成功记录。没有有效 Agent 的机器不会通过 |
+| `--require-attempts` | 管理员和操作员均可用。每个验收目标须有控制端在检查时段内记录的成功执行轨迹。可与 `--agent` 或 `--all-agents` 组合，未指定时每台至少一个当前有效 Agent 达标 |
 | `--require-power-status` | 仅管理员可用。要求每台目标 Mac 的 `machine.power.fileVault` 为 `on` 或 `off`，`autoRestart` 为布尔值。任一缺失或未知时不通过。可与任意 Agent 检查模式组合 |
 | `--require-blueprints` | 管理员和操作员均可用。全群须至少关联一个岗位方案目标，配置偏差和暂不可应用数都为 0。`--nodes` 和 Agent 筛选不改变此项的检查范围 |
 | `--hours` | 检查成功任务与控制端快照的时间窗口，默认为 24 小时，可填 1 至 8760 的整数 |
@@ -50,6 +51,20 @@ node --env-file=ops/acceptance.env ops/acceptance.mjs --url http://127.0.0.1:431
 全局检查覆盖任务、运维和工作流的待核查记录，以及控制端最近一次加密快照结果。即使只指定部分节点，其他节点的待核查事项也需处理。待审批运维请求和应用任务汇总提醒。未启用控制端快照、无法证明已备份、最近一次备份失败或超过窗口时，需按 [灾备手册](recovery.md) 核实。
 
 JSON 中 `evidenceSource=database` 表示优先使用控制端按全库汇总的成功时间、备份和待核查信息。旧版回退到 `recent` 时，任务、事件和流程分别最多可见最近 200 条，运维记录最多可见 500 条。证据缺失需要人工查询，不宜据此认定历史任务从未成功。
+
+## 升级后验收执行轨迹
+
+升级控制端后，按本次投产清单给每个目标 Mac 和 Agent 分别派发无副作用的验收任务，等任务成功后再运行以下只读检查。示例要求两台 Mac 上的每个有效 Agent 都在过去 24 小时内留下成功轨迹。
+
+```sh
+node --env-file=ops/acceptance.env ops/acceptance.mjs --nodes mini-01,mini-02 --all-agents --require-attempts --hours 24 --json
+```
+
+开启 `--require-attempts` 后，工具只使用 `evidence.tracedSuccesses` 判定执行是否达标。控制端按实际执行的节点和 Agent 汇总成功轨迹，取最新一次结束时间。时间须落在控制端当前时间与 `--hours` 指定的起点之间，包含两个端点。按角色派单时，例如 `writer` 任务由 `main` 执行，成功只计入该 Mac 的 `main`。同名 Agent 在另一台 Mac 上的成功不能替代本机证据。
+
+- JSON 的 `requireAttempts` 默认为 `false`。开启后为 `true`，`latestSuccess` 只显示符合条件的最近一次轨迹结束时间，`--all-agents` 下的 `agentsPassed` 也只统计有合格轨迹的 Agent。
+- 旧版成功任务若没有执行轨迹，即使更新时间仍在窗口内也无法通过严格检查。缺少汇总或目标缺少有效轨迹时退出码为 1，汇总格式无效时为 2。未启用此项时仍兼容旧版成功记录。
+- 成功轨迹证明控制端采集到该次执行的成功回报。旧版 Worker 也可能留下成功轨迹，仍须逐台核对 Worker 版本和实际输出。核对是否重复执行时，请在任务详情中查看更早的执行轨迹。
 
 ## 验收岗位方案
 

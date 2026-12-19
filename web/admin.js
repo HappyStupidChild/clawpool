@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetAttempts();
   resetBlueprints();
   resetAudit();
   resetHistory();
@@ -62,6 +63,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetAttempts();
   resetBlueprints();
   resetAudit();
   resetHistory();
@@ -177,7 +179,8 @@ function alertStrip(node) {
   const line = a=>`<div class="${a.level==='critical'?'critical':''}">
     <strong>${a.level==='critical'?'异常':'提醒'}</strong>
     ${!node && findNode(a.node) ? action('node',a.node,esc(a.node)) : ''}
-    <span>${esc(a.message)}</span></div>`;
+    <span>${esc(a.message)}</span>
+    ${canOperate()&&!node&&findNode(a.node)?button('impact',a.node,'查看影响','simple impactLink'):''}</div>`;
   return `<section class="alerts">${alerts.slice(0,3).map(line).join('')}${alerts.length>3 ?
     `<details><summary>查看其余 ${alerts.length-3} 条提醒</summary>${alerts.slice(3).map(line).join('')}</details>` : ''}</section>`;
 }
@@ -245,7 +248,7 @@ function nodeManagement() {
   if (!n) return back + empty('未找到设备，请检查节点 ID 或刷新列表。');
   const m = n.machine || {};
   const operations = canOperate() ?
-    `<div class="tools">${button('capacity',n.id,'并发上限')}
+    `<div class="tools">${button('impact',n.id,'任务追踪')}${button('capacity',n.id,'并发上限')}
       ${!n.maintenance ? button(n.paused?'resume':'pause',n.id,n.paused?'恢复接单':'暂停接单') : ''}
       ${isAdmin()?button('settings',n.id,'设备设置'):''}
       ${isAdmin() && !pool.demo && n.remoteId ? button('connect',n.id,'远程桌面'):''}
@@ -285,7 +288,7 @@ function nodeUsage(usage) {
   if (!usage) return '';
   const count = value => value == null ? '未上报' : Number(value).toLocaleString('zh-CN');
   return `<section class="panel inset"><h2>历史用量</h2>${infoRows({
-    '成功次数':count(usage.succeeded),'失败次数':count(usage.failed),
+    '成功次数':count(usage.succeeded),'失败次数':count(usage.failed),...(usage.uncertain?{'结果不明':count(usage.uncertain)}:{}),
     '累计 Token':count(usage.tokens),'预估费用':usage.costUsd == null ? '待核算' : '$'+Number(usage.costUsd).toFixed(4)
   })}</section>`;
 }
@@ -721,6 +724,8 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'impactList': return openImpact();
+    case 'impact': return openImpact(id);
     case 'waiting': return openWaiting();
     case 'diagnose': return openDiagnostic(id);
     case 'snapshotInfo': return canOperate() && backupGuide();

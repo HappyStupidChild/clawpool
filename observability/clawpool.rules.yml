@@ -9,7 +9,9 @@ groups:
         annotations:
           summary: 调度器指标采集失败，请检查服务、内网及指标令牌
       - alert: ClawPoolMetricsMissing
-        expr: up{job="clawpool"} == 1 unless on(job,instance) clawpool_queue_oldest_seconds{job="clawpool"}
+        expr: |
+          up{job="clawpool"} == 1 unless on(job,instance)
+            (clawpool_queue_oldest_seconds{job="clawpool"} and on(job,instance) clawpool_uncertain_replays_24h{job="clawpool"})
         for: 2m
         labels: {severity: warning}
         annotations:
@@ -44,6 +46,11 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: 存在结果不确定的记录，请先核查实际执行结果再处理
+      - alert: ClawPoolUncertainReplay
+        expr: clawpool_uncertain_replays_24h{job="clawpool"} > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 近 24 小时有任务因结果不明而自动重派，请核对执行轨迹及业务记录，排查重复执行
       - alert: ClawPoolAppApproval
         expr: clawpool_approval_oldest_seconds{job="clawpool",kind="app"} > 300
         labels: {severity: warning}

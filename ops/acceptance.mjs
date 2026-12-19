@@ -8,7 +8,7 @@ const slug=x=>typeof x==='string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(x);
 const count=x=>Number.isSafeInteger(x) && x>=0;
 class Fault extends Error {}
 function check(ok,msg) { if (!ok) throw new Fault(msg); }
-const usage='node --env-file=ops/server.env ops/acceptance.mjs [--nodes mini-01,mini-02] [--agent main | --all-agents] [--require-power-status] [--require-blueprints] [--hours 24] [--url http://127.0.0.1:4310] [--json]';
+const usage='node --env-file=ops/server.env ops/acceptance.mjs [--nodes mini-01,mini-02] [--agent main | --all-agents] [--require-attempts] [--require-power-status] [--require-blueprints] [--hours 24] [--url http://127.0.0.1:4310] [--json]';
 
 function checkSelection(agent,allAgents) {
   check(!allAgents || agent===undefined,'--agent 和 --all-agents 不能同时使用');
@@ -18,7 +18,8 @@ function settings(args,env) {
   const str={type:'string'};
   const {values:v}=parseArgs({args,options:{
     nodes:str, agent:str, hours:str, url:str, json:{type:'boolean'}, help:{type:'boolean'},
-    'all-agents':{type:'boolean'},'require-power-status':{type:'boolean'},'require-blueprints':{type:'boolean'}
+    'all-agents':{type:'boolean'},'require-attempts':{type:'boolean'},
+    'require-power-status':{type:'boolean'},'require-blueprints':{type:'boolean'}
   }});
   if (v.help) return v;
   checkSelection(v.agent,v['all-agents']);
@@ -33,7 +34,8 @@ function settings(args,env) {
   const hours=v.hours??'24';
   check(/^[1-9]\d{0,3}$/.test(hours) && Number(hours)<=8760,'检查时段应为 1 至 8760 小时');
   return {nodes,agent:v.agent,hours:Number(hours),json:v.json,token,https:m[1]==='https',
-    allAgents:v['all-agents'],requirePowerStatus:v['require-power-status'],requireBlueprints:v['require-blueprints'],
+    allAgents:v['all-agents'],requireAttempts:v['require-attempts'],
+    requirePowerStatus:v['require-power-status'],requireBlueprints:v['require-blueprints'],
     host:m[2]==='[::1]'?'::1':'127.0.0.1',port:Number(m[3]),localhost:m[2]==='localhost'};
 }
 
@@ -80,7 +82,7 @@ function blueprintCounts(summary) {
   return {assigned,drift,unavailable};
 }
 
-export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowerStatus=false,requireBlueprints=false}={}) {
+export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requireAttempts=false,requirePowerStatus=false,requireBlueprints=false}={}) {
   checkSelection(agent,allAgents);
   check(state?.demo===false,'拒绝演示或无法识别的控制端');
   check(['admin','operator'].includes(state.user?.role),'请使用管理员或操作员身份，其他角色看不到完整验收数据');
@@ -95,17 +97,25 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowe
   if (evidence!==undefined) check(Array.isArray(evidence?.successes) &&
     ['operations','workflows','approvals'].every(k=>count(evidence.review?.[k])) &&
     (evidence.lastBackup===null || Number.isSafeInteger(evidence.lastBackup?.at)), '验收证据格式不完整');
-  const successes=evidence?.successes??state.jobs.filter(j=>j.status==='succeeded' && j.attempts>0);
+  const blockers=[], warnings=[];
+  // Older controllers can prove terminal status but cannot prove which attempts ran.
+  if (requireAttempts) {
+    const traced=evidence?.tracedSuccesses;
+    if (traced===undefined) blockers.push('控制端未提供成功执行轨迹汇总，请检查控制端版本');
+    else check(Array.isArray(traced) && traced.every(t=>slug(t?.node) && slug(t.agent) && count(t.updatedAt)),
+      '成功执行轨迹汇总格式无效');
+  }
+  const successes=requireAttempts?(evidence?.tracedSuccesses??[]):
+    evidence?.successes??state.jobs.filter(j=>j.status==='succeeded' && j.attempts>0);
   const latestByNode=new Map();
   for (const j of successes) {
     // Older controllers return jobs rather than grouped evidence. In a role
     // dispatch the role name is not proof that an agent of that name ran.
-    const actual=j.byRole?j.assignedAgent:j.agent;
+    const actual=!requireAttempts && j.byRole?j.assignedAgent:j.agent;
     if (!recent(j.updatedAt) || !slug(actual) || !slug(j.node)) continue;
     const key=j.node+':'+actual;
     latestByNode.set(key,Math.max(latestByNode.get(key)??0,j.updatedAt));
   }
-  const blockers=[], warnings=[];
   if (!evidence) warnings.push('当前版本只能检查近期任务、事件和流程列表，请额外核实历史记录');
   const blueprintSummary=blueprintCounts(state.blueprintSummary);
   const notices=requireBlueprints?blockers:warnings;
@@ -133,8 +143,9 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowe
     test(usable.length>0,'目标 Agent 未安装或不在有效授权中');
     const times=n.mock===false?usable.map(a=>latestByNode.get(id+':'+a)).filter(Boolean):[];
     const latest=Math.max(0,...times);
-    if (allAgents) test(times.length===usable.length,'窗口内部分有效 Agent 缺少成功执行记录');
-    else test(latest>0,'窗口内缺少可用 Agent 的成功执行记录');
+    const proof=requireAttempts?'成功执行轨迹':'成功执行记录';
+    if (allAgents) test(times.length===usable.length,'窗口内部分有效 Agent 缺少'+proof);
+    else test(latest>0,'窗口内缺少可用 Agent 的'+proof);
     const power=n.machine?.power;
     const powerStatusKnown=['on','off'].includes(power?.fileVault) && typeof power?.autoRestart==='boolean';
     if (requirePowerStatus) test(powerStatusKnown,'FileVault 或来电自启状态未明确上报');
@@ -164,11 +175,12 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowe
     'RustDesk 仅检查绑定标记，需另行确认目标设备身份、授权、实际连通性及审计。',
     '另行核对机外备份、密钥托管和隔离恢复演练。检查更早的待核查及审批记录。'
   ];
+  if (requireAttempts) manual.push('成功执行轨迹仅证明控制端记录了成功结果。请逐台核对 Worker 版本，确认是否全部升级。');
   if (requirePowerStatus) manual.push('电源与 FileVault 仅检查状态上报。请现场验证断电恢复、开机、解锁和执行机重新上线。');
   if (blueprintSummary?.assigned || requireBlueprints)
     manual.push('对照投产清单确认每个目标智能体的岗位关联与实际派单结果，全群汇总无法证明某台设备的覆盖情况。');
   return {automaticPass:!blockers.length && rows.every(r=>!r.issues.length),
-    blueprintScope:'fleet',blueprintSummary,...(requireBlueprints?{requireBlueprints:true}:{}),
+    requireAttempts,blueprintScope:'fleet',blueprintSummary,...(requireBlueprints?{requireBlueprints:true}:{}),
     ...(allAgents?{allAgents:true}:{}),...(requirePowerStatus?{requirePowerStatus:true}:{}),
     checkedAt:new Date(state.now).toISOString(),evidenceSource:evidence?'database':'recent',hours,agent:agent??null,nodes:rows,
     snapshot,review,blockers,warnings,manual};
@@ -181,7 +193,7 @@ function format(r) {
     n.id,n.issues.length?n.issues.join('、'):'通过',
     ...(r.allAgents?['Agent 达标 '+(n.agentsRequired===undefined?'未知':n.agentsPassed+'/'+n.agentsRequired)]:[]),
     ...(r.requirePowerStatus?['电源状态上报 '+(n.powerStatusKnown?'完整':'未知')]:[]),
-    '近期成功 '+(n.latestSuccess??'无可见记录'),'RustDesk '+(n.rustDesk??'未知')
+    (r.requireAttempts?'近期成功执行轨迹 ':'近期成功 ')+(n.latestSuccess??'无可见记录'),'RustDesk '+(n.rustDesk??'未知')
   ].join('  ·  '));
   const b=r.blueprintSummary;
   lines.push('全群岗位方案（不受 --nodes 筛选）'+(r.requireBlueprints?'  ·  严格检查':'')+

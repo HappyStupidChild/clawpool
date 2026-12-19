@@ -7,6 +7,7 @@ tests:
     input_series:
       - {series: 'up{job="clawpool"}', values: '1x120'}
       - {series: 'clawpool_queue_oldest_seconds{job="clawpool"}', values: '0x120'}
+      - {series: 'clawpool_uncertain_replays_24h{job="clawpool"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="registered"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="online"}', values: '0x120'}
       - {series: 'clawpool_jobs{job="clawpool",status="queued"}', values: '0x120'}
@@ -27,6 +28,7 @@ tests:
     input_series:
       - {series: 'up{job="clawpool"}', values: '1x30'}
       - {series: 'clawpool_queue_oldest_seconds{job="clawpool"}', values: '0+15x30'}
+      - {series: 'clawpool_uncertain_replays_24h{job="clawpool"}', values: '0x30'}
       - {series: 'clawpool_nodes{job="clawpool",state="registered"}', values: '2x30'}
       - {series: 'clawpool_nodes{job="clawpool",state="online"}', values: '0x4 1x25'}
       - {series: 'clawpool_nodes{job="clawpool",state="offline"}', values: '2x4 1x25'}
@@ -97,6 +99,9 @@ tests:
     interval: 15s
     input_series:
       - {series: 'up{job="clawpool",instance="test"}', values: '0x4 1x12'}
+      - {series: 'clawpool_queue_oldest_seconds{job="clawpool",instance="test"}', values: '0x17'}
+      - {series: 'up{job="clawpool",instance="missing-queue"}', values: '1x17'}
+      - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="missing-queue"}', values: '0x17'}
     alert_rule_test:
       - eval_time: 1m
         alertname: ClawPoolScrapeFailed
@@ -108,6 +113,31 @@ tests:
         exp_alerts:
           - exp_labels: {job: clawpool, instance: test, severity: warning}
             exp_annotations: {summary: 指标版本不匹配，请检查采集目标和控制端版本}
+          - exp_labels: {job: clawpool, instance: missing-queue, severity: warning}
+            exp_annotations: {summary: 指标版本不匹配，请检查采集目标和控制端版本}
+  - name: Replay warning survives subsequent success and node retirement until the rolling count clears
+    interval: 15s
+    input_series:
+      - {series: 'up{job="clawpool",instance="test"}', values: '1x12'}
+      - {series: 'clawpool_queue_oldest_seconds{job="clawpool",instance="test"}', values: '0x12'}
+      - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="test"}', values: '0 1x2 2x6 0x1'}
+      - {series: 'clawpool_nodes{job="clawpool",instance="test",state="registered"}', values: '1x3 0x8'}
+      - {series: 'clawpool_jobs{job="clawpool",instance="test",status="succeeded"}', values: '0x3 1x8'}
+      - {series: 'clawpool_uncertain_replays_24h{job="other"}', values: '3x12'}
+    alert_rule_test:
+      - {eval_time: 0m, alertname: ClawPoolUncertainReplay, exp_alerts: []}
+      - eval_time: 15s
+        alertname: ClawPoolUncertainReplay
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: test, severity: warning}
+            exp_annotations: {summary: 近 24 小时有任务因结果不明而自动重派，请核对执行轨迹及业务记录，排查重复执行}
+      - eval_time: 2m15s
+        alertname: ClawPoolUncertainReplay
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: test, severity: warning}
+            exp_annotations: {summary: 近 24 小时有任务因结果不明而自动重派，请核对执行轨迹及业务记录，排查重复执行}
+      - {eval_time: 2m45s, alertname: ClawPoolUncertainReplay, exp_alerts: []}
+      - {eval_time: 2m45s, alertname: ClawPoolMetricsMissing, exp_alerts: []}
   - name: Blueprint mismatch and unavailability resolve independently
     interval: 15s
     input_series:

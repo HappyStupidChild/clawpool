@@ -18,6 +18,12 @@ function dutyPanel(){
     <div><strong>${esc(label)}</strong><p>${esc(note)}</p></div>${control}</li>`);
   const link=(target,label)=>`<a href="#${target}">${label} ${icon('next')}</a>`;
   if(pool.counts.review)add(pool.counts.review+' 项任务结果待核查','先核对实际执行情况，避免重复操作',link('jobs/review','核查任务'),true);
+  const impact=pool.attention.impact;
+  if(impact?.nodes){
+    const notes=[impact.review&&impact.review+' 项待核查',impact.replayed&&'近 24 小时 '+impact.replayed+' 次结果不明后重派',
+      impact.running&&impact.running+' 项在途',impact.queued&&impact.queued+' 项指定排队'].filter(Boolean);
+    add(impact.nodes+' 台设备有任务需要跟进',notes.join(' · '),action('impactList','','查看影响'),true);
+  }
   const review=pool.evidence?.review;
   if(review?.operations)add(review.operations+' 项运维待核查','确认设备状态后再恢复接单',link('commands/review','查看运维'),true);
   if(queue.total)add(queue.total+' 项任务排队超过 '+queue.thresholdSeconds/60+' 分钟',

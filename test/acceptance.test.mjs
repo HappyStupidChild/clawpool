@@ -40,6 +40,7 @@ test('loopback controller: one real-mode protocol fixture, only bounded state GE
   assert.equal(result.code,0,result.err);
   const report=JSON.parse(result.out);
   assert.equal(report.evidenceSource,'database');
+  assert.equal(report.requireAttempts,false);
   assert.equal(report.blueprintScope,'fleet');
   assert.deepEqual(report.blueprintSummary,{assigned:0,drift:0,unavailable:0});
   assert.equal(report.nodes.length,1);
@@ -50,6 +51,14 @@ test('loopback controller: one real-mode protocol fixture, only bounded state GE
   assert.ok(!(result.out+result.err).includes(token));
   assert.doesNotMatch(result.out+result.err,/DO_NOT_DISCLOSE|12345678901234|aaaaaaa/);
   assert.deepEqual(seen,[['GET','/api/state',false],['GET','/api/state',true]]);
+  const strict=await cli(origin,'--nodes','mini','--agent','main','--require-attempts','--json');
+  assert.equal(strict.code,0,strict.err);
+  const checked=JSON.parse(strict.out);
+  assert.equal(checked.requireAttempts,true);
+  assert.equal(checked.nodes[0].latestSuccess,new Date(pool.evidence().tracedSuccesses[0].updatedAt).toISOString());
+  for (const privateValue of [token,job.id,job.lease,'DO_NOT_DISCLOSE','12345678901234'])
+    assert.ok(!(strict.out+strict.err).includes(privateValue));
+  assert.deepEqual(seen.slice(2),seen.slice(0,2));
   assert.equal(pool.state().events.length,before);
   assert.equal((await cli(origin,'--nodes','mini,missing')).code,1);
   assert.equal((await cli(origin,'--agent','missing')).code,1);
@@ -143,6 +152,111 @@ test('role-based fallback evidence counts the assigned Agent rather than the req
   assert.equal(evaluate(state,{allAgents:true}).automaticPass,false);
   Object.assign(job,{agent:'writer',assignedAgent:'editor'});
   assert.equal(evaluate(state,{allAgents:true}).automaticPass,true);
+});
+
+test('strict attempts must match the current Mac and authorized Agent within the precise window',()=>{
+  const state=multiAgentState(),opts={requireAttempts:true,hours:1};
+  state.user.role='operator';
+  const end=state.now-3600_000;
+  const trace=(node,agent,updatedAt=end)=>({node,agent,updatedAt});
+  const traces=state.evidence.tracedSuccesses=[
+    trace('mini-01','main'),trace('mini-01','editor'),trace('mini-02','main'),
+    trace('mini-02','main',end+1),trace('mini-02','paused'),trace('retired','editor'),
+    trace('mini-02','editor',state.now+1),trace('mini-02','editor',end-1)
+  ];
+  assert.equal(evaluate(state,opts).automaticPass,true);
+  assert.equal(evaluate(state,{...opts,agent:'editor'}).automaticPass,false);
+  assert.equal(evaluate(state,{...opts,agent:'main'}).automaticPass,true);
+  assert.equal(evaluate(state,{...opts,nodes:['mini-01'],allAgents:true}).automaticPass,true);
+  const fail=evaluate(state,{...opts,allAgents:true});
+  assert.equal(fail.requireAttempts,true);
+  assert.equal(fail.automaticPass,false);
+  assert.deepEqual(fail.nodes.map(n=>[n.agentsPassed,n.agentsRequired]),[[2,2],[1,2]]);
+  assert.match(fail.nodes[1].issues.join(' '),/成功执行轨迹/);
+  assert.equal(fail.nodes[0].latestSuccess,new Date(end).toISOString());
+  assert.equal(fail.nodes[1].latestSuccess,new Date(end+1).toISOString());
+  assert.equal(evaluate(state,{allAgents:true,hours:1}).automaticPass,true);
+  traces.push(trace('mini-02','editor',state.now));
+  const pass=evaluate(state,{...opts,allAgents:true});
+  assert.equal(pass.automaticPass,true);
+  assert.ok(pass.manual.some(item=>item.includes('Worker 版本')));
+  state.user.role='admin';
+  state.blueprintSummary={assigned:1,drift:0,unavailable:0};
+  const combined={...opts,allAgents:true,requirePowerStatus:true,requireBlueprints:true};
+  assert.equal(evaluate(state,combined).automaticPass,true);
+  state.evidence.review.operations=1;
+  assert.equal(evaluate(state,combined).automaticPass,false);
+});
+
+test('strict attempts never fall back to legacy job successes or untraced database summaries',()=>{
+  const state=multiAgentState(),opts={requireAttempts:true};
+  state.events.push(state.evidence.lastBackup);
+  state.jobs=state.evidence.successes.map(row=>({...row,status:'succeeded',attempts:1}));
+  for(const evidence of [state.evidence,undefined]){
+    const legacy={...state,evidence};
+    assert.equal(evaluate(legacy).automaticPass,true);
+    assert.equal(evaluate(legacy).requireAttempts,false);
+    const strict=evaluate(legacy,opts);
+    assert.equal(strict.automaticPass,false);
+    assert.match(strict.blockers.join(' '),/未提供成功执行轨迹/);
+    assert.ok(strict.nodes.every(n=>n.latestSuccess===null));
+  }
+  state.evidence.tracedSuccesses=[];
+  assert.equal(evaluate(state,opts).automaticPass,false);
+  assert.equal(evaluate(state).automaticPass,true);
+});
+
+test('strict attempt CLI checks the actual Agent assigned to a role and excludes untraced jobs',async t=>{
+  const {server,pool,fleet}=createPoolServer({admin:token,workers:{mini:randomBytes(32).toString('hex')}});
+  const origin=await listen(t,server);
+  fleet.heartbeat({id:'mini',instance:'fixture',mock:false,agents:['main','writer'],tags:[],slots:2,running:[],
+    cpu:5,memory:40,machine:{fingerprint:'a'.repeat(64),ready:true,gateway:true,
+      agents:[{id:'main'},{id:'writer'}],skills:[],checkedAt:Date.now()}});
+  fleet.agentSettings('mini','main',{roles:['writer'],paused:false,limit:1},'admin');
+  pool.create({agent:'writer',byRole:true,prompt:'DO_NOT_DISCLOSE'});
+  const {job}=pool.claim('mini');
+  assert.equal(job.agent,'main');
+  pool.finish({id:'mini',jobId:job.id,lease:job.lease,ok:true,output:'DO_NOT_DISCLOSE'});
+  pool.event('备份完成','fixture');
+  const args=['--require-attempts','--nodes','mini'];
+  const pass=await cli(origin,...args,'--agent','main');
+  assert.equal(pass.code,0,pass.err);
+  assert.match(pass.out,/近期成功执行轨迹/);
+  assert.match(pass.out,/Worker 版本/);
+  assert.equal((await cli(origin,...args,'--agent','writer')).code,1);
+  const fail=await cli(origin,...args,'--all-agents');
+  assert.equal(fail.code,1);
+  assert.match(fail.out,/Agent 达标 1\/2/);
+  assert.doesNotMatch(pass.out+fail.out,/DO_NOT_DISCLOSE/);
+  // Simulate a successful job migrated from a controller without attempt storage.
+  pool.sql('DELETE FROM job_attempts WHERE jobId=?').run(job.id);
+  assert.equal((await cli(origin,'--agent','main')).code,0);
+  const legacy=await cli(origin,...args,'--agent','main','--json');
+  assert.equal(legacy.code,1);
+  assert.equal(JSON.parse(legacy.out).nodes[0].latestSuccess,null);
+});
+
+test('strict attempts reject malformed aggregates without echoing input, while default mode ignores them',async t=>{
+  const state=multiAgentState();
+  const valid=state.evidence.successes[0];
+  for(const bad of [null,false,{},[null],[{}],[{...valid,node:''}],[{...valid,agent:'a b'}],
+    [{...valid,updatedAt:null}],[{...valid,updatedAt:1.25}],[{...valid,updatedAt:'DO_NOT_DISCLOSE'}]]){
+    state.evidence.tracedSuccesses=bad;
+    assert.equal(evaluate(state).automaticPass,true);
+    assert.throws(()=>evaluate(state,{requireAttempts:true}),/成功执行轨迹汇总格式无效/);
+  }
+  const origin=await listen(t,createServer((req,res)=>{
+    if (!req.headers.authorization) res.writeHead(401).end();
+    else res.end(JSON.stringify(state));
+  }));
+  const bad=await cli(origin,'--require-attempts','--json');
+  assert.equal(bad.code,2);
+  assert.match(bad.err,/成功执行轨迹汇总格式无效/);
+  assert.doesNotMatch(bad.out+bad.err,/DO_NOT_DISCLOSE/);
+  delete state.evidence.tracedSuccesses;
+  const missing=await cli(origin,'--require-attempts');
+  assert.equal(missing.code,1);
+  assert.match(missing.out,/未提供成功执行轨迹/);
 });
 
 test('power-status checks only known values and requires an administrator',()=>{

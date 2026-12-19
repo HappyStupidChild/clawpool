@@ -1,0 +1,84 @@
+.detailState,.runsFoot,.runsLine,.runsTitle,.runIdentity,.runMachine,.runTimes,.runMetrics,#runsStatus,#runsPages {
+  display:flex; align-items:center; gap:9px; flex-wrap:wrap;
+}
+.detailState,.runsLine,.runsFoot { justify-content:space-between; }
+.detailState [data-action=attempts],#runsRefresh {
+  border-color:#d2dffc; color:#214fbf; font-size:13px; padding:7px 12px;
+}
+#attemptsDialog {
+  width:min(94vw,700px); max-width:100%; height:min(90dvh,804px); max-height:94dvh;
+  overflow:hidden; padding:0; overflow-wrap:anywhere; overscroll-behavior:contain;
+}
+#attemptsDialog[open] { display:flex; flex-direction:column; }
+#attemptsDialog .dialogHead,.runsFoot {
+  position:static; margin:0; flex:none; padding:16px 23px; border-bottom:1px solid var(--rule);
+}
+.runsTitle { gap:12px; }
+.runsTitle > span {
+  width:44px; height:44px; border-radius:12px; color:var(--blue); background:#eaf1ff; display:grid; place-items:center;
+}
+.runsTitle svg { width:24px; height:24px; }
+.runsTitle h2 { font-size:19px; }
+.runsTitle p,.runsSummary p { font-size:12px; color:#546583; }
+.runsBody { padding:17px 23px 8px; overflow:auto; flex:1; min-height:0; overscroll-behavior:contain; }
+.runsBody:focus-visible { outline-offset:-3px; }
+.runsSummary { border-radius:12px; background:#f4f7fd; border:1px solid #e2e9f6; padding:11px 15px; }
+.runsSummary p { margin-top:6px; }
+.runsSummary #runsMissing { color:#8b5105; font-size:13px; }
+#runsProblem,.runsEmpty { padding:22px 8px; }
+#runsProblem p { color:#a8243b; margin-bottom:9px; }
+#runsProblem button { font-size:13px; }
+.runTimeline { list-style:none; padding:0; margin:18px 2px 0; }
+.runEntry { position:relative; padding:0 0 24px 27px; --tone:#2052bf; --tint:#edf3ff; }
+.runEntry.succeeded { --tone:#05745b; --tint:#def7ed; }
+.runEntry.failed { --tone:#b12e46; --tint:#ffebee; }
+.runEntry.uncertain { --tone:#945007; --tint:#fff2d6; }
+.runEntry:not(:last-child)::before {
+  content:''; position:absolute; top:15px; bottom:-12px; left:7px;
+  width:2px; background:#dee7f6;
+}
+.runEntry::after {
+  content:''; position:absolute; top:5px; left:1px; width:8px; height:8px; border:3px solid white; border-radius:50%;
+  background:var(--tone); box-shadow:0 0 0 2px var(--tint);
+}
+.runEntry:last-child { padding-bottom:12px; }
+.runIdentity { gap:6px 10px; }
+.runIdentity h3 { font-size:15px; }
+.runLabel,.runAgain { font-size:12px; font-weight:550; }
+.runLabel { border-radius:7px; padding:2px 9px; background:var(--tint); color:var(--tone); }
+.runAgain { color:#36579b; }
+.runMachine { gap:5px 8px; font-size:14px; font-weight:550; margin-block:7px 6px; }
+.runMachine bdi { min-width:0; }
+.runMachine span,.runMachine svg { color:#677c9f; }
+.runMachine svg { width:16px; height:16px; }
+.runTimes,.runMetrics { font-size:13px; color:#586b87; gap:2px 20px; }
+.runTimes time,.runMetrics strong { color:#354765; }
+.runTimes time,.runMetrics strong { margin-left:4px; }
+.runMetrics { margin-top:4px; }
+.runMetrics strong { font-weight:550; }
+.runWarning { font-size:13px; color:var(--tone); margin-top:7px; }
+.runsFoot { font-size:13px; padding-block:12px; border-bottom:0; border-top:1px solid var(--rule); color:#526784; }
+#attemptsDialog button:disabled { cursor:default; opacity:.55; }
+@media(max-width:600px){
+  #attemptsDialog { width:100%; height:94dvh; margin:auto 0 0; border-radius:20px 20px 0 0; }
+  #attemptsDialog .dialogHead,.runsBody,.runsFoot { padding:11px 15px; }
+  .runsFoot { padding-bottom:max(11px,env(safe-area-inset-bottom)); }
+  #attemptsDialog button,.detailState button { min-height:44px; }
+  .runsSummary { padding:8px 11px 11px; }
+  .runsTitle { gap:10px; }
+  .runEntry { padding-left:24px; padding-bottom:20px; }
+  .runTimes { display:grid; }
+  .runIdentity { gap:6px; }
+  .runIdentity h3 { font-size:14px; }
+  #runsPages { gap:6px; }
+  #runsPages button,#runsRefresh { padding-inline:9px; }
+}
+@media(max-width:360px){
+  #runsRefresh svg { display:none; }
+  .runsFoot,.runsLine,#runsStatus { gap:6px; }
+  #runsPages button { padding-inline:7px; }
+}
+@media(max-height:500px){
+  #attemptsDialog .dialogHead,.runsFoot { padding-block:5px; }
+  .runsTitle p,.runsTitle > span { display:none; }
+}

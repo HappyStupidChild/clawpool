@@ -28,21 +28,24 @@ Grafana 密码文件仅控制初始化，后续改密请通过 Grafana 管理界
 
 ### 值班视图与告警
 
-[Prometheus 配置](prometheus.yml)每 15 秒采集和评估一次[告警规则](clawpool.rules.yml)。Grafana 首页展示当前触发数、告警时间段、设备状态、积压、审批及快照。在 Grafana 的 Explore 选择 ClawPool 数据源，输入 `ALERTS{alertname=~"ClawPool.*"}` 查看详情。`pending` 表示条件尚未持续到触发时长，`firing` 表示已触发。Grafana 读不到数据时，请先排查采集状态，不能仅凭触发数为零判定系统正常。
+[Prometheus 配置](prometheus.yml)每 15 秒采集和评估一次[告警规则](clawpool.rules.yml)。Grafana 首页展示当前触发数、告警时间段、设备状态、积压、审批、快照和近 24 小时结果不明后重派的次数。在 Grafana 的 Explore 选择 ClawPool 数据源，输入 `ALERTS{alertname=~"ClawPool.*"}` 查看详情。`pending` 表示条件尚未持续到触发时长，`firing` 表示已触发。Grafana 读不到数据时，请先排查采集状态，不能仅凭触发数为零判定系统正常。
 
 **默认只提供本机看板和 Prometheus 告警状态。** 外部通知需要企业的 Alertmanager 和已获准的值班通知渠道。按 [Prometheus 的 Alertmanager 配置](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#alertmanager_config)向 `prometheus.yml` 增加 `alerting.alertmanagers`，设置可达的目标、企业认证和 TLS。按 `alertname`、`instance`、`kind` 分组，配置 `critical` 和 `warning` 的接收人。上线前在测试环境演练触发、送达和恢复。监控主机自身停机须由独立的外部监测发现。
 
 | 告警名省略 `ClawPool` 前缀 | 默认触发条件 | 值班处理 |
 | --- | --- | --- |
-| `ScrapeFailed`、`MetricsMissing` | 目标失联 1 分钟，或采集成功但新指标缺失 2 分钟 | 检查控制端健康、Docker 网络、指标凭据和版本。不要将凭据写入查询参数 |
+| `ScrapeFailed`、`MetricsMissing` | 目标失联 1 分钟，或采集成功但最长排队时间或重派指标缺失 2 分钟 | 检查控制端健康、Docker 网络、指标凭据和版本。不要将凭据写入查询参数 |
 | `AllOffline`、`PartialOffline` | 已登记设备全部离线 1 分钟，或部分离线 5 分钟 | 比对维护计划、Worker 心跳和 VPN。空集群不会触发全离线 |
 | `NoCapacity`、`QueueDelay` | 有排队任务且无余量 2 分钟，或最长等待超过 5 分钟并持续 1 分钟 | 从任务详情检查目标范围、岗位、技能、桌面锁和限额。避免重复提交 |
 | `Review` | 任务、运维或流程存在待核查记录 1 分钟 | 先查实际执行结果，再按权限结案。状态不明时不要重派、重启或自动审批 |
+| `UncertainReplay` | 近 24 小时至少发生 1 次结果不明后自动重派，在下一次规则评估时告警 | 从任务详情打开「执行轨迹」，逐次核对实际业务记录，确认是否重复执行。后续成功仍需核查此前尝试 |
 | `AppApproval`、`OperationApproval` | 应用等待超过 5 分钟，或发现待审批的运维请求 | 分别在应用接入和运维审批中核对调用方、目标和有效期 |
 | `SnapshotFailed`、`SnapshotOverdue` | 最近一次快照失败，或启用后缺失、超过两个配置周期、时间戳超前且持续 5 分钟 | 核实磁盘、目录权限、时间同步和最近可恢复备份。失败期间抑制重复的过期告警 |
 | `BlueprintDrift`、`BlueprintUnavailable` | 关联目标的配置或技能偏差持续 5 分钟，或无法应用持续 10 分钟 | 在「岗位方案」对比偏差，核对智能体、技能、设备和有效权限后再决定是否修复 |
 | `SnapshotDisabled` | 内置定时快照关闭 30 分钟 | 确认是否采用受控外部备份和恢复演练。仅在确有替代方案时按环境调整规则 |
 
+- `clawpool_uncertain_replays_24h` 是全库滚动计数，按控制端将结果不明的执行重新排队的时间统计。失联、超时或 Worker 报告结果不明后自动重派均计入。一次任务重派两次即计 2 次。明确失败后的重试、人工重试和仅转入待核查的记录不计入。
+- 统计包含已注销设备的执行轨迹。任务后续成功或设备下线均不清除旧记录，最后一条记录移出 24 小时窗口后告警解除。旧版本未记录的尝试无法补计。看板无指标时先检查采集和版本，数值归零也不能证明所有业务结果已核实。
 - `clawpool_blueprint_agents` 只提供集群计数。`state="assigned"` 为关联总数，`drift` 为策略或技能有偏差的数量，`unavailable` 为目前无法应用的数量。后两者会重叠。仅暂停本身不会计为偏差或不可应用。详见[岗位方案](../docs/blueprints.md)。
 - 指标接口使用 [Prometheus 文本格式 0.0.4](https://prometheus.io/docs/instrumenting/exposition_formats/)，可用 `promtool check metrics` 检查临时测试数据。请勿把授权头或真实企业指标复制到外部工具。
 - 采集只含聚合数、固定分类与既有节点 ID。不要用姓名、邮箱或密钥作为节点 ID。令牌只授予指标采集程序。Prometheus 的历史样本在保留期内仍可能含已注销设备 ID。

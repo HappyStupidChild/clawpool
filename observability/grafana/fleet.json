@@ -6,7 +6,7 @@
   ],
   "editable": false,
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "timezone": "browser",
   "refresh": "15s",
   "time": {
@@ -1437,7 +1437,7 @@
       "gridPos": {
         "x": 0,
         "y": 36,
-        "w": 24,
+        "w": 12,
         "h": 8
       },
       "datasource": {
@@ -1497,6 +1497,63 @@
         }
       },
       "description": "配置或技能偏差和暂时无法应用可同时发生，不应相加。暂停状态独立保留。"
+    },
+    {
+      "id": 26,
+      "title": "结果不明后重派 · 近 24 小时",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_uncertain_replays_24h{job=\"clawpool\"}",
+          "legendFormat": "自动重派次数",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "按控制端记录的自动重派次数统计，包含已注销设备。后续执行成功也保留此前记录，直到滚动窗口过期。旧版本缺少轨迹的尝试无法计入。"
     }
   ]
 }

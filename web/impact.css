@@ -1,0 +1,72 @@
+/* Triage is read-only. Keep the device, availability and selected scope together. */
+#editor:has(.impact) { width:min(94vw,665px); }
+.impact { display:grid; gap:12px; min-width:0; overflow-wrap:anywhere; }
+.impact :is(li,button,span,small,div,code,ul,a) { min-width:0; overflow-wrap:anywhere; }
+.impact small,.impact code { color:#536582; display:block; font-size:12px; }
+.impact .icon { width:16px; height:16px; flex:none; }
+.impact ul { padding:0; margin:0; list-style:none; }
+.impact strong { font-size:15px; font-weight:650; }
+.impact button,.impact a { font-size:13px; }
+.impact button { padding:7px 12px; }
+.impactBar,.impactPager,.impactJobLine,.impactJobTools {
+  display:flex; align-items:center; flex-wrap:wrap; gap:5px 10px;
+}
+.impactBar,.impactPager { color:var(--muted); font-size:12px; }
+.impactBar span { margin-left:auto; }
+.impactPager { justify-content:center; }
+.impactBar button,.impactPager button { color:var(--blue); }
+#impactList li+li { margin-top:8px; }
+#impactList [data-device] {
+  text-align:left; display:grid; width:100%; padding:14px; gap:10px; align-items:center;
+  grid-template-columns:minmax(0,1fr) minmax(0,auto) 16px;
+}
+#impactList .icon { color:var(--blue); }
+.impactStats { display:block; font-size:13px; margin-top:5px; }
+.impactFlag { color:#117158; background:#e3f6ed; border-radius:8px; padding:5px 8px; font-size:12px; max-width:150px; }
+.impactFlag.hold { color:#a03c21; background:#ffede5; }
+.impactHead { padding:14px 16px; border-radius:12px; background:#eff8f6; border:1px solid #cbe9e1; }
+.impactHead.hold { background:#fff8ed; border-color:#f4ddba; }
+.impactHead p { margin-top:5px; color:#28594f; }
+.impactHead.hold p { color:#7f4716; }
+.impactHead a { white-space:nowrap; gap:4px; }
+.impactCaption { color:var(--muted); font-size:12px; margin-bottom:-6px; display:flex; align-items:center; gap:8px; }
+.impactCaption::after { content:""; height:1px; flex:1; background:var(--rule); }
+.impactGroups { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.impactGroups button { display:flex; justify-content:space-between; flex-wrap:wrap; gap:2px 5px; }
+.impactGroups button b { font-size:17px; line-height:1.25; }
+.impactGroups button[aria-pressed=true] { color:#214dc4; background:#edf3ff; border-color:#7599fc; font-weight:650; }
+.impactBrief,.impactEmpty { line-height:1.65; color:#485b78; }
+.impactEmpty { text-align:center; background:#f5f8fc; padding:18px; border-radius:10px; }
+#impactJobs { display:grid; gap:9px; }
+#impactJobs:empty { display:none; }
+#impactJobs li { padding:13px 15px 9px; border:1px solid var(--rule); border-radius:12px; }
+.impactJobLine { justify-content:space-between; font-size:13px; }
+.impactJobLine+small { margin:4px 0; }
+.impactJobTools { justify-content:flex-end; margin-top:6px; gap:6px; }
+.impactJobTools button { color:var(--blue); font-weight:600; }
+.impactJobTools .simple { margin-right:auto; padding-left:0; }
+.alerts .impactLink { white-space:nowrap; margin-left:auto; flex:none; }
+.alerts div:has(.impactLink) { flex-wrap:wrap; }
+.reportRows small { display:block; color:#8c4b11; }
+@media(max-width:560px){
+  #editor:has(.impact) { width:100%; }
+  .impact { gap:10px; }
+  .impact button,.impact a { min-height:44px; padding:7px 10px; }
+  .impactHead { padding:10px 12px; }
+  .impactHead a { padding:0; }
+  .impactHead p { margin-top:4px; }
+  .impactGroups { gap:6px; }
+  .impactGroups button { flex-direction:column; justify-content:center; font-size:12px; padding-inline:3px; }
+  #impactList [data-device] { padding:11px; gap:7px; }
+  .impactFlag { max-width:88px; }
+  #impactJobs li { padding:11px; }
+  .impactJobTools button { padding-inline:8px; }
+  .impactBar { gap:6px; }
+  .alerts .impactLink { min-height:44px; }
+}
+@media(max-width:355px){
+  .impactGroups button[data-group=replayed] span { max-width:4em; }
+  .impactBar span { order:3; width:100%; }
+  .impactBar #impactRefresh { margin-left:auto; }
+  .impactJobTools button { font-size:12px; padding-inline:5px; }
+}

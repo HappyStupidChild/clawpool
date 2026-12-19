@@ -122,7 +122,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
   });
-  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/touch.png','/manifest.webmanifest']) {
+  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/touch.png','/manifest.webmanifest']) {
     assert.equal((await call(MOBILE_PORT,file)).status,200);
   }
   for(const p of ['/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
@@ -147,8 +147,33 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   assert.equal(created.status,201);
   const viewer=JSON.parse(created.raw).token;
   assert.equal((await call(MOBILE_PORT,'/api/users',{key:viewer,body:{}})).status,403);
+  // Exercise the real TLS listeners with synthetic reports, including a lost response.
+  const beat={id:'mini',instance:'one',mock:false,slots:2,cpu:10,memory:20,agents:['main'],tags:[],running:[],
+    machine:{ready:true,gateway:true,checkedAt:Date.now(),fingerprint:'a'.repeat(64),agents:[{id:'main'}],skills:[]}};
+  assert.equal((await call(WORKER_PORT,'/api/worker/heartbeat',{key:worker,body:beat})).status,200);
+  const dispatch=await call(MOBILE_PORT,'/api/jobs',{key:admin,body:{pin:'mini',agent:'main',prompt:'test only',maxAttempts:2}});
+  assert.equal(dispatch.status,201);
+  const jobId=JSON.parse(dispatch.raw).id;
+  const live=await call(WORKER_PORT,'/api/worker/claim',{key:worker,body:{id:'mini',instance:'one',exclude:[]}});
+  const job=JSON.parse(live.raw).job;
+  assert.equal(job.id,jobId);
+  const finish=()=>call(WORKER_PORT,'/api/worker/finish',{key:worker,body:{id:'mini',instance:'one',
+    jobId,lease:job.lease,uncertain:true,output:'simulated lost reply',usage:{total:15}}});
+  assert.equal((await finish()).status,200);
+  assert.equal(JSON.parse((await finish()).raw).duplicate,true);
+  const tracking=['/api/jobs/'+jobId+'/attempts','/api/nodes/impact','/api/nodes/mini/impact'];
+  for(const path of tracking){
+    const read=await call(MOBILE_PORT,path,{key:admin});
+    assert.equal(read.status,200);
+    const data=JSON.parse(read.raw);
+    assert.doesNotMatch(read.raw,/simulated lost reply|test only|lease/);
+    if(data.runs)assert.deepEqual([data.status,data.runs[0].tokens],['review',15]);
+    else if(data.items)assert.equal(data.items[0].counts.review,1);
+    else assert.equal(data.jobs[0].id,jobId);
+    assert.equal((await call(MOBILE_PORT,path,{key:viewer})).status,403);
+  }
   for(const port of [APP_PORT,WORKER_PORT]){
-    for(const path of ['/','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics']) assert.equal((await call(port,path,{key:admin})).status,404);
+    for(const path of ['/','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics',...tracking]) assert.equal((await call(port,path,{key:admin})).status,404);
   }
   assert.equal((await call(APP_PORT,'/api/v1/capabilities',{key:admin})).status,401);
   assert.equal((await call(APP_PORT,'/api/v1/openapi.json')).status,200);

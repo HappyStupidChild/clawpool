@@ -135,6 +135,9 @@
 | --- | --- | --- |
 | GET /healthz | 无 | 进程在线检查 |
 | GET /api/state | 已登录用户，各角色内容不同 | 节点、任务统计、最近的任务与事件 |
+| GET /api/nodes/impact | 管理员、运维员 | 需要跟进的设备和各类任务数量 |
+| GET /api/nodes/:id/impact | 管理员、运维员 | 设备当前任务及近 24 小时记录 |
+| GET /api/jobs/:id/attempts | 管理员、运维员 | 逐次执行轨迹 |
 | GET /api/blueprints 或 /api/blueprints/:id | 管理员、运维员 | 查询岗位方案、最近批次与智能体差异 |
 | POST /api/blueprints | 管理员 | 创建不可变岗位方案 |
 | POST /api/blueprints/:id/apply 或 /detach | 管理员 | 批量应用或解除关联 |
@@ -199,7 +202,7 @@ console.log(await (await fetch(url+'/'+result.id,{headers,redirect:'error'})).js
 JS
 ```
 
-`agent` 和 `prompt` 必填。可选字段包括 `skill`（需实际启用且可用）、`desktop`（同一台机器标记为 true 的任务互斥）、`pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。员工仅可提交已授权的指定智能体任务，按本人部门限制设备，不可指定角色、设备或标签。可用 `knowledge` 数组引用至多 3 份可读知识资料，拼入的内容也计入正文长度。管理员和运维员可设置上述路由和资源条件。如任务允许重复执行，可在 maxAttempts 大于 1 时显式设置 `safeToReplay:true` 开启失联重派。默认关闭。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。常规任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
+`agent` 和 `prompt` 必填。可选字段包括 `skill`（需实际启用且可用）、`desktop`（同一台机器标记为 true 的任务互斥）、`pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。员工仅可提交已授权的指定智能体任务，按本人部门限制设备，不可指定角色、设备或标签。可用 `knowledge` 数组引用至多 3 份可读知识资料，拼入的内容也计入正文长度。管理员和运维员可设置上述路由和资源条件。如任务允许重复执行，可在 maxAttempts 大于 1 时显式设置 `safeToReplay:true` 允许在失联或结果不明时自动重新排队。默认关闭。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。常规任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
 
 ## 值班检查和审计
 
@@ -208,6 +211,22 @@ JS
 - `GET /api/jobs/:id/diagnostics` 仅限排队中的任务，离开队列后返回 409。`availability` 为 `ready`、`busy` 或 `unavailable`。`options` 只返回派单授权范围内的设备及各自的原因，`candidate` 是检查时符合条件的候选 Agent，不预留位置。
 - `GET /api/audit/history?actor=admin&action=approve&limit=50` 按序号降序返回 `{rows,nextBefore}`。`actor` 用完整 ID 精确匹配，`action` 和 `target` 按字面子串匹配，ASCII 字母不区分大小写。每个筛选词最多 160 个 UTF-16 码元。`from` 含起点，`until` 不含终点，均为 Unix 毫秒。`limit` 允许 1 至 200，默认 50。按相同条件传入 `before=<nextBefore>`，游标为空时停止。每条记录仅有 `seq`、`at`、`actor`、`action`、`target`。原先的 `GET /api/audit?after=0` 仍按序号升序导出。
 - 请不要把密钥、任务原文或个人信息作为查询参数。数据库管理员可以改动审计记录，合规留存应由独立系统完成。
+
+## 设备影响和逐次执行
+
+仅开放在管理页面对应的 API 上，须使用管理员或运维员个人身份。应用令牌、Worker 令牌、只读用户和员工无权查看。使用[值班手册](https://github.com/HappyStupidChild/clawpool/blob/main/docs/tracking.md)中的判定口径。时间为 Unix 毫秒。以下三种查询均不返回指令、执行输出或租约。
+
+- `GET /api/state` 的 `evidence.tracedSuccesses` 含已采集到的最近成功轨迹，按 `node,agent` 分组，`updatedAt` 为最后一次成功结束时间。常规 `evidence.successes` 仍保留旧版任务记录。
+- `GET /api/nodes/impact` 不接受查询参数。`{now,items}` 中的每个设备含 `id,name,resourceGroup,lastSeen,checkedAt,reasons,counts`。`reasons` 可同时列出离线、未就绪、暂停和维护等原因。`counts` 包括 `running,queued,review,replayed`。`GET /api/state` 中 `attention.impact` 汇总需跟进的设备数 `nodes`、待核查任务数 `review`、近 24 小时结果不明后重排次数 `replayed`，以及当前停止接单的设备上的指定排队与在途数 `queued,running`。
+- `GET /api/nodes/:id/impact?group=queued` 查询指定设备，返回设备字段及 `now,group,jobs,nextAfter`。支持 `review,running,queued,replayed,failed,succeeded`。省略分类则按上述顺序选择第一项非空分类，全空时使用 `running`。当前任务按状态更新时间升序，近 24 小时的分类按时间降序。每页最多 20 条。翻页须保留原分类并传 `after=<nextAfter>`。`replayed` 每条对应本机一次结果不明后的自动重排，`attempt` 和 `agent` 是原执行序号和实际智能体，`status` 是任务当前状态。其他分类的 `assignedAgent` 是实际智能体，排队时为空。`at` 为对应事件或状态更新时间。设备已注销时返回 404。
+- `GET /api/jobs/:id/attempts` 返回 `{now,id,status,attempts,missing,nextBefore,runs}`。每页 20 次，按领取序号降序。下一页传 `before=<nextBefore>`。`missing` 是历史未采集的尝试数。每条含 `attempt,node,agent,startedAt,endedAt,outcome,requeued,tokens`。`outcome` 可为 `running,succeeded,failed,uncertain`。`endedAt` 执行中为空，结果不明时表示控制端判定时间。`requeued` 仅表示此次结果触发自动重排。用量未知时 `tokens` 为 null。
+- 游标为 null 即已到末页。列表随任务推进而变化，回到首页刷新可取得新记录。
+
+### Worker 交付结果
+
+执行端使用独立 Worker 身份。`POST /api/worker/claim` 可附带 `exclude`，最多 64 个本机尚未释放的任务 ID，控制端会跳过它们。`POST /api/worker/heartbeat` 成功响应在续租失败时附带 `invalidated`，仅包含本次上报未续上的 `{id,lease}`。仅应中止本地仍匹配两项的执行。
+
+`POST /api/worker/finish` 提交 `id,instance,jobId,lease,output` 和可选 `usage`。成功或明确失败提供布尔 `ok`。结果不确定时提供 `uncertain:true` 并省略 `ok`。控制端在一次事务中登记结果、轨迹、用量和回执摘要。当前已认证实例重复提交同一租约、结果和相同标准化用量时，返回 `{"ok":true,"duplicate":true}`，不再计量。已失效租约上的新结果或不同回传会被拒绝。此确认仅适用于控制端收取结果，无法替业务系统消除副作用。
 
 ## 提交回执、个人模板和批量接单
 

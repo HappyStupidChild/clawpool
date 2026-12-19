@@ -29,7 +29,7 @@ function parse(text) {
   for(const line of text.trimEnd().split('\n')) {
     if(line.startsWith('#')) continue;
     const [k,v]=line.split(' ');
-    assert.match(k,/^clawpool_[a-z_]+(?:\{(?:status|state|kind|node)="[a-zA-Z0-9_-]+"\})?$/);
+    assert.match(k,/^clawpool_[a-z_][a-z0-9_]*(?:\{(?:status|state|kind|node)="[a-zA-Z0-9_-]+"\})?$/);
     assert.ok(Number.isFinite(+v) && +v>=0,line);
     assert.ok(!Object.hasOwn(values,k),k);
     values[k]=+v;
@@ -42,7 +42,7 @@ test('empty pools emit explicit zeros for all bounded task and availability stat
   const get=parse(pool.metrics());
   for(const s of ['pending','queued','running','review','succeeded','failed','cancelled']) assert.equal(get('jobs','status="'+s+'"'),0);
   for(const s of ['registered','online','offline','available']) assert.equal(get('nodes','state="'+s+'"'),0);
-  for(const k of ['available_slots','queue_oldest_seconds','snapshot_interval_seconds','snapshot_last_failed','snapshot_overdue'])
+  for(const k of ['available_slots','queue_oldest_seconds','uncertain_replays_24h','snapshot_interval_seconds','snapshot_last_failed','snapshot_overdue'])
     assert.equal(get(k),0);
   for(const k of ['job','operation','workflow']) assert.equal(get('review','kind="'+k+'"'),0);
   for(const k of ['app','operation']) assert.equal(get('approvals','kind="'+k+'"'),0);
@@ -103,6 +103,69 @@ test('queue age resets on retry and ignores closed history, even beyond the cons
   assert.equal(get('jobs','status="succeeded"'),1200);
   pool.action(j.id,'cancel');
   assert.equal(parse(pool.metrics())('queue_oldest_seconds'),0);
+});
+
+test('uncertain replays count attempts across successful retries, device removal and the exact 24h boundary',t=>{
+  const {pool,advance}=fixture(t,[]);
+  const fleet=new Fleet(pool),devices=new Devices(pool,{});
+  devices.enroll(devices.issue(['mini']).invitations[0]);
+  fleet.heartbeat(heartbeat(pool));
+  const replayCount=()=>parse(pool.metrics())('uncertain_replays_24h');
+  const {id}=pool.create({agent,prompt,maxAttempts:3,safeToReplay:true});
+  const first=pool.claim('mini').job;
+  advance(45000);
+  pool.expire();
+  assert.equal(replayCount(),1);
+  fleet.heartbeat(heartbeat(pool));
+  const second=pool.claim('mini').job;
+  advance(100);
+  pool.finish({id:'mini',jobId:id,lease:second.lease,uncertain:true,output:'privateUncertain'});
+  assert.equal(replayCount(),2);
+  const third=pool.claim('mini').job;
+  pool.finish({id:'mini',jobId:id,lease:third.lease,ok:true,output:'privateSuccess'});
+  assert.equal(pool.get(id).status,'succeeded');
+  devices.revoke('mini');
+  for(let i=0;i<220;i++)pool.create({agent,prompt});
+  assert.ok(!pool.state().jobs.some(j=>j.id===id));
+  const raw=pool.metrics();
+  assert.equal(parse(raw)('nodes','state="registered"'),0);
+  assert.deepEqual(raw.match(/^clawpool_uncertain_replays_24h.*$/gm),['clawpool_uncertain_replays_24h 2']);
+  for(const field of [id,first.lease,second.lease,third.lease,'mini','private'])assert.ok(!raw.includes(field));
+  advance(86400_000-100);
+  assert.equal(replayCount(),2);
+  advance(1);
+  assert.equal(replayCount(),1);
+  advance(100);
+  assert.equal(replayCount(),0);
+});
+
+test('ordinary retries, unresolved reviews, manual retries and future timestamps are not replay evidence',t=>{
+  const {pool,advance}=fixture(t);
+  const replayCount=()=>parse(pool.metrics())('uncertain_replays_24h');
+  pool.heartbeat(heartbeat(pool));
+  const {id}=pool.create({agent,prompt,maxAttempts:2});
+  const finish=result=>pool.finish({id:'mini',jobId:id,lease:pool.claim('mini').job.lease,output:'private',...result});
+  finish({ok:false});
+  assert.equal(pool.get(id).status,'queued');
+  finish({uncertain:true});
+  assert.equal(pool.get(id).status,'review');
+  pool.action(id,'retry',2);
+  finish({ok:true});
+  assert.equal(replayCount(),0);
+  const next=pool.create({agent,prompt,maxAttempts:2,safeToReplay:true});
+  pool.finish({id:'mini',jobId:next.id,lease:pool.claim('mini').job.lease,uncertain:true,output:'private'});
+  advance(-1);
+  assert.equal(replayCount(),0);
+  advance(1);
+  assert.equal(replayCount(),1);
+});
+
+test('missing trace storage leaves the replay gauge absent without dropping other metrics',t=>{
+  const {pool}=fixture(t);
+  pool.db.exec('DROP TABLE job_attempts');
+  const get=parse(pool.metrics());
+  assert.equal(get('uncertain_replays_24h'),undefined);
+  assert.equal(get('queue_oldest_seconds'),0);
 });
 
 test('snapshot status uses the latest restore boundary, event order, configured interval and controller clock',t=>{
@@ -197,10 +260,12 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
     for(const {expr} of targets) expressions.push(expr);
   }
   for(const expr of [...expressions,rules]) {
-    for(const name of expr.match(/\bclawpool_[a-z_]+/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
+    for(const name of expr.match(/\bclawpool_[a-z_][a-z0-9_]*/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
   }
   const alertNames=Array.from(rules.matchAll(/- alert: (\w+)/g),m=>m[1]);
   assert.ok(alertNames.length>=10);
+  assert.ok(alertNames.includes('ClawPoolUncertainReplay'));
+  assert.ok(expressions.includes('clawpool_uncertain_replays_24h{job="clawpool"}'));
   for(const name of alertNames) assert.ok(cases.includes('alertname: '+name),name);
   assert.ok(read('compose.yaml').includes('./clawpool.rules.yml:/etc/prometheus/clawpool.rules.yml:ro'));
   assert.ok(read('prometheus.yml').includes('  - clawpool.rules.yml'));

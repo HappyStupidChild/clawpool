@@ -140,6 +140,7 @@ function profileDisplay(n,a) {
   };
   if (usage) {
     rows['累计执行'] = `成功 ${usage.succeeded} 次，失败 ${usage.failed} 次`;
+    if(usage.uncertain)rows['结果不明']=usage.uncertain+' 次';
     rows['累计 Token'] = usage.tokens==null?'未上报':Number(usage.tokens).toLocaleString('zh-CN');
     rows['预估费用'] = usage.costUsd==null?'待核算':'$'+Number(usage.costUsd).toFixed(4);
   }

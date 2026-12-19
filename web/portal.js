@@ -306,6 +306,7 @@ function appProfile(app){
       <div>今日提交（UTC）<strong>${appCount(stats.today)} / ${appCount(app.dailyLimit)}</strong><progress max="${app.dailyLimit}" value="${stats.today||0}"></progress></div>
       <div>未完成任务<strong>${appCount(stats.active)} / ${appCount(app.maxActive)}</strong></div>
       <div>累计成功 / 失败<strong>${appCount(stats.succeeded)} / ${appCount(stats.failed)}</strong></div>
+      ${stats.uncertain?'<div>结果不明<strong>'+appCount(stats.uncertain)+'</strong></div>':''}
       <div>累计 Token<strong>${appCount(stats.tokens)}</strong></div>
       <div>预估费用<strong>${cost}</strong></div>
     </div>

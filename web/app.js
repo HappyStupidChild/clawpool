@@ -227,15 +227,16 @@ function reportTable() {
   const grouped = new Map();
   for (const r of rows) {
     const total = grouped.get(r.department) || {department:r.department,agent:'部门合计',succeeded:0,failed:0,tokens:0,costUsd:0};
+    if(r.uncertain)total.uncertain=(total.uncertain||0)+r.uncertain;
     for (const field of ['succeeded','failed','tokens','costUsd']) {
       total[field] = total[field]===null || r[field]===null ? null : total[field]+r[field];
     }
     grouped.set(r.department,total);
   }
   return `<section class="panel report"><div class="sectionHead"><h2>累计执行记录</h2></div>
-    <p>按当前筛选的执行记录统计。用量或单价缺失时，费用显示为待核算。</p>
+    <p>按当前筛选的回传记录统计。结果不明单列在失败次数下方。用量或单价缺失时，费用显示为待核算。</p>
     <div class="reportRows"><div><span>部门</span><span>智能体</span><span>成功</span><span>失败</span><span>Token</span><span>预估费用</span></div>
-    ${[...grouped.values(),...rows].map(r=>`<div><span>${esc(r.department)}</span><strong>${esc(r.agent)}</strong><span>${r.succeeded}</span><span>${r.failed}</span><span>${r.tokens?.toLocaleString()??'—'}</span><span>${money(r.costUsd)}</span></div>`).join('')}</div></section>`;
+    ${[...grouped.values(),...rows].map(r=>`<div><span>${esc(r.department)}</span><strong>${esc(r.agent)}</strong><span>${r.succeeded}</span><span>${r.failed}${r.uncertain?'<small>不明 '+r.uncertain+'</small>':''}</span><span>${r.tokens?.toLocaleString()??'—'}</span><span>${money(r.costUsd)}</span></div>`).join('')}</div></section>`;
 }
 
 function jobAction(job) {
@@ -330,7 +331,8 @@ async function showDetail() {
     .map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join('') + '</dl>';
   $('#detailTitle').textContent = '任务详情';
   const j = data;
-  const html = pill(j.status) + rows({
+  const trace=canOperate()?button('attempts',j.id,icon('flow')+'执行轨迹'):'';
+  const html = '<div class="detailState">'+pill(j.status)+trace+'</div>' + rows({
       '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability}:{}),
       ...(j.waitReason && ['pending','queued'].includes(j.status)?{'等待原因':j.waitReason}:{}),
       '派单方式': j.byRole?'按角色 '+j.agent:'指定智能体',
@@ -339,7 +341,7 @@ async function showDetail() {
       '所需技能': j.skill || '不限', '独占桌面': j.desktop ? '是' : '否',
       ...(j.retryBlocked && canOperate()?{'重试限制':j.retryBlocked}:{}),
       '执行次数': j.attempts + ' 次（自动尝试上限 ' + j.maxAttempts + '）', '超时限制': j.timeoutSec + ' 秒',
-      '失联处理': j.safeToReplay ? '剩余次数内重派' : '待核查', '提交时间': date(j.createdAt), '上次更新': date(j.updatedAt)
+      '失联或结果不明': j.safeToReplay ? '剩余次数内重派' : '待核查', '提交时间': date(j.createdAt), '上次更新': date(j.updatedAt)
     }) + (role() === 'viewer' ? '<p>只读角色不显示任务正文和执行结果。</p>' :
       '<h3>任务指令</h3><pre>' + esc(j.prompt) + '</pre><h3>' + (awaitingDispatch(j) && j.attempts ? '上次尝试' : '执行结果') + '</h3><pre>' +
       esc(j.output || '暂无结果') + '</pre>') +
@@ -473,6 +475,7 @@ document.addEventListener('click', async event => {
   if (verb === 'close' && submitting && button.closest('#editor,#composer')) return;
   if (verb === 'close') return button.closest('dialog').close();
   if (verb === 'node') { location.hash = 'nodes/'+encodeURIComponent(id); return; }
+  if (verb === 'attempts') return openAttempts(id);
   if (verb === 'job') {
     selected = {type: verb, id};
     return showDetail();

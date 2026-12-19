@@ -27,6 +27,10 @@
   <script defer src="/dispatch.js"></script>
   <link rel="stylesheet" href="/blueprints.css">
   <script defer src="/blueprints.js"></script>
+  <link rel="stylesheet" href="/attempts.css">
+  <script defer src="/attempts.js"></script>
+  <link rel="stylesheet" href="/impact.css">
+  <script defer src="/impact.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/mobile.js"></script>
 </head>
@@ -194,8 +198,8 @@
           <label>超时秒数<input type="number" name="timeoutSec" min="30" max="3600" value="300" required></label>
         </div>
         <label>最多执行次数<select name="maxAttempts"><option value="1">1 次（不自动重试）</option><option value="2">2 次</option><option value="3">3 次</option></select></label>
-        <label class="tick"><input type="checkbox" name="safeToReplay"> 允许节点失联后重派（需至少 2 次尝试）</label>
-        <p>自动重试可能重复执行操作。仅对可安全重复的任务开启。</p>
+        <label class="tick"><input type="checkbox" name="safeToReplay"> 允许失联或结果不明时重派（至少 2 次尝试）</label>
+        <p>增加执行次数会在明确失败时自动重试。勾选后，执行超时或结果无法确认时也可能从头执行。仅用于可安全重复的任务。</p>
       </details>
       <p class="error" id="formError" role="alert"></p>
       <div class="dialogFoot">

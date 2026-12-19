@@ -62,19 +62,37 @@ try {
     assert.ok(res.ok,path+' '+res.status);
     return res.json();
   };
+  const verifyRun=async(jobId,agent)=>{
+    const history=await api('jobs/'+jobId+'/attempts');
+    assert.equal(history.id,jobId);
+    assert.equal(history.status,'succeeded');
+    assert.equal(history.missing,0);
+    assert.equal(history.attempts,1);
+    assert.equal(history.nextBefore,null);
+    const {startedAt,endedAt}=history.runs[0];
+    assert.ok(Number.isSafeInteger(startedAt)&&Number.isSafeInteger(endedAt)&&endedAt>=startedAt);
+    assert.deepEqual(history.runs,[{attempt:1,node:'verified',agent,startedAt,endedAt,
+      outcome:'succeeded',requeued:false,tokens:8}]);
+  };
   writeFileSync(join(root,'openclaw'),`#!/usr/bin/env node
 const first=process.argv[2];
 const index=process.argv.indexOf('--agent');
 const target=index>=0?process.argv[index+1]:'';
 const output={'--version':'OpenClaw 2026.12.14',health:{ok:true},agents:[{id:'main',model:'fixture/ok',isDefault:true},{id:'editor',model:'fixture/edit',isDefault:false}],
  models:{defaultModel:'fixture/ok'},skills:{agentId:target,skills:target==='editor'?[{name:'copy.edit',blockedByAgentFilter:false,modelVisible:true,eligible:true}]:[]},
- agent:{status:'ok',result:{payloads:[{text:'archived worker '+target}]}}};
+ agent:{status:'ok',result:{payloads:[{text:'archived worker '+target}],
+   meta:{agentMeta:{usage:{input:5,output:3,total:8}}}}}};
 if(!Object.hasOwn(output,first)) process.exit(2);
+if(first==='agent' && require('node:fs').readFileSync(0,'utf8').trim()==='incomplete fixture'){
+  process.stdout.write('{"status":"ok","result":');
+  process.exit(0);
+}
 console.log(JSON.stringify(output[first]));
 `,{mode:0o700});
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css']){
+  for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+    'attempts.js','attempts.css','impact.js','impact.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -93,9 +111,20 @@ console.log(JSON.stringify(output[first]));
   assert.deepEqual(await api('templates'),[]);
   await waitFor(async()=>(await api('jobs/'+id)).status==='succeeded');
   assert.equal((await api('jobs/'+id)).output,'archived worker main');
+  await verifyRun(id,'main');
   for(const paused of [true,false]){
     const change=await api('nodes/intake',{ids:['verified'],paused});
     assert.deepEqual(change,{changed:1,unchanged:0});
+    if(paused){
+      const held=await api('jobs',{agent:'main',pin:'verified',prompt:'paused fixture'});
+      const affected=await api('nodes/impact');
+      assert.deepEqual(affected.items.map(n=>[n.id,n.counts.queued]),[['verified',1]]);
+      assert.ok(affected.items[0].reasons.includes('paused'));
+      const pinned=await api('nodes/verified/impact?group=queued');
+      assert.deepEqual(pinned.jobs.map(j=>j.id),[held.id]);
+      assert.equal((await api('jobs/'+held.id+'/attempts')).attempts,0);
+      await api('jobs/'+held.id+'/cancel',{expectedAttempt:0});
+    }
   }
   for (const a of ['main','editor']) await api('nodes/verified/agents/'+a,{limit:1,paused:false,roles:['office']});
   const plan=await api('blueprints',{name:'Editorial team',roles:['office','draft'],limit:1,skills:['copy.edit']});
@@ -111,6 +140,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(job.agent,'draft');
   assert.equal(job.assignedAgent,'editor');
   assert.equal(job.output,'archived worker editor');
+  await verifyRun(routed.id,'editor');
   assert.deepEqual(await api(path+'/undo',{changeId:update.changeId}),{changed:1});
   assert.equal((await api('state')).blueprintSummary.assigned,0);
   const {token}=await api('apps',{id:'demo',name:'测试',capabilities:[{
@@ -146,19 +176,34 @@ console.log(JSON.stringify(output[first]));
   assert.equal(done.output,'archived worker editor');
   assert.equal(done.node,undefined);
   assert.equal(done.assignedAgent,undefined);
+  await verifyRun(pending.id,'editor');
+  const succeeded=await api('nodes/verified/impact?group=succeeded');
+  assert.equal(succeeded.counts.succeeded,3);
+  assert.deepEqual(succeeded.jobs.map(j=>j.id).sort(),[id,routed.id,pending.id].sort());
+  assert.equal(succeeded.jobs.find(j=>j.id===routed.id).assignedAgent,'editor');
+  assert.deepEqual((await api('nodes/impact')).items,[]);
   await waitFor(async()=>(await api('state')).evidence.lastBackup?.kind==='备份完成');
   const fresh=(await api(path)).targets.find(t=>t.agent===agent);
   const last=await api(path+'/apply',{targets:[{node,agent,version:fresh.version}]});
-  const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--require-blueprints','--json']));
+  const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--require-blueprints','--require-attempts','--json']));
   await api(path+'/undo',{changeId:last.changeId});
   assert.equal(acceptance.nodes[0].agentsPassed,2);
   assert.deepEqual(acceptance.blueprintSummary,{assigned:1,drift:0,unavailable:0});
   assert.equal(acceptance.requireBlueprints,true);
+  assert.equal(acceptance.requireAttempts,true);
+  const uncertain=await api('jobs',{agent:'main',pin:'verified',prompt:'incomplete fixture',maxAttempts:2});
+  await waitFor(async()=>(await api('jobs/'+uncertain.id)).status==='review');
+  const uncertainTrace=await api('jobs/'+uncertain.id+'/attempts');
+  assert.deepEqual(uncertainTrace.runs.map(r=>[r.outcome,r.requeued]),[['uncertain',false]]);
+  const review=await api('nodes/verified/impact?group=review');
+  assert.deepEqual(review.jobs.map(j=>j.id),[uncertain.id]);
+  assert.equal((await api('report')).find(r=>r.agent==='main').uncertain,1);
+  await api('jobs/'+uncertain.id+'/resolve',{expectedAttempt:1,note:'checked simulated output'});
   const files=readdirSync(join(control,'data/snapshots')).filter(x=>x.endsWith('.cps'));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, templates, receipts, history, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;
