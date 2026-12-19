@@ -2,6 +2,7 @@
 
 const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
+let activeToken=null;
 const titles = {
   overview:'集群概览', nodes:'节点管理', commands:'运维审批', jobs:'任务队列', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
@@ -21,6 +22,13 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
 const icon = id => `<svg class="icon" aria-hidden="true"><use href="#${id}"/></svg>`;
 const clock = ms => new Date(ms).toLocaleTimeString('zh-CN', {hour12: false});
 const date = ms => new Date(ms).toLocaleString('zh-CN', {hour12: false});
+function submissionTime(ms){
+  const created=new Date(ms),now=new Date(pool.now);
+  const day=created.toDateString()===now.toDateString()?'':created.toLocaleDateString('zh-CN',{
+    year:created.getFullYear()===now.getFullYear()?undefined:'numeric',month:'2-digit',day:'2-digit'
+  });
+  return (day?'<small class="jobDay">'+esc(day)+'</small>':'')+esc(clock(ms));
+}
 const option = (value, name) => `<option value="${esc(value)}">${esc(name)}</option>`;
 const empty = message => `<div class="panel empty">${message}</div>`;
 const action = (verb, id, label) =>
@@ -41,7 +49,10 @@ function toast(text) {
 
 function signOut(message = '') {
   version++;
+  activeToken=null;
   sessionStorage.removeItem(tokenKey);
+  $('#reconnect').hidden=true;
+  $('#login').hidden=false;
   document.title='ClawPool · 登录控制台';
   $('#login').reset();
   $('#enrollForm').reset();
@@ -52,6 +63,7 @@ function signOut(message = '') {
   $('#toast').textContent='';
   $('#appCount').textContent='';
   $('#appCount').hidden=true;
+  receipts.reset();
   pool = selected = null;
   clearWorkspace();
   for (const dialog of document.querySelectorAll('dialog')) dialog.close();
@@ -69,12 +81,16 @@ function signOut(message = '') {
   $('#login').elements.token.focus();
 }
 
-async function request(path, body) {
+async function request(path, body, requestId) {
   const token = sessionStorage.getItem(tokenKey);
+  if(pool && activeToken!==token){
+    signOut('登录状态已改变，请重新登录。');
+    throw Error('登录状态已改变');
+  }
   const headers = token ? { Authorization: 'Bearer ' + token } : {};
   if (body) headers['Content-Type'] = 'application/json';
   if (path === 'workflows' && body) headers['Idempotency-Key'] = body.requestId;
-  if (path === 'jobs' && body) headers['Idempotency-Key'] = form.dataset.requestId;
+  if (requestId) headers['Idempotency-Key'] = requestId;
   const response = await fetch('/api/' + path, {
     headers, method: body ? 'POST' : 'GET', body: JSON.stringify(body),
     cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(path.startsWith('files') ? 60000 : 12000)
@@ -86,7 +102,7 @@ async function request(path, body) {
   }
   const result = await response.json();
   if (token !== sessionStorage.getItem(tokenKey)) throw Error('登录状态已改变');
-  if (!response.ok) throw new Error(result.error || '请求失败，请重试');
+  if (!response.ok) throw Object.assign(new Error(result.error || '请求失败，请重试'),{status:response.status});
   return result;
 }
 
@@ -94,11 +110,17 @@ async function refresh(includeHistory = true) {
   const ticket = ++version;
   syncing = true;
   const keepFocus=document.activeElement===$('#reload');
-  $('#reload').disabled = true;
+  $('#retrySession').disabled = $('#reload').disabled = true;
   try {
     const data = await request('state');
     if (ticket !== version) return;
     const initial = !pool;
+    if(!initial && (pool.user?.id!==data.user?.id || pool.user?.role!==data.user?.role)){
+      signOut('登录身份或权限已改变，请重新登录。');
+      return;
+    }
+    activeToken=sessionStorage.getItem(tokenKey);
+    $('#reconnect').hidden=true;
     pool = {apps:[],appApprovals:[],enrollments:[],nodes:[],jobs:[],events:[],commands:[],files:[],users:[],alerts:[],workflows:[], ...data};
     configureSession();
     $('#auth').hidden = true;
@@ -109,7 +131,7 @@ async function refresh(includeHistory = true) {
     $('#logout').hidden = pool.demo;
     $('#syncText').textContent = '已同步 · ' + clock(pool.now);
     $('.sync').classList.remove('stale');
-    if (initial) route();
+    if (initial) { route(); receipts.resume(); }
     else render();
     if ($('#enroll').open) syncTickets();
     if ($('#composer').open) availability();
@@ -117,13 +139,15 @@ async function refresh(includeHistory = true) {
     if (includeHistory && jobHistory && page==='jobs') await openHistory('reload');
   } catch (error) {
     if (ticket !== version) return;
-    if (!pool) signOut('连接失败，请检查服务状态或管理令牌。');
-    else {
-      markStale();
-    }
+    if (pool) markStale();
+    else if(sessionStorage.getItem(tokenKey)){
+      $('#auth').hidden=$('#reconnect').hidden=false;
+      $('#login').hidden=true;
+      $('#shell').hidden=true;
+    }else signOut('连接失败，请检查网络或调度器状态。');
   } finally {
     syncing = false;
-    $('#reload').disabled = false;
+    $('#retrySession').disabled = $('#reload').disabled = false;
     if(keepFocus && document.activeElement===document.body && pool) $('#reload').focus({preventScroll:true});
   }
 }
@@ -240,7 +264,7 @@ function jobTable(jobs) {
         <td>${pill(j.status)}</td>
         <td title="${esc(j.byRole?'路由角色 '+j.agent:'指定智能体')}">${esc(agentLabel(j))}</td>
         <td>${esc(nodeLabel(j))}</td>
-        <td title="${date(j.createdAt)}">${clock(j.createdAt)}</td>
+        <td title="${date(j.createdAt)}">${submissionTime(j.createdAt)}</td>
         <td>${jobAction(j)}${action('job', j.id, '详情')}</td>
       </tr>`).join('')}</tbody></table></div>`;
 }
@@ -327,6 +351,8 @@ async function showDetail() {
 }
 
 function compose(knowledgeId = '', targetAgent = '') {
+  if(submitting){toast('正在同步提交结果，请稍后再新建任务');return false;}
+  if(!receipts.mayCompose())return false;
   const { nodes } = pool;
   const employee = role() === 'employee';
   const agents = employee ? pool.user.agents || [] : list(nodes, 'agents');
@@ -343,6 +369,8 @@ function compose(knowledgeId = '', targetAgent = '') {
     nodes.map(n => option(n.id, n.id + ' · ' + nodeStates[nodeStatus(n)])).join('');
   for (const field of [form.elements.pin, form.elements.tag, form.elements.byRole]) field.closest('label').hidden = employee;
   $('#scheduling').hidden = employee;
+  form.elements.agent.closest('.pair').classList.toggle('singleAgent',employee);
+  form.elements.pin.closest('.pair').hidden=employee;
   if (deviceId && canOperate()) {
     form.elements.pin.value = deviceId;
     const candidates = usableAgents(findNode(deviceId));
@@ -354,6 +382,7 @@ function compose(knowledgeId = '', targetAgent = '') {
   displayKnowledge(knowledgeId);
   availability();
   $('#composer').showModal();
+  return true;
 }
 
 function availability() {
@@ -412,18 +441,20 @@ form.addEventListener('submit', async event => {
   }
   if (knowledge.length) job.knowledge = knowledge;
   const button = form.querySelector('[type=submit]');
-  submitting = button.disabled = true;
+  submitting = button.disabled = form.inert = true;
+  const guided=!!form.dataset.guided;
   try {
-    const receipt=await request('jobs', job);
+    const receipt=await receipts.send(job);
+    if(!receipt)return;
     $('#composer').close();
     toast('任务已提交');
     if (page === 'jobs') {
       resetHistory();
       $('#search').value = '';
       $('#status').value = '';
-    } else if (!form.dataset.guided && page !== 'overview') location.hash = 'jobs';
+    } else if (!guided && page !== 'overview') location.hash = 'jobs';
     await refresh();
-    if (form.dataset.guided && pool) {
+    if (guided && pool) {
       delete form.dataset.guided;
       selected = {type:'job',id:receipt.id};
       await showDetail();
@@ -431,7 +462,7 @@ form.addEventListener('submit', async event => {
   } catch (error) {
     $('#formError').textContent = error.message || '提交失败，请核实任务队列。';
   } finally {
-    submitting = button.disabled = false;
+    submitting = button.disabled = form.inert = false;
   }
 });
 
@@ -439,7 +470,7 @@ document.addEventListener('click', async event => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
   const {action: verb, id} = button.dataset;
-  if (verb === 'close' && submitting && button.closest('#editor')) return;
+  if (verb === 'close' && submitting && button.closest('#editor,#composer')) return;
   if (verb === 'close') return button.closest('dialog').close();
   if (verb === 'node') { location.hash = 'nodes/'+encodeURIComponent(id); return; }
   if (verb === 'job') {
@@ -481,7 +512,8 @@ $('#login').addEventListener('submit', async event => {
   await refresh();
   button.disabled = false;
 });
-$('#logout').onclick = () => {
+$('#retrySession').onclick=()=>refresh();
+$('#forgetSession').onclick=$('#logout').onclick = () => {
   history.replaceState(null,'',location.pathname);
   signOut();
 };
@@ -492,7 +524,9 @@ $('#reload').onclick = async()=>{
 $('#create').onclick = () => compose();
 $('#openAudit').onclick = () => openAudit();
 $('#search').oninput = render;
-$('#status').onchange = () => { resetHistory(); render(); };
+$('#status').onchange = () => { if(page==='jobs') return jobStatusChanged(); resetHistory(); render(); };
+const receipts=initializeReceipts();
+initializeTemplates();
 initializeWorkspace();
 initializeRouting();
 window.addEventListener('hashchange', route);

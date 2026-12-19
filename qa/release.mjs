@@ -57,8 +57,8 @@ try {
   const url='http://127.0.0.1:'+env.PORT;
   run(control,'ops/init.mjs',[url]);
   const {ADMIN_TOKEN}=parseEnv(readFileSync(join(control,'ops/server.env'),'utf8'));
-  const api=async (path,body)=>{
-    const res=await fetch(url+'/api/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+ADMIN_TOKEN,'content-type':'application/json'},body:JSON.stringify(body)});
+  const api=async (path,body,key)=>{
+    const res=await fetch(url+'/api/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+ADMIN_TOKEN,'content-type':'application/json',...(key?{'idempotency-key':key}:{})},body:JSON.stringify(body)});
     assert.ok(res.ok,path+' '+res.status);
     return res.json();
   };
@@ -74,7 +74,7 @@ console.log(JSON.stringify(output[first]));
 `,{mode:0o700});
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['audit.js','audit.css','duty.js','duty.css']){
+  for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -82,9 +82,21 @@ console.log(JSON.stringify(output[first]));
   const {invitations:[ticket]}=await api('invitations',{ids:['verified']});
   run(worker,'ops/enroll.mjs',['--url',url,'--id','verified','--agents','main,editor'],ticket.code+'\n');
   start(worker,'ops/verified.env','worker.mjs');
-  const {id}=await api('jobs',{agent:'main',pin:'verified',prompt:'fixture'});
+  const template=await api('templates',{name:'Weekly',prompt:'fixture'});
+  const {prompt}=await api('templates/'+template.id);
+  assert.equal(prompt,'fixture');
+  const {id}=await api('jobs',{agent:'main',pin:'verified',prompt},'archive-one');
+  assert.equal((await api('jobs/receipt',null,'archive-one')).id,id);
+  assert.equal((await api('jobs',{agent:'main',pin:'verified',prompt},'archive-one')).duplicate,true);
+  assert.deepEqual((await api('jobs?q=FIXTURE')).jobs.map(j=>j.id),[id]);
+  await api('templates/'+template.id+'/delete',{});
+  assert.deepEqual(await api('templates'),[]);
   await waitFor(async()=>(await api('jobs/'+id)).status==='succeeded');
   assert.equal((await api('jobs/'+id)).output,'archived worker main');
+  for(const paused of [true,false]){
+    const change=await api('nodes/intake',{ids:['verified'],paused});
+    assert.deepEqual(change,{changed:1,unchanged:0});
+  }
   for (const a of ['main','editor']) await api('nodes/verified/agents/'+a,{limit:1,paused:false,roles:['office']});
   const routed=await api('jobs',{agent:'office',byRole:true,skill:'copy.edit',pin:'verified',prompt:'role test'});
   await waitFor(async()=>(await api('jobs/'+routed.id)).status==='succeeded');
@@ -132,7 +144,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, templates, receipts, history, batch scheduling, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

@@ -100,6 +100,7 @@ function setupRoute() {
   $('#status').innerHTML = option('',({files:'全部类型',users:'全部角色'})[page] || '全部状态') + options(filters[page] || {});
   if(['jobs','commands','workflows'].includes(page) && Object.hasOwn(filters[page],id))$('#status').value=id;
   $('#status').setAttribute('aria-label',({files:'类型',users:'角色'})[page] || '状态');
+  configureJobSearch();
 }
 
 // Editors stay separate from live table updates. Replace their content only on explicit user actions.
@@ -683,24 +684,28 @@ async function download(id) {
 
 async function processBatch(verb) {
   const ids = [...batch];
-  const name = verb==='pause'?'暂停接单':'恢复接单';
-  if (!ids.length || ids.length>50 || !confirm(`确认对以下 ${ids.length} 台设备${name}？\n${ids.join('、')}`)) return;
+  const paused = verb==='pause';
+  const name = paused?'暂停接单':'恢复接单';
+  if (!ids.length || ids.length>50 || !confirm(`对所选 ${ids.length} 台设备${name}？任一设备无法变更时，整批取消。\n${ids.join('、')}`)) return;
+  const token = sessionStorage.getItem(tokenKey);
+  const current = ()=>pool && canOperate() && sessionStorage.getItem(tokenKey)===token;
   submitting = true;
   try {
-    const errors = [];
-    for (const id of ids) {
-      if (!pool) break;
-      try {
-        await request(endpoint('nodes',id,verb),{});
-        batch.delete(id);
-      } catch (error) { errors.push([id,error.message]); }
-    }
-    if (!pool) return;
+    const {changed,unchanged} = await request('nodes/intake',{ids,paused});
+    if (!current()) return;
+    for (const id of ids) batch.delete(id);
+    syncSelection();
+    toast(changed?`已对 ${changed} 台设备${name}` + (unchanged?`，另有 ${unchanged} 台无需更改`:''):
+      `所选 ${unchanged} 台设备均无需更改`);
     await refresh();
-    if (errors.length) {
-      info('部分设备未更新',`<p>已完成 ${ids.length-errors.length} 台，以下设备请核查后重试。</p>`+
-        errors.map(([id,message])=>`<p>${esc(id)} · ${esc(message)}</p>`).join(''));
-    } else toast(`已对 ${ids.length} 台设备${name}`);
+  } catch (error) {
+    if (!current()) return;
+    const rejected = [400,403,404,409].includes(error.status);
+    const title = rejected?'整批未更改':'批量操作结果待核实';
+    const note = rejected?error.message:'未收到确认。请刷新节点列表，核对所选设备的接单状态后再操作。';
+    if (page==='nodes' && !deviceId && !editor.open) info(title,'<p>'+esc(note)+'</p>');
+    else toast(title+'。'+note);
+    void refresh();
   } finally { submitting=false; }
 }
 

@@ -49,7 +49,11 @@
   arrange();
   // A suspended mobile browser must refresh on return, independent of its throttled timers.
   function resume(){
-    if(document.hidden || !pool) return;
+    if(document.hidden) return;
+    if(!pool){
+      if(!syncing && !$('#reconnect').hidden && sessionStorage.getItem(tokenKey))refresh();
+      return;
+    }
     if(!pool.demo && !sessionStorage.getItem(tokenKey)) return signOut();
     if(!syncing && !submitting) refresh();
   }

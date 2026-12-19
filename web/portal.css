@@ -190,3 +190,25 @@
   #fields:has(.approvalText) .tick input { width:20px; height:20px; }
   #detailBody .tools { gap:8px 20px; }
 }
+
+#filters.jobSearch {
+  display:grid; grid-template-columns:minmax(200px,440px) repeat(3,max-content);
+  gap:8px 12px; align-items:center; margin-bottom:12px;
+}
+#filters.jobSearch .find { width:100%; min-width:0; }
+#filters.jobSearch #status { max-width:none; }
+#filters.jobSearch button { min-height:40px; }
+#searchHistory:disabled { cursor:default; }
+#clearHistory { min-width:44px; }
+#jobSearchHint { grid-column:1/-1; font-size:12px; color:#586781; line-height:1.7; }
+.historyMessage { padding:30px 20px; display:grid; justify-items:center; gap:11px; text-align:center; }
+.historyMessage .tools { justify-content:center; }
+@media(max-width:740px) {
+  #filters.jobSearch { grid-template-columns:minmax(0,1fr) max-content max-content; gap:6px 10px; }
+  #filters.jobSearch .find { grid-column:1/-1; }
+  #filters.jobSearch #status { width:100%; }
+  #filters.jobSearch button,.historyMessage button { min-height:44px; }
+  #filters.jobSearch .find svg { top:13px; }
+  .jobPaging .tools { flex-wrap:wrap; }
+  .jobPaging > span { overflow-wrap:anywhere; }
+}

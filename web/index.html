@@ -23,6 +23,8 @@
   <script defer src="/node.js"></script>
   <script defer src="/audit.js"></script>
   <script defer src="/duty.js"></script>
+  <link rel="stylesheet" href="/dispatch.css">
+  <script defer src="/dispatch.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/mobile.js"></script>
 </head>
@@ -72,6 +74,13 @@
   </svg>
 
   <main id="auth" hidden>
+    <section id="reconnect" class="panel" hidden>
+      <div class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>ClawPool</div>
+      <h1>正在等待连接</h1>
+      <p role="status">暂时无法连接调度器。本标签页保留了登录信息，恢复网络后可以重新连接，核对上次提交。</p>
+      <button type="button" class="primary" id="retrySession">重试连接</button>
+      <button type="button" class="simple" id="forgetSession">退出登录</button>
+    </section>
     <form id="login" class="panel">
       <div class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>ClawPool</div>
       <h1>登录控制台</h1>
@@ -125,6 +134,16 @@
         </div>
       </header>
       <p id="warning" role="alert" hidden></p>
+      <section id="receiptBar" aria-label="提交回执" tabindex="-1" hidden>
+        <div role="status"><strong id="receiptState"></strong><p id="receiptHint"></p></div>
+        <div class="receiptActions">
+          <button type="button" id="checkReceipt">查询回执</button>
+          <button type="button" id="repeatRequest" hidden>原单重发</button>
+          <button type="button" id="restoreDraft" hidden>取回指令</button>
+          <button type="button" id="inspectReceipt" hidden>查看任务</button>
+          <button type="button" id="clearReceipt" class="simple">关闭提醒</button>
+        </div>
+      </section>
       <div id="filters" hidden>
         <label class="find"><svg class="icon"><use href="#searchIcon"/></svg>
           <input type="search" id="search" aria-label="搜索" autocomplete="off">
@@ -140,6 +159,11 @@
     </div>
     <form id="jobForm">
       <p class="notice" hidden id="testNote">请确认使用受限的智能体，核对以下指令再提交。真实执行可能产生模型费用。</p>
+      <div id="templateTools">
+        <button type="button" id="pickTemplate" class="simple">我的模板</button>
+        <button type="button" id="newTemplate" class="simple">存为模板</button>
+        <span id="templateStatus" role="status"></span>
+      </div>
       <label>任务指令<textarea name="prompt" rows="5" required placeholder="描述任务、所需信息和交付格式…" autofocus></textarea></label>
       <div class="pair">
         <label>派单方式<select name="byRole">
@@ -174,6 +198,20 @@
       <div class="dialogFoot">
         <button type="button" data-action="close">取消</button>
         <button type="submit" class="primary">提交任务</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="templates" aria-labelledby="templatesTitle">
+    <div class="dialogHead">
+      <h2 id="templatesTitle">我的模板</h2>
+      <button class="simple" type="button" data-action="close" aria-label="关闭模板"><svg class="icon"><use href="#x"/></svg></button>
+    </div>
+    <form id="templateForm" autocomplete="off">
+      <div id="templateFields"></div>
+      <p class="error" role="alert" id="templateError"></p>
+      <div class="dialogFoot">
+        <button type="button" id="templateBack">返回</button>
+        <button type="submit" class="primary" id="templateApply" hidden>填入指令</button>
       </div>
     </form>
   </dialog>

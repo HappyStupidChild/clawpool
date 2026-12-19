@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.4) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.5) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Mobile and external applications
 
@@ -49,6 +49,12 @@ Use the agent panel to pause individual agents, set concurrent limits, assign ro
 <img src="./docs/images/agents.png" width="100%" alt="Simulated agent-level routing and limits">
 
 [Power operations](docs/power.md) require explicit local authorization. [NanoMDM with Apple LOM](docs/lom.md) or a preconfigured Home Assistant outlet can provide a separate start path on supported hardware. [Bitwarden and SSH](docs/start-and-unlock.md) support administrator-assisted recovery. ClawPool stores item references only. FileVault still requires authorized authentication, and a per-user Worker needs a logged-in user session.
+
+### Dispatching jobs from a phone or desktop
+
+Save a private instruction template, then select an authorized agent and review the inputs for each submission. A lost reply triggers a read-only receipt lookup. In the original tab, a user can explicitly resend the same request with the same key if the first one cannot be found. Reloading keeps the request ID only, so a reload supports lookup but disables resending.
+
+Employees can search their full job history by ID, agent or the first 320 characters of the instruction. Operators and administrators can also search routing and application metadata. Batch pause and resume apply to up to 50 Macs in one transaction and leave running jobs untouched. See the [dispatch guide](docs/dispatch.md).
 
 ### On-call operations
 

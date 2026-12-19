@@ -160,7 +160,12 @@
 | POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
 | POST /api/nodes/:id/revoke | 管理员 | 注销已排空的动态节点或撤销未使用的接入码，请求体为 {}。只撤销尚未使用的接入码时传 `{"invitationOnly":true,"expiresAt":1800000000000}`，用原接入码的到期毫秒值替换示例时间 |
 | POST /api/nodes/:id/capacity | 管理员、运维员 | 设置 limit 为 1 至本机并发数之间的整数，或 null 恢复本机上限 |
-| GET /api/jobs | 管理员、运维员 | 按状态和游标分页查询任务历史 |
+| GET /api/jobs | 管理员、运维员、员工 | 按关键词、状态和游标分页。员工仅查本人 |
+| GET /api/jobs/receipt | 管理员、运维员、员工 | 请求头使用原 `Idempotency-Key`，只查本账号的任务回执 |
+| GET /api/templates 或 /api/templates/:id | 管理员、运维员、员工 | 本人模板列表或单条详情 |
+| POST /api/templates | 管理员、运维员、员工 | 创建个人指令模板 |
+| POST /api/templates/:id/delete | 管理员、运维员、员工 | 删除本人模板，请求体为 {} |
+| POST /api/nodes/intake | 管理员、运维员 | 同一事务内批量暂停或恢复接单 |
 | POST /api/jobs | 管理员、运维员、授权员工 | 新建任务，返回 id |
 | GET /api/jobs/:id | 管理员、运维员、本人任务的员工 | 查询状态和文本输出 |
 | POST /api/jobs/:id/cancel | 管理员、运维员、本人任务的员工 | 取消排队任务，可提交 `expectedAttempt` |
@@ -200,12 +205,21 @@ JS
 - `GET /api/audit/history?actor=admin&action=approve&limit=50` 按序号降序返回 `{rows,nextBefore}`。`actor` 用完整 ID 精确匹配，`action` 和 `target` 按字面子串匹配，ASCII 字母不区分大小写。每个筛选词最多 160 个 UTF-16 码元。`from` 含起点，`until` 不含终点，均为 Unix 毫秒。`limit` 允许 1 至 200，默认 50。按相同条件传入 `before=<nextBefore>`，游标为空时停止。每条记录仅有 `seq`、`at`、`actor`、`action`、`target`。原先的 `GET /api/audit?after=0` 仍按序号升序导出。
 - 请不要把密钥、任务原文或个人信息作为查询参数。数据库管理员可以改动审计记录，合规留存应由独立系统完成。
 
+## 提交回执、个人模板和批量接单
+
+这些路径只供本机控制端和已启用的手机管理入口使用。外部平台应使用 `/api/v1/jobs` 和应用自身的 `requestId`。页面操作见[派单手册](dispatch.md)。
+
+- `GET /api/jobs/receipt` 使用和原 `POST /api/jobs` 相同的个人令牌身份和 `Idempotency-Key` 请求头。查到时返回 `{id,status,createdAt}`，查不到返回 404，缺失或无效请求号返回 400。即使是管理员，也只能按请求号查本人提交的任务。原请求可能仍在传输，404 不保证没有接单。此操作不触发执行。确认重发时须沿用原请求号和原参数。回执可在引用资料被删除后查询，重新提交则仍需通过资料检查。
+- `POST /api/templates` 只接收 `{"name":"周报","prompt":"按部门汇总本周公开进展"}`，成功返回 201 和 `{id,name,createdAt}`。名称 1 至 40、指令 1 至 16000 个 UTF-16 码元。每人最多 50 个，重名或超限返回 409。`GET /api/templates` 返回这些元数据的数组，`GET /api/templates/:id` 另含 `prompt`。读取或删除他人的模板返回 404。创建和删除审计按模板 ID 记录，不保存模板名称和指令。套用模板仍需另行正常派单。
+- `POST /api/nodes/intake` 接收 `{"ids":["mini-01","mini-02"],"paused":true}`，恢复时使用 `false`。接收 1 至 50 项，按 ID 去重，成功返回 `{changed,unchanged}` 两个数量。维护中的设备需要变更或命中恢复保护时返回 409，未找到设备返回 404。失败时不保存部分变更。仅对实际变更的设备记录逐台审计，连接中断请先读取 `/api/state` 核实。
+
 ## 任务历史和待核查结案
 
 - 查询失败或待核查任务时，`retryBlocked` 给出禁止重试的原因。原账户已停用、工作流已结束或步骤已变更、外部应用申请、恢复前的任务均不能直接重试。调用取消或重试时建议发送 `{"expectedAttempt":1}`，数值取刚核对的 `attempts`，不匹配会返回 409。旧客户端的空对象仍兼容，无法校验页面对应的执行次数。
 
-- 管理员、运维员可用 `GET /api/jobs?status=review&limit=100` 获取 `{jobs,nextBefore}`。省略 `status` 查询全部，除常规状态外还可筛选应用待审的 `pending`。按创建时间从新到旧排序，`limit` 为 1 至 200，默认 100。下一页按原筛选条件增加 `before=<nextBefore>`，游标为 null 时结束。
-- `GET /api/state` 的任务列表最多 200 条，管理员和运维员还可见 `nextBefore` 和最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。
+- 管理员、运维员和员工可用 `GET /api/jobs?status=review&limit=100` 获取 `{jobs,nextBefore}`。省略 `status` 查询全部，除常规状态外还可筛选应用待审的 `pending`。按创建时间从新到旧排序，`limit` 为 1 至 200，默认 100。下一页按原筛选条件增加 `before=<nextBefore>`，游标为 null 时结束。
+- `q` 可选，去除首尾空白后最多 120 个 UTF-16 码元。按字面子串查询任务 ID、智能体名称、指令开头 320 个字符，ASCII 字母不区分大小写。员工仅查自己的任务。管理侧还可匹配角色、指定节点、标签、技能、应用和能力 ID，以及实际分配的设备和智能体。执行结果不参与搜索。只支持 `q`、`limit`、`status`、`before` 各一次。
+- `GET /api/state` 的任务列表最多 200 条。允许翻页的用户可见 `nextBefore`，仅管理员和运维员可见最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。
 - 必须先在执行设备和业务系统核对实际影响。管理员对仍为 `review` 的记录调用 `POST /api/jobs/:id/resolve`，例如 `{"expectedAttempt":1,"note":"已与业务方核对原单并登记处理情况"}`。`expectedAttempt` 使用刚核查的 `attempts`，说明为单行 4 至 160 个 UTF-16 码元。状态或尝试次数已变时返回 409。成功后仅将调度记录标为 `cancelled`，保留核查人、说明及时间，未撤销外部操作。
 
 ## 一个节点内的角色、技能与电源

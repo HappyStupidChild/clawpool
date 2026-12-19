@@ -21,6 +21,10 @@
 
 可以在手机浏览器里将页面添加到主屏幕。iPhone 可参考 [Apple 的 Safari 主屏幕指南](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios)。主屏幕图标只是访问入口，断网或调度器停止时不能继续管理。
 
+## 手机派单和断网恢复
+
+先阅读[手机派单手册](dispatch.md)。提交任务时网络中断，先在原标签页查询回执，再核对队列。请勿在另一部手机上另建相同任务，以免重复执行。
+
 ## 证书核验
 
 - 原生局域网模式复用 `ops/lan/server.crt` 和 `server.key`。三种 HTTPS 入口共享服务器证书，但各自的路由和身份凭据独立。

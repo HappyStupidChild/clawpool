@@ -1,0 +1,31 @@
+#templateTools, #receiptBar, .receiptActions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }
+#jobForm[data-guided] #templateTools { display:none; }
+#templateTools { margin:-6px 0 -8px; }
+#templateTools button { font-weight:600; }
+#templateStatus { font-size:12px; color:var(--muted); margin-left:auto; }
+#templateFields { min-width:0; overflow-wrap:anywhere; display:grid; gap:14px; }
+#templateFields pre { margin:0; white-space:pre-wrap; overflow:auto; max-height:32dvh; padding:14px; font:inherit; background:var(--wash); border:1px solid var(--rule); border-radius:10px; }
+.templateItems { display:grid; gap:8px; overflow:auto; max-height:48dvh; overscroll-behavior:contain; }
+.templateItems > div { display:flex; border:1px solid var(--rule); border-radius:12px; align-items:center; padding:4px; }
+.templateItems button { border:none; min-height:44px; color:var(--muted); font-size:13px; }
+.templateItems [data-pick] { color:var(--ink); flex:1; min-width:0; font-size:14px; text-align:left; align-items:start; flex-direction:column; gap:2px; padding:8px 10px; }
+.templateItems small { color:var(--muted); font-size:12px; }
+.noTemplates { padding:24px; border-radius:12px; background:var(--wash); }
+.noTemplates strong { display:block; margin-bottom:6px; }
+#receiptBar { justify-content:space-between; padding:14px 18px; margin:0 0 18px; border:1px solid #f6d8a8; background:#fff9ef; border-radius:14px; overflow-wrap:anywhere; }
+#receiptBar.confirmed { border-color:#bce8de; background:#f1fcf9; }
+#receiptBar strong { display:block; padding-bottom:3px; }
+#receiptBar p { color:#425670; }
+.receiptActions { gap:8px; }
+@media (max-width:740px),(pointer:coarse) {
+  .receiptActions button, #templateTools button { min-height:44px; }
+  .receiptActions button { flex:1 1 auto; padding:5px 9px; }
+  #templateStatus { margin:0; }
+  #templateTools { gap:0 14px; margin:-9px 0 -8px; }
+}
+.jobDay { display:block; font-size:12px; color:var(--muted); }
+@media (min-width:741px) { .table:has(.jobDay) th:nth-child(5) { width:109px; } }
+#jobForm .pair.singleAgent { grid-template-columns:minmax(0,1fr); }
+#reconnect { padding:26px; display:grid; gap:16px; width:min(100%,390px); }
+#reconnect h1 { font-size:21px; }
+#reconnect button { min-height:44px; }

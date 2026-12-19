@@ -75,7 +75,7 @@ function guidedJob(id){
   const node=findNode(id);
   if (!node || !hasAgent(node)) return toast('该节点已不可接单，请先核对设备状态');
   if ($('#enroll').open) $('#enroll').close();
-  compose();
+  if(!compose())return;
   form.dataset.guided='1';
   form.elements.pin.value=node.id;
   form.elements.agent.value=node.agents[0];
@@ -84,70 +84,172 @@ function guidedJob(id){
   $('#testNote').hidden=false;
 }
 
-// The live page follows /state. Older pages are snapshots, refreshed on demand or after a write.
-let jobHistory=null, historyRequest=null;
-function resetHistory(){jobHistory=historyRequest=null;}
+// The live queue uses /state. Explicit searches and older pages are snapshots.
+// Keep the controls outside the polling region so typing and IME composition survive refreshes.
+let jobHistory=null, historyRequest=null, historyFailure=null;
+const maySearchJobs=()=>pool && page==='jobs' && (canOperate() || role()==='employee');
+function resetHistory(){
+  jobHistory=historyRequest=historyFailure=null;
+  if(!pool) configureJobSearch();
+}
 
-async function openHistory(direction){
-  if(!canOperate() || page!=='jobs' || historyRequest) return;
-  const trail=jobHistory?.trail.slice()||[];
-  if(direction==='older') trail.push(jobHistory?jobHistory.nextBefore:pool.nextBefore);
-  if(direction==='newer') trail.pop();
-  if(direction==='latest' || direction==='review' || !trail.length) {
-    if(direction==='review') $('#status').value='review';
-    resetHistory();
-    render();
-    return window.scrollTo(0,0);
+function configureJobSearch(){
+  const search=$('#search'),filters=$('#filters');
+  const enabled=maySearchJobs();
+  const readOnly=!!pool && page==='jobs' && role()==='viewer';
+  filters.classList.toggle('jobSearch',!!enabled);
+  for(const el of filters.querySelectorAll('[data-job-filter]')) el.remove();
+  for(const attr of ['maxlength','enterkeyhint','aria-describedby','spellcheck'])search.removeAttribute(attr);
+  search.setAttribute('aria-label','搜索');
+  search.oninput=render;
+  search.onkeydown=null;
+  if(readOnly){
+    search.placeholder='仅筛选本页 ID、智能体或节点';
+    search.setAttribute('aria-label',search.placeholder);
   }
-  if(!trail.at(-1)) return;
-  const query=new URLSearchParams({before:trail.at(-1),limit:'100'});
-  if($('#status').value) query.set('status',$('#status').value);
-  const ticket=historyRequest={};
+  if(!enabled) return;
+  search.placeholder=canOperate()?'任务 ID、指令摘要、岗位、节点或应用':'任务 ID、指令摘要或智能体';
+  search.setAttribute('aria-label','搜索任务');
+  search.setAttribute('aria-describedby','jobSearchHint');
+  search.setAttribute('enterkeyhint','search');
+  search.spellcheck=false;
+  search.maxLength=120;
+  const scope=canOperate()?'可按岗位、节点、技能或来源应用查找。':'只能搜索自己的任务。';
+  filters.insertAdjacentHTML('beforeend',`
+    <button type="button" data-job-filter class="primary" id="searchHistory">搜索历史</button>
+    <button type="button" data-job-filter class="simple" id="clearHistory">重置</button>
+    <p data-job-filter id="jobSearchHint">${scope}指令仅检索前 320 个字符，执行结果不参与搜索。请勿输入敏感信息。</p>`);
+  search.oninput=()=>{resetHistory();render();};
+  search.onkeydown=event=>{
+    if(event.isComposing || event.keyCode===229 || event.key!=='Enter') return;
+    event.preventDefault();
+    openHistory('search');
+  };
+  $('#searchHistory').onclick=()=>openHistory('search');
+  $('#clearHistory').onclick=()=>openHistory('clear');
+}
+
+function jobStatusChanged(){
+  if(location.hash.startsWith('#jobs/')) history.replaceState(null,'','#jobs');
+  const searched=(historyRequest || historyFailure || jobHistory)?.search;
+  resetHistory();
+  if(searched && maySearchJobs()) return openHistory('search');
+  render();
+}
+
+const invalidHistoryInput=value=>value.length>120 || /[\x00-\x1f\x7f]/.test(value) ||
+  /\b(?:bearer\s+\S+|cp_[a-z0-9_-]{43})/i.test(value);
+async function openHistory(direction){
+  if(!maySearchJobs()) return;
+  if(['latest','clear','review'].includes(direction)){
+    resetHistory();
+    $('#search').value='';
+    if(direction==='review') $('#status').value='review';
+    if(direction==='clear') {
+      $('#status').value='';
+      if(location.hash.startsWith('#jobs/')) history.replaceState(null,'','#jobs');
+    }
+    render();
+    window.scrollTo(0,0);
+    return;
+  }
+  if(direction==='search' && invalidHistoryInput($('#search').value)) return render();
+  if(direction==='search') resetHistory();
+  if(historyRequest) return;
+  const previous=direction==='retryPage'?historyFailure:jobHistory;
+  const search=direction==='search'||!!previous?.search;
+  const trail=previous?.trail.slice()||[];
+  if(direction==='older'){
+    const cursor=previous?previous.nextBefore:pool.nextBefore;
+    if(!cursor) return;
+    trail.push(cursor);
+  }
+  if(direction==='newer') trail.pop();
+  const q=direction==='search'?$('#search').value.trim():previous?.q||'';
+  const status=$('#status').value;
+  const query=new URLSearchParams({limit:'100'});
+  if(trail.length) query.set('before',trail.at(-1));
+  if(status) query.set('status',status);
+  if(q) query.set('q',q);
+  const ticket=historyRequest={search,trail,q};
+  historyFailure=null;
   render();
   try {
     const data=await request('jobs?'+query);
-    if(historyRequest!==ticket) return;
-    jobHistory={...data,trail,at:Date.now()};
+    if(historyRequest!==ticket || !maySearchJobs()) return;
+    jobHistory={...ticket,...data,at:Date.now()};
     if(direction!=='reload') window.scrollTo(0,0);
-  } catch(err) {
-    if(historyRequest===ticket) toast(err.message||'历史记录加载失败，请重试');
+  } catch {
+    if(historyRequest!==ticket) return;
+    historyFailure=ticket;
+    jobHistory=null;
   } finally {
-    if(historyRequest===ticket) { historyRequest=null; render(); }
+    if(historyRequest===ticket){historyRequest=null;render();}
   }
 }
 
+// Match only the fields searched by the API, with literal, ASCII-insensitive keywords.
+const foldKeyword=value=>String(value??'').replace(/[A-Z]/g,ch=>ch.toLowerCase());
+function quickJobMatch(job,keyword){
+  const fields=[job.id,job.agent,job.prompt];
+  if(canOperate()){
+    fields.push(job.pin,job.tag,job.skill,job.appId,job.capability,actualNode(job),actualAgent(job));
+  }
+  return fields.some(value=>foldKeyword(value).includes(keyword));
+}
+
 function jobQueueView(){
+  if(!maySearchJobs()) return jobTable(pool.jobs.filter(job=>
+    statusMatch(job.status) && match(job.id,agentLabel(job),actualNode(job))));
   const status=$('#status').value;
-  const jobs=jobHistory?.jobs||pool.jobs;
-  const filtered=jobs.filter(j=>statusMatch(j.status));
-  const ids=new Set(filtered.map(j=>j.id));
-  const supplemental=canOperate() && status==='review' && !jobHistory
-    ? (pool.reviewJobs||[]).filter(j=>!ids.has(j.id)) : [];
-  const matches=[...filtered,...supplemental].filter(j=>match(j.id,j.agent,actualAgent(j),j.prompt,
-    actualNode(j),j.pin,j.tag,j.skill,j.appId,j.capability,j.waitReason,j.resolution?.actor,j.resolution?.note));
-  const table=jobTable(matches);
-  if(!canOperate()) return table;
-  const hasOlder=jobHistory?jobHistory.nextBefore:pool.nextBefore && (!status || pool.counts[status]>filtered.length+supplemental.length);
-  const review=pool.counts?.review||0;
-  if(!hasOlder && !jobHistory && !review && !historyRequest) return table;
   const control=(id,label)=>action('jobHistory',id,label);
-  const tools=(status!=='review' && review?control('review','待核查 '+review):'') +
+  if(historyRequest) return '<div class="panel historyMessage" role="status">正在查询任务记录…</div>';
+  if(historyFailure) return `<div class="panel historyMessage" role="alert">
+    <p>无法加载任务记录。请检查网络或返回最新列表，再重新查询。</p>
+    <div class="tools">${control('retryPage','重试查询')}${control('latest','返回最新')}</div></div>`;
+  const keyword=foldKeyword($('#search').value.trim());
+  const invalid=invalidHistoryInput($('#search').value);
+  $('#searchHistory').disabled=invalid;
+  if(invalid) return '<div class="panel historyMessage" role="alert">搜索词最多 120 个字符，请勿输入令牌或控制字符。</div>';
+  const filtered=(jobHistory?.jobs || pool.jobs).filter(j=>statusMatch(j.status));
+  const ids=new Set(filtered.map(j=>j.id));
+  const supplemental=canOperate() && status==='review' && !jobHistory && !keyword
+    ? (pool.reviewJobs||[]).filter(j=>!ids.has(j.id)) : [];
+  if(!jobHistory && keyword){
+    const preview=filtered.filter(j=>quickJobMatch(j,keyword));
+    return `<div class="jobPaging" role="status">最近任务中匹配 ${preview.length} 条 · 点击「搜索历史」查找全部</div>`+
+      (preview.length?jobTable(preview):empty('最近任务中没有匹配项。可查询更早的记录。'));
+  }
+  const matches=[...filtered,...supplemental];
+  const table=jobHistory && !matches.length ? empty('本页没有匹配的任务，请调整关键词或状态。') : jobTable(matches);
+  const hasOlder=jobHistory?jobHistory.nextBefore:pool.nextBefore && (!status || pool.counts[status]>matches.length);
+  const review=pool.counts?.review||0;
+  if(!hasOlder && !jobHistory && !review) return table;
+  const newer=jobHistory && jobHistory.trail.length>(jobHistory.search?0:1);
+  const tools=(status!=='review' && review && !jobHistory?.search?control('review','待核查 '+review):'') +
     (jobHistory?control('reload','刷新本页')+control('latest','返回最新'):'') +
-    (jobHistory?.trail.length>1?control('newer','较新一页'):'')+
+    (newer?control('newer','较新一页'):'')+
     (hasOlder?control('older','较早一页'):'');
-  const label=historyRequest?'正在加载…':jobHistory?'历史快照 · '+clock(jobHistory.at)+' · 手动刷新':
-      '实时列表'+(supplemental.length?' · 另含 '+supplemental.length+' 条最早待核查记录':'');
-  const nav=`<div class="jobPaging"><span>${label}</span><div class="tools">${tools}</div></div>`;
+  const label=jobHistory?
+    (jobHistory.search?'历史搜索 · 第 '+(jobHistory.trail.length+1)+' 页':'历史快照')+
+      ' · 本页 '+matches.length+' 条 · '+clock(jobHistory.at)+' 手动刷新':
+    '实时列表'+(supplemental.length?' · 另含 '+supplemental.length+' 条最早待核查记录':'');
+  const nav=`<div class="jobPaging"><span role="status">${label}</span><div class="tools">${tools}</div></div>`;
   return nav + table + (matches.length>12 && tools?nav:'');
 }
 
 function jobNote(j){
-  if (!canOperate()) return '';
   const items=[];
-  if(j.resolution) items.push('已核查结案 · '+j.resolution.actor);
-  if(j.retryBlocked) items.push(j.retryBlocked);
-  if(j.appId) items.push('应用 '+j.appId+' / '+j.capability);
-  if(['queued','pending'].includes(j.status) && j.waitReason) items.push(j.waitReason);
+  if(page==='jobs' && jobHistory?.search){
+    const byId=jobHistory.q && j.id.toLowerCase().includes(jobHistory.q.toLowerCase());
+    items.push('ID '+(byId?j.id:j.id.slice(0,8)+'…'+j.id.slice(-4)));
+  }
+  if(canOperate()){
+    if(j.resolution) items.push('已核查结案 · '+j.resolution.actor);
+    if(j.retryBlocked) items.push(j.retryBlocked);
+    if(j.appId) items.push('应用 '+j.appId+' / '+j.capability);
+    if(['queued','pending'].includes(j.status) && j.waitReason) items.push(j.waitReason);
+  }
   return items.length ? `<small class="jobNote">${esc(items.join(' · '))}</small>` : '';
 }
 
@@ -608,8 +710,9 @@ async function portalAction(control){
       if (!app) return;
       location.hash='jobs';
       window.addEventListener('hashchange',()=>{
-        if (page!=='jobs') return;
-        $('#search').value=app.id; render();
+        if (!pool || page!=='jobs' || !isAdmin()) return;
+        $('#search').value=app.id;
+        openHistory('search');
       },{once:true});
       return;
     case 'appConnect': return app && apiGuide(app);

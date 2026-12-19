@@ -37,10 +37,11 @@ test('staff job pages keep stable ties and older review records while arrivals c
   for(const q of ['status=unknown','limit=0','limit=201','limit=1.5','before=missing'])await api('jobs?'+q,admin,400);
   for(const role of ['viewer','employee']){
     const user=await member(role);
-    await api('jobs?status=review',user,403);
+    if(role==='viewer') await api('jobs?status=review',user,403);
+    else assert.deepEqual(await api('jobs?status=review',user),{jobs:[],nextBefore:null});
     const state=await api('state',user);
     assert.equal(state.reviewJobs,undefined);
-    assert.equal(state.nextBefore,undefined);
+    assert.equal(state.nextBefore,role==='viewer'?undefined:null);
     assert.ok(!JSON.stringify(state).includes('Private '));
   }
 });
