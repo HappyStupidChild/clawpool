@@ -147,7 +147,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -160,6 +160,22 @@ console.log(JSON.stringify(output[first]));
   const template=await api('templates',{name:'Weekly',prompt:'fixture'});
   const {prompt}=await api('templates/'+template.id);
   assert.equal(prompt,'fixture');
+  assert.deepEqual((await api('schedules')).items,[]);
+  const future=new Date(Date.now()+3_600_000);
+  const schedule={name:'Weekly',prompt,agent:'main',pin:'verified',zone:'UTC',time:future.toISOString().slice(11,16),
+    days:[future.getUTCDay()||7],limit:3};
+  const {slots}=await api('schedules/preview',schedule);
+  assert.equal(slots.length,3);
+  const confirmed={...schedule,confirm:true,expectedNextAt:slots[0]};
+  const active=await api('schedules',confirmed,'archive-plan');
+  assert.equal((await api('schedules',confirmed,'archive-plan')).duplicate,true);
+  assert.equal((await api('schedules/receipt',null,'archive-plan')).id,active.id);
+  const planPath='schedules/'+active.id;
+  const paused=await api(planPath+'/pause',{revision:active.revision});
+  assert.equal(paused.status,'paused');
+  const archived=await api(planPath+'/archive',{revision:paused.revision});
+  assert.equal(archived.status,'archived');
+  assert.equal((await api(planPath)).used,0);
   const {id}=await api('jobs',{agent:'main',pin:'verified',prompt},'archive-one');
   assert.equal((await api('jobs/receipt',null,'archive-one')).id,id);
   assert.equal((await api('jobs',{agent:'main',pin:'verified',prompt},'archive-one')).duplicate,true);
@@ -282,7 +298,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

@@ -1,5 +1,5 @@
-// Responsive navigation and live scheduling on real Chromium, simulated Macs, no cloud accounts.
-import {chromium} from 'playwright-core';
+// Responsive navigation and live scheduling on Chromium or WebKit, simulated Macs, no cloud accounts.
+import {launchPhone} from './phone-browser.mjs';
 import {createPoolServer} from '../lib/http.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
@@ -46,9 +46,7 @@ try{
     const {job}=pool.claim(node);
     if(i<3)pool.finish({id:node,jobId:job.id,lease:job.lease,ok:true,output:'模拟结果'});
   }
-  browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    env:{PATH:process.env.PATH,HOME:tmp,TMPDIR:tmp,XDG_CACHE_HOME:tmp,XDG_CONFIG_HOME:tmp},
-    args:['--disk-cache-dir='+tmp,'--disable-background-networking','--no-first-run','--disable-sync','--no-default-browser-check']});
+  browser=await launchPhone(tmp);
   const p=await browser.newPage({hasTouch:true,isMobile:true,deviceScaleFactor:1,viewport:{width:390,height:844}});
   p.setDefaultTimeout(6000);
   const errors=[];
@@ -72,6 +70,8 @@ try{
   };
   await p.goto(loginSite);
   const credential='#login [name=token]';
+  // Option-Tab includes buttons and links on macOS WebKit.
+  const moveFocus=()=>p.keyboard.press(process.argv.includes('--webkit')?'Alt+Tab':'Tab');
   const active=selector=>p.waitForFunction(s=>document.activeElement?.matches(s),selector);
   const login=async token=>{
     await p.fill(credential,token);
@@ -92,7 +92,7 @@ try{
   await p.waitForSelector('.welcome');
   await active('#title');
   await fit('welcome');
-  await p.keyboard.press('Tab');
+  await moveFocus();
   await active('#reload');
   const refreshed=p.waitForResponse(r=>r.url()===loginSite+'/api/state');
   await p.keyboard.press('Enter');
@@ -102,7 +102,7 @@ try{
   await p.press('#more','Enter');
   await p.waitForSelector('#more[aria-expanded=true]');
   await active('#closeMore');
-  await p.keyboard.press('Tab');
+  await moveFocus();
   await active('#moreLinks a');
   await fit('more menu');
   await p.keyboard.press('Escape');

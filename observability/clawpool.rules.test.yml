@@ -14,6 +14,12 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",state="mismatch"}', values: '0x120'}
       - {series: 'clawpool_worker_versions{job="clawpool",state="unknown"}', values: '0x120'}
       - {series: 'clawpool_worker_versions{job="clawpool",state="unseen"}', values: '0x120'}
+      - {series: 'clawpool_schedules{job="clawpool",state="active"}', values: '0x120'}
+      - {series: 'clawpool_schedules{job="clawpool",state="review"}', values: '0x120'}
+      - {series: 'clawpool_schedule_due{job="clawpool"}', values: '0x120'}
+      - {series: 'clawpool_schedule_oldest_seconds{job="clawpool"}', values: '0x120'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",state="skipped"}', values: '0x120'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",state="expired"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="registered"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="online"}', values: '0x120'}
       - {series: 'clawpool_jobs{job="clawpool",status="queued"}', values: '0x120'}
@@ -133,6 +139,12 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="mismatch"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="unknown"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="test",state="active"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="test",state="review"}', values: '0x12'}
+      - {series: 'clawpool_schedule_due{job="clawpool",instance="test"}', values: '0x12'}
+      - {series: 'clawpool_schedule_oldest_seconds{job="clawpool",instance="test"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="test",state="skipped"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="test",state="expired"}', values: '0x12'}
       - {series: 'clawpool_nodes{job="clawpool",instance="test",state="registered"}', values: '1x3 0x8'}
       - {series: 'clawpool_jobs{job="clawpool",instance="test",status="succeeded"}', values: '0x3 1x8'}
       - {series: 'clawpool_uncertain_replays_24h{job="other"}', values: '3x12'}
@@ -227,6 +239,12 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
+      - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="skipped"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="expired"}', values: '0x12'}
     alert_rule_test:
       - {eval_time: 1m45s, alertname: ClawPoolMetricsMissing, exp_alerts: []}
       - eval_time: 2m
@@ -288,6 +306,80 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '_x9 0x4'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
+      - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="skipped"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="expired"}', values: '0x12'}
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ClawPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: old, severity: warning}
+            exp_annotations: {summary: 指标版本不匹配，请检查采集目标和控制端版本}
+      - {eval_time: 3m, alertname: ClawPoolMetricsMissing, exp_alerts: []}
+  - name: Due backlog, plans on hold and missed runs recover independently
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_schedule_oldest_seconds{job="clawpool",instance="a"}', values: '0+15x10 0x2'}
+      - {series: 'clawpool_schedule_oldest_seconds{job="other",instance="a"}', values: '120x13'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="b",state="review"}', values: '1x5 0x7'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="b",state="paused"}', values: '8x13'}
+      - {series: 'clawpool_schedules{job="other",instance="b",state="review"}', values: '2x13'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="a",state="skipped"}', values: '0 1x2 0x8'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="b",state="expired"}', values: '0x3 1x3 0x4'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="b",state="cancelled"}', values: '5x13'}
+      - {series: 'clawpool_schedule_runs_24h{job="other",instance="a",state="expired"}', values: '1x13'}
+      - {series: 'clawpool_schedule_runs_24h{job="other",instance="b",state="skipped"}', values: '1x13'}
+    alert_rule_test:
+      - {eval_time: 2m, alertname: ClawPoolScheduleDelay, exp_alerts: []}
+      - eval_time: 2m15s
+        alertname: ClawPoolScheduleDelay
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: a, severity: warning}
+            exp_annotations: {summary: 定时计划到期后持续未处理，请检查控制端时钟、调度日志和积压数量}
+      - {eval_time: 2m45s, alertname: ClawPoolScheduleDelay, exp_alerts: []}
+      - {eval_time: 45s, alertname: ClawPoolScheduleReview, exp_alerts: []}
+      - eval_time: 1m
+        alertname: ClawPoolScheduleReview
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: b, state: review, severity: warning}
+            exp_annotations: {summary: 存在待复核的定时计划，请核对暂停原因和最近任务后再决定是否恢复}
+      - {eval_time: 1m30s, alertname: ClawPoolScheduleReview, exp_alerts: []}
+      - {eval_time: 0m, alertname: ClawPoolScheduleSkipped, exp_alerts: []}
+      - eval_time: 15s
+        alertname: ClawPoolScheduleSkipped
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: a, state: skipped, severity: warning}
+            exp_annotations: {summary: 近 24 小时到期的定时计划有跳过记录，请核对触发时间及跳过原因}
+      - {eval_time: 1m, alertname: ClawPoolScheduleSkipped, exp_alerts: []}
+      - {eval_time: 45s, alertname: ClawPoolScheduleExpired, exp_alerts: []}
+      - eval_time: 1m
+        alertname: ClawPoolScheduleExpired
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: b, state: expired, severity: warning}
+            exp_annotations: {summary: 近 24 小时到期的定时任务有排队过期记录，请核对目标设备、智能体和容量}
+      - {eval_time: 2m, alertname: ClawPoolScheduleExpired, exp_alerts: []}
+  - name: A missing scheduled expiry category cannot be supplied by a different instance
+    interval: 15s
+    input_series:
+      - {series: 'up{job="clawpool",instance="old"}', values: '1x12'}
+      - {series: 'clawpool_queue_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_late_reports_24h{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_delivery_pending{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="current"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
+      - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="skipped"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="expired"}', values: '_x9 0x4'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="other",state="expired"}', values: '0x12'}
     alert_rule_test:
       - eval_time: 2m
         alertname: ClawPoolMetricsMissing

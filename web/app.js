@@ -64,7 +64,9 @@ function signOut(message = '') {
   $('#appCount').textContent='';
   $('#appCount').hidden=true;
   receipts.reset();
+  resetSchedules();
   pool = selected = null;
+  updateScheduleEntry();
   clearWorkspace();
   for (const dialog of document.querySelectorAll('dialog')) dialog.close();
   form.reset();
@@ -164,6 +166,7 @@ function markStale(){
 function route() {
   if (!pool) return;
   $('#detail').close();
+  resetSchedules();
   setupRoute();
   render();
   window.scrollTo(0, 0);
@@ -271,6 +274,7 @@ function jobTable(jobs) {
 }
 
 function render() {
+  updateScheduleEntry();
   const { jobs, nodes, events } = pool;
   if (isAdmin() && page==='overview') {
     $('#create').hidden=!nodes.length;
@@ -323,7 +327,7 @@ async function showDetail() {
   if (role() === 'viewer') data = pool.jobs.find(j => j.id === id);
   else {
     try { data = await request('jobs/' + encodeURIComponent(id)); }
-    catch (err) { if (err.message) toast(err.message); return; }
+    catch (err) { if (selected===target && err.message) toast(err.message); return; }
     if (selected !== target) return;
   }
   if (!data) return $('#detail').close();
@@ -332,7 +336,9 @@ async function showDetail() {
   $('#detailTitle').textContent = '任务详情';
   const j = data;
   const trace=canOperate()?button('attempts',j.id,icon('flow')+'执行轨迹'):'';
-  const html = '<div class="detailState">'+pill(j.status)+trace+'</div>' + rows({
+  const schedule=j.scheduleId?button('schedule',j.scheduleId,icon('clock')+'查看计划'):'';
+  const html = '<div class="detailState">'+pill(j.status)+trace+schedule+'</div>' + rows({
+      ...(j.scheduleDueAt!=null?{'定时派单':date(j.scheduleDueAt)+'（本地时间）'}:{}),
       '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability}:{}),
       ...(j.waitReason && ['pending','queued'].includes(j.status)?{'等待原因':j.waitReason}:{}),
       '派单方式': j.byRole?'按角色 '+j.agent:'指定智能体',
@@ -476,8 +482,13 @@ document.addEventListener('click', async event => {
   if (verb === 'close') return button.closest('dialog').close();
   if (verb === 'node') { location.hash = 'nodes/'+encodeURIComponent(id); return; }
   if (verb === 'attempts') return openAttempts(id);
+  if (verb === 'schedule') {
+    $('#detail').close();
+    selected=null;
+    return openSchedules(id);
+  }
   if (verb === 'job') {
-    selected = {type: verb, id};
+    selected = {type: verb, id, fromSchedule:!!button.closest('#schedulesDialog')};
     return showDetail();
   }
   if (submitting) return;
@@ -525,6 +536,7 @@ $('#reload').onclick = async()=>{
   if(pool && $('#warning').hidden) toast('已刷新 · '+clock(pool.now));
 };
 $('#create').onclick = () => compose();
+$('#openSchedules').onclick = () => openSchedules();
 $('#openAudit').onclick = () => openAudit();
 $('#search').oninput = render;
 $('#status').onchange = () => { if(page==='jobs') return jobStatusChanged(); resetHistory(); render(); };

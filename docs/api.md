@@ -175,6 +175,11 @@
 | POST /api/nodes/:id/capacity | 管理员、运维员 | 设置 limit 为 1 至本机并发数之间的整数，或 null 恢复本机上限 |
 | GET /api/jobs | 管理员、运维员、员工 | 按关键词、状态和游标分页。员工仅查本人 |
 | GET /api/jobs/receipt | 管理员、运维员、员工 | 请求头使用原 `Idempotency-Key`，只查本账号的任务回执 |
+| POST /api/schedules/preview | 管理员、运维员、员工 | 按权限和时区预览未来时点 |
+| POST /api/schedules | 管理员、运维员、员工 | 明确确认后创建，必须带 `Idempotency-Key` |
+| GET /api/schedules/receipt | 管理员、运维员、员工 | 带原 `Idempotency-Key` 查询本人的计划 |
+| GET /api/schedules 或 /api/schedules/:id | 管理员、运维员、员工 | 计划列表或含运行记录的详情 |
+| POST /api/schedules/:id/pause、/resume、/archive | 创建人 | 暂停、恢复、归档。管理员还可暂停他人的计划 |
 | GET /api/templates 或 /api/templates/:id | 管理员、运维员、员工 | 本人模板列表或单条详情 |
 | POST /api/templates | 管理员、运维员、员工 | 创建个人指令模板 |
 | POST /api/templates/:id/delete | 管理员、运维员、员工 | 删除本人模板，请求体为 {} |
@@ -256,7 +261,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.9`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.10`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -283,6 +288,29 @@ JS
 - 管理员和运维员可从 `GET /api/state` 查看 `nodes[].delivery` 以及近 24 小时的 `attention.late`（`total,latestAt`）。`GET /api/jobs/late` 每页返回 20 条以内，格式为 `{now,items,nextBefore}`，下一页使用 `?before=<nextBefore>`。按接收时间倒序列出所有历史补传的 `id,attempt,node,agent,receivedAt,outcome,status`。`outcome` 表示补传结果，`status` 表示任务当前状态。
 - `GET /api/jobs/:id/attempts` 的对应记录可附带 `late:{receivedAt,outcome,tokens}`。单独的 `GET /api/jobs/:id/attempts/:attempt/late` 仅管理员可访问，无查询参数，返回 `id,attempt,node,agent,receivedAt,outcome,tokens,output`。每次成功读取登记「查看补传原文」及任务 ID、执行序号。普通任务结果及对外应用接口不会返回此证据。见[处置手册](https://github.com/HappyStupidChild/clawpool/blob/main/docs/delivery.md)。
 
+## 定时派单
+
+仅通过管理入口使用个人身份。用于只读日报、周报等可预估成本的任务，详见[使用说明](https://github.com/HappyStupidChild/clawpool/blob/main/docs/schedules.md)。所有时间戳为 Unix 毫秒。
+
+1. `POST /api/schedules/preview` 只校验输入和授权并计算日历，不建计划、不保留位置、不调用模型。`days` 从周一 1 到周日 7，`time` 为 24 小时制 `HH:mm`，`zone` 为 UTC 或有效 IANA 地区时区。`limit` 为 1 至 90 的整数。`byRole` 和 `pin` 可省，默认按智能体自动匹配设备。员工仅限本人授权智能体，不接受角色或指定设备。指定设备须已登记，暂时离线允许，未登记或已移除返回 409。示例请求如下。
+
+```json
+{
+  "name": "周一简报",
+  "agent": "writer",
+  "prompt": "整理 {{date}} 的公开动态，列出三条可核对的结论。",
+  "time": "09:00",
+  "days": [1],
+  "zone": "Asia/Shanghai",
+  "limit": 4
+}
+```
+
+2. 读取返回的 `slots` 数组，向用户展示未来最多 5 个时点、目标、指令和费用影响。确认后向 `POST /api/schedules` 发送刚才的内容，附加 `confirm:true` 和 `expectedNextAt`（原 `slots[0]` 数值），并带请求头 `Idempotency-Key`。首次成功返回 201 和计划详情。时间失效或同一请求号绑定不同计划返回 409。同账户及相同请求号、内容重放返回 200 和 `duplicate:true`。断网后应先用相同请求头 `GET /api/schedules/receipt`，未查到时核对列表和原请求，避免重复创建。
+3. `GET /api/schedules?scope=mine&page=1` 返回 `{items,total,page}`，每页 20 项。`scope=all` 只允许管理员。可传 `status` 筛选 `active`、`paused`、`review`、`finished` 或 `archived`。`GET /api/schedules/:id` 另含 `slots` 和 `runs`，创建人还可看到 `prompt`。`runs` 按预定时间从新到旧列出 `dueAt`、`jobId`、`status` 和 `reason`，未派单的跳过记录为 `skipped` 且任务号为空。`used` 包括已跳过时点。
+4. 暂停或归档时向对应接口发送 `{"revision":1}`，数字取详情中的当前修订号。恢复时还要带 `confirm:true` 和刚复核的 `expectedNextAt`。过期页面提交会被拒绝，请刷新核对。暂停或归档只撤回尚未领取的任务。归档后不能恢复。每人最多保留 20 份未归档计划。
+5. `GET /api/state` 的 `scheduleReviewCount` 对管理员汇总全部待复核计划，对员工和运维员仅统计本人。定时任务在可见的队列、历史和任务详情上带 `scheduleDueAt`，有权查看计划的用户还会收到 `scheduleId`。只读用户无上述字段。调度失败时先核查任务，不可直接重试原计划任务。
+
 ## 提交回执、个人模板和批量接单
 
 这些路径只供本机控制端和已启用的手机管理入口使用。外部平台应使用 `/api/v1/jobs` 和应用自身的 `requestId`。页面操作见[派单手册](dispatch.md)。
@@ -293,7 +321,7 @@ JS
 
 ## 任务历史和待核查结案
 
-- 查询失败或待核查任务时，`retryBlocked` 给出禁止重试的原因。原账户已停用、工作流已结束或步骤已变更、外部应用申请、恢复前的任务均不能直接重试。调用取消或重试时建议发送 `{"expectedAttempt":1}`，数值取刚核对的 `attempts`，不匹配会返回 409。旧客户端的空对象仍兼容，无法校验页面对应的执行次数。
+- 查询失败或待核查任务时，`retryBlocked` 给出禁止重试的原因。原账户已停用、工作流已结束或步骤已变更、外部应用申请、标准试单、定时派单和恢复前的任务均不能直接重试。调用取消或重试时建议发送 `{"expectedAttempt":1}`，数值取刚核对的 `attempts`，不匹配会返回 409。旧客户端的空对象仍兼容，无法校验页面对应的执行次数。
 
 - 管理员、运维员和员工可用 `GET /api/jobs?status=review&limit=100` 获取 `{jobs,nextBefore}`。省略 `status` 查询全部，除常规状态外还可筛选应用待审的 `pending`。按创建时间从新到旧排序，`limit` 为 1 至 200，默认 100。下一页按原筛选条件增加 `before=<nextBefore>`，游标为 null 时结束。
 - `q` 可选，去除首尾空白后最多 120 个 UTF-16 码元。按字面子串查询任务 ID、智能体名称、指令开头 320 个字符，ASCII 字母不区分大小写。员工仅查自己的任务。管理侧还可匹配角色、指定节点、标签、技能、应用和能力 ID，以及实际分配的设备和智能体。执行结果不参与搜索。只支持 `q`、`limit`、`status`、`before` 各一次。

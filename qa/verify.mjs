@@ -9,6 +9,7 @@ const runDir=mkdtempSync(join(temp,'check-'));
 const env={
   HOME:runDir,TMPDIR:runDir,TEMP:runDir,TMP:runDir,XDG_CACHE_HOME:runDir,XDG_CONFIG_HOME:runDir,
   PATH:[dirname(process.execPath),process.env.PATH].join(delimiter),PYTHONDONTWRITEBYTECODE:'1',
+  ...(process.env.PLAYWRIGHT_BROWSERS_PATH?{PLAYWRIGHT_BROWSERS_PATH:process.env.PLAYWRIGHT_BROWSERS_PATH}:{}),
   ...(process.env.CHROME_PATH?{CHROME_PATH:process.env.CHROME_PATH}:{})
 };
 function run(args,cwd=root){
@@ -26,15 +27,18 @@ try{
   const revision=args.length?head():null;
   run(['--test']);
   run(['--test','checks/*.spec.mjs'],join(root,'connectors'));
-  for(const script of ['browser','node-console','portal','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','late','readiness','fleet-load','blueprint-load'])run(['qa/'+script+'.mjs']);
+  for(const script of ['browser','node-console','portal','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','late','readiness','schedules','fleet-load','blueprint-load','schedule-load'])run(['qa/'+script+'.mjs']);
+  if(process.env.CLAWPOOL_TEST_WEBKIT==='1'){
+    for(const script of ['mobile','schedules'])run(['qa/'+script+'.mjs','--webkit']);
+  }
   if(process.env.PROMTOOL_PATH){
     console.log('▶ promtool check metrics');
-    const {Pool}=await import('../lib/pool.mjs');
-    const pool=new Pool({demo:true});
+    const {createPoolServer}=await import('../lib/http.mjs');
+    const {pool,server}=createPoolServer({demo:true,admin:'m'.repeat(32),workers:{mini:'w'.repeat(32)},recoveryEnv:{}});
     try{
       pool.heartbeat({id:'mini',agents:['main'],tags:[],cpu:1,memory:8,slots:2,running:[],mock:true});
       execFileSync(process.env.PROMTOOL_PATH,['check','metrics'],{cwd:root,env,input:pool.metrics(),stdio:['pipe','inherit','inherit']});
-    }finally{pool.close();}
+    }finally{server.close();}
     for(const [action,rule] of [['check','clawpool.rules.yml'],['test','clawpool.rules.test.yml']]){
       console.log('▶ promtool '+action+' rules '+rule);
       execFileSync(process.env.PROMTOOL_PATH,[action,'rules','observability/'+rule],{cwd:root,env,stdio:'inherit'});

@@ -4,14 +4,19 @@ import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {createPoolServer} from '../lib/http.mjs';
+import {Access,master} from '../lib/access.mjs';
 import {Devices} from '../lib/devices.mjs';
 import {prepareDeliveries} from '../lib/deliveries.mjs';
 import {Fleet} from '../lib/fleet.mjs';
 import {Pool} from '../lib/pool.mjs';
 import {metrics,snapshotHealth} from '../lib/monitoring.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
+import {Schedules} from '../lib/schedules.mjs';
+import {quarantine} from '../lib/snapshot.mjs';
 
 const versionStates=['current','mismatch','unknown','unseen'];
+const scheduleStates=['active','paused','review','finished','archived'];
+const runStates=['skipped','expired','pending','queued','running','review','succeeded','failed','cancelled','other'];
 
 const key=()=>randomBytes(32).toString('base64url');
 const agent='privateAgent',prompt='privateTask';
@@ -40,6 +45,186 @@ function parse(text) {
   }
   return (metric,label)=>values['clawpool_'+metric+(label?'{'+label+'}':'')];
 }
+
+function schedule(pool,requestId='privateRequest') {
+  const draft={name:'privatePlan',prompt,agent,zone:'UTC',time:'00:00',days:[1,2,3,4,5,6,7],limit:5};
+  const [expectedNextAt]=pool.schedules.preview(master,draft).slots;
+  return pool.schedules.create(master,{...draft,expectedNextAt,confirm:true},requestId);
+}
+
+function schedulesSnapshot(pool) {
+  const raw=metrics(pool),read=parse(raw);
+  const byState=(name,states)=>{
+    assert.equal(raw.split('\n').filter(l=>l.startsWith('clawpool_'+name+'{')).length,states.length);
+    return Object.fromEntries(states.map(state=>[state,read(name,'state="'+state+'"')]));
+  };
+  return {plans:byState('schedules',scheduleStates),runs:byState('schedule_runs_24h',runStates),
+    due:read('schedule_due'),delay:read('schedule_oldest_seconds')};
+}
+
+test('an idle scheduler reports explicit zeros while a bare, old or incomplete database lacks the corresponding samples',t=>{
+  const {pool}=fixture(t);
+  assert.doesNotMatch(pool.metrics(),/clawpool_schedule/);
+  new Schedules(pool,new Access(pool));
+  const {plans,runs,due,delay}=schedulesSnapshot(pool);
+  for(const value of [...Object.values(plans),...Object.values(runs),due,delay])assert.equal(value,0);
+  pool.db.exec('DROP TABLE schedule_runs');
+  const get=parse(pool.metrics());
+  assert.equal(get('schedule_due'),0);
+  assert.equal(get('schedule_runs_24h','state="skipped"'),undefined);
+  pool.db.exec('DROP TABLE schedules');
+  assert.doesNotMatch(pool.metrics(),/clawpool_schedule/);
+  assert.equal(parse(pool.metrics())('queue_oldest_seconds'),0);
+});
+
+test('only active plans contribute to due backlog, irrespective of pages, paused history and backward clock changes',t=>{
+  const {pool,advance}=fixture(t);
+  new Schedules(pool,new Access(pool));
+  const at=pool.clock();
+  const insert=pool.sql(`INSERT INTO schedules(id,owner,requestId,name,prompt,agent,byRole,pin,zone,time,days,
+    runLimit,nextAt,initialAt,status,reason,createdAt) VALUES(?,?,?,?,?,?,0,'','UTC','09:00','[1]',5,?,?,?,?,?)`);
+  let count=0;
+  const add=(status,offset)=>{
+    const id='privatePlan'+(++count);
+    insert.run(id,'privateOwner',id,'privateName',prompt,agent,at+offset,at+offset,status,'privateReason',at);
+  };
+  add('active',-81250);
+  add('active',0);
+  add('active',1);
+  add('review',-3600000);
+  add('paused',-3600000);
+  add('finished',-3600000);
+  add('privateUnexpected',-3600000);
+  for(let i=0;i<200;i++)add('archived',-3600000);
+  const snapshot=schedulesSnapshot(pool);
+  assert.deepEqual(snapshot.plans,{active:3,paused:1,review:1,finished:1,archived:200});
+  assert.equal(snapshot.due,2);
+  assert.equal(snapshot.delay,81.25);
+  assert.equal(parse(metrics(pool))('queue_oldest_seconds'),0);
+  advance(1);
+  assert.equal(schedulesSnapshot(pool).due,3);
+  advance(-81252);
+  const early=schedulesSnapshot(pool);
+  assert.equal(early.due,0);
+  assert.equal(early.delay,0);
+  assert.equal(pool.sql('SELECT count(*) n FROM schedule_runs').get().n,0,'sampling cannot dispatch');
+});
+
+test('the rolling schedule window uses due time, separates expiry from cancellations, and never exports unexpected states',t=>{
+  const {pool,advance}=fixture(t);
+  const schedules=new Schedules(pool,new Access(pool));
+  const {id}=schedule(pool);
+  const now=pool.clock(),day=86400_000;
+  const job=pool.sql('INSERT INTO jobs(id,status,createdAt,updatedAt,output) VALUES(?,?,?,?,?)');
+  const run=pool.sql('INSERT INTO schedule_runs(scheduleId,dueAt,jobId,reason) VALUES(?,?,?,?)');
+  const add=(offset,status,reason='privateReason')=>{
+    const jobId=status?'privateJob'+offset:null;
+    if(jobId)job.run(jobId,status,now-day*2,now-day*2,'privateOutput');
+    run.run(id,now+offset,jobId,reason);
+  };
+  add(-day-1,'failed');
+  add(-day,null);
+  add(-day+1,'cancelled',schedules.expiryReason);
+  add(-6,'cancelled');
+  add(-5,'review');
+  add(-4,'privateUnexpected');
+  add(-3,'queued');
+  add(-2,'running');
+  add(-1,'succeeded');
+  add(0,'failed',schedules.expiryReason);
+  add(1,null);
+  const get=()=>schedulesSnapshot(pool).runs;
+  assert.deepEqual(get(),{skipped:1,expired:1,pending:0,queued:1,running:1,review:1,succeeded:1,failed:1,cancelled:1,other:1});
+  assert.ok(!pool.metrics().includes(id));
+  advance(1);
+  assert.equal(get().expired,1);
+  assert.equal(get().skipped,1);
+  advance(1);
+  assert.equal(get().expired,0);
+  advance(day);
+  for(const value of Object.values(get()))assert.equal(value,0);
+});
+
+test('metrics follow real schedule ticks, queue expiry and skipped slots without consuming them',t=>{
+  const {pool,advance}=fixture(t);
+  const schedules=new Schedules(pool,new Access(pool));
+  const plan=schedule(pool);
+  advance(plan.nextAt-pool.clock());
+  pool.heartbeat(heartbeat(pool));
+  assert.equal(schedulesSnapshot(pool).due,1);
+  assert.equal(schedulesSnapshot(pool).delay,0);
+  schedules.tick();
+  const current=schedulesSnapshot(pool);
+  assert.equal(current.due,0);
+  assert.equal(current.runs.queued,1);
+  const [{jobId}]=schedules.detail(master,plan.id).runs;
+  advance(30*60_000);
+  assert.equal(schedulesSnapshot(pool).runs.queued,1,'scrapes do not expire work');
+  pool.expire();
+  assert.equal(schedulesSnapshot(pool).runs.expired,1);
+  assert.equal(schedulesSnapshot(pool).runs.cancelled,0);
+  assert.ok(!pool.metrics().includes(jobId));
+  const late=schedule(pool,'privateLate');
+  advance(late.nextAt-pool.clock()+11*60_000);
+  schedules.tick();
+  const missed=schedulesSnapshot(pool);
+  assert.ok(missed.runs.skipped>0);
+  assert.equal(missed.runs.expired,0);
+  assert.equal(missed.due,0);
+});
+
+test('work claimed just before the queue deadline remains visible as a plan on hold after a failed or uncertain finish',t=>{
+  const {pool,advance}=fixture(t);
+  const schedules=new Schedules(pool,new Access(pool));
+  const plans=[schedule(pool,'privateFailure'),schedule(pool,'privateUncertain')];
+  advance(plans[0].nextAt-pool.clock());
+  for(const _ of plans)schedules.tick();
+  advance(30*60_000-1000);
+  pool.heartbeat(heartbeat(pool));
+  const jobs=plans.map(()=>pool.claim('mini').job);
+  advance(2000);
+  pool.expire();
+  assert.equal(schedulesSnapshot(pool).runs.running,2);
+  for(const [i,job] of jobs.entries())
+    pool.finish({id:'mini',jobId:job.id,lease:job.lease,...(i?{uncertain:true}:{ok:false}),output:'privateError'});
+  const {plans:counts,runs}=schedulesSnapshot(pool);
+  assert.equal(counts.review,2);
+  assert.equal(counts.active,0);
+  assert.equal(runs.review,1);
+  assert.equal(runs.failed,1);
+  assert.equal(runs.expired,0);
+  advance(86400_000);
+  schedules.tick();
+  assert.equal(schedulesSnapshot(pool).plans.review,2,'review persists after the rolling window');
+  assert.equal(pool.sql('SELECT count(*) n FROM jobs').get().n,2);
+});
+
+test('the recovery quarantine retires due plans and distinguishes cancelled, uncertain and previously expired scheduled work',t=>{
+  const {pool,advance}=fixture(t);
+  const schedules=new Schedules(pool,new Access(pool));
+  const plan=schedule(pool);
+  advance(plan.nextAt-pool.clock());
+  const at=pool.clock();
+  const insert=pool.sql('INSERT INTO schedule_runs(scheduleId,dueAt,jobId,reason,waitingUntil) VALUES(?,?,?,?,?)');
+  for(const [i,status] of ['queued','running','cancelled'].entries()) {
+    const id='privateJob'+i;
+    pool.sql('INSERT INTO jobs(id,status) VALUES(?,?)').run(id,status);
+    insert.run(plan.id,at-i,id,i===2?schedules.expiryReason:'',i===0?at+1000:null);
+  }
+  assert.equal(schedulesSnapshot(pool).due,1);
+  quarantine(pool.db);
+  const {plans,runs,due,delay}=schedulesSnapshot(pool);
+  assert.equal(plans.archived,1);
+  assert.equal(plans.active,0);
+  assert.equal(due,0);
+  assert.equal(delay,0);
+  assert.equal(runs.cancelled,1);
+  assert.equal(runs.review,1);
+  assert.equal(runs.expired,1);
+  advance(2000);
+  schedules.tick();
+  assert.deepEqual(schedulesSnapshot(pool).runs,runs);
+});
 
 test('empty pools emit explicit zeros for all bounded task and availability states',t=>{
   const {pool}=fixture(t,[]);
@@ -344,6 +529,7 @@ test('authenticated metrics report separate app, operation and workflow queues w
   const url='http://127.0.0.1:'+server.address().port+'/metrics';
   const fetchMetrics=auth=>fetch(url,{headers:{authorization:'Bearer '+auth}});
   fleet.heartbeat(heartbeat(pool));
+  const plan=schedule(pool);
   const {token:appToken}=apps.issue({id:'privateApp',name:'privateName',capabilities:[
     {id:'privateAbility',description:'privateDesc',agent,nodes:['mini']}]});
   const app=apps.authenticate('Bearer '+appToken);
@@ -359,7 +545,9 @@ test('authenticated metrics report separate app, operation and workflow queues w
   assert.equal(r.status,200);
   assert.match(r.headers.get('content-type'),/^text\/plain/);
   const raw=await r.text(),get=parse(raw);
-  for(const secret of [admin,worker,token,appToken,op,job.id,flow.id,step.id,step.lease]) assert.ok(!raw.includes(secret));
+  for(const secret of [admin,worker,token,appToken,op,job.id,flow.id,step.id,step.lease,plan.id]) assert.ok(!raw.includes(secret));
+  assert.equal(get('schedules','state="active"'),1);
+  assert.equal(get('schedule_runs_24h','state="skipped"'),0);
   for(const k of ['app','operation']){
     assert.equal(get('approvals','kind="'+k+'"'),1);
     assert.equal(get('approval_oldest_seconds','kind="'+k+'"'),46);
@@ -384,6 +572,7 @@ test('authenticated metrics report separate app, operation and workflow queues w
 test('provisioned dashboard and alert rules only refer to exported metrics, with unique panel positions',t=>{
   const {pool}=fixture(t);
   prepareDeliveries(pool);
+  new Schedules(pool,new Access(pool));
   const read=file=>readFileSync(new URL('../observability/'+file,import.meta.url),'utf8');
   const text=metrics(pool),rules=read('clawpool.rules.yml'),cases=read('clawpool.rules.test.yml');
   const {panels}=JSON.parse(read('grafana/fleet.json'));
@@ -403,7 +592,16 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
     for(const name of expr.match(/\bclawpool_[a-z_][a-z0-9_]*/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
   }
   const alertNames=Array.from(rules.matchAll(/- alert: (\w+)/g),m=>m[1]);
-  assert.ok(alertNames.length>=21);
+  assert.ok(alertNames.length>=25);
+  assert.ok(panels.length>=36);
+  for(const suffix of ['ScheduleDelay','ScheduleReview','ScheduleExpired','ScheduleSkipped'])
+    assert.ok(alertNames.includes('ClawPool'+suffix));
+  for(const state of ['active','review','paused'])
+    assert.ok(expressions.includes('clawpool_schedules{job="clawpool",state="'+state+'"}'));
+  for(const state of runStates)
+    assert.ok(expressions.includes('clawpool_schedule_runs_24h{job="clawpool",state="'+state+'"}'));
+  for(const name of ['schedule_due','schedule_oldest_seconds'])
+    assert.ok(expressions.includes('clawpool_'+name+'{job="clawpool"}'));
   for(const state of versionStates)
     assert.ok(expressions.includes('clawpool_worker_versions{job="clawpool",state="'+state+'"}'));
   for(const suffix of ['WorkerVersion','AwaitingHeartbeat','LateReports','DeliveryFault','DeliveryBlocked','DeliveryBacklog'])

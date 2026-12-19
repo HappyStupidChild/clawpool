@@ -242,6 +242,7 @@ function jobQueueView(){
 
 function jobNote(j){
   const items=[];
+  if(j.scheduleDueAt!=null)items.push('定时派单 · '+date(j.scheduleDueAt));
   if(page==='jobs' && jobHistory?.search){
     const byId=jobHistory.q && j.id.toLowerCase().includes(jobHistory.q.toLowerCase());
     items.push('ID '+(byId?j.id:j.id.slice(0,8)+'…'+j.id.slice(-4)));

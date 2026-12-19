@@ -6,7 +6,7 @@
   ],
   "editable": false,
   "schemaVersion": 39,
-  "version": 6,
+  "version": 7,
   "timezone": "browser",
   "refresh": "15s",
   "time": {
@@ -1932,6 +1932,307 @@
         }
       },
       "description": "按最近一次心跳比较 Worker 与当前控制端版本。离线后保留最后报告，尚未收到心跳的设备单独计数。请在验收报告中逐台核对版本与就绪状态。"
+    },
+    {
+      "id": 33,
+      "title": "定时派单 · 计划与积压",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_schedules{job=\"clawpool\",state=\"active\"}",
+          "legendFormat": "启用",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_schedule_due{job=\"clawpool\"}",
+          "legendFormat": "到期未处理",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "clawpool_schedules{job=\"clawpool\",state=\"review\"}",
+          "legendFormat": "待复核",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "clawpool_schedules{job=\"clawpool\",state=\"paused\"}",
+          "legendFormat": "暂停",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "到期未处理的计划包含在启用数中，每个计划最多计一次。暂停和待复核计划不计入积压。"
+    },
+    {
+      "id": 34,
+      "title": "定时派单 · 最长处理延迟",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 68,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_schedule_oldest_seconds{job=\"clawpool\"}",
+          "legendFormat": "到期未处理",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "从最早的未处理计划到期时刻算起。任务创建后的等待另见排队时间。"
+    },
+    {
+      "id": 35,
+      "title": "定时派单 · 跳过与异常 · 近 24 小时",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 76,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"skipped\"}",
+          "legendFormat": "跳过",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"expired\"}",
+          "legendFormat": "排队过期",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"cancelled\"}",
+          "legendFormat": "其余取消",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"failed\"}",
+          "legendFormat": "失败",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "E",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"review\"}",
+          "legendFormat": "任务待核查",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "F",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"other\"}",
+          "legendFormat": "状态未知",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "按计划到期时间统计。跳过表示未创建任务，排队过期表示任务超时未领取。其余取消含人工取消及恢复时取消。"
+    },
+    {
+      "id": 36,
+      "title": "定时派单 · 任务进度 · 近 24 小时",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 76,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"queued\"}",
+          "legendFormat": "排队中",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"running\"}",
+          "legendFormat": "执行中",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"succeeded\"}",
+          "legendFormat": "成功",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "clawpool_schedule_runs_24h{job=\"clawpool\",state=\"pending\"}",
+          "legendFormat": "待审批",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "按计划到期时间统计已创建任务的当前状态。仅含最近 24 小时到期的记录，可随任务状态变更或移出窗口而减少。"
     }
   ]
 }

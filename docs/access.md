@@ -26,6 +26,8 @@
 
 先阅读[手机派单手册](dispatch.md)。提交任务时网络中断，先在原标签页查询回执，再核对队列。请勿在另一部手机上另建相同任务，以免重复执行。
 
+周期性任务可从「任务队列 → 定时派单」设置。预览未来时点后，明确确认才会启用。手机断网时由调度器继续运行已确认的计划。参考[定时派单手册](https://github.com/HappyStupidChild/clawpool/blob/main/docs/schedules.md)。
+
 ## 证书核验
 
 - 原生局域网模式复用 `ops/lan/server.crt` 和 `server.key`。三种 HTTPS 入口共享服务器证书，但各自的路由和身份凭据独立。

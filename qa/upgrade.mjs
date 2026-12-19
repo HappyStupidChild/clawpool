@@ -10,7 +10,8 @@ import {createPoolServer} from '../lib/http.mjs';
 
 const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb94d069d3ae9f0aa39776b0932555eafefa',
   'rc.5':'5f7f128b06a6e6407c291ca491d6c694392405fb','rc.6':'401a577a3ddf4435ce995b7a6bb0a24690e5afb8',
-  'rc.7':'b383b26698215676f57d8ff9bc80e541e37f9824','rc.8':'24aac82b0d5743f626f8bedccc16e0e7d2af2ab9'};
+  'rc.7':'b383b26698215676f57d8ff9bc80e541e37f9824','rc.8':'24aac82b0d5743f626f8bedccc16e0e7d2af2ab9',
+  'rc.9':'269613cf4811c47025ad870ea6f6b7386a644888'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 const root=join(import.meta.dirname,'..');
 const temp=join(root,'.local/tmp');
@@ -27,7 +28,7 @@ async function upgrade(label,previous){
   const credentials={SNAPSHOT_DIR:join(tmp,'backups'),SNAPSHOT_KEEP:'2',SNAPSHOT_KEY:randomBytes(32).toString('hex')};
   const oldModule=f=>import(pathToFileURL(join(tmp,'lib',f)));
   const active=new Set();
-  const outbox=label==='rc.8',traced=label==='rc.7'||outbox;
+  const outbox=label==='rc.8'||label==='rc.9',traced=label==='rc.7'||outbox;
   let offset=traced?-45000:0;
   const clock=()=>Date.now()+offset;
   async function connect(controller,db=file,instance='sample'){
@@ -87,7 +88,7 @@ async function upgrade(label,previous){
       id:'news',description:'write a brief',agent:'office',byRole:true,nodes:['mini'],approval:true
     }]},admin,201);
     const pending=await pilot.api('v1/jobs',{prompt:'sample',requestId:'one',capability:'news'},app.token,201);
-    const original=['rc.5','rc.6','rc.7','rc.8'].includes(label)?await pilot.api('templates',{name:'上期',prompt:'上期纪要'},alice,201):null;
+    const original=['rc.5','rc.6','rc.7','rc.8','rc.9'].includes(label)?await pilot.api('templates',{name:'上期',prompt:'上期纪要'},alice,201):null;
     // RC7 kept traces and normal receipts, but no lease proofs for late reports.
     let lost;
     if(traced){
@@ -124,6 +125,8 @@ async function upgrade(label,previous){
     assert.equal(preflight.nodes[0].workerVersion,null);
     assert.ok(preflight.nodes[0].issues.some(s=>s.includes('Worker')));
     assert.deepEqual((await current.api('trials')).items,[]);
+    assert.deepEqual((await current.api('schedules?scope=all')).items,[]);
+    assert.deepEqual((await current.api('schedules',null,alice)).items,[]);
     assert.deepEqual(state.attention.late,{total:0,latestAt:null});
     // Preserve actual trace rows where available. Counters alone cannot reconstruct them.
     for(const [id,status] of [[legacy.id,'running'],[retained,'failed'],[revoked,'failed']]){
@@ -242,6 +245,7 @@ async function upgrade(label,previous){
     const restored=await recover(backup,join(tmp,'restored'),credentials);
     const incident=await connect(createPoolServer,restored.output);
     await incident.api('state',null,alice,401);
+    assert.deepEqual((await incident.api('schedules?scope=all')).items,[]);
     await incident.api('v1/capabilities',null,app.token,401);
     assert.equal((await incident.api('jobs/'+pending.id)).status,'cancelled');
     const interrupted=await incident.trace(legacy.id);
