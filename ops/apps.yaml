@@ -1,0 +1,23 @@
+# Overlay on compose.yaml. Configure an address on an approved LAN or VPN.
+services:
+  pool:
+    environment:
+      APP_URL: "https://${CLAWPOOL_APP_IP:?Set the server private IPv4 address}:9444"
+  apps:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      pool: {condition: service_healthy}
+    ports:
+      - "${CLAWPOOL_APP_IP:?Set the server private IPv4 address}:9444:9444"
+    environment:
+      CLAWPOOL_APP_IP: "${CLAWPOOL_APP_IP}"
+    volumes:
+      - ./Caddyfile.apps:/etc/caddy/Caddyfile:ro
+      - apps_data:/data
+      - apps_config:/config
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+volumes:
+  apps_data:
+  apps_config:

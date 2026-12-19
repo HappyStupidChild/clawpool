@@ -4,9 +4,9 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 const titles = {
   overview:'集群概览', nodes:'节点管理', commands:'运维审批', jobs:'任务队列', workflows:'工作流',
-  files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限'
+  files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
-const states = { queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
+const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
 const nodeStates = { online:'在线', paused:'已暂停', maintenance:'维护中', unhealthy:'未就绪', offline:'离线' };
 let pool, page, selected, toastTimer, version = 0, syncing = false, submitting = false;
 const form = $('#jobForm');
@@ -42,6 +42,16 @@ function toast(text) {
 function signOut(message = '') {
   version++;
   sessionStorage.removeItem(tokenKey);
+  document.title='ClawPool · 登录控制台';
+  $('#login').reset();
+  $('#enrollForm').reset();
+  $('#mode').removeAttribute('title');
+  $('#moreLinks').replaceChildren();
+  $('#pendingCount').textContent='';
+  $('#pendingCount').hidden=true;
+  $('#toast').textContent='';
+  $('#appCount').textContent='';
+  $('#appCount').hidden=true;
   pool = selected = null;
   clearWorkspace();
   for (const dialog of document.querySelectorAll('dialog')) dialog.close();
@@ -70,7 +80,7 @@ async function request(path, body) {
     cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(path.startsWith('files') ? 60000 : 12000)
   });
   if (response.status === 401 && token === sessionStorage.getItem(tokenKey)) {
-    const reason = token ? '管理令牌无效或已过期' : '';
+    const reason = token ? '访问令牌无效或已过期，请核对后重新登录。' : '';
     signOut(reason);
     throw new Error(reason);
   }
@@ -80,15 +90,16 @@ async function request(path, body) {
   return result;
 }
 
-async function refresh() {
+async function refresh(includeHistory = true) {
   const ticket = ++version;
   syncing = true;
+  const keepFocus=document.activeElement===$('#reload');
   $('#reload').disabled = true;
   try {
     const data = await request('state');
     if (ticket !== version) return;
     const initial = !pool;
-    pool = {nodes:[],jobs:[],events:[],commands:[],files:[],users:[],alerts:[],workflows:[], ...data};
+    pool = {apps:[],appApprovals:[],enrollments:[],nodes:[],jobs:[],events:[],commands:[],files:[],users:[],alerts:[],workflows:[], ...data};
     configureSession();
     $('#auth').hidden = true;
     $('#shell').hidden = false;
@@ -100,20 +111,30 @@ async function refresh() {
     $('.sync').classList.remove('stale');
     if (initial) route();
     else render();
+    if ($('#enroll').open) syncTickets();
     if ($('#composer').open) availability();
     if ($('#detail').open) showDetail();
+    if (includeHistory && jobHistory && page==='jobs') await openHistory('reload');
   } catch (error) {
     if (ticket !== version) return;
     if (!pool) signOut('连接失败，请检查服务状态或管理令牌。');
     else {
-      $('#warning').textContent = '同步失败，当前显示上次获取的数据。正在重连…';
-      $('#warning').hidden = false;
-      $('.sync').classList.add('stale');
+      markStale();
     }
   } finally {
     syncing = false;
     $('#reload').disabled = false;
+    if(keepFocus && document.activeElement===document.body && pool) $('#reload').focus({preventScroll:true});
   }
+}
+
+function markStale(){
+  if(!pool) return;
+  const text='同步失败，当前显示上次获取的数据。正在重连…';
+  if($('#warning').textContent!==text) $('#warning').textContent=text;
+  $('#warning').hidden=false;
+  $('#syncText').textContent='上次同步 · '+clock(pool.now);
+  $('.sync').classList.add('stale');
 }
 
 function route() {
@@ -122,6 +143,11 @@ function route() {
   setupRoute();
   render();
   window.scrollTo(0, 0);
+  const profile=page==='apps' && location.hash.startsWith('#apps/') && matchMedia('(max-width:800px)').matches && $('.appProfile');
+  if(profile) profile.scrollIntoView({block:'start'});
+  const heading=profile?.querySelector?.('h2') || $('#title');
+  heading.tabIndex=-1;
+  heading.focus({preventScroll:true});
 }
 
 function overview() {
@@ -137,8 +163,10 @@ function overview() {
     ['排队任务', count('queued'), null, count('review') + ' 个待核查'],
     ['已完成任务', count('succeeded'), null, '累计失败 ' + count('failed') + ' 个']
   ];
+  if (isAdmin() && !nodes.length) return welcome();
   return `<section class="capacity"><div class="summary">${stats.map(([label,n,total,note]) =>
     `<div><span>${label}</span><div class="figure">${n}${total===null?'':`<small> / ${total}</small>`}</div><p>${note}</p></div>`).join('')}</div></section>
+    ${onboarding()}
     ${alertStrip()}
     <section class="panel block"><div class="sectionHead"><h2>节点负载</h2><a href="#nodes">全部节点 ${icon('next')}</a></div>
       ${nodeCards(nodes.slice(0,6))}</section>
@@ -188,12 +216,14 @@ function reportTable() {
 function jobAction(job) {
   if (role() === 'viewer') return '';
   if (job.status === 'queued') return action('cancel', job.id, '取消');
-  if (canOperate() && ['failed', 'review'].includes(job.status)) return action('retry', job.id, '重试');
-  return '';
+  if (job.status==='pending' && isAdmin() && job.appId) return action('appReview',job.id,'审批');
+  const resolve = isAdmin() && job.status==='review' ? action('resolveJob',job.id,'核查结案') : '';
+  const retry = canOperate() && !job.appId && ['failed','review'].includes(job.status) ? action('retry', job.id, '重试') : '';
+  return resolve + retry;
 }
 
 // A queued retry can retain the previous attempt's routing metadata internally.
-const awaitingDispatch = job => ['queued','cancelled'].includes(job.status);
+const awaitingDispatch = job => !job.resolution && ['queued','pending','cancelled'].includes(job.status);
 const actualAgent = job => awaitingDispatch(job) ? '' : job.assignedAgent;
 const actualNode = job => awaitingDispatch(job) ? '' : job.node;
 const agentLabel = job => actualAgent(job) || (job.byRole?'角色 '+job.agent:job.agent);
@@ -204,7 +234,7 @@ function jobTable(jobs) {
     <thead><tr><th>${role()==='viewer'?'任务 ID':'任务指令'}</th><th>状态</th><th>智能体</th><th>执行节点</th><th>提交时间</th><th>操作</th></tr></thead>
     <tbody>${jobs.map(j => `
       <tr>
-        <td>${action('job', j.id, esc(role()==='viewer'?j.id:String(j.prompt || j.id).slice(0,160)))}</td>
+        <td>${action('job', j.id, esc(role()==='viewer'?j.id:String(j.prompt || j.id).slice(0,160)))}${jobNote(j)}</td>
         <td>${pill(j.status)}</td>
         <td title="${esc(j.byRole?'路由角色 '+j.agent:'指定智能体')}">${esc(agentLabel(j))}</td>
         <td>${esc(nodeLabel(j))}</td>
@@ -215,16 +245,20 @@ function jobTable(jobs) {
 
 function render() {
   const { jobs, nodes, events } = pool;
+  if (isAdmin() && page==='overview') {
+    $('#create').hidden=!nodes.length;
+    $('#addDevice').hidden=!nodes.length;
+  }
   let html;
   switch (page) {
     case 'overview': html = overview(); break;
     case 'nodes': html = nodeManagement(); break;
     case 'commands': html = commandPage(); break;
     case 'users': html = usersPage(); break;
+    case 'apps': html = appsPage(); break;
     case 'workflows': html = workflowsPage(); break;
     case 'files': html = filesPage(); break;
-    case 'jobs': html = jobTable(jobs.filter(j =>
-      statusMatch(j.status) && match(j.id, j.agent, actualAgent(j), j.prompt, actualNode(j), j.pin, j.tag, j.skill))); break;
+    case 'jobs': html = jobQueueView(); break;
     case 'usage': html = reportTable(); break;
     case 'events': {
       const logs = events.filter(e => match(e.kind, e.detail));
@@ -235,6 +269,7 @@ function render() {
   }
   update($('#content'), html);
   if (page === 'nodes') syncSelection();
+  if (page === 'apps') syncAppNavigation();
 }
 
 // Keep text selections, focus and scroll position across unchanged poll results.
@@ -270,7 +305,9 @@ async function showDetail() {
   $('#detailTitle').textContent = '任务详情';
   const j = data;
   const html = pill(j.status) + rows({
-      '任务 ID': j.id, '派单方式': j.byRole?'按角色 '+j.agent:'指定智能体',
+      '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability}:{}),
+      ...(j.waitReason && ['pending','queued'].includes(j.status)?{'等待原因':j.waitReason}:{}),
+      '派单方式': j.byRole?'按角色 '+j.agent:'指定智能体',
       '智能体': actualAgent(j) || (j.byRole ? (j.status==='queued'?'待分配':'—') : j.agent), '执行节点': nodeLabel(j),
       '节点要求': j.pin || '自动调度', '标签要求': j.tag || '不限', '优先级': j.priority,
       '所需技能': j.skill || '不限', '独占桌面': j.desktop ? '是' : '否',
@@ -278,7 +315,10 @@ async function showDetail() {
       '失联处理': j.safeToReplay ? '剩余次数内重派' : '待核查', '提交时间': date(j.createdAt), '上次更新': date(j.updatedAt)
     }) + (role() === 'viewer' ? '<p>只读角色不显示任务正文和执行结果。</p>' :
       '<h3>任务指令</h3><pre>' + esc(j.prompt) + '</pre><h3>' + (awaitingDispatch(j) && j.attempts ? '上次尝试' : '执行结果') + '</h3><pre>' +
-      esc(j.output || '暂无结果') + '</pre>') + jobAction(j);
+      esc(j.output || '暂无结果') + '</pre>') +
+    (j.resolution && canOperate() ? '<h3>已核查结案</h3>' + rows({
+      '核查人':j.resolution.actor, '结案时间':date(j.resolution.at), '核查说明':j.resolution.note
+    }) : '') + '<div class="tools">'+jobAction(j)+'</div>';
   update($('#detailBody'), html);
   if (!$('#detail').open) $('#detail').showModal();
 }
@@ -288,6 +328,8 @@ function compose(knowledgeId = '', targetAgent = '') {
   const employee = role() === 'employee';
   const agents = employee ? pool.user.agents || [] : list(nodes, 'agents');
   form.reset();
+  delete form.dataset.guided;
+  $('#testNote').hidden=true;
   form.dataset.requestId = crypto.randomUUID();
   $('#scheduling').open = false;
   $('#formError').textContent = '';
@@ -368,14 +410,20 @@ form.addEventListener('submit', async event => {
   const button = form.querySelector('[type=submit]');
   submitting = button.disabled = true;
   try {
-    await request('jobs', job);
+    const receipt=await request('jobs', job);
     $('#composer').close();
     toast('任务已提交');
     if (page === 'jobs') {
+      resetHistory();
       $('#search').value = '';
       $('#status').value = '';
-    } else if (page !== 'overview') location.hash = 'jobs';
+    } else if (!form.dataset.guided && page !== 'overview') location.hash = 'jobs';
     await refresh();
+    if (form.dataset.guided && pool) {
+      delete form.dataset.guided;
+      selected = {type:'job',id:receipt.id};
+      await showDetail();
+    }
   } catch (error) {
     $('#formError').textContent = error.message || '提交失败，请核实任务队列。';
   } finally {
@@ -428,16 +476,22 @@ $('#login').addEventListener('submit', async event => {
   await refresh();
   button.disabled = false;
 });
-$('#logout').onclick = () => signOut();
-$('#reload').onclick = refresh;
+$('#logout').onclick = () => {
+  history.replaceState(null,'',location.pathname);
+  signOut();
+};
+$('#reload').onclick = async()=>{
+  await refresh();
+  if(pool && $('#warning').hidden) toast('已刷新 · '+clock(pool.now));
+};
 $('#create').onclick = () => compose();
 $('#search').oninput = render;
-$('#status').onchange = render;
+$('#status').onchange = () => { resetHistory(); render(); };
 initializeWorkspace();
 initializeRouting();
 window.addEventListener('hashchange', route);
 refresh();
-setInterval(() => { if (pool && !syncing && !submitting) refresh(); }, 3000);
+setInterval(() => { if (!document.hidden && pool && !syncing && !submitting) refresh(false); }, 3000);
 
 const enroll = $('#enroll'), enrollForm = $('#enrollForm');
 const uIsPrivate = value=>/^https:\/\/(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(value);
@@ -489,6 +543,9 @@ enrollForm.onsubmit = async event => {
     const roles=csv(agents), labels=csv(tags);
     if (!roles.length || ![...roles,...labels].every(v=>/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v)))
       throw Error('请核对智能体 ID 与标签，使用英文逗号分隔多个值。');
+    if (new Set(ids.map(x=>x.toLowerCase())).size!==ids.length || ids.some(x=>['server','constructor','prototype'].includes(x.toLowerCase())))
+      throw Error('节点 ID 不可重复或使用保留名，请检查大小写、空格和逗号。');
+    if (roles.length>256 || labels.length>256) throw Error('智能体和标签分别最多 256 个。');
     const options = '--agents '+roles.join(',')+' --slots '+Number(slots.value)+(labels.length?' --tags '+labels.join(','):'');
     const ca = enrollForm.elements.internal.checked;
     if (u.origin.includes("'")) throw Error('地址不可包含单引号');
@@ -499,11 +556,12 @@ enrollForm.onsubmit = async event => {
       await request('invitations',{ids});
     if (!enroll.open) return;
     enrollForm.hidden = true;
-    $('#invitations').innerHTML = (pool.demo?'<p class="preview">以下仅为命令示例。正式注册请先在调度服务器上启动控制端。</p>':'') + '<p>先在每台 Mac 的项目目录执行注册命令，根据提示单独输入接入码，然后启动 Worker。请通过安全渠道分发对应的接入码。</p>' +
-      invitations.map(({id,code,expiresAt})=>`<article><h3>${esc(id)}</h3>
-        <p>${expiresAt?'有效期至 '+clock(expiresAt):'演示预览'}</p><pre>${esc(code)}</pre>
+    $('#invitations').innerHTML = (pool.demo?'<p class="preview">以下仅为命令示例。正式注册请先在调度服务器上启动控制端。</p>':'') + '<p>在目标 Mac 解压 ClawPool-Worker.zip，双击「接入或启动执行机.command」。按下面的参数填写，只把对应的接入码交给该机负责人。窗口保持打开才能持续接单。</p><p>'+(ca?'先核验企业根证书，放在执行机的 ops/root.crt。':'')+'接入码关闭后无法再次查看。可在此等待设备上线。</p><pre>'+esc(u.origin)+'\n智能体 '+esc(roles.join(','))+'　并发 '+Number(slots.value)+'\n标签 '+esc(labels.join(',')||'无')+'</pre>' +
+      invitations.map(({id,code,expiresAt})=>`<article data-ticket="${esc(id)}"><h3>${esc(id)}</h3><div class="ticketState"></div>
+        <p>${expiresAt?'有效期至 '+clock(expiresAt):'演示预览'}</p><pre class="ticketCode">${esc(code)}</pre><details><summary>改用终端接入</summary><p>在执行机目录逐行执行，根据提示单独输入接入码。</p>
         <pre>node ops/enroll.mjs --url '${esc(u.origin)}' --id ${esc(id)} ${esc(options)}${ca?' --ca ops/root.crt':''}</pre>
-        <pre>${ca?'NODE_EXTRA_CA_CERTS="$PWD/ops/root.crt" ':''}node --env-file=ops/${esc(id)}.env worker.mjs</pre></article>`).join('');
+        <pre>${ca?'NODE_EXTRA_CA_CERTS="$PWD/ops/root.crt" ':''}node --env-file=ops/${esc(id)}.env worker.mjs</pre></details></article>`).join('');
+    syncTickets();
   } catch (e) { $('#enrollError').textContent=e.message; }
   finally { $('#issue').disabled=false; }
 };

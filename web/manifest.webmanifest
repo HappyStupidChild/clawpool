@@ -1,0 +1,6 @@
+{
+  "name":"ClawPool 集群控制台", "short_name":"ClawPool", "lang":"zh-CN",
+  "start_url":"/", "scope":"/", "display":"standalone",
+  "theme_color":"#f3f6fb","background_color":"#f3f6fb",
+  "icons":[{"src":"/touch.png","sizes":"512x512","type":"image/png","purpose":"any"}]
+}

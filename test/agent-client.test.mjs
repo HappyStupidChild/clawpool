@@ -1,0 +1,202 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {join} from 'node:path';
+import {appClient} from '../integrations/agent-client.mjs';
+import {dispatchMcp,versions} from '../lib/mcp.mjs';
+
+const key='cp_'+randomBytes(32).toString('base64url');
+const baseEnv={CLAWPOOL_URL:'http://127.0.0.1',CLAWPOOL_APP_TOKEN:key};
+const args={capability:'brief',requestId:'test_1',prompt:'生成简报\n核对来源'};
+const now=Date.now();
+const job={id:'job-1',capability:'brief',requestId:'test_1',status:'pending',
+  createdAt:now,updatedAt:now,output:'',reason:'需审批'};
+const catalog={demo:true,expiresAt:now+3600000,limits:{dailyLimit:10,maxActive:2,today:0,active:0},
+  capabilities:[{id:'brief',description:'简报',approval:true,desktop:false,timeoutSec:60,availability:'ready'}]};
+const rpc=(id,method,params)=>({id,jsonrpc:'2.0',method,params});
+const init=version=>rpc('i','initialize',{protocolVersion:version,clientInfo:{name:'fixture',version:'1'},capabilities:{}});
+const meta={'io.modelcontextprotocol/protocolVersion':versions[0],'io.modelcontextprotocol/clientCapabilities':{}};
+
+async function fixture(t) {
+  const calls=[];
+  const server=createServer(async(req,res)=>{
+    if(req.headers.authorization!=='Bearer '+key) { res.writeHead(401).end(); return; }
+    let raw='';
+    req.setEncoding('utf8');
+    for await(const chunk of req) raw+=chunk;
+    const body=raw?JSON.parse(raw):undefined;
+    calls.push({path:req.url,method:req.method,body});
+    const send=(data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
+    switch(req.url){
+      case '/api/v1/capabilities': return send({...catalog,private:'redact',capabilities:[{...catalog.capabilities[0],node:'private'}]});
+      case '/api/v1/jobs': return send({...job,prompt:args.prompt,worker:'redact'},201);
+      case '/api/v1/jobs/job-1': return send(job);
+      case '/api/v1/jobs/job-1/cancel': return send({...job,status:'cancelled'});
+      case '/api/v1/jobs/done': return send({...job,id:'done',status:'succeeded',output:'brief'});
+      case '/api/v1/jobs/lost': return send({...job,id:'lost',status:'review'});
+      case '/api/v1/jobs/wrong': return send(job);
+      case '/api/v1/jobs/redirect': return res.writeHead(302,{location:'/untrusted'}).end();
+      case '/api/v1/jobs/oversized': return send({extra:'s'.repeat(1024*1024)});
+      case '/api/v1/jobs/echo': return send({...job,id:'echo',output:key});
+      case '/api/v1/jobs/slow': return setTimeout(()=>send({...job,id:'slow'}),300);
+      default: return send({error:key},404);
+    }
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{
+    server.closeAllConnections();
+    await new Promise(resolve=>server.close(resolve));
+  });
+  const env={...baseEnv,CLAWPOOL_URL:'http://127.0.0.1:'+server.address().port};
+  return {calls,env,client:appClient(env)};
+}
+async function processRun(env,file,argv=[],input=''){
+  const child=spawn(process.execPath,[join(import.meta.dirname,'../integrations',file),...argv],
+    {env:{...env,TMPDIR:join(import.meta.dirname,'../.local/tmp')},timeout:8000});
+  let stdout='',stderr='';
+  child.stdout.setEncoding('utf8').on('data',s=>stdout+=s);
+  child.stderr.setEncoding('utf8').on('data',s=>stderr+=s);
+  const done=once(child,'close');
+  child.stdin.end(input);
+  const [code]=await done;
+  assert.ok(!stdout.includes(key)&&!stderr.includes(key));
+  return {stdout,stderr,code};
+}
+
+test('app client rejects insecure endpoints, unsafe credentials, invalid scopes and paths before I/O',async t=>{
+  for(const url of ['http://example.org','http://localhost:8080/api','https://u:p@host',
+    'https://example.org?name','https://example.org/#frag','https://localhost:0','/bad'])
+    assert.throws(()=>appClient({...baseEnv,CLAWPOOL_URL:url}));
+  assert.throws(()=>appClient({...baseEnv,CLAWPOOL_APP_TOKEN:'a'.repeat(43)}));
+  assert.throws(()=>appClient({...baseEnv,NODE_TLS_REJECT_UNAUTHORIZED:'0'}));
+  const {client,calls}=await fixture(t);
+  for(const payload of [{...args,agent:'admin'},{...args,requestId:'../users'},{...args,prompt:'\u0000'},
+    {...args,prompt:'\ud800'},{...args,prompt:key},{...args,prompt:'😀'.repeat(8001)}])
+    await assert.rejects(client.submit(payload));
+  await assert.rejects(client.cancel('job/../../'));
+  await assert.rejects(client.get('job?query'));
+  await assert.rejects(client.wait('job-1',121));
+  assert.equal(calls.length,0);
+});
+
+test('app client enforces response ownership and projections, never follows redirects, resubmits or leaks errors',async t=>{
+  const {calls,client}=await fixture(t);
+  assert.deepEqual(await client.capabilities(),catalog);
+  assert.deepEqual(await client.submit(args),job);
+  assert.deepEqual(await client.get('job-1'),job);
+  assert.equal((await client.wait('done')).output,'brief');
+  assert.equal((await client.cancel('job-1')).status,'cancelled');
+  assert.deepEqual(calls.filter(c=>c.method==='POST'),[
+    {path:'/api/v1/jobs',method:'POST',body:args},
+    {path:'/api/v1/jobs/job-1/cancel',method:'POST',body:{}}
+  ]);
+  for(const id of ['wrong','redirect','oversized','echo','denied']){
+    await assert.rejects(client.get(id),e=>!String(e).includes(key));
+  }
+  assert.ok(!calls.some(c=>c.path==='/untrusted'));
+  assert.equal(calls.length,10);
+});
+
+test('CLI reads confidential prompts only from stdin and reports pending, terminal or invalid outcomes distinctly',async t=>{
+  const {env,calls}=await fixture(t);
+  const run=(argv,input)=>processRun(env,'agent-cli.mjs',argv,input);
+  const submit=['submit','--capability','brief','--request-id','test_1'];
+  const sent=await run(submit,args.prompt);
+  assert.equal(sent.code,0);
+  assert.deepEqual(JSON.parse(sent.stdout),job);
+  assert.equal(calls[0].body.prompt,args.prompt);
+  const wrong=await run([...submit,'--prompt',args.prompt]);
+  assert.equal(wrong.code,1);
+  assert.ok(!wrong.stderr.includes(args.prompt));
+  assert.equal((await run([...submit,'--capability','another'],args.prompt)).code,1);
+  assert.equal((await run(['wait','--id','job-1','--seconds','1'])).code,2);
+  assert.equal((await run(['wait','--id','done'])).code,0);
+  assert.equal((await run(['wait','--id','lost'])).code,3);
+  assert.equal((await run(['get','--id','denied'])).code,1);
+  assert.equal(calls.filter(c=>c.method==='POST').length,1);
+});
+
+test('MCP negotiates legacy and modern discovery, validates metadata and mirrored headers',async()=>{
+  for(const version of versions.slice(1)){
+    const reply=await dispatchMcp(init(version),{});
+    assert.equal(reply.result.protocolVersion,version);
+    assert.ok(reply.result.capabilities.tools);
+  }
+  assert.equal((await dispatchMcp(init('unknown'),{})).result.protocolVersion,'2025-11-25');
+  const discover=rpc(1,'server/discover',{_meta:meta});
+  const h={'mcp-protocol-version':versions[0],'mcp-method':'server/discover'};
+  const found=await dispatchMcp(discover,{},h);
+  assert.deepEqual(found.result.supportedVersions,versions);
+  assert.equal(found.result.resultType,'complete');
+  assert.ok(found.result._meta['io.modelcontextprotocol/serverInfo'].version);
+  assert.equal((await dispatchMcp(discover,{},{})).error.code,-32020);
+  assert.equal((await dispatchMcp(discover,{}, {...h,'mcp-method':'tools/list'})).error.code,-32020);
+  const version='2099-01-01';
+  const newer=rpc(2,'server/discover',{_meta:{...meta,'io.modelcontextprotocol/protocolVersion':version}});
+  const invalid=await dispatchMcp(newer,{}, {...h,'mcp-protocol-version':version});
+  assert.equal(invalid.error.code,-32022);
+  assert.deepEqual(invalid.error.data.supported,versions);
+  assert.equal((await dispatchMcp(rpc(1,'ping',{_meta:{'io.modelcontextprotocol/protocolVersion':versions[0]}}),{})).error.code,-32602);
+  assert.equal((await dispatchMcp(rpc(2,'unknown',{}),{})).error.code,-32601);
+  assert.equal((await dispatchMcp(rpc(null,'ping',{}),{})).error.code,-32600);
+  assert.equal(await dispatchMcp(rpc(undefined,'notifications/initialized',{}),{}),null);
+});
+
+test('MCP hides backend failures, validates before execution and distinguishes protocol and tool errors',async t=>{
+  const {client,calls}=await fixture(t);
+  const call=rpc(5,'tools/call',{name:'clawpool_submit',arguments:args,_meta:meta});
+  const h={'mcp-protocol-version':versions[0],'mcp-method':'tools/call','mcp-name':'clawpool_submit'};
+  assert.equal(await dispatchMcp({...call,id:undefined},client,h),null);
+  assert.equal((await dispatchMcp(call,client,{...h,'mcp-name':'clawpool_get'})).error.code,-32020);
+  const bad=rpc(6,'tools/call',{name:'clawpool_submit',arguments:{...args,pin:'office'}});
+  assert.ok((await dispatchMcp(bad,client)).result.isError);
+  assert.equal((await dispatchMcp(rpc(7,'tools/call',{name:'undefined'}),client)).error.code,-32602);
+  assert.equal(calls.length,0);
+  const b64='=?base64?'+Buffer.from('clawpool_submit').toString('base64')+'?=';
+  const ok=(await dispatchMcp(call,client,{...h,'mcp-name':b64})).result;
+  assert.deepEqual(ok.structuredContent,job);
+  assert.deepEqual(JSON.parse(ok.content[0].text),job);
+  assert.equal(calls.length,1);
+  const denied=await dispatchMcp(rpc(8,'tools/call',{name:'clawpool_get',arguments:{id:'denied'}}),client);
+  assert.ok(denied.result.isError);
+  assert.ok(!JSON.stringify(denied).includes(key));
+});
+
+test('stdio uses only JSON-RPC frames, survives invalid/oversized input, supports cancellation and modern stateless requests',async t=>{
+  const {env,calls}=await fixture(t);
+  const lines=[
+    '{bad',' '.repeat(256*1024+1),
+    rpc(1,'tools/list',{}),
+    init('2025-11-25'),
+    rpc(undefined,'notifications/initialized',{}),
+    rpc(2,'tools/list',{}),
+    rpc(3,'tools/call',{name:'clawpool_capabilities',arguments:{}}),
+    rpc(4,'tools/call',{name:'clawpool_get',arguments:{id:'slow'}}),
+    rpc(undefined,'notifications/cancelled',{requestId:4}),
+    rpc(5,'tools/call',{name:'clawpool_submit',arguments:args}),
+    rpc(6,'tools/call',{name:'clawpool_cancel',arguments:{id:'job-1'}})
+  ];
+  const run=msg=>processRun(env,'mcp.mjs',[],msg.map(m=>typeof m==='string'?m:JSON.stringify(m)).join('\n')+'\n');
+  const out=await run(lines);
+  assert.equal(out.code,0);
+  assert.equal(out.stderr,'');
+  const messages=out.stdout.trim().split('\n').map(JSON.parse);
+  const find=id=>messages.find(m=>m.id===id);
+  assert.equal(messages[0].error.code,-32700);
+  assert.equal(messages[1].error.code,-32600);
+  assert.equal(find(1).error.code,-32000);
+  assert.deepEqual(find(2).result.tools.map(tool=>tool.name),['clawpool_capabilities','clawpool_submit','clawpool_get','clawpool_cancel']);
+  assert.deepEqual(find(3).result.structuredContent,catalog);
+  assert.ok(!find(4));
+  assert.deepEqual(find(5).result.structuredContent,job);
+  assert.equal(find(6).result.structuredContent.status,'cancelled');
+  assert.equal(calls.filter(c=>c.path==='/api/v1/jobs').length,1);
+  const modern=await run([rpc(1,'server/discover',{_meta:meta}),rpc(2,'tools/list',{_meta:meta})]);
+  const data=modern.stdout.trim().split('\n').map(JSON.parse);
+  assert.equal(data.length,2);
+  assert.ok(data.every(item=>item.result.resultType==='complete'));
+});

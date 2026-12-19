@@ -137,7 +137,7 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowe
     workflows:evidence?.review.workflows??state.workflows.filter(w=>w.status==='review').length,
     approvals:evidence?.review.approvals??state.commands.filter(c=>c.status==='pending').length};
   if (review.jobs+review.operations+review.workflows) blockers.push('控制端存在待核查记录');
-  if (review.approvals) warnings.push('有待审批的运维申请，请评估是否影响上线');
+  if (review.approvals) warnings.push('有待审批的运维申请或应用任务，请评估是否影响上线');
   const last=evidence?evidence.lastBackup:state.events.find(e=>['备份完成','备份失败','灾备恢复'].includes(e.kind));
   const snapshot=last?.kind==='备份完成'?(recent(last.at)?'近期成功':'成功记录已过期'):
     last?.kind==='备份失败'?'最近一次失败':last?.kind==='灾备恢复'?'恢复后尚无成功记录':'未发现快照记录';

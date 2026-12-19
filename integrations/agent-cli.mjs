@@ -1,0 +1,53 @@
+import {parseArgs} from 'node:util';
+import {appClient,ClientFault} from './agent-client.mjs';
+
+const help=`ClawPool 应用客户端
+请先安全注入 CLAWPOOL_URL 与 CLAWPOOL_APP_TOKEN。
+  node integrations/agent-cli.mjs capabilities
+  node integrations/agent-cli.mjs submit --capability brief --request-id order-001 < prompt.txt
+  node integrations/agent-cli.mjs get --id JOB_ID
+  node integrations/agent-cli.mjs wait --id JOB_ID [--seconds 30]
+  node integrations/agent-cli.mjs cancel --id JOB_ID
+提交只读取标准输入。取消只针对待审或排队任务。等待结束后，任务可能仍在执行。`;
+
+async function promptText() {
+  const chunks=[];
+  let size=0;
+  for await(const chunk of process.stdin) {
+    size+=chunk.length;
+    if(size>64000) throw new ClientFault('任务正文过大');
+    chunks.push(chunk);
+  }
+  try { return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)); }
+  catch { throw new ClientFault('任务正文需为 UTF-8'); }
+}
+
+async function run([action,...args]){
+  if(!action || action==='--help'||action==='-h'){ console.log(help); return; }
+  const options=new Map([
+    ['capabilities',[]],['submit',['capability','request-id']],['get',['id']],['wait',['id','seconds']],['cancel',['id']]
+  ]);
+  const keys=options.get(action);
+  let values;
+  try {
+    if(!keys) throw Error();
+    ({values}=parseArgs({args,options:Object.fromEntries(keys.map(k=>[k,{type:'string',multiple:true}]))}));
+    if(keys.some(k=>values[k]?.length!==1 && (k!=='seconds'||values[k]))) throw Error();
+  } catch { throw new ClientFault(help); }
+  const client=appClient();
+  const id=values.id?.[0];
+  let result;
+  if(action==='submit') result=await client.submit({
+    capability:values.capability[0],requestId:values['request-id'][0],prompt:await promptText()
+  });
+  else if(action==='wait'){
+    const raw=values.seconds?.[0]??'30';
+    result=await client.wait(id,/^[1-9]\d{0,2}$/.test(raw)?Number(raw):NaN);
+    if(['pending','queued','running'].includes(result.status)) process.exitCode=2;
+    else if(result.status!=='succeeded') process.exitCode=3;
+  } else if(action==='capabilities') result=await client.capabilities();
+  else result=await client[action](id);
+  console.log(JSON.stringify(result));
+}
+try { await run(process.argv.slice(2)); }
+catch(e){ console.error(e instanceof ClientFault?e.message:'请求未确认，请核查任务'); process.exitCode=1; }

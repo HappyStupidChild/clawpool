@@ -1,0 +1,111 @@
+# 手机管理与第三方应用的独立 HTTPS 入口
+
+一台调度器可以同时提供管理、手机、应用和 Worker 入口。管理页面和任务仍使用同一数据库。原生模式默认不开通手机和应用的额外端口。下面以调度器固定内网 IP `192.168.1.50` 为例，请替换为实际地址。
+
+| 使用者 | 示例地址 | 能访问什么 |
+| --- | --- | --- |
+| 调度器本机 | `http://127.0.0.1:4310` | 本机管理、完整服务路由，须限制为回环 |
+| 受管手机、平板或电脑 | `https://192.168.1.50:9445/` | 控制台登录页、静态资源和受身份与角色限制的管理 API |
+| 企业 Agent 平台 | `https://192.168.1.50:9444` | 应用 API 和 `/mcp`。OpenAPI 描述可直接读取，业务数据须有应用令牌 |
+| 各台 Mac 的 Worker | `https://192.168.1.50:9443` | 设备登记、心跳、领任务和回传 |
+
+**手机入口具备真实运维能力。** 仅允许可信内网、管理网段或企业 VPN 访问。手机令牌与电脑令牌使用相同的角色权限，建议为每位用户单独发放最低权限的个人令牌。不要把主管理员令牌放入链接、二维码、聊天记录或浏览器收藏。不要将手机管理端口、4310 或 OpenClaw Gateway 端口直接映射至互联网。
+
+## 在 Mac 上双击启用
+
+1. 在调度器上先按[局域网接入指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/lan.md)完成第一次初始化。确认现有 Worker 接入正常，记录内网 IP，保管好私钥与管理凭据。
+2. 双击 **配置远程入口.command**。选择 `1` 仅开手机管理、`2` 仅开应用、`3` 两者都开或 `0` 两者都关。核对显示的地址、证书指纹和有效期。输入「保存」后写入调度器 `ops/lan/access.env`。其他输入取消。该工具不修改已有证书、网络、防火墙或系统信任设置。
+3. 在维护窗口暂停派单并排空任务，用 Control+C 停止旧调度器，然后重新双击 **启动局域网控制台.command**。已有部署缺少 `access.env` 时仍按原有方式启动。只启动一个调度器。
+4. 手机连接获准访问调度器的 Wi-Fi 或 VPN，先完成下方证书核验，再打开控制端终端打印的**手机管理地址**。看到登录页后用个人令牌登录，先核对设备和权限，再用无副作用的小任务测试。手机上的 `127.0.0.1` 指向手机自身。
+5. 如启用了应用入口，管理员在「应用接入」创建应用。把应用根地址和独立应用令牌分别配置到调用平台，参考 [MCP、命令行与应用接入](mcp.md)。外部平台须有到该网段的受信路由，云服务无法直接连接办公室私有 IP。
+
+可以在手机浏览器里将页面添加到主屏幕。iPhone 可参考 [Apple 的 Safari 主屏幕指南](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios)。主屏幕图标只是访问入口，断网或调度器停止时不能继续管理。
+
+## 证书核验
+
+- 原生局域网模式复用 `ops/lan/server.crt` 和 `server.key`。三种 HTTPS 入口共享服务器证书，但各自的路由和身份凭据独立。
+- 只向受管终端发放 **`ops/lan/root.crt` 公共根证书**。通过另一条受信渠道逐字核对指纹，确保对应本次初始化的证书和设备。不要分发私钥、服务器目录或 `server.env`。
+- 建议 IT 经 MDM 或企业证书管理机制部署根证书。对手工安装的 iPhone 证书，Apple 说明还需单独确认 SSL/TLS 信任，具体见 [Apple 官方指引](https://support.apple.com/zh-cn/102390)。授予根信任会影响其他网站，请遵守企业设备管理流程。手机未受管或无法核验时，请改用受信任的正式域名、企业证书及私网代理。
+- Node 应用使用内部根证书时，可仅在该应用进程里设置 `NODE_EXTRA_CA_CERTS` 为已核验的 `root.crt` 绝对路径。不要关闭 TLS 校验。如有证书警告，请停止输入任何凭据，检查地址、设备时间和证书到期日。
+
+在调度器项目目录打印根证书指纹和服务器到期日。
+
+```sh
+openssl x509 -in ops/lan/root.crt -noout -fingerprint -sha256
+openssl x509 -in ops/lan/server.crt -noout -enddate
+```
+
+局域网初始服务器证书有效期为 90 天。到期前或变更地址时按[局域网指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/lan.md)轮换，重新核验客户端信任。新建 `ops/lan` 后再次运行「配置远程入口.command」选择要开启的入口，不要套用旧地址的 `access.env`。
+
+## 手工部署
+
+如果不使用生成的 `access.env`，可以在调度器自己的受限环境文件中手动配置以下内容。只填写要启用的完整组。请勿混用两套入口配置。实际证书须包含客户端访问时使用的域名或 IP。
+
+```dotenv
+HOST=127.0.0.1
+MOBILE_BIND=192.168.1.50
+MOBILE_PORT=9445
+MOBILE_CERT=ops/lan/server.crt
+MOBILE_KEY=ops/lan/server.key
+APP_BIND=192.168.1.50
+APP_PORT=9444
+APP_CERT=ops/lan/server.crt
+APP_KEY=ops/lan/server.key
+APP_URL=https://192.168.1.50:9444
+```
+
+- `MOBILE_BIND` 和 `APP_BIND` 指定本机受控地址，不能用通配地址。端口默认分别为 9445 和 9444。与管理端、Worker 端口分开。开启任一专用 HTTPS 监听时，主管理 HTTP 只允许回环地址。
+- `APP_URL` 是平台实际访问的根地址，包括协议和非默认端口。原生应用监听未设置该项时按监听地址生成。前置代理部署可以**只设置** `APP_URL=https://apps.example.com`，省略其余 `APP_*` 字段。此时不会开启额外的应用监听端口，代理要单独限制路由。`APP_URL` 不会替你配置 DNS、证书或防火墙。
+- 双击启动器实际执行以下命令。末尾的启动脚本只加载本机工具生成并核验过的 `access.env`，发现重复定义冲突时停止。完全手工模式可按实际文件位置直接使用 `node --env-file=ops/server.env server.mjs`，这条命令不会自动读取 LAN 文件。
+
+```sh
+node --env-file=ops/server.env --env-file=ops/lan/listener.env ops/access.mjs --launch
+```
+
+## 连接自查
+
+在已获授权、持有核验过的公有根证书的客户端上验证。以下命令不使用令牌，仅检查 TLS、身份校验和路由隔离。只测试已开启的端口。
+
+```sh
+curl --cacert root.crt -sS -o /dev/null -w '%{http_code}\n' https://192.168.1.50:9445/api/state
+curl --cacert root.crt -sS -o /dev/null -w '%{http_code}\n' https://192.168.1.50:9445/api/v1/openapi.json
+curl --cacert root.crt -sS -o /dev/null -w '%{http_code}\n' https://192.168.1.50:9444/api/state
+curl --cacert root.crt -sS -o /dev/null -w '%{http_code}\n' https://192.168.1.50:9444/api/v1/capabilities
+```
+
+预期依次为 `401`、`404`、`404`、`401`。无法建立连接时请检查设备是否在可信网络、IP 和端口是否正确、服务器是否已重启及防火墙是否仅放行了预期来源。若收到 `EADDRINUSE`，请先查明是否已有控制端或其他服务占用端口，不要启动第二个控制端。
+
+## Docker Compose 的独立应用入口
+
+控制端已由 Compose 管理时，给现有项目追加 `-f ops/apps.yaml`。它用单独的 Caddy 容器发布应用 HTTPS，沿用同一个调度器和数据库。只需在调度器部署一次。手机管理仍须另设受管私网入口。
+
+1. 若是首次安装，请先从控制端源码包的 `docs/network.md` 或 `docs/mixed.md` 选择 Worker 网络方案，生成 `ops/server.env`。已有部署请先备份并等待在途任务完成。原生进程的数据目录与 Docker 数据卷相互独立，不可直接同时运行。
+2. 将 `CLAWPOOL_APP_IP` 设为宿主机真实的固定内网或 VPN IPv4 地址。只对获准的调用平台开放 TCP 9444，禁止填写 `0.0.0.0` 或转发到公网。Compose 将控制端的 `APP_URL` 设为 `https://所填IP:9444`，供 OpenAPI 和来源校验使用。不要在 `ops/server.env` 中同时设置原生 HTTPS 监听选项。
+3. 在项目根目录执行下列命令。示例仅加载基础服务和应用入口。**已有 Worker 代理时，须在每条命令的 `-f ops/apps.yaml` 前保留原来的 `-f ops/wan.yaml` 或 `-f ops/mixed.yaml` 等选项及其环境变量**，确保仍操作同一套服务。不要把提供完整管理路由的 `ops/tls.yaml` 当成外部应用入口。
+
+```sh
+export CLAWPOOL_APP_IP=192.168.1.50
+docker compose -f ops/compose.yaml -f ops/apps.yaml config --quiet
+docker compose -f ops/compose.yaml -f ops/apps.yaml up -d --build
+docker compose -f ops/compose.yaml -f ops/apps.yaml ps
+docker compose -f ops/compose.yaml -f ops/apps.yaml cp apps:/data/caddy/pki/authorities/local/root.crt ops/apps-root.crt
+openssl x509 -in ops/apps-root.crt -noout -fingerprint -sha256
+```
+
+等 `pool` 健康、`apps` 启动并生成证书后再复制。应用代理使用 [Caddy 内部证书颁发机构](https://caddyserver.com/docs/automatic-https#local-https)，与 Worker 入口的根证书不同。通过独立受信渠道核验 `apps-root.crt` 指纹，仅给调用程序配置信任。保管 `apps_data` 卷中的私钥，不分发卷或删除后继续沿用旧证书。切勿使用跳过证书校验的选项。
+
+```sh
+export CLAWPOOL_URL="https://$CLAWPOOL_APP_IP:9444"
+export NODE_EXTRA_CA_CERTS="$PWD/ops/apps-root.crt"
+curl --cacert "$NODE_EXTRA_CA_CERTS" -fsS "$CLAWPOOL_URL/api/v1/openapi.json"
+curl --cacert "$NODE_EXTRA_CA_CERTS" -sS -o /dev/null -w '%{http_code}\n' "$CLAWPOOL_URL/api/state"
+curl --cacert "$NODE_EXTRA_CA_CERTS" -sS -o /dev/null -w '%{http_code}\n' "$CLAWPOOL_URL/api/v1/capabilities"
+```
+
+预期先返回包含正确 `servers` 地址的 OpenAPI 文档，随后依次为 `404`、`401`。确认通过后，按 [MCP 指南](mcp.md)给每个调用方单独签发应用令牌。仅支持公网 HTTPS 的云平台需要企业网关或受控连接器，不能直接使用这个私网地址。
+
+代理只转发 `POST /mcp`、读取 OpenAPI 与能力、提交任务、按 ID 查询和取消任务。`GET /mcp` 返回 `405`。依据[原始 URI](https://caddyserver.com/docs/caddyfile/concepts#placeholders)和请求方法校验，拒绝编码别名、查询参数、管理页面、管理 API、Worker 接口和指标。此限制只作用于应用端口，仍需隔离控制端回环地址、Docker 网络与其他入口。
+
+如需停用，先在应用管理中撤销相关令牌，按相同 Compose 文件组合执行 `stop apps` 再执行 `rm -f apps`。随后去掉 `-f ops/apps.yaml`，保留原 Worker 配置运行 `up -d` 恢复控制端地址设置。不要删除数据库卷。
+
+维护者可在完整源码目录运行 `node qa/apps-ingress.mjs /path/to/caddy`，用 Caddy 2 和内存调度器在回环地址验证上述隔离规则。测试证书只写入项目的 `.local/tmp`。

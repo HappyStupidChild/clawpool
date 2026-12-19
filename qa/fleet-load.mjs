@@ -2,6 +2,8 @@
 import {createPoolServer} from '../lib/http.mjs';
 import {mkdirSync, mkdtempSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
+import {get} from 'node:http';
+import {gunzipSync} from 'node:zlib';
 import {once} from 'node:events';
 import {randomBytes,createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -54,7 +56,24 @@ try {
   assert.equal(claimed.size,nodes.length*slots);
   assert.equal(pool.state().counts.succeeded,claimed.size);
   assert.equal(pool.nodes().filter(n=>n.active).length,0);
-  console.log(JSON.stringify({syntheticNodes:nodes.length,jobs:claimed.size,duplicateLeases:0,overCapacityPrevented:true,elapsedMs:Date.now()-start}));
+  // Measure wire bytes without fetch's implicit decompression.
+  const state=encoding=>new Promise((resolve,reject)=>{
+    get(url+'state',{headers:{Authorization:'Bearer '+admin,'Accept-Encoding':encoding}},response=>{
+      const chunks=[];
+      response.on('error',reject);
+      response.on('data',part=>chunks.push(part));
+      response.on('end',()=>resolve({headers:response.headers,data:Buffer.concat(chunks)}));
+    }).on('error',reject);
+  });
+  const raw=await state('gzip;q=0, identity'),small=await state('br, gzip;q=0.8');
+  assert.equal(raw.headers['content-encoding'],undefined);
+  assert.equal(small.headers['content-encoding'],'gzip');
+  assert.equal(small.headers.vary,'Accept-Encoding');
+  const snapshot=JSON.parse(gunzipSync(small.data));
+  assert.equal(snapshot.nodes.length,nodes.length);
+  assert.equal(snapshot.counts.succeeded,claimed.size);
+  assert.ok(small.data.length<raw.data.length);
+  console.log(JSON.stringify({stateBytes:raw.data.length,stateGzipBytes:small.data.length,syntheticNodes:nodes.length,jobs:claimed.size,duplicateLeases:0,overCapacityPrevented:true,elapsedMs:Date.now()-start}));
 } finally {
   server.closeAllConnections();
   await new Promise(resolve=>server.close(resolve));

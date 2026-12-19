@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync,
   rmSync, existsSync, statSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { Applications } from '../lib/apps.mjs';
 import { Pool } from '../lib/pool.mjs';
 import { Fleet } from '../lib/fleet.mjs';
 import { Workflows } from '../lib/business.mjs';
@@ -47,6 +48,13 @@ test('encrypted online snapshot restores files and history, quarantines unsafe w
   const invites=src.devices.issue(['dynamic','pending']).invitations;
   const {token}=src.devices.enroll(invites[0]);
   for (const node of ['n1','n2','n3']) src.fleet.heartbeat(heartbeat(node));
+  const apps=new Applications(src.p,src.access);
+  const grant=apps.issue({id:'external',name:'Report',capabilities:[
+    {id:'brief',agent:'main',nodes:['n1'],description:'draft',approval:true}
+  ]});
+  const app=apps.authenticate('Bearer '+grant.token);
+  const pending=apps.submit(app,{capability:'brief',requestId:'sample',prompt:'pending sample'});
+  assert.equal(pending.status,'pending');
   src.p.create(task);
   const first=src.p.claim('n1').job;
   src.p.finish({id:'n1',jobId:first.id,lease:first.lease,ok:true,output:'安全记录'});
@@ -66,13 +74,17 @@ test('encrypted online snapshot restores files and history, quarantines unsafe w
   const target=join(dir,'restored');
   const report=await recover(archive,target,env);
   assert.equal(report.operations,3);
-  assert.equal(report.jobs,2);
+  assert.equal(report.jobs,3);
   assert.deepEqual(readdirSync(target),['clawpool.db']);
   assert.equal(statSync(report.output).mode&0o777,0o600);
   const recovered=open(report.output);
   const {p,fleet,flows,access,devices}=recovered;
   assert.equal(p.sql('SELECT count(*) n FROM vault_refs').get().n,0);
   assert.equal(p.sql('SELECT count(*) n FROM agent_policies').get().n,0);
+  const restoredApps=new Applications(p,access);
+  assert.throws(()=>restoredApps.authenticate('Bearer '+grant.token),{status:401});
+  assert.throws(()=>restoredApps.rotate('external',{days:1}),{status:409});
+  assert.equal(p.get(pending.id).status,'cancelled');
   assert.equal(access.authenticate('Bearer '+user.token),null);
   assert.equal(devices.authenticated('dynamic','Bearer '+token),false);
   assert.throws(()=>devices.enroll(invites[1]));

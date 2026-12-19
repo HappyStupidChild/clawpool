@@ -1,5 +1,6 @@
-// Smoke-test both distribution archives on loopback with isolated homes and a fake CLI.
+// Smoke-test all distribution archives on loopback with isolated homes and a fake CLI.
 import {spawn,execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
 import {readFileSync,writeFileSync,mkdtempSync,mkdirSync,rmSync,statSync,readdirSync} from 'node:fs';
@@ -13,6 +14,7 @@ const tmp=join(base,'.local/tmp');
 mkdirSync(tmp,{recursive:true,mode:0o700});
 const root=mkdtempSync(join(tmp,'release-'));
 const worker=join(root,'ClawPool-Worker'), control=join(root,'ClawPool-Controller');
+const apps=join(root,'ClawPool-Apps');
 const children=[];
 const run=(cwd,script,args=[],input)=>execFileSync(process.execPath,[script,...args],{cwd,env,input,encoding:'utf8',timeout:12000});
 const env={HOME:root,TMPDIR:root,PATH:[root,dirname(process.execPath),'/usr/bin','/bin'].join(delimiter)};
@@ -29,10 +31,20 @@ async function waitFor(f) {
   assert.fail('timeout');
 }
 try {
-  for(const name of ['Controller','Worker']){
+  const sums=readFileSync(join(base,'dist/SHA256SUMS'),'utf8').trim().split('\n');
+  assert.equal(sums.length,3);
+  for(const name of ['Controller','Worker','Apps']){
     const archive=join(base,'dist','ClawPool-'+name+'.zip');
+    const digest=createHash('sha256').update(readFileSync(archive)).digest('hex');
+    assert.ok(sums.includes(digest+'  ClawPool-'+name+'.zip'));
     execFileSync('unzip',['-tq',archive],{env});
     execFileSync('unzip',['-q',archive,'-d',root],{env});
+  }
+  assert.deepEqual(readdirSync(apps).sort(),['docs','integrations','lib']);
+  assert.deepEqual(readdirSync(join(apps,'lib')),['mcp.mjs']);
+  for(const f of ['配置远程入口.command','启动局域网控制台.command','启动演示.command']){
+    assert.ok(statSync(join(control,f)).mode&0o100);
+    execFileSync('zsh',['-n',join(control,f)],{env});
   }
   for(const f of ['接入或启动执行机.command','配置执行机.command']){
     assert.ok(statSync(join(worker,f)).mode&0o100);
@@ -75,6 +87,28 @@ console.log(JSON.stringify(output[first]));
   assert.equal(job.agent,'office');
   assert.equal(job.assignedAgent,'editor');
   assert.equal(job.output,'archived worker editor');
+  const {token}=await api('apps',{id:'demo',name:'测试',capabilities:[{
+    id:'brief',agent:'office',byRole:true,skill:'copy.edit',nodes:['verified'],description:'summary',approval:true
+  }]});
+  assert.ok(token);
+  const cli=(args,input)=>JSON.parse(execFileSync(process.execPath,['integrations/agent-cli.mjs',...args],{
+    cwd:apps,env:{...env,CLAWPOOL_URL:url,CLAWPOOL_APP_TOKEN:token},input,encoding:'utf8',timeout:22000
+  }));
+  const {capabilities}=cli(['capabilities']);
+  assert.equal(capabilities[0].id,'brief');
+  const submit=()=>cli(['submit','--capability','brief','--request-id','demo-001'],'operator approved fixture');
+  const pending=submit();
+  assert.equal(pending.status,'pending');
+  assert.equal(submit().id,pending.id);
+  const state=await api('state');
+  assert.equal(state.appApprovalCount,1);
+  assert.ok(!JSON.stringify(state).includes(token));
+  await api('apps/demo/jobs/'+pending.id+'/approve',{});
+  const done=cli(['wait','--id',pending.id,'--seconds','15']);
+  assert.equal(done.status,'succeeded');
+  assert.equal(done.output,'archived worker editor');
+  assert.equal(done.node,undefined);
+  assert.equal(done.assignedAgent,undefined);
   await waitFor(async()=>(await api('state')).evidence.lastBackup?.kind==='备份完成');
   const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--json']));
   assert.equal(acceptance.nodes[0].agentsPassed,2);
@@ -82,7 +116,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller and Worker ZIPs verified: registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

@@ -1,0 +1,129 @@
+# 让外部 Agent 和工作流调用 Mac
+
+外部平台只需知道**应用入口、应用令牌、能力 ID**。例如，将 `brief` 发布为「把经批准的资料整理成简报」，管理员决定允许使用的 Mac、OpenClaw 智能体或角色、技能和审批规则。外部平台只提交 `brief` 与正文，底层更换机器不必更改调用方。
+
+| 调用方 | 建议路径 | 随仓库提供 |
+| --- | --- | --- |
+| 另一套 OpenClaw | 工作区 Skill 和官方 MCP 客户端 | [用户主动调用](#用另一套-openclaw-调用) |
+| 支持 MCP 的 Agent 客户端 | MCP 远程入口或本机 stdio | [MCP 接入手册](mcp.md) |
+| 扣子 / Coze、支持 OpenAPI 的平台 | 导入 OpenAPI 3.0.3 | [接口文件](../integrations/openapi.json) |
+| Dify、自建编排平台 | HTTP Request，配合结构化输入和结果检查 | [提交转换](../integrations/examples/dify_submit.py) · [结果转换](../integrations/examples/dify_result.py) |
+| n8n | 导入工作流，绑定 HTTP 凭据 | [手动触发工作流](../integrations/examples/n8n.json) |
+| LangChain / LangGraph、内部服务 | 在业务后端绑定工具 | [Python 客户端](../integrations/examples/clawpool.py) · [工具封装](../integrations/examples/langchain_tools.py) |
+
+## 第一次接入
+
+1. 在控制台确认至少一台 Mac 在线、Gateway 正常、目标 Agent 已获本机和中央授权。先在本机做无副作用的试单，再给外部应用开权限。可以在本机演示环境用模拟节点走完整个流程。
+2. 管理员进入「应用接入」，为每个外部系统和信任范围单独创建应用，例如 `sales-dify`。设置有效期、每日提交上限、未完成任务上限。初次联调可先限制在一台测试 Mac、一个专用 Agent、一项能力，例如 `brief`。保持逐次审批开启。
+3. 将只显示一次的专属令牌存入调用平台的凭据库。**禁止填写管理员令牌、Worker 令牌、Mac 密码或 FileVault 恢复密钥。** 不要把令牌写入模型上下文、工作流正文、请求地址、导出的配置或仓库。应用之间隔离，同一应用的令牌持有人有权读取该应用的任务。多部门共享平台时在后端校验每个用户与工单的归属，分开凭据。
+4. 确定由外部平台的服务端能访问的地址，例如 `https://apps.example.com`。控制端 `APP_URL` 指向受信任的应用入口，需另行配置 HTTPS 监听或网关和证书。只向外部开放应用 API 和按需启用的 MCP，避免暴露登录页、管理 API 和 Worker 注册入口。来自云端的应用通常无法访问内网地址，优先使用受控网关或在内网自托管调用方。容器中的 `127.0.0.1` 指向容器自身。不要关闭 TLS 或平台的内网访问保护。
+5. 从调用平台执行一次能力查询，再用「只回复联调成功，不使用任何工具」试单。到「应用接入」检查发起方和正文，批准后按任务 ID 查结果。演示环境只会返回模拟结果，不代表现场设备就绪。
+
+### 能力边界
+
+| 需求 | 应由管理员预先准备 |
+| --- | --- |
+| 多台 Mac 上分摊简报 | 在候选设备配置同一角色，如 `writer`，将能力绑定到该角色和设备清单 |
+| 仅允许特定 Mac 上的浏览器操作 | 将能力固定到已登录业务系统的指定 Mac 和专用 Agent，限制浏览器配置、域名、账号和操作范围 |
+| 执行本地文件转换 | 在受控工作区提前部署并验证相关技能，传入批准的资料编号或文本。接口不传输文件，外部系统路径不会在 Mac 上自动生效 |
+| 需要操作 macOS 图形界面 | 选择独占桌面和逐次审批，确认用户已登录且本机已授权必需的系统权限。其他程序和人工远程控制仍可能争用桌面 |
+
+能力描述和技能匹配用于路由。**真正能访问哪些工具、账号和目录由 Mac 上的 OpenClaw、操作系统和沙箱共同决定。** 不应将具有任意命令执行、全盘读写、发信或付款能力的通用智能体直接提供给外部系统。以下四个接口均不提供任意 Shell、远程桌面、电源管理或密码读取。它们接收任务文本，成功时返回文本。把模型输出作为未经信任的数据，禁止直接执行其中的命令或据此扩大权限。
+
+## HTTP 契约
+
+所有调用通过后端发起。使用 `Authorization: Bearer <应用令牌>`。提交采用 `Content-Type: application/json`。不要添加 URL 查询参数。每次提交只允许下列三个字符串字段。
+
+```json
+{
+  "capability": "brief",
+  "requestId": "sales-20261219-001",
+  "prompt": "只回复联调成功，不使用任何工具。"
+}
+```
+
+| 方法与路径 | 行为 |
+| --- | --- |
+| `GET /api/v1/capabilities` | 本应用获准调用的能力、可用性、审批要求、额度、到期时间与演示标记 |
+| `POST /api/v1/jobs` | 首次受理 HTTP 201，完全相同的重复请求 HTTP 200 并带 `duplicate: true`。从返回 JSON 保存 `id` |
+| `GET /api/v1/jobs/{id}` | 读取本应用任务的 `status`、`reason` 和 `output`。时间戳为 Unix 毫秒 |
+| `POST /api/v1/jobs/{id}/cancel` | 用户确认后传空对象 `{}`，只取消待审或排队任务，不强制中断运行中的工作 |
+
+能力 ID 和业务请求号均以英文字母或数字开头，允许字母、数字、短横线与下划线，最多 64 个字符。正文 1 至 16000 个 UTF-16 码元。让可信业务系统在提交前生成并保存稳定的 `requestId`。网络超时、响应丢失或进程重启后，沿用原能力、原请求号和完全相同的正文，包括空格和换行。切勿为同一操作换号重发。
+
+| 状态 | 建议动作 |
+| --- | --- |
+| `pending` | 等待管理员审批，保留任务 ID。超出待审期限会自动取消 |
+| `queued`、`running` | 建议每 3 秒或更慢查询一次，限制查询次数。达到调用平台时限后返回任务 ID，之后继续查原任务 |
+| `succeeded` | 读取 `output`。涉及业务写入时，另核对业务系统回执 |
+| `failed`、`cancelled` | 记录原因并结束本次流程，有必要时由业务方核查后另行申请 |
+| `review` | 执行结果不确定。立即停止重发，核实实际业务系统和设备日志 |
+
+HTTP 400 检查字段与格式，401 检查凭据是否过期、撤销或轮换，403 检查能力和来源，404 检查路径和任务归属，409 检查请求号冲突或任务状态，429 核查频率、未完成任务数或每日额度。每日额度按 UTC 零点重置。应用轮换后使用新令牌访问原应用，撤销或过期会取消待审批和排队任务。运行中的任务可能已经产生业务影响。
+
+## 用另一套 OpenClaw 调用
+
+例如，销售团队已有一套 OpenClaw，希望查询公司的 Mac 能力。保留现有 Gateway，按 [OpenClaw MCP 指南](https://docs.openclaw.ai/tools/mcp) 连接 ClawPool 的 `/mcp`。以下示例只须在调用方准备，控制端和执行机无需重复安装。
+
+1. 管理员为调用方单独建立一个 ClawPool 应用。仅授权独立执行端，所有能力开启逐次审批。**不要让执行端回连本应用**。调用方不应同时属于可以接这类任务的节点、角色或工作区。只在可信用户会话中使用，禁用机器人互相转发和自动触发。
+2. 查看 [MCP 配置片段](../integrations/examples/openclaw/mcp.example.json)，将示例域名换成审核过的应用入口域名，仅合并 `mcp.servers.clawpool` 到调用方受保护的配置，保留已有配置。按 [MCP 传输与认证](https://docs.openclaw.ai/cli/mcp/transports) 使用 Streamable HTTP 和 `Bearer ${CLAWPOOL_APP_TOKEN}` 环境引用。变量由管理员的秘密管理工具提供给隔离的 Gateway 进程。不要把实际值写入配置、工作区、启动参数或模型上下文。不要为此服务启用 OAuth。
+3. 调用 Agent 只能使用授权的 MCP 工具，不能读取 Gateway 进程环境、密钥文件或配置，禁止任意命令、凭据读取和其他外发工具。若环境隔离无法保证，先停用连接。按 [OpenClaw 工作区技能说明](https://docs.openclaw.ai/tools/skills) 手动将 [clawpool 目录](../integrations/examples/openclaw/clawpool) 放在调用方独立工作区的 `skills/` 下，最终路径为 `<workspace>/skills/clawpool/SKILL.md`。只复制该目录，文件不含凭据或可执行脚本。使用技能许可清单时仅向指定调用方开放。
+4. 在新会话的技能选择器中主动选择 `clawpool`，先试「只列出我可用的 Mac 能力」。示例默认仅向调用方展示 `clawpool_capabilities` 和 `clawpool_get`。确需派单时由管理员在 `toolFilter.include` 中手动追加 `clawpool_submit`，使用稳定的业务请求号并在 ClawPool 单独审批。若目标客户端版本缺少受控 MCP 支持，请勿尝试通过模型执行 shell 命令替代。
+
+工作区 Skill 提供操作指引，`toolFilter` 约束该客户端的工具可见性。应用令牌本身仍具有所授权能力的提交权限。管理员必须用独立账号和应用范围隔离调用端与执行端，避免任务循环。回环测试仅检查示例配置、MCP 服务发现和权限流程，未修改或连接现有 OpenClaw。
+
+## n8n
+
+1. 下载 [n8n.json](../integrations/examples/n8n.json)，按 [n8n 导入说明](https://docs.n8n.io/workflows/export-import/)导入 JSON。模板默认停用，只允许手动触发。需要支持示例节点版本的 n8n，尤其是 HTTP Request 4.4。
+2. 在三个 HTTP Request 节点将 `https://apps.example.invalid` 逐一替换为相同的 HTTPS 应用地址，保留路径和任务 ID 表达式。创建一个 [Header Auth 凭据](https://docs.n8n.io/integrations/builtin/credentials/httprequest/)，名称填 `Authorization`，值填 `Bearer`、一个空格和令牌，三个节点共用此凭据。确认禁用重定向和自动重试。
+3. 在「业务输入」核对 `capability`、`requestId` 和 `prompt`。默认仅处理一笔记录。生产使用时将请求号绑定到业务事件 ID，勿使用每次重试都会变化的执行编号。输入由可信节点构造，不把整个外部请求直接转交给 HTTP 节点。
+4. 手动运行。能力未就绪时只返回能力清单。已受理任务若需要审批会直接返回 ID。排队或执行中的任务经 [Wait 节点](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/)间隔 3 秒查询，最多 20 次。到达上限保留原任务快照，流程走到最后不代表任务成功。
+5. 在后续工作流里按 `status` 分支，仅在 `succeeded` 时使用结果。审批较久时用另一条计划流程和业务数据库中的任务 ID 继续查询。发布前检查执行日志保留策略，不要分享含真实凭据的工作流导出物。
+
+## Dify
+
+使用 [HTTP Request 节点](https://docs.dify.ai/en/cloud/use-dify/nodes/http-request)执行网络请求，在 Bearer 认证项引用 Secret 类型变量。若选择 Bearer 类型，只传令牌本体。只把业务数据传给 [Code 节点](https://docs.dify.ai/en/cloud/use-dify/nodes/code)。下列两个 Python 转换器都只使用标准库，输入输出字段均设为 String。
+
+1. HTTP GET 能力清单，确认响应为 200。将响应体映射为 `catalog`，从可信工作流配置取得 `capability` 和 `request_id`，将用户文本映射为 `prompt`。
+2. 将 [dify_submit.py](../integrations/examples/dify_submit.py) 复制到 Code 节点。声明输出 `route`、`reason`、`body`。仅 `route` 等于 `submit` 时继续，否则向业务方展示 `reason`。
+3. HTTP POST 提交任务。将上一步 `body` 作为完整的原始请求体，并设置 JSON 内容类型。不要再次用引号包裹，也不要直接在 JSON 字面量里拼接用户文本。检查 200 或 201。
+4. 将 [dify_result.py](../integrations/examples/dify_result.py) 复制到第二个 Code 节点。输入 `response` 绑定提交或查询响应体，同时提供原始 `capability`、`request_id`。声明输出 `job_id`、`status`、`reason` 和 `output`。
+5. 记录任务 ID 与业务请求号的对应关系。异步轮询可由业务后台进行，也可另建查询工作流，用管理员配置的固定域名及原 UUID 请求 GET 详情。仅处理本业务授权的任务。不要在沙箱中保存令牌或使用无限循环等待。
+
+## 扣子 / Coze 和 OpenAPI
+
+1. 在已配置 `APP_URL` 的控制端从 `/api/v1/openapi.json` 取得接口文件，或下载仓库的 [OpenAPI 文件](../integrations/openapi.json)。检查 `servers[0].url`，将全部示例域名替换为企业应用入口。不要包含令牌、路径前缀或内网设备 IP。
+2. 支持该功能的版本可按 [Coze 官方插件导入指南](https://www.coze.com/open/docs/guides/plugin_import) 导入 JSON。该指南要求使用域名。服务鉴权选择令牌方式，确认最终只发送一个 Bearer 前缀。不同区域和产品版本的编辑器可能不同，无法导入时使用同一份 HTTP 契约配置可用的服务端工具。
+3. 仅选所需工具。`listCapabilities` 用于查询能力，`submitJob` 必须绑定稳定的业务请求号，`getJob` 按返回的任务 UUID 查询。若不允许外部撤回，请勿将 `cancelJob` 配置为模型可用工具，同时在企业访问网关限制该路由。启用前核查导入结果、域名和插件的访问范围，避免将组织凭据用于公开插件。
+
+## Python、LangChain 与 LangGraph
+
+在可信后端使用 Python 3.9+。先由秘密管理工具向进程注入 `CLAWPOOL_APP_TOKEN`，将 `CLAWPOOL_URL` 设为管理员核对的 HTTPS 根地址。内网证书需预先验证 CA 并加入信任链。仅本机开发可用回环 HTTP。示例从标准输入读取正文，避免把敏感内容写入命令行。
+
+```sh
+cd integrations/examples
+python3 clawpool.py capabilities
+printf '%s' '只回复联调成功，不使用工具。' | python3 clawpool.py submit --capability brief --request-id pilot-001
+JOB_ID="替换为上一步返回的 UUID"
+python3 clawpool.py wait --id "$JOB_ID" --seconds 60
+python3 clawpool.py get --id "$JOB_ID"
+```
+
+撤回待审批或排队任务可使用 `python3 clawpool.py cancel --id "$JOB_ID"`。CLI 成功返回 0，调用失败返回 1，任务失败、已取消或需核查返回 2，等待窗口结束而仍未完成返回 3。主动撤回成功返回 0。每次查询只读，不会自动重提。
+
+已有 [LangChain Tools](https://docs.langchain.com/oss/python/langchain/tools) 环境的服务可复用 [langchain_tools.py](../integrations/examples/langchain_tools.py)。将该文件和 `clawpool.py` 放在同一模块搜索路径，每笔业务独立创建工具组。给模型的输入仅有任务正文或当前业务的任务 ID，固定的能力和请求号由可信后端传入。
+
+```python
+from langchain_tools import bind_tools
+
+tools = bind_tools(capability="brief", request_id="sales-20261219-001")
+# 把 tools 传给现有 Agent，也可以包装成 LangGraph 的工具节点。
+from langgraph.prebuilt import ToolNode
+mac_tools = ToolNode(tools)
+```
+
+在 [LangGraph 工作流](https://docs.langchain.com/oss/python/langgraph/workflows-agents) 中将工单 ID 和任务 ID 保存到持久化状态。恢复执行时用同一业务 ID 重新绑定工具。调用前由业务服务审核授权，查询和提交使用不同步骤，尤其不要把自动重试策略套在有副作用的业务动作上。
+
+## 离线验收
+
+在项目根目录执行 `node --test test/platforms.test.mjs`。测试检查 OpenAPI 与 n8n 结构、使用本机模拟 Worker 和真实回环控制端测试 Python 客户端，并验证 Dify 转换器。Python 部分需要 Python 3.9+。另用 Swagger Parser 12 校验接口文件、n8n Workflow SDK 1.6.3 静态检查工作流，并在 LangChain 1.7.0 与 LangGraph 1.3.5 下用模拟客户端测试工具调用及跨工单拒绝。未对接实际托管平台。示例不含真实密钥。正式投产还应在目标平台验证凭据注入、证书、审批等待、超时、断连重试、任务归属以及撤销后的行为。

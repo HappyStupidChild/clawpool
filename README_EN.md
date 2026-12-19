@@ -18,7 +18,19 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.2) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.3) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Mobile and external applications
+
+The [mobile console](docs/access.md) runs in a browser. After LAN initialization, use `配置远程入口.command` on the controller, select an endpoint, save, drain active jobs and restart `启动局域网控制台.command`. Keep management on a trusted private network or VPN, verify the certificate and sign in with an individual credential.
+
+| Default port | Audience | Purpose |
+| --- | --- | --- |
+| 9445 | Authorized operators | Responsive dashboard, jobs, devices and role-based approvals |
+| 9444 | Other agent platforms | Scoped MCP at `/mcp`, OpenAPI schema at `/api/v1/openapi.json` |
+| 9443 | Each Mac running a Worker | Enrollment, heartbeats, assignments and results |
+
+The first two listeners are opt-in. An administrator publishes a capability for selected Macs and agents, adds approval and usage limits, and issues one application token per caller. Keep that credential in the calling service. Use [the first job walkthrough](docs/apps.md), [MCP and CLI instructions](docs/mcp.md) or [OpenClaw, Dify, n8n, Coze and Python examples](docs/platforms.md). Agents process free-form input, so enforce actual tool and data permissions in the execution environment.
 
 ## Operations
 
@@ -41,5 +53,7 @@ Use the agent panel to pause individual agents, set concurrent limits, assign ro
 ## Verification
 
 Run `node --test` from the repository root. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available.
+
+After installing the locked test dependencies, run `npm run verify` for local checks or `npm run verify -- --release` to build and exercise the three archives from a clean revision. These checks use simulated devices.
 
 This release candidate uses a single SQLite controller. Store snapshot keys and encrypted copies separately. Failover between execution nodes can restart expressly replayable work. Controller recovery is manual. Use the [acceptance checks](docs/acceptance.md) on the target network before sending live workloads.

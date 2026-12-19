@@ -1,8 +1,135 @@
-# 任务接口与 Paperclip 桥接
+# 应用 API、管理接口与 Paperclip 桥接
 
-[管理操作、角色和数据范围](operations.md) · [多入口调度与工单回写](business.md)
+[首次分配与审批](apps.md) · [外部平台示例](platforms.md) · [MCP 与命令行](mcp.md) · [独立 HTTPS 入口](access.md) · [OpenAPI 3.0.3 文件](../integrations/openapi.json)
 
-所有写入使用 JSON 请求体。控制端认证头为 `Authorization: Bearer <token>`。远程访问使用内网 HTTPS。管理令牌可读取所有任务和结果，仅在可信操作端使用。下表中的 ID 均为接口返回的标识。
+| 接口 | 凭据 | 可访问位置 |
+| --- | --- | --- |
+| `/api/v1/…` 与 `/mcp` | 每个应用单独签发的 `cp_` 令牌 | 独立应用 HTTPS 入口或同机回环 |
+| `/api/apps`、`/api/jobs` 等管理接口 | 管理员或有相应权限的个人令牌 | 本机管理端或受管手机入口 |
+| `/api/integration/jobs` | 单独配置的集成令牌 | 传统 Paperclip 等集成使用的服务端入口 |
+| `/api/enroll` 与 `/api/worker/…` | 一次性接入码或节点令牌 | Worker 入口或同机回环 |
+
+令牌之间不能互换。第三方平台请使用应用接口。管理接口、Worker 和传统集成路径不会通过独立应用入口开放。本文时间戳均为 Unix 毫秒，路径中的 `{id}` 或 `:id` 需要替换为实际标识。示例内容不含可用令牌。
+
+## 外部应用接口
+
+所有路径都相对于调用方可访问的应用根地址，例如 `https://apps.example.com`。业务请求带 `Authorization: Bearer <应用令牌>`。发送 JSON 时使用 `Content-Type: application/json`，每次请求体最多 128 KiB。避免添加尾斜线、查询参数或自定义路径前缀。应用接口拒绝不受信的 `Origin`，优先在受管后端调用。
+
+| 方法与路径 | 用途 | 正常响应 |
+| --- | --- | --- |
+| `GET /api/v1/openapi.json` | 公开 API 描述，无需令牌 | 200。`servers[0].url` 为生效的应用根地址，未配置时为 `/`。导入后手工核对地址 |
+| `GET /api/v1/capabilities` | 查询本应用获准的能力、额度、到期时间和演示标记 | 200，返回能力清单 |
+| `POST /api/v1/jobs` | 按能力 ID 异步提交任务 | 201，重复请求 200，均返回任务信息 |
+| `GET /api/v1/jobs/{id}` | 以任务 ID 查询本应用创建的任务 | 200，返回任务信息 |
+| `POST /api/v1/jobs/{id}/cancel` | 撤回待审或排队任务，推荐发送 `{}`，也支持空请求体 | 200，已取消时再次调用仍为 200 |
+| `POST /mcp` | 同一授权下的 MCP JSON-RPC 服务，工具及协议见 [MCP 手册](mcp.md) | 200 或通知的 202，协议错误按 JSON-RPC 处理 |
+
+### 能力清单
+
+```json
+{
+  "capabilities": [
+    {"id":"brief","description":"根据用户提供的文本整理简报","availability":"ready","approval":true,"desktop":false,"timeoutSec":300}
+  ],
+  "limits":{"dailyLimit":100,"maxActive":5,"today":0,"active":0},
+  "expiresAt":1802592000000,
+  "demo":false
+}
+```
+
+`ready`、`busy`、`unavailable` 分别表示可接单、繁忙、当前无符合条件的执行目标。提交接口不保证立即有空位，当前繁忙或不可用时仍可能受理。`approval` 表示是否逐次审批，`desktop` 表示独占桌面。`timeoutSec` 针对执行阶段。应用接口不披露管理端配置的节点、目标智能体或原始执行错误，返回的业务文本需自行做敏感信息审查。
+
+### 提交和查询
+
+`POST /api/v1/jobs` 仅接受以下三个字符串字段。`capability` 必须与能力清单中的 ID 大小写一致。`requestId` 为业务方生成并持久保存的幂等请求号，格式为 `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`。`prompt` 须为有效 Unicode 文本，去除空白后非空，原文不超过 16000 个 UTF-16 码元，不能包含 NUL 或应用令牌。节点、智能体、工具权限、超时和重试策略不能由调用方指定。
+
+```json
+{"capability":"brief","requestId":"sales-001","prompt":"仅回复联调成功，不调用工具。"}
+```
+
+首次响应示例，`id` 由调度器生成，后续路径使用此值。
+
+```json
+{
+  "id":"68d2450e-0af3-47b3-99ec-c1eea41df329",
+  "capability":"brief",
+  "requestId":"sales-001",
+  "status":"pending",
+  "createdAt":1800000000000,
+  "updatedAt":1800000000000,
+  "output":"",
+  "reason":"等待管理员审批",
+  "duplicate":false
+}
+```
+
+- **幂等**。同一应用内复用同一请求号、能力与完全相同的正文时，返回原任务当前状态和 `duplicate:true`，不再占用任务名额。正文换行或空格改变也会产生冲突。令牌轮换保留幂等记录，新建应用单独计数。这里的请求号必须放在正文中，仅发送 `Idempotency-Key` 头无效。
+- **查询**。建议每 3 秒或更长间隔查询一次，设置总等待时间。查询和取消返回相同的任务结构，省略 `duplicate`。按 `status` 做判断，`reason` 供人阅读。仅 `succeeded` 返回结果文本，其余状态 `output` 为空字符串。
+- **等待**。审批中的 `pending` 和已批准或免审的 `queued` 分别在提交后 1 小时、24 小时仍未推进时自动取消。两者从同一个 `createdAt` 计时。运行中 `running` 无法撤回。
+- **结束**。`failed`、`cancelled` 和 `review` 都应停止轮询。`review` 表示结果不确定，须人工核查。核查结案会改为 `cancelled`，无法据此断定外部操作未发生。应用任务只尝试一次，不自动重派。需重新执行时先核实影响，由原应用发起新的业务请求。
+- **额度**。`today` 统计自 UTC 零点以来创建的任务，包括失败和取消。`active` 统计全部 `pending`、`queued`、`running`，跨日继续计入。每个应用在单个调度进程内共享每 60 秒 600 次的已认证请求上限，含远程 MCP、查询和重复提交。任务配额与请求频率分别计算。
+
+### 应用 REST 错误
+
+通常返回 `{"error":"错误说明"}`。以下为常见情况，接入层也可能提前拒绝不匹配的路径。
+
+| HTTP | 处理方式 |
+| --- | --- |
+| 400、413、415 | 检查字段、字符、JSON 对象、请求体大小和内容类型 |
+| 401 | 检查应用令牌格式、轮换、撤销和到期情况 |
+| 403 | 核查能力授权或请求来源。不要绕开来源校验 |
+| 404 | 核对路径和任务归属。其他应用的任务与不存在的任务都返回 404 |
+| 405、406 | 检查 HTTP 方法和 MCP 的 `Accept` 请求头 |
+| 409 | 请求号已用于不同内容，或当前任务状态不允许取消。先核对原请求和任务状态 |
+| 429 | 降低频率，核对每日与未完成额度。不要并发重试 |
+| 5xx 或传输中断 | 若已知任务 ID，优先查询。提交结果未知时，保留原业务请求号与原文确认，避免重复执行 |
+
+## 管理员配置应用
+
+以下操作仅管理员可以执行。使用管理入口及管理员身份，禁止在第三方工作流中使用此凭据。审批前要读取任务详情核对完整内容，不能仅凭列表摘要批准。
+
+| 方法与路径 | 请求或返回 |
+| --- | --- |
+| `GET /api/state` | 管理员可见 `appUrl`、`apps`、`appApprovals`、`appApprovalCount`。待审列表按时间从早到晚最多返回 100 条 |
+| `POST /api/apps` | 下例创建应用，201 返回 `{id,token,expiresAt}`，明文令牌仅返回一次 |
+| `POST /api/apps/{app}/rotate` | 传 `{"days":30}`，200 返回新令牌及到期时间。旧令牌立即失效，可续发过期但未撤销的应用 |
+| `POST /api/apps/{app}/revoke` | 传 `{}`，返回 `{id,cancelled}`，`cancelled` 为撤销时取消的待审或排队任务数。已撤销应用不能轮换 |
+| `POST /api/apps/{app}/jobs/{id}/approve` | 传 `{}`，批准有效应用的待审请求，返回 `{id,status:"queued"}` |
+| `POST /api/apps/{app}/jobs/{id}/reject` | 传 `{}`，拒绝待审请求，返回 `{id,status:"cancelled"}` |
+
+```json
+{
+  "id":"sales-pilot",
+  "name":"销售简报试用",
+  "days":1,
+  "dailyLimit":5,
+  "maxActive":1,
+  "capabilities":[
+    {
+      "id":"brief",
+      "description":"根据用户提供的文本整理简报",
+      "nodes":["mini-02"],
+      "agent":"writer",
+      "byRole":false,
+      "approval":true,
+      "desktop":false,
+      "timeoutSec":300
+    }
+  ]
+}
+```
+
+- 应用 `id` 全局唯一，应用内的能力 `id` 也须唯一，查重不区分大小写。ID 和目标 `agent` 采用请求号格式，避开保留名 `constructor` 和 `prototype`。`name` 最多 64 个 UTF-16 码元，`description` 最多 240，均须单行非空且无首尾空白。
+- `days` 为 1 至 365，默认 30。`dailyLimit` 为 1 至 100000，默认 100。`maxActive` 为 1 至 1000，默认 5。每个应用允许 1 至 32 项能力。
+- 每项至少提供 `id`、`description`、`nodes` 和 `agent`。`nodes` 为 1 至 256 台已登记且具有设备指纹的受管节点 ID，不可重复。`byRole` 默认 `false`，设为 `true` 时将 `agent` 作为角色匹配。可选 `tag` 限定设备标签，`skill` 要求智能体有已启用且可用的对应技能。`timeoutSec` 为 30 至 3600，默认 300。
+- `approval` 默认 `true`。`desktop` 默认 `false`，若为 `true` 则必须保留逐次审批。调度条件不能取代对实际执行端的安全限制。
+- `apps[]` 包含授权范围、可用性、时间及 `stats` 的使用量与费用估算，不返回明文令牌。生效范围和限额不能通过轮换变更。需调整时创建新应用、核对新旧任务归属并撤销旧应用。过期或撤销会取消待审与排队任务，运行中任务需另行跟踪。
+
+## 控制端和 Worker 接口
+
+下面的示例和运维脚本适用于完整控制端项目，独立应用接入包不含部署环境。管理操作和数据范围详见完整包的 `docs/operations.md`，多入口和回写见 `docs/business.md`。
+
+所有写入使用 JSON 请求体。控制端认证头为 `Authorization: Bearer <token>`。远程管理请使用受管网络的 HTTPS 入口。管理令牌可读取所有任务和结果，仅在可信操作端使用。下表中的 ID 均为接口返回的标识。
 
 | 方法与路径 | 权限 | 用途 |
 | --- | --- | --- |
@@ -23,16 +150,19 @@
 | POST /api/workflows、/api/workflows/:id/cancel | 管理员、运维员 | 创建和取消工作流 |
 | GET /api/knowledge?q=关键词 | 有资料权限的用户 | 检索授权范围内的资料 |
 | GET /api/files/:id、POST /api/files | 有资料权限的用户 | 下载和上传文件 |
+| POST /api/files/:id/delete | 管理员或上传者 | 删除资料 |
 | GET /api/audit?after=0 | 管理员 | 按 seq 游标读取审计 |
 | GET /api/report | 管理员、运维员、只读用户 | 按 Agent 汇总的用量与费用 |
-| POST /api/invitations | 管理员 | 批量签发接入码，见[接入文档](network.md) |
+| POST /api/invitations | 管理员 | 批量签发接入码，见完整包的 `docs/network.md` |
 | POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
-| POST /api/nodes/:id/revoke | 管理员 | 注销已排空的动态节点或撤销未使用的接入码，请求体为 {} |
+| POST /api/nodes/:id/revoke | 管理员 | 注销已排空的动态节点或撤销未使用的接入码，请求体为 {}。只撤销尚未使用的接入码时传 `{"invitationOnly":true,"expiresAt":1800000000000}`，用原接入码的到期毫秒值替换示例时间 |
 | POST /api/nodes/:id/capacity | 管理员、运维员 | 设置 limit 为 1 至本机并发数之间的整数，或 null 恢复本机上限 |
+| GET /api/jobs | 管理员、运维员 | 按状态和游标分页查询任务历史 |
 | POST /api/jobs | 管理员、运维员、授权员工 | 新建任务，返回 id |
 | GET /api/jobs/:id | 管理员、运维员、本人任务的员工 | 查询状态和文本输出 |
 | POST /api/jobs/:id/cancel | 管理员、运维员、本人任务的员工 | 取消排队任务，请求体为 {} |
-| POST /api/jobs/:id/retry | 管理员、运维员 | 人工重试失败或待核查任务，请求体为 {} |
+| POST /api/jobs/:id/retry | 管理员、运维员 | 人工重试失败或待核查任务，请求体为 {}。应用任务禁止重试 |
+| POST /api/jobs/:id/resolve | 管理员 | 记录核查说明，关闭待核查任务，不触发重试 |
 | POST /api/nodes/:id/pause 或 /resume | 管理员、运维员 | 暂停或恢复接单，请求体为 {} |
 | POST /api/integration/jobs | 集成令牌 | 通过集成专属节点范围及 Agent 提交正文，必须指定 Idempotency-Key |
 | GET /api/integration/jobs/:id | 集成令牌 | 仅查询本集成入口创建的任务 |
@@ -57,19 +187,25 @@ console.log(await (await fetch(url+'/'+result.id,{headers,redirect:'error'})).js
 JS
 ```
 
-`agent` 和 `prompt` 必填。可选字段包括 `skill`（需实际启用且可用）、`desktop`（同一台机器标记为 true 的任务互斥）、`pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。如任务允许重复执行，可在 maxAttempts 大于 1 时显式设置 `safeToReplay:true` 开启失联重派。默认关闭。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
+`agent` 和 `prompt` 必填。可选字段包括 `skill`（需实际启用且可用）、`desktop`（同一台机器标记为 true 的任务互斥）、`pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。员工仅可提交已授权的指定智能体任务，按本人部门限制设备，不可指定角色、设备或标签。可用 `knowledge` 数组引用至多 3 份可读知识资料，拼入的内容也计入正文长度。管理员和运维员可设置上述路由和资源条件。如任务允许重复执行，可在 maxAttempts 大于 1 时显式设置 `safeToReplay:true` 开启失联重派。默认关闭。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。常规任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
+
+## 任务历史和待核查结案
+
+- 管理员、运维员可用 `GET /api/jobs?status=review&limit=100` 获取 `{jobs,nextBefore}`。省略 `status` 查询全部，除常规状态外还可筛选应用待审的 `pending`。按创建时间从新到旧排序，`limit` 为 1 至 200，默认 100。下一页按原筛选条件增加 `before=<nextBefore>`，游标为 null 时结束。
+- `GET /api/state` 的任务列表最多 200 条，管理员和运维员还可见 `nextBefore` 和最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。
+- 必须先在执行设备和业务系统核对实际影响。管理员对仍为 `review` 的记录调用 `POST /api/jobs/:id/resolve`，例如 `{"expectedAttempt":1,"note":"已与业务方核对原单并登记处理情况"}`。`expectedAttempt` 使用刚核查的 `attempts`，说明为单行 4 至 160 个 UTF-16 码元。状态或尝试次数已变时返回 409。成功后仅将调度记录标为 `cancelled`，保留核查人、说明及时间，未撤销外部操作。
 
 ## 一个节点内的角色、技能与电源
 
-- `POST /api/nodes/mini-03/agents/writer` 示例请求为 `{"paused":false,"limit":2,"roles":["brief"]}`。上限可为 1 到 64 或 `null`。`roles` 为至多 32 个不重复的 ID。授权交集独立计算。详见[调度规则](operations.md)。
+- `POST /api/nodes/mini-03/agents/writer` 示例请求为 `{"paused":false,"limit":2,"roles":["brief"]}`。上限可为 1 到 64 或 `null`。`roles` 为至多 32 个不重复的 ID。授权交集独立计算。详见完整包的 `docs/operations.md`。
 - 管理员和运维员可在新任务或工作流步骤中传 `{"agent":"brief","byRole":true,"pin":"mini-03","skill":"report.export","prompt":"起草简报"}`。省略 `byRole` 时按实际 ID 选择。技能名最多 100 字符，允许单个点分隔。任务记录保留原 `agent` 和实际 `assignedAgent`，执行端领取的是具体 Agent ID。
 - `POST /api/commands` 的 `agent.skills` 参数为 `{"agent":"writer","skills":["report.export"]}`，一次覆盖完整范围，0 到 256 个条目，必须保留不可编辑项。`GET /api/state` 的 `nodes[].machine.agents[]` 包含 `policy`、`active`、`queued`、`usage` 及独立 `skills`。`skills:null` 表示尚未核验。
 - 电源动作仅正式环境管理员可提交，`nodes` 只能有一个 ID。`power.restart` 和 `power.shutdown` 在 `args` 中传 `{"confirm":"mini-03"}`，必须先暂停并排空。`power.autorestart` 另传布尔值 `enabled`，`power.schedule` 另传未来 5 分钟到 30 天内整分钟的 Unix 毫秒值 `at`。执行端收不到确认字段，指令附加 `expiresAt`，30 秒超时。
-- `start` 与 `unlock` 仅接受 `{"confirm":"mini-03"}`。`vault` 必须同时传入 `login`、`recovery`、`remote` 三个 UUID 或空字符串。`vault/open` 传 `{"purpose":"login"}`，也可选择另外两种用途。详见[开机与解锁](start-and-unlock.md)。
+- `start` 与 `unlock` 仅接受 `{"confirm":"mini-03"}`。`vault` 必须同时传入 `login`、`recovery`、`remote` 三个 UUID 或空字符串。`vault/open` 传 `{"purpose":"login"}`，也可选择另外两种用途。详见完整包的 `docs/start-and-unlock.md`。
 
 ## 可选的 Paperclip 工单接入
 
-多入口或多节点请直接使用 [INTEGRATIONS 配置](business.md)。下面保留旧版单一固定节点配置，适用于一个可信的业务流程。控制端默认关闭外部集成。先在对应 Mac 配好受限 Agent，尤其要限制可读写目录、联网和命令执行。令牌持有者可以给该 Agent 下达指令并读取这个集成入口的全部任务。请勿直接把入口暴露给员工或第三方客户。
+多入口或多节点请直接使用 完整包 `docs/business.md` 中的 `INTEGRATIONS` 配置。下面保留旧版单一固定节点配置，适用于一个可信的业务流程。控制端默认关闭这组传统集成。先在对应 Mac 配好受限 Agent，尤其要限制可读写目录、联网和命令执行。令牌持有者可以给该 Agent 下达指令并读取这个集成入口的全部任务。请勿直接把入口暴露给员工或第三方客户。
 
 | 控制端配置 | 值 |
 | --- | --- |
@@ -97,4 +233,4 @@ JS
 
 Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PAPERCLIP_COMPANY_ID 和 PAPERCLIP_TASK_ID。没有指定工单时不提交。脚本只读取 [工单 API](https://docs.paperclip.ing/api/issues/) 中属于当前公司、分配给当前 Agent 且状态为 todo 或 in_progress 的工单。只转发标题和描述。公司、Agent、工单 ID、标题与描述共同生成去重标识，内容改变会形成新的请求。
 
-完成时结果写入进程标准输出，可能保存在 Paperclip 运行日志中。默认不修改工单。可按[回写配置](business.md)启用 `PAPERCLIP_WRITEBACK=document`，签出并向原工单保存结果文档。等待超过约六分钟会退出，集群任务可能仍在排队或运行，需在 ClawPool 核查。测试用的是本地协议替身，首次接入须先用无敏感内容的工单联调。
+完成时结果写入进程标准输出，可能保存在 Paperclip 运行日志中。默认不修改工单。可按完整包 `docs/business.md` 的回写配置启用 `PAPERCLIP_WRITEBACK=document`，签出并向原工单保存结果文档。等待超过约六分钟会退出，集群任务可能仍在排队或运行，需在 ClawPool 核查。测试用的是本地协议替身，首次接入须先用无敏感内容的工单联调。

@@ -8,11 +8,17 @@ const cwd=new URL('../',import.meta.url);
 const exec=(cmd,args)=>execFileSync(cmd,args,{cwd,encoding:'utf8'});
 const controller='ClawPool-Controller.zip';
 const worker='ClawPool-Worker.zip';
+const client='ClawPool-Apps.zip';
 const files=exec('git',['ls-tree','-r','--name-only','HEAD']).trim().split('\n');
 const unsafe=files.find(f=>/(^|\/)(?:\.local|\.env|data|node_modules|dist)(?:\/|$)|\.(?:key|crt|db|sqlite|pem|log|env|cps)(?:[.-].*)?$/i.test(f));
 if(unsafe) throw Error('请先移除私有文件 '+unsafe);
 exec('git',['archive','--format=zip','--prefix=ClawPool-Controller/','--output=dist/'+controller,'HEAD']);
-const checksums=[controller,worker].map(name=>{
+// Application integrators receive no service, worker, environment or operation scripts.
+exec('git',['archive','--format=zip','--prefix=ClawPool-Apps/','--output=dist/'+client,'HEAD','--',
+  'lib/mcp.mjs','integrations/agent-client.mjs','integrations/agent-cli.mjs','integrations/mcp.mjs',
+  'integrations/openapi.json','integrations/examples','docs/apps.md','docs/mcp.md','docs/platforms.md',
+  'docs/access.md','docs/api.md']);
+const checksums=[controller,worker,client].map(name=>{
   const bytes=readFileSync(new URL('dist/'+name,cwd));
   return createHash('sha256').update(bytes).digest('hex')+'  '+name;
 }).join('\n')+'\n';

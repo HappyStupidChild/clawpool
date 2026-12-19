@@ -1,10 +1,22 @@
-import { readFileSync } from 'node:fs';
-import { createPoolServer, createWorkerListener } from './lib/http.mjs';
+import {createPoolServer} from './lib/http.mjs';
 import {startSnapshots} from './lib/snapshot.mjs';
+import {planListeners} from './lib/listeners.mjs';
 process.umask(0o077);
 const { HOST='127.0.0.1', PORT='4310', DB_PATH='data/clawpool.db',
   ADMIN_TOKEN, WORKER_TOKENS, METRICS_TOKEN } = process.env;
-try {
+
+function listen(server,port,host) {
+  return new Promise((resolve,reject)=>{
+    const fail=e=>reject(Error('无法启动监听 '+host+' '+port+' '+(e.code||'请核对绑定地址和端口')));
+    server.once('error',fail);
+    server.listen(port,host,()=>{
+      server.removeListener('error',fail);
+      resolve();
+    });
+  });
+}
+
+async function start(){
   let workers;
   try { workers = JSON.parse(WORKER_TOKENS); }
   catch { throw new Error('请先用 node ops/init.mjs 生成配置，并在启动时加载 ops/server.env'); }
@@ -15,27 +27,34 @@ try {
   let integrations;
   try {integrations=JSON.parse(process.env.INTEGRATIONS||'[]');}
   catch {throw Error('请检查 INTEGRATIONS 数组');}
-  const {server,pool} = createPoolServer({file:DB_PATH, workers, integration, integrations, workerUrl:process.env.WORKER_URL, admin:ADMIN_TOKEN, metrics:METRICS_TOKEN});
-  const { WORKER_BIND,WORKER_PORT='9443',WORKER_CERT,WORKER_KEY } = process.env;
-  let listener, stopping=false;
-  if (WORKER_BIND || WORKER_CERT || WORKER_KEY) {
-    if (!['127.0.0.1','::1','localhost'].includes(HOST) || !WORKER_BIND || !WORKER_CERT || !WORKER_KEY ||
-        !/^\d+$/.test(WORKER_PORT) || +WORKER_PORT<1 || +WORKER_PORT>65535) {
-      throw Error('请检查专用 HTTPS 入口配置。启用时管理端须监听本机回环地址。');
-    }
-    listener = createWorkerListener(server,{cert:readFileSync(WORKER_CERT),key:readFileSync(WORKER_KEY)});
-  }
-  const stopSnapshots=startSnapshots(pool);
-  if(listener) listener.listen(+WORKER_PORT,WORKER_BIND,()=>console.log('Worker 接入地址',process.env.WORKER_URL));
-  server.listen(+PORT, HOST, () => console.log('ClawPool 管理端已启动', HOST, PORT));
-  for (const event of ['SIGTERM','SIGINT']) process.once(event, async () => {
+  const plan=planListeners();
+  const appUrl=process.env.APP_URL||plan.find(x=>x.kind==='APP')?.url;
+  const {server,pool} = createPoolServer({file:DB_PATH, workers, integration, integrations,
+    appUrl,workerUrl:process.env.WORKER_URL,admin:ADMIN_TOKEN,metrics:METRICS_TOKEN});
+  const dedicated=[];
+  let stopSnapshots,stopping=false;
+  const close=listener=>new Promise(resolve=>listener.close(resolve));
+  async function stop(){
     if(stopping) return;
     stopping=true;
-    await stopSnapshots();
-    if (listener) listener.close(()=>server.close());
-    else server.close();
-  });
-} catch (e) {
-  console.error(e.message);
-  process.exitCode = 1;
+    // The main listener owns the database. Drain all HTTPS handlers before closing it.
+    await Promise.all(dedicated.map(close));
+    await stopSnapshots?.();
+    await close(server);
+  }
+  try {
+    for(const entry of plan) dedicated.push(entry.create(server));
+    stopSnapshots=startSnapshots(pool);
+    await listen(server,+PORT,HOST==='localhost'?'127.0.0.1':HOST);
+    for(const [i,{host,port}] of plan.entries()) await listen(dedicated[i],port,host);
+  } catch(e){
+    await stop();
+    throw e;
+  }
+  const labels={WORKER:'Worker 接入地址',APP:'第三方应用入口',MOBILE:'手机管理地址（仅可信内网或 VPN）'};
+  console.log('ClawPool 管理端已启动', HOST, PORT);
+  for(const entry of plan) console.log(labels[entry.kind],entry.url);
+  for (const event of ['SIGTERM','SIGINT']) process.once(event,stop);
 }
+try {await start();}
+catch(e){console.error(e.message);process.exitCode=1;}

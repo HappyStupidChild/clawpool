@@ -1,0 +1,375 @@
+{
+  "name": "ClawPool · 发现 Mac 能力并提交一项任务",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "f94cc87e-afbc-4028-a0a0-000000000001",
+      "name": "手动联调",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f94cc87e-afbc-4028-a0a0-000000000050",
+              "name": "capability",
+              "value": "brief",
+              "type": "string"
+            },
+            {
+              "id": "f94cc87e-afbc-4028-a0a0-000000000051",
+              "name": "requestId",
+              "value": "pilot-brief-001",
+              "type": "string"
+            },
+            {
+              "id": "f94cc87e-afbc-4028-a0a0-000000000052",
+              "name": "prompt",
+              "value": "只回复「联调成功」，不要使用任何工具。",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "f94cc87e-afbc-4028-a0a0-000000000002",
+      "name": "业务输入",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -580,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://apps.example.invalid/api/v1/capabilities",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "f94cc87e-afbc-4028-a0a0-000000000003",
+      "name": "发现授权能力",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -360,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f94cc87e-afbc-4028-a0a0-000000000104",
+              "leftValue": "={{ $json.capabilities.some(item => item.id === $('业务输入').first().json.capability && item.availability === 'ready') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f94cc87e-afbc-4028-a0a0-000000000004",
+      "name": "目标可接单",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://apps.example.invalid/api/v1/jobs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $('业务输入').first().json }}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "f94cc87e-afbc-4028-a0a0-000000000005",
+      "name": "提交一次",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        120,
+        -100
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f94cc87e-afbc-4028-a0a0-000000000006",
+      "name": "未提交，检查能力清单",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        120,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f94cc87e-afbc-4028-a0a0-000000000107",
+              "leftValue": "={{ $runIndex < 20 && ['queued', 'running'].includes($json.status) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f94cc87e-afbc-4028-a0a0-000000000007",
+      "name": "继续查询，最多 20 次",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        380,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 3,
+        "unit": "seconds"
+      },
+      "id": "f94cc87e-afbc-4028-a0a0-000000000008",
+      "name": "等待 3 秒",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        640,
+        -260
+      ],
+      "webhookId": "f94cc87e-afbc-4028-a0a0-000000000080"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://apps.example.invalid/api/v1/jobs/' + encodeURIComponent($json.id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "f94cc87e-afbc-4028-a0a0-000000000009",
+      "name": "查询原任务",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        880,
+        -260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f94cc87e-afbc-4028-a0a0-000000000010",
+      "name": "返回状态和任务 ID",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        640,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "width": 750,
+        "height": 275,
+        "content": "## ClawPool · 单笔异步任务\n1. 在三个 HTTP Request 节点中将 `https://apps.example.invalid` 改为相同的 HTTPS 应用入口。\n2. 给三个节点绑定同一个 Header Auth 凭据。名称为 `Authorization`，值在凭据库中设置，不要填写在节点正文。\n3. 修改「业务输入」中的能力 ID。每笔业务使用唯一请求号，遇到超时保留原号。\n4. `pending` 等待人工审批。仅 `succeeded` 可使用结果。超过 20 次轮询后请用原 ID 继续查询，不要另发任务。"
+      },
+      "id": "f94cc87e-afbc-4028-a0a0-000000000011",
+      "name": "接入说明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -820,
+        -395
+      ]
+    }
+  ],
+  "connections": {
+    "手动联调": {
+      "main": [
+        [
+          {
+            "node": "业务输入",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "业务输入": {
+      "main": [
+        [
+          {
+            "node": "发现授权能力",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "发现授权能力": {
+      "main": [
+        [
+          {
+            "node": "目标可接单",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "目标可接单": {
+      "main": [
+        [
+          {
+            "node": "提交一次",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "未提交，检查能力清单",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "提交一次": {
+      "main": [
+        [
+          {
+            "node": "继续查询，最多 20 次",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "继续查询，最多 20 次": {
+      "main": [
+        [
+          {
+            "node": "等待 3 秒",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "返回状态和任务 ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "等待 3 秒": {
+      "main": [
+        [
+          {
+            "node": "查询原任务",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "查询原任务": {
+      "main": [
+        [
+          {
+            "node": "继续查询，最多 20 次",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 360
+  }
+}

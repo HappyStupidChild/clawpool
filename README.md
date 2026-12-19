@@ -6,13 +6,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.2"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.2-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.3"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.3-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./ops/README.md"><img alt="Docker Compose" src="https://img.shields.io/badge/deploy-Docker%20Compose-3164df?style=flat-square&amp;labelColor=142548"></a>
   <br>
   <a href="./docs/worker-management.md"><img alt="OpenClaw" src="https://img.shields.io/badge/OpenClaw-Gateway-137761?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/remote.md"><img alt="RustDesk OSS" src="https://img.shields.io/badge/RustDesk-OSS-137761?style=flat-square&amp;labelColor=142548"></a>
+  <a href="./docs/apps.md"><img alt="MCP 和 OpenAPI" src="https://img.shields.io/badge/API-MCP%20%C2%B7%20OpenAPI-137761?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/business.md"><img alt="Paperclip、飞书、企业微信" src="https://img.shields.io/badge/integrations-Paperclip%20%C2%B7%20Feishu%20%C2%B7%20WeCom-137761?style=flat-square&amp;labelColor=142548"></a>
 </p>
 
@@ -62,21 +63,40 @@ node demo.mjs
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.2)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.3)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，选择执行机能够访问的 HTTPS 地址，每台领取独立的一次性接入码，有效期 30 分钟。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.2/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 以运行 OpenClaw 的普通用户双击「接入或启动执行机.command」。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.3/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 以运行 OpenClaw 的普通用户双击「接入或启动执行机.command」。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **验证**　进入设备详情，核对真实硬件、网关、模型和可接单岗位。用受限 Agent 先做无副作用的单机试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.2 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。请配套升级 Worker，独立技能检查和电源操作需要新版执行端。
+> 当前是 **v1.0.0-rc.3 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。请配套升级 Worker，独立技能检查和电源操作需要新版执行端。
+
+### 手机与其他 Agent 平台怎么接入
+
+| 使用者 | 默认地址示例 | 使用方式 |
+| --- | --- | --- |
+| 手机、平板上的管理员 | `https://192.168.1.50:9445` | 在可信内网或 VPN 打开[移动控制台](docs/access.md)，用个人令牌登录 |
+| Dify、n8n、另一套 OpenClaw 等 | `https://192.168.1.50:9444` | [创建应用](docs/apps.md)，只交付应用令牌。远程 MCP 使用 `/mcp`，OpenAPI 使用 `/api/v1/openapi.json` |
+| 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
+
+请将示例 IP 换成调度器地址。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.3/ClawPool-Apps.zip)，无需在执行机上安装它。
 
 ## 版本动态
 
-### v1.0.0-rc.2
+### v1.0.0-rc.3
+
+- **移动控制台**　底部导航、触控表单、平板布局、主屏幕图标、断网提示和回到前台后的刷新。手机和电脑共用同一套身份与权限。
+- **应用接入**　可指定 Mac、Agent 或角色与技能要求，为各平台分别设审批、配额和令牌期限。附带 MCP、HTTP、OpenAPI、Python 和工作流示例。
+- **首次使用和排障**　从一次性接入码到首条试单提供指引。可查看排队原因、翻阅历史、核查失联任务和记录结论。[升级说明](CHANGELOG.md)
+
+<details>
+  <summary>v1.0.0-rc.2 · 智能体与设备恢复</summary>
 
 - **同机分发**　给每台 Mac 的多个 Agent 分别设置角色、并发上限和接单状态。任务和工作流可直接指定某个 Agent，也可自动选择同一角色的空闲 Agent。
 - **独立技能**　按 Agent 的工作区探测可用技能，管理许可范围。执行、用量与费用归到实际节点及 Agent。
 - **电源与恢复**　支持受限的关机、重启、定时开机和断电恢复操作。选配开源 NanoMDM 或 Home Assistant 处理离线开机。Bitwarden 保存凭据，管理员按设备获取 SSH 解锁指引。[升级说明](CHANGELOG.md)
+
+</details>
 
 <details>
   <summary>v1.0.0-rc.1 · 集群管理与业务接入</summary>
@@ -94,6 +114,22 @@ node demo.mjs
 </details>
 
 ## 产品导览
+
+### 手机上查看集群，审批其他平台的请求
+
+<table>
+  <tr>
+    <td width="27%" valign="top"><img src="./docs/images/mobile.png" alt="手机集群概览和底部导航" width="100%"></td>
+    <td width="73%" valign="top"><img src="./docs/images/apps.png" alt="外部平台的应用授权、审批与使用统计" width="100%"><br><br>
+    <b>一次简报任务如何完成</b><br><br>
+    ① 给指定 Mac 上能写简报的智能体分配同一个角色。<br>
+    ② 管理员在「应用接入」发布 <code>brief</code>，勾选可用 Mac 和逐次审批。<br>
+    ③ 业务平台提交内容和唯一请求号，管理员在手机核对原文并批准。<br>
+    ④ 调度器匹配空闲智能体，业务平台凭任务 ID 查询结果。<br><br>
+    <a href="./docs/apps.md">完整试单步骤 →</a>　<a href="./docs/platforms.md">各平台配置 →</a><br>
+    <sub>演示数据，实际权限与可用技能由所在设备和控制端共同限定。</sub></td>
+  </tr>
+</table>
 
 ### 选中一台 Mac，管理它的 OpenClaw
 
@@ -135,6 +171,9 @@ node demo.mjs
 ```mermaid
 flowchart LR
   U[管理员与员工] --> C[ClawPool 控制台与 API]
+  P[手机或平板] -->|管理 HTTPS| C
+  E[其他 Agent 平台] -->|MCP 或 HTTP| S[应用授权、审批与配额]
+  S --> C
   I[飞书 / 企业微信 / Paperclip] --> R[受限集成入口]
   Q[BullMQ / Temporal] --> R
   R --> C
@@ -158,6 +197,7 @@ flowchart LR
 
 | 主题 | 指南 |
 | --- | --- |
+| 手机与应用 | [手机登录与证书](docs/access.md) · [首条应用任务](docs/apps.md) · [MCP 与命令行](docs/mcp.md) · [各平台示例](docs/platforms.md) · [OpenAPI](integrations/openapi.json) |
 | 网络与安装 | [同一办公室](docs/lan.md) · [VPN 与公网](docs/network.md) · [混合接入](docs/mixed.md) · [容器与后台运行](ops/README.md) |
 | 管理 Mac | [执行机接入](docs/worker-quickstart.md) · [本地授权与配置恢复](docs/worker-management.md) · [RustDesk 自托管](docs/remote.md) |
 | 电源与加密 | [关机、定时启动和断电恢复](docs/power.md) · [NanoMDM 与 LOM](docs/lom.md) · [送电、Bitwarden 与 FileVault](docs/start-and-unlock.md) |
@@ -169,15 +209,14 @@ flowchart LR
 ## 开发与验收
 
 ```sh
-node --test
-(cd connectors && npm ci --ignore-scripts && npm test)
-(cd qa && npm ci --ignore-scripts && npm run smoke)
-node qa/fleet-load.mjs
-node ops/distribute.mjs
-node qa/release.mjs
+(cd connectors && npm ci --ignore-scripts)
+(cd qa && npm ci --ignore-scripts)
+npm run verify
+# 如需从当前干净的 Git 提交构建并验证三个包
+npm run verify -- --release
 ```
 
-浏览器测试默认使用 macOS 上的 Google Chrome，其他安装路径设置 `CHROME_PATH`。调度验证在回环网络模拟 100 个节点领取 300 个任务，不代表模型吞吐量。打包命令读取 Git 最新提交，发布验证使用本机解压工具和模拟 CLI。真实测试机完成授权和试单后，在调度器本机运行只读检查，可省略 `--nodes` 以检查所有设备。
+`npm run verify` 运行核心、连接器、桌面和手机交互及模拟调度测试。Python 示例测试需要 Python 3.9+。浏览器测试默认使用 macOS 上的 Google Chrome，其他安装路径设置 `CHROME_PATH`。调度验证在回环网络模拟 100 个节点领取 300 个任务，不代表模型吞吐量。打包命令读取 Git 最新提交，发布验证使用本机解压工具和模拟 CLI。真实测试机完成授权和试单后，在调度器本机运行只读检查，可省略 `--nodes` 以检查所有设备。
 
 ```sh
 node --env-file=ops/server.env ops/acceptance.mjs --nodes mini-01,mini-02 --all-agents --hours 24

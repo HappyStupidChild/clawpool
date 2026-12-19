@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetHistory();
   batch.clear();
   hits = editHandler = null;
   $('#fields').replaceChildren();
@@ -43,7 +44,7 @@ function canOpen(view) {
   if (!Object.hasOwn(titles,view)) return false;
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
-  if (view==='users') return isAdmin();
+  if (['users','apps'].includes(view)) return isAdmin();
   if (view==='files' || view==='workflows') return canOperate();
   return true;
 }
@@ -53,10 +54,13 @@ function configureSession() {
   const pending = pool.commands.filter(c=>c.status==='pending').length;
   $('#pendingCount').hidden = !pending;
   $('#pendingCount').textContent = pending;
+  $('#appCount').hidden = !isAdmin() || !approvalCount();
+  $('#appCount').textContent = isAdmin() ? approvalCount() || '' : '';
   $('#mode').title = [pool.user?.id,pool.user?.department].filter(Boolean).join(' · ');
 }
 
 function setupRoute() {
+  resetHistory();
   const [name,id,tab] = location.hash.slice(1).split('/');
   page = canOpen(name) ? name : role()==='employee' ? 'jobs' : 'overview';
   deviceId = page==='nodes' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id || '') ? id : '';
@@ -76,18 +80,18 @@ function setupRoute() {
   $('#addDevice').hidden = !isAdmin() || !['overview','nodes'].includes(page) || !!deviceId;
   $('#create').hidden = role()==='viewer' || !['overview','nodes','jobs'].includes(page);
   const quick = {files:['上传资料',uploadEditor],workflows:['新建工作流',workflowEditor],
-    users:['添加用户',userEditor],commands:['发起运维',()=>commandEditor([])]}[page];
+    apps:['接入应用',appEditor],users:['添加用户',userEditor],commands:['发起运维',()=>commandEditor([])]}[page];
   $('#contextAction').hidden = !quick || (page==='users' && pool.demo) || (page==='commands' && !canOperate());
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#filters').hidden = page==='overview' || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
-    nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索最近 200 个任务',usage:'搜索部门或智能体',
+    nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
     events:'搜索最近 200 条日志',commands:'搜索节点、操作或发起人',users:'搜索用户或部门',
     files:'搜索文件名、部门或上传者',workflows:'搜索工作流或发起人'
   })[page] || '';
-  const filters = {nodes:nodeStates,jobs:states,commands:commandStates,users:roles,
+  const filters = {nodes:nodeStates,jobs:states,apps:appStatusNames,commands:commandStates,users:roles,
     files:{file:'共享文件',knowledge:'知识资料'},workflows:{running:'执行中',succeeded:'已完成',review:'待核查',failed:'失败',cancelled:'已取消'}};
   $('#status').hidden = !filters[page];
   $('#status').innerHTML = option('',({files:'全部类型',users:'全部角色'})[page] || '全部状态') + options(filters[page] || {});
@@ -700,6 +704,11 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'jobHistory': return openHistory(id);
+    case 'resolveJob': case 'firstConnect': case 'firstJob': case 'openGuide': case 'copyText': case 'clearTicket':
+    case 'appCreate': case 'appRotate': case 'appRevoke': case 'appReview': case 'appReject':
+    case 'appConnect': case 'appJobs': case 'appClone': case 'capAdd': case 'capRemove':
+      return portalAction(control);
     case 'clearBatch': batch.clear(); return syncSelection();
     case 'batchPause': return processBatch('pause');
     case 'batchResume': return processBatch('resume');

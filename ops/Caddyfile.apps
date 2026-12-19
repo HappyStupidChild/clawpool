@@ -1,0 +1,44 @@
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	default_sni {$CLAWPOOL_APP_IP}
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$CLAWPOOL_APP_IP}:9444 {
+	tls internal
+
+	# Check the original URI. A decoded path matcher would accept encoded aliases.
+	@read {
+		method GET
+		expression `{http.request.orig_uri}.matches('^/api/v1/(openapi[.]json|capabilities|jobs/[a-zA-Z0-9_-]{1,64})$')`
+	}
+	@write {
+		method POST
+		expression `{http.request.orig_uri}.matches('^/(mcp|api/v1/jobs(/[a-zA-Z0-9_-]{1,64}/cancel)?)$')`
+	}
+	@mcp expression `{http.request.orig_uri} == '/mcp'`
+	handle @read {
+		reverse_proxy pool:4310
+	}
+	handle @write {
+		request_body {
+			max_size 131072
+		}
+		reverse_proxy pool:4310
+	}
+	handle @mcp {
+		header Allow POST
+		respond 405
+	}
+	handle {
+		respond 404
+	}
+}
+
+https://:9444 {
+	respond 404
+}

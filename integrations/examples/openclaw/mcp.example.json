@@ -1,0 +1,19 @@
+{
+  "mcp": {
+    "servers": {
+      "clawpool": {
+        "url": "https://apps.example.invalid/mcp",
+        "transport": "streamable-http",
+        "headers": {
+          "Authorization": "Bearer ${CLAWPOOL_APP_TOKEN}"
+        },
+        "enabled": true,
+        "connectionTimeoutMs": 5000,
+        "requestTimeoutMs": 15000,
+        "toolFilter": {
+          "include": ["clawpool_capabilities", "clawpool_get"]
+        }
+      }
+    }
+  }
+}

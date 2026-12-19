@@ -1,0 +1,181 @@
+"""Small ClawPool application API client for Python 3.9+. No external packages."""
+import argparse
+import http.client
+import json
+import os
+import re
+import sys
+import time
+from urllib.parse import urlsplit
+
+
+class ClawPoolError(RuntimeError):
+    """A local validation, transport or ClawPool API error. Never includes raw responses."""
+
+
+_ACTIVE = {"pending", "queued", "running"}
+_TERMINAL = {"succeeded", "failed", "cancelled", "review"}
+_JOB = re.compile(r"[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}")
+_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")
+
+
+class Client:
+    def __init__(self, url, token):
+        try:
+            base = urlsplit(url)
+            host, port = base.hostname, base.port
+            local = host in {"127.0.0.1", "::1", "localhost"}
+            if (not host or port == 0 or base.username is not None or base.password is not None
+                    or base.path not in ("", "/") or re.search(r"[\s\\?#\x00-\x1f\x7f]", url)
+                    or not (base.scheme == "https" or base.scheme == "http" and local)):
+                raise ValueError()
+        except (ValueError, TypeError, AttributeError):
+            raise ClawPoolError("CLAWPOOL_URL 必须为 HTTPS 根地址，HTTP 仅供本机回环测试") from None
+        if not isinstance(token, str) or not re.fullmatch(r"cp_[A-Za-z0-9_-]{43}", token):
+            raise ClawPoolError("请配置 CLAWPOOL_APP_TOKEN 应用令牌")
+        self._transport = http.client.HTTPSConnection if base.scheme == "https" else http.client.HTTPConnection
+        self._host, self._port, self._token = host, port, token
+
+    @classmethod
+    def from_env(cls):
+        return cls(os.getenv("CLAWPOOL_URL", ""), os.getenv("CLAWPOOL_APP_TOKEN", ""))
+
+    def _request(self, path, body=None, timeout=10):
+        # Fixed paths on the configured origin. http.client does not follow redirects or retry.
+        conn = self._transport(self._host, self._port, timeout=timeout)
+        try:
+            data = None if body is None else json.dumps(body).encode("utf-8")
+            headers = {"Authorization": "Bearer " + self._token, "Accept": "application/json"}
+            if data is not None:
+                headers["Content-Type"] = "application/json"
+            conn.request("GET" if body is None else "POST", "/api/v1/" + path, data, headers)
+            res = conn.getresponse()
+            if res.status not in (200, 201):
+                raise ClawPoolError(f"ClawPool HTTP {res.status}，请按接入指南核对请求和状态")
+            data = res.read(1024 * 1024 + 1)
+            if len(data) > 1024 * 1024 or res.headers.get_content_type() != "application/json":
+                raise ClawPoolError("响应过大或类型不正确")
+            result = json.loads(data.decode("utf-8"))
+            if not isinstance(result, dict) or self._token in json.dumps(result):
+                raise ClawPoolError("响应格式不正确")
+            return result
+        except (http.client.HTTPException, OSError, ValueError, RecursionError):
+            raise ClawPoolError("未确认结果，请核对连接。重试提交必须沿用原请求号和原内容") from None
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _path(job_id):
+        if not isinstance(job_id, str) or not _JOB.fullmatch(job_id):
+            raise ClawPoolError("请使用服务返回的任务 UUID")
+        return "jobs/" + job_id
+
+    @staticmethod
+    def _job(data, job_id=None):
+        if (not isinstance(data.get("id"), str) or not _JOB.fullmatch(data["id"])
+                or (job_id is not None and data["id"] != job_id)
+                or any(not isinstance(data.get(k), str) or not _NAME.fullmatch(data[k])
+                       for k in ("capability", "requestId"))
+                or any(type(data.get(k)) is not int for k in ("createdAt", "updatedAt"))
+                or any(not isinstance(data.get(k), str) for k in ("output", "reason"))
+                or ("duplicate" in data and type(data["duplicate"]) is not bool)
+                or not isinstance(data.get("status"), str) or data["status"] not in _ACTIVE | _TERMINAL):
+            raise ClawPoolError("任务响应不匹配，请检查接入地址和服务版本")
+        fields = ("id", "capability", "requestId", "status", "createdAt", "updatedAt", "output", "reason", "duplicate")
+        return {k: data[k] for k in fields if k in data}
+
+    def capabilities(self):
+        data = self._request("capabilities")
+        limit_keys = ("dailyLimit", "maxActive", "today", "active")
+        if (not isinstance(data.get("capabilities"), list) or not isinstance(data.get("limits"), dict)
+                or any(type(data["limits"].get(k)) is not int for k in limit_keys)
+                or type(data.get("demo")) is not bool or type(data.get("expiresAt")) is not int):
+            raise ClawPoolError("能力清单格式异常")
+        items = []
+        for cap in data["capabilities"]:
+            if (not isinstance(cap, dict) or not isinstance(cap.get("id"), str) or not _NAME.fullmatch(cap["id"])
+                    or not isinstance(cap.get("description"), str) or type(cap.get("timeoutSec")) is not int
+                    or any(type(cap.get(k)) is not bool for k in ("approval", "desktop"))
+                    or cap.get("availability") not in ("ready", "busy", "unavailable")):
+                raise ClawPoolError("能力定义格式异常")
+            keys = ("id", "description", "availability", "approval", "desktop", "timeoutSec")
+            items.append({k: cap[k] for k in keys})
+        return {"capabilities": items, "limits": {k: data["limits"][k] for k in limit_keys},
+                "demo": data["demo"], "expiresAt": data["expiresAt"]}
+
+    def submit(self, capability, prompt, request_id):
+        if any(not isinstance(s, str) or not _NAME.fullmatch(s) for s in (capability, request_id)):
+            raise ClawPoolError("请检查能力 ID 和业务请求号")
+        if (not isinstance(prompt, str) or not prompt.strip() or "\x00" in prompt
+                or re.search(r"[\ud800-\udfff]", prompt) or len(prompt.encode("utf-16-le")) > 32000):
+            raise ClawPoolError("请提供 1 到 16000 个 UTF-16 码元的任务正文")
+        if any(self._token in value for value in (capability, prompt, request_id)):
+            raise ClawPoolError("请勿将令牌放入请求内容")
+        data = self._job(self._request("jobs", {
+            "capability": capability, "prompt": prompt, "requestId": request_id
+        }))
+        if data.get("requestId") != request_id or data.get("capability") != capability:
+            raise ClawPoolError("任务和原请求不匹配")
+        return data
+
+    def get(self, job_id):
+        return self._job(self._request(self._path(job_id)), job_id)
+
+    def cancel(self, job_id):
+        return self._job(self._request(self._path(job_id) + "/cancel", {}), job_id)
+
+    def wait(self, job_id, seconds=60):
+        """Poll within a fixed time budget. On expiry return the last snapshot, never resubmit."""
+        if type(seconds) is not int or not 1 <= seconds <= 3600:
+            raise ClawPoolError("轮询时长须为 1 至 3600 秒")
+        path = self._path(job_id)
+        deadline = time.monotonic() + seconds
+        while True:
+            timeout = max(0.1, min(10, deadline - time.monotonic()))
+            job = self._job(self._request(path, timeout=timeout), job_id)
+            if job["status"] in _TERMINAL or deadline - time.monotonic() <= 3:
+                return job
+            time.sleep(3)
+            if time.monotonic() >= deadline:
+                return job
+
+
+def main():
+    parser = argparse.ArgumentParser(description="ClawPool 应用工具，凭据从进程环境读取")
+    actions = parser.add_subparsers(dest="action", required=True)
+    actions.add_parser("capabilities")
+    create = actions.add_parser("submit", help="从标准输入读取任务正文")
+    create.add_argument("--capability", required=True)
+    create.add_argument("--request-id", required=True)
+    for name in ("get", "wait", "cancel"):
+        command = actions.add_parser(name)
+        command.add_argument("--id", required=True)
+        if name == "wait":
+            command.add_argument("--seconds", type=int, default=60)
+    args = parser.parse_args()
+    try:
+        client = Client.from_env()
+        if args.action == "submit":
+            result = client.submit(args.capability, sys.stdin.read(16001), args.request_id)
+        elif args.action == "capabilities":
+            result = client.capabilities()
+        elif args.action == "wait":
+            result = client.wait(args.id, args.seconds)
+        elif args.action == "get":
+            result = client.get(args.id)
+        else:
+            result = client.cancel(args.id)
+    except ClawPoolError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False))
+    # Distinguish an unfinished wait from a completed job and from a transport error.
+    if args.action == "cancel" and result.get("status") == "cancelled":
+        return 0
+    if result.get("status") in {"failed", "cancelled", "review"}:
+        return 2
+    return 3 if args.action == "wait" and result["status"] in _ACTIVE else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

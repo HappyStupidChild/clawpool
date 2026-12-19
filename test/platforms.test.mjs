@@ -1,0 +1,237 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {spawn, spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {createPoolServer} from '../lib/http.mjs';
+
+const file=name=>fileURLToPath(new URL('../integrations/'+name,import.meta.url));
+const read=name=>JSON.parse(readFileSync(file(name),'utf8'));
+const schema=read('openapi.json');
+const workflow=read('examples/n8n.json');
+const token=()=>randomBytes(32).toString('base64url');
+const exampleToken='cp_'+token();
+const tmp=file('../.local/tmp');
+const pythonEnv={PATH:process.env.PATH, HOME:tmp, TMPDIR:tmp};
+const python=spawnSync('python3',['-I','-B','-c','import sys; assert sys.version_info >= (3,9)'],{env:pythonEnv});
+const pyOpts={skip:python.status===0?false:'Optional platform sample needs Python 3.9+'};
+
+async function listen(t,server) {
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  return 'http://127.0.0.1:'+server.address().port;
+}
+async function cli(origin,key,args=[],input='',expected=0) {
+  const child=spawn('python3',['-I','-B','-X','utf8',file('examples/clawpool.py'),...args],{
+    env:{...pythonEnv,CLAWPOOL_URL:origin,CLAWPOOL_APP_TOKEN:key},timeout:14000
+  });
+  let out='',err='';
+  child.stdout.setEncoding('utf8').on('data',part=>out+=part);
+  child.stderr.setEncoding('utf8').on('data',part=>err+=part);
+  child.stdin.end(input);
+  const [code]=await once(child,'close');
+  assert.ok(!out.includes(key)&&!err.includes(key));
+  assert.equal(code,expected,err);
+  if(expected===1){
+    assert.equal(out,'');
+    assert.doesNotMatch(err,/Traceback|sensitive/i);
+    return err;
+  }
+  assert.equal(err,'');
+  return JSON.parse(out);
+}
+
+test('OpenAPI exposes only Bearer-scoped capability, create, read and cancel operations',()=>{
+  assert.equal(schema.openapi,'3.0.3');
+  assert.equal(schema.servers[0].url,'https://apps.example.com');
+  assert.deepEqual(schema.security,[{applicationBearer:[]}]);
+  assert.equal(schema.components.securitySchemes.applicationBearer.scheme,'bearer');
+  const entries=Object.entries(schema.paths).flatMap(([path,v])=>Object.entries(v).map(([method,op])=>{
+    assert.ok(!Object.hasOwn(op,'security'));
+    assert.ok(op.responses['200'] && op.responses.default);
+    if(path.includes('{id}'))assert.ok(op.parameters.some(p=>p.name==='id'&&p.in==='path'&&p.required));
+    return method+' '+path+' '+op.operationId;
+  }));
+  assert.deepEqual(entries.sort(),[
+    'get /api/v1/capabilities listCapabilities','get /api/v1/jobs/{id} getJob',
+    'post /api/v1/jobs submitJob','post /api/v1/jobs/{id}/cancel cancelJob'
+  ]);
+  const submit=schema.paths['/api/v1/jobs'].post;
+  assert.ok(submit.responses['201']);
+  const body=submit.requestBody.content['application/json'].schema;
+  assert.equal(body.additionalProperties,false);
+  assert.deepEqual(body.required,['capability','prompt','requestId']);
+  assert.equal(body.properties.prompt.maxLength,16000);
+  for(const [,name] of JSON.stringify(schema).matchAll(/"#\/components\/schemas\/(\w+)"/g))
+    assert.ok(Object.hasOwn(schema.components.schemas,name));
+});
+
+test('n8n manual template isolates credentials, gates submissions and bounds the poll loop',()=>{
+  assert.equal(workflow.active,false);
+  const nodes=new Map(workflow.nodes.map(n=>[n.name,n]));
+  const next=name=>workflow.connections[name]?.main.flat().map(x=>x.node)??[];
+  const requests=workflow.nodes.filter(n=>n.type==='n8n-nodes-base.httpRequest');
+  assert.equal(requests.length,3);
+  for(const n of requests){
+    assert.equal(n.parameters.authentication,'genericCredentialType');
+    assert.equal(n.parameters.genericAuthType,'httpHeaderAuth');
+    assert.equal(n.parameters.options.redirect.redirect.followRedirects,false);
+    assert.ok(n.parameters.url.includes('https://apps.example.invalid/api/v1/'));
+    assert.ok(!n.retryOnFail&&!n.credentials&&!n.parameters.sendHeaders);
+  }
+  const posts=requests.filter(n=>n.parameters.method==='POST');
+  assert.equal(posts.length,1);
+  assert.deepEqual(next('目标可接单'),[posts[0].name,'未提交，检查能力清单']);
+  assert.match(nodes.get('目标可接单').parameters.conditions.conditions[0].leftValue,/availability === 'ready'/);
+  const poll=next('提交一次')[0];
+  assert.match(nodes.get(poll).parameters.conditions.conditions[0].leftValue,/\$runIndex < 20/);
+  assert.deepEqual(next(poll),['等待 3 秒','返回状态和任务 ID']);
+  assert.deepEqual(next('等待 3 秒'),['查询原任务']);
+  assert.deepEqual(next('查询原任务'),[poll]);
+  assert.equal(nodes.get('等待 3 秒').parameters.amount,3);
+  assert.ok(!JSON.stringify(workflow).includes('cp_'));
+});
+
+test('Python client on a loopback controller discovers, submits once, reads and cancels scoped jobs',pyOpts,async t=>{
+  const {server,pool,fleet}=createPoolServer({admin:token(),workers:{mini:token()},demo:true});
+  const url=await listen(t,server);
+  fleet.heartbeat({id:'mini',instance:'stub',mock:true,agents:['writer'],tags:[],slots:2,
+    cpu:5,memory:20,running:[],machine:{fingerprint:'c'.repeat(64),ready:true,gateway:true,agents:[{id:'writer'}],
+      checkedAt:Date.now(),skills:[]}});
+  const {token:key}=pool.apps.issue({id:'workflow',name:'Demo',capabilities:[
+    {id:'brief',description:'Only reply',nodes:['mini'],agent:'writer',approval:false},
+    {id:'guarded',description:'Approval',nodes:['mini'],agent:'writer',approval:true}
+  ]});
+  const run=(args,prompt,code)=>cli(url,key,args,prompt,code);
+  const caps=await run(['capabilities']);
+  assert.deepEqual(caps.capabilities.map(x=>[x.id,x.availability]),[['brief','ready'],['guarded','ready']]);
+  assert.equal(caps.demo,true);
+  assert.ok(!JSON.stringify(caps).includes('writer'));
+  const args=['submit','--capability','brief','--request-id','python-001'];
+  const first=await run(args,'仅回复测试成功');
+  assert.equal(first.status,'queued');
+  assert.equal((await run(args,'仅回复测试成功')).duplicate,true);
+  assert.match(await run(args,'other',1),/409/);
+  assert.equal((await run(['wait','--id',first.id,'--seconds','1'],'',3)).status,'queued');
+  const {job}=pool.claim('mini');
+  assert.equal(job.id,first.id);
+  pool.finish({id:'mini',jobId:job.id,lease:job.lease,ok:true,output:'OK'});
+  assert.equal((await run(['get','--id',job.id])).output,'OK');
+  assert.equal((await run(['wait','--id',job.id])).status,'succeeded');
+  const pending=await run(['submit','--capability','guarded','--request-id','python-002'],'needs review');
+  assert.equal(pending.status,'pending');
+  assert.equal((await run(['cancel','--id',pending.id])).status,'cancelled');
+  assert.equal(pool.state().jobs.length,2);
+});
+
+test('Python refuses unsafe addresses, path injection, token echoes and redirects without automatic repeats',pyOpts,async t=>{
+  const hits=[];
+  const url=await listen(t,createServer((req,res)=>{
+    hits.push(req.url);
+    if(hits.length===1)return res.writeHead(307,{location:'/redirect-target'}).end('sensitive');
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({capabilities:[],sensitive:exampleToken}));
+  }));
+  const bad=(address,args=['capabilities'],input='')=>cli(address,exampleToken,args,input,1);
+  for(const address of ['http://office.example.invalid',url+'/other',url+'?key=sensitive',url.replace('://','://sensitive@')])
+    await bad(address);
+  await bad(url,['get','--id','../state']);
+  const submit=['submit','--capability','brief','--request-id','retry-1'];
+  await bad(url,submit,exampleToken);
+  await bad(url,submit,'🍏'.repeat(8001));
+  assert.equal(hits.length,0);
+  assert.match(await bad(url,submit,'sample'),/307/);
+  await bad(url);
+  assert.deepEqual(hits,['/api/v1/jobs','/api/v1/capabilities']);
+});
+
+test('Dify Code transforms serialize user text, require ready grants and withhold unfinished output',pyOpts,()=>{
+  const driver=String.raw`
+import sys, json
+sys.path.insert(0, sys.argv[1])
+import dify_submit, dify_result
+record = dict(id='brief', availability='ready', approval=True)
+catalog = lambda: json.dumps(dict(capabilities=[record]))
+prompt = '保留换行\n"capability": "other"'
+result = dify_submit.main(catalog(), 'brief', 'one', prompt)
+assert result['route']=='submit'
+assert json.loads(result['body']) == dict(prompt=prompt, capability='brief', requestId='one')
+assert dify_submit.main(catalog(), 'other', 'one', prompt)['route']=='stop'
+record['availability']='busy'
+assert dify_submit.main(catalog(), 'brief', 'one', prompt)['body']==''
+job = dict(id='b01eb559-a57c-416b-994e-a2f8c64f53fd',requestId='one',capability='brief',reason='',output='answer')
+for status in ('pending','queued','running','review','failed','cancelled','succeeded'):
+    job['status']=status
+    value=dify_result.main(json.dumps(job),'brief','one')
+    assert value['output']==('answer' if status=='succeeded' else '')
+try:
+    dify_result.main(json.dumps(job),'brief','crossed')
+except ValueError:
+    pass
+else:
+    raise AssertionError("must reject unrelated job")
+`;
+  const test=spawnSync('python3',['-I','-B','-X','utf8','-c',driver,file('examples')],{env:pythonEnv,encoding:'utf8'});
+  assert.equal(test.status,0,test.stderr);
+});
+
+test('OpenClaw sample uses manual workspace skill and a read-first MCP connection without embedding a credential',async t=>{
+  const cfg=read('examples/openclaw/mcp.example.json').mcp.servers.clawpool;
+  const skill=readFileSync(file('examples/openclaw/clawpool/SKILL.md'),'utf8');
+  assert.match(skill,/^---\nname: clawpool\n/);
+  assert.match(skill,/^user-invocable: true$/m);
+  assert.match(skill,/^disable-model-invocation: true$/m);
+  assert.doesNotMatch(skill,/command-dispatch|command-tool|cp_[A-Za-z0-9_-]{43}|CLAWPOOL_APP_TOKEN/);
+  assert.equal(cfg.transport,'streamable-http');
+  assert.equal(cfg.url,'https://apps.example.invalid/mcp');
+  assert.equal(cfg.command,undefined);
+  const header='Bearer '+'$'+'{CLAWPOOL_APP_TOKEN}';
+  assert.equal(cfg.headers.Authorization,header);
+  assert.deepEqual(cfg.toolFilter.include,['clawpool_capabilities','clawpool_get']);
+  const {server,pool,fleet}=createPoolServer({admin:token(),workers:{remote:token()},demo:true});
+  const origin=await listen(t,server);
+  fleet.heartbeat({id:'remote',instance:'stub',mock:true,agents:['writer'],tags:[],slots:1,
+    cpu:5,memory:20,running:[],machine:{fingerprint:'f'.repeat(64),ready:true,gateway:true,agents:[{id:'writer'}],
+      checkedAt:Date.now(),skills:[]}});
+  const app=pool.apps.issue({id:'caller',name:'OpenClaw client',capabilities:[
+    {id:'brief',description:'Summarize',nodes:['remote'],agent:'writer',approval:true}
+  ]});
+  const endpoint=new URL(cfg.url).pathname;
+  const protocolVersion='2025-11-25';
+  const authorization=cfg.headers.Authorization.replace(header.slice('Bearer '.length),app.token);
+  let sequence=0;
+  async function rpc(method,params={}){
+    const response=await fetch(origin+endpoint,{method:'POST',redirect:'error',headers:{
+      authorization,accept:'application/json, text/event-stream','content-type':'application/json',
+      ...(method==='initialize'?{}:{'mcp-protocol-version':protocolVersion})
+    },body:JSON.stringify({jsonrpc:'2.0',id:++sequence,method,params})});
+    assert.equal(response.status,200);
+    const text=await response.text();
+    assert.ok(!text.includes(app.token)&&!text.includes('writer'));
+    const data=JSON.parse(text);
+    assert.equal(data.id,sequence);
+    assert.ok(data.result && !data.result.isError);
+    return data.result;
+  }
+  await rpc('initialize',{protocolVersion,capabilities:{},clientInfo:{name:'loopback-client',version:'1'}});
+  const catalogue=(await rpc('tools/list')).tools.map(x=>x.name);
+  for(const name of [...cfg.toolFilter.include,'clawpool_submit']){
+    assert.ok(catalogue.includes(name)&&skill.includes(name));
+  }
+  const tools=new Set(cfg.toolFilter.include);
+  async function call(name,args={}){
+    assert.ok(tools.has(name),'tool not included by sample configuration');
+    return (await rpc('tools/call',{name,arguments:args})).structuredContent;
+  }
+  const allowed=await call('clawpool_capabilities');
+  assert.equal(allowed.capabilities[0].approval,true);
+  assert.equal(pool.state().jobs.length,0);
+  // Simulate the administrator's optional include change in memory only.
+  tools.add('clawpool_submit');
+  const job=await call('clawpool_submit',{capability:'brief',requestId:'pilot-001',prompt:'sample'});
+  assert.equal((await call('clawpool_get',{id:job.id})).status,'pending');
+  assert.equal(pool.claim('remote').job,null);
+});

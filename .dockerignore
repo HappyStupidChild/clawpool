@@ -11,3 +11,8 @@ ops/**
 !web/*.js
 !web/*.html
 !web/*.svg
+!web/*.png
+!web/*.webmanifest
+!integrations/
+integrations/**
+!integrations/openapi.json

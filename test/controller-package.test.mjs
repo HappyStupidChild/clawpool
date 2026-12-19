@@ -1,0 +1,35 @@
+// Assert startup from the restricted context used by the current Dockerfile, without a daemon.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {join,dirname,matchesGlob} from 'node:path';
+import {copyFileSync,readdirSync,mkdirSync,mkdtempSync,rmSync,readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+
+test('the Docker allowlist includes all application, browser and mobile resources for controller startup',t=>{
+  const root=join(import.meta.dirname,'..'),temp=join(root,'.local/tmp');
+  mkdirSync(temp,{recursive:true,mode:0o700});
+  const dir=mkdtempSync(join(temp,'build-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const rules=readFileSync(join(root,'.dockerignore'),'utf8').split(/\r?\n/).filter(r=>r&&!r.startsWith('#'));
+  assert.equal(rules[0],'**');
+  // The allowlist only has explicit inclusion patterns for files and directories.
+  const allowed=rules.filter(r=>r.startsWith('!')&&!r.endsWith('/')).map(r=>r.slice(1));
+  const include=file=>allowed.some(rule=>matchesGlob(file,rule));
+  const docker=readFileSync(join(root,'Dockerfile'),'utf8');
+  const sources=docker.split('\n').filter(r=>r.startsWith('COPY ')).flatMap(line=>line.split(/\s+/).slice(1,-1));
+  const files=sources.flatMap(src=>src.endsWith('/')?readdirSync(join(root,src)).map(f=>src+f):[src]);
+  for(const file of files.filter(include)){
+    const to=join(dir,file);
+    mkdirSync(dirname(to),{recursive:true});
+    copyFileSync(join(root,file),to);
+  }
+  for(const f of ['ops/server.env','ops/lan/server.key','data/clawpool.db','.local/gh-config/hosts.yml']) assert.ok(!include(f));
+  execFileSync(process.execPath,['--input-type=module','-e',`
+    import {assetPaths,createPoolServer} from './lib/http.mjs';
+    import './lib/listeners.mjs';
+    import assert from 'node:assert/strict';
+    const {pool,server}=createPoolServer({admin:'m'.repeat(32),workers:{}});
+    for(const key of ['/mobile.js','/touch.png','/manifest.webmanifest','/portal.js'])assert.ok(assetPaths.has(key));
+    server.close();
+  `],{cwd:dir,env:{HOME:dir,TMPDIR:dir},timeout:10000});
+});

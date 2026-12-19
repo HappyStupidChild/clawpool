@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync,spawn} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {once} from 'node:events';
+import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {request} from 'node:https';
+import {checkServerIdentity} from 'node:tls';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {join} from 'node:path';
+import {configureAccess,loadAccess} from '../ops/access.mjs';
+import {planListeners} from '../lib/listeners.mjs';
+
+const project=join(import.meta.dirname,'..');
+const temporary=join(project,'.local/tmp');
+const ip='192.168.1.50';
+const token=()=>randomBytes(32).toString('base64url');
+function fixture(t) {
+  mkdirSync(temporary,{recursive:true,mode:0o700});
+  const root=mkdtempSync(join(temporary,'listeners-'));
+  const dir=join(root,'lan');
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  copyFileSync(join(project,'ops/lan.mjs'),join(root,'lan.mjs'));
+  const env={HOME:root,TMPDIR:root,PATH:process.env.PATH};
+  execFileSync(process.execPath,['lan.mjs',ip],{cwd:root,env});
+  const path=name=>join(dir,name);
+  const read=name=>readFileSync(path(name),'utf8');
+  const ask=(...answers)=>configureAccess({dir,ask:async()=>answers.shift(),print:msg=>{
+    assert.doesNotMatch(msg,/PRIVATE KEY|ADMIN_TOKEN|WORKER_TOKEN/);
+  }});
+  const settings=kind=>({[kind+'_BIND']:'127.0.0.1',[kind+'_CERT']:path('server.crt'),[kind+'_KEY']:path('server.key')});
+  return {dir,path,read,env,root,ask,settings};
+}
+
+test('LAN access choices only update an owner-only file on confirmation and reuse certificates byte-for-byte',async t=>{
+  const {dir,path,read,ask}=fixture(t);
+  const original=['listener.env','server.key','server.crt','root.crt'].map(read);
+  const env={};
+  loadAccess(dir,env);
+  assert.deepEqual(env,{});
+  assert.equal(await ask('3','取消'),false);
+  assert.equal(await ask('3;pwd'),false);
+  assert.equal(existsSync(path('access.env')),false);
+  for(const mode of [1,2,3,0]){
+    assert.equal(await ask(String(mode),'保存'),true);
+    assert.equal(statSync(path('access.env')).mode&0o777,0o600);
+    const state={};loadAccess(dir,state);
+    assert.equal(state.APP_URL,mode&2?'https://'+ip+':9444':undefined);
+    assert.equal(state.MOBILE_BIND,mode&1?ip:undefined);
+    assert.equal(state.MOBILE_PORT,mode&1?'9445':undefined);
+    assert.deepEqual(['listener.env','server.key','server.crt','root.crt'].map(read),original);
+  }
+  await ask('3','保存');
+  assert.throws(()=>loadAccess(dir,{APP_URL:'https://other.invalid'}));
+  writeFileSync(path('access.env'),read('access.env')+'HOST=0.0.0.0\n');
+  assert.throws(()=>loadAccess(dir,{}));
+  await assert.rejects(ask('0','保存'));
+  rmSync(path('access.env'));
+  symlinkSync(path('listener.env'),path('access.env'));
+  assert.throws(()=>loadAccess(dir,{}));
+  await assert.rejects(ask('3','保存'));
+  assert.deepEqual(['listener.env','server.key','server.crt','root.crt'].map(read),original);
+});
+
+test('listener planning permits a reverse-proxy-only APP_URL, rejects incomplete, wildcard and conflicting bindings',t=>{
+  const {settings}=fixture(t);
+  const pair={...settings('APP'),...settings('MOBILE')};
+  assert.deepEqual(planListeners({APP_URL:'https://apps.example.invalid',HOST:'0.0.0.0'}),[]);
+  assert.deepEqual(planListeners(pair).map(n=>n.port),[9444,9445]);
+  assert.equal(planListeners({...pair,APP_URL:'https://apps.example.invalid'})[0].url,'https://apps.example.invalid');
+  for(const broken of [{HOST:'0.0.0.0'},{APP_PORT:'9445'},{APP_PORT:'4310'},{MOBILE_PORT:'70000'},
+    {MOBILE_BIND:'0.0.0.0'},{MOBILE_BIND:'0:0:0:0:0:0:0:0'},{APP_BIND:'::'},{APP_CERT:''},
+    {MOBILE_KEY:''},{APP_URL:'http://localhost:9444'}]) assert.throws(()=>planListeners({...pair,...broken}));
+});
+
+async function reservePorts(n){
+  const probes=[];
+  try{
+    for(let i=0;i<n;i++){
+      const probe=createServer();
+      probes.push(probe);
+      probe.listen(0,'127.0.0.1');
+      await once(probe,'listening');
+    }
+    return probes.map(p=>String(p.address().port));
+  } finally {await Promise.all(probes.map(p=>new Promise(resolve=>p.close(resolve))));}
+}
+
+test('real process binds three isolated HTTPS listeners on loopback, uses authentication and shuts down all sockets', {timeout:15000},async t=>{
+  const {settings,root,read,env}=fixture(t);
+  const [PORT,MOBILE_PORT,APP_PORT,WORKER_PORT]=await reservePorts(4);
+  const admin=token(),worker=token();
+  const child=spawn(process.execPath,[join(project,'server.mjs')],{
+    cwd:root,env:{...env,...settings('APP'),...settings('MOBILE'),...settings('WORKER'),
+      PORT,MOBILE_PORT,APP_PORT,WORKER_PORT,DB_PATH:join(root,'state.db'),ADMIN_TOKEN:admin,WORKER_TOKENS:JSON.stringify({mini:worker})}
+  });
+  let logs='';
+  child.stdout.on('data',c=>logs+=c);
+  child.stderr.on('data',c=>logs+=c);
+  const done=once(child,'exit');
+  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');await done;});
+  for(let i=0;i<120 && !logs.includes('手机管理地址') && child.exitCode===null;i++) await sleep(50);
+  assert.equal(child.exitCode,null);
+  assert.ok(!logs.includes(admin)&&!logs.includes(worker));
+  assert.match(logs,/手机管理地址/);
+  const call=(port,path,{key,body,origin}={})=>new Promise((resolve,reject)=>{
+    const q=request({host:'127.0.0.1',port,path,method:body?'POST':'GET',agent:false,
+      // The test socket is loopback. Validate the private-IP subjectAltName issued by the isolated LAN fixture.
+      ca:read('root.crt'),checkServerIdentity:(_,c)=>checkServerIdentity(ip,c),
+      headers:{...(key?{authorization:'Bearer '+key}:{}),...(body?{'content-type':'application/json'}:{}),...(origin?{origin}:{})}
+    },r=>{
+      let raw='';
+      r.setEncoding('utf8');
+      r.on('data',chunk=>raw+=chunk);
+      r.on('end',()=>resolve({status:r.statusCode,raw}));
+    });
+    q.on('error',reject);
+    q.end(body?JSON.stringify(body):undefined);
+  });
+  for(const file of ['/','/mobile.css','/mobile.js','/touch.png','/manifest.webmanifest']) {
+    assert.equal((await call(MOBILE_PORT,file)).status,200);
+  }
+  for(const p of ['/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
+    assert.equal((await call(MOBILE_PORT,p,{key:admin})).status,404);
+    assert.equal((await call(MOBILE_PORT,p,{key:admin,body:{}})).status,404);
+  }
+  assert.equal((await call(MOBILE_PORT,'/api/state')).status,401);
+  assert.equal((await call(MOBILE_PORT,'/api/state',{key:worker})).status,401);
+  const state=await call(MOBILE_PORT,'/api/state',{key:admin});
+  assert.equal(state.status,200);
+  assert.equal(JSON.parse(state.raw).appUrl,'https://127.0.0.1:'+APP_PORT);
+  const member={id:'view',role:'viewer'};
+  assert.equal((await call(MOBILE_PORT,'/api/users',{key:admin,body:member,origin:'https://external.invalid'})).status,403);
+  const created=await call(MOBILE_PORT,'/api/users',{key:admin,body:member,origin:'https://127.0.0.1:'+MOBILE_PORT});
+  assert.equal(created.status,201);
+  const viewer=JSON.parse(created.raw).token;
+  assert.equal((await call(MOBILE_PORT,'/api/users',{key:viewer,body:{}})).status,403);
+  for(const port of [APP_PORT,WORKER_PORT]){
+    for(const path of ['/','/api/state','/api/users','/metrics']) assert.equal((await call(port,path,{key:admin})).status,404);
+  }
+  assert.equal((await call(APP_PORT,'/api/v1/capabilities',{key:admin})).status,401);
+  assert.equal((await call(APP_PORT,'/api/v1/openapi.json')).status,200);
+  assert.equal((await call(WORKER_PORT,'/api/v1/openapi.json')).status,404);
+  assert.equal((await call(APP_PORT,'/api/enroll',{body:{}})).status,404);
+  assert.equal((await call(WORKER_PORT,'/api/worker/claim',{body:{id:'mini'}})).status,401);
+  child.kill('SIGTERM');
+  assert.equal((await done)[0],0);
+  for(const port of [MOBILE_PORT,APP_PORT,WORKER_PORT])await assert.rejects(call(port,'/'));
+});
