@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:net';
@@ -122,7 +122,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
   });
-  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/account.js','/account.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/schedules.js','/schedules.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
+  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/account.js','/account.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/schedules.js','/schedules.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
     assert.equal((await call(MOBILE_PORT,file)).status,200);
   }
   for(const p of ['/api/worker/hello','/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
@@ -209,6 +209,29 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const beat={id:'mini',instance:'one',mock:false,slots:2,cpu:10,memory:20,agents:['main'],tags:[],running:[],
     machine:{ready:true,gateway:true,checkedAt:Date.now(),fingerprint:'a'.repeat(64),agents:[{id:'main'}],skills:[]}};
   assert.equal((await call(WORKER_PORT,'/api/worker/heartbeat',{key:worker,body:beat})).status,200);
+  const appBase='/api/apps/touch/grants/';
+  const appBody={id:'touch',name:'Test',capabilities:[{id:'brief',agent:'main',description:'Report',nodes:['mini']}]};
+  const issued=await call(MOBILE_PORT,'/api/apps',{key:admin,body:appBody});
+  assert.equal(issued.status,201);
+  const appAuth=JSON.parse(issued.raw).token;
+  const edit={revision:0,capabilities:appBody.capabilities,dailyLimit:20,maxActive:2};
+  for(const route of ['preview','apply','history']){
+    const path=appBase+route,req={key:admin,...(route==='history'?{}:{body:edit})};
+    for(const port of [APP_PORT,WORKER_PORT])assert.equal((await call(port,path,req)).status,404);
+    assert.equal((await call(MOBILE_PORT,path,{...req,key:viewer})).status,403);
+    assert.equal((await call(MOBILE_PORT,path,{...req,key:appAuth})).status,401);
+    assert.equal((await call(MOBILE_PORT,path,{...req,origin:'https://outside.invalid'})).status,403);
+  }
+  const checkedGrant=await call(MOBILE_PORT,appBase+'preview',{key:admin,body:edit});
+  assert.equal(checkedGrant.status,200);
+  const changeId=randomUUID();
+  const changedGrant=await call(MOBILE_PORT,appBase+'apply',{key:admin,body:{
+    ...edit,changeId,confirm:true,confirmId:'touch',confirmation:JSON.parse(checkedGrant.raw).confirmation}});
+  assert.equal(changedGrant.status,200);
+  const matches=await call(MOBILE_PORT,appBase+'history?changeId='+changeId,{key:admin});
+  assert.equal(JSON.parse(matches.raw).items[0].revision,1);
+  const appCatalog=await call(APP_PORT,'/api/v1/capabilities',{key:appAuth});
+  assert.equal(JSON.parse(appCatalog.raw).limits.dailyLimit,20);
   const checkMaintenance='/api/nodes/maintenance/preview';
   const stopIntake='/api/nodes/maintenance/confirm-pause';
   const body={ids:['mini']},mobile={key:admin,body,origin:'https://127.0.0.1:'+MOBILE_PORT};
@@ -318,7 +341,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal((await call(port,checkPath,route)).status,404);
     assert.equal((await call(port,'/api/ledger/export',download)).status,404);
     assert.equal((await call(port,'/api/trials',probe)).status,404);
-    for(const path of ['/','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics','/api/jobs/late',detail,'/late.js','/late.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/pricing.js','/pricing.css','/api/ledger','/api/pricing','/api/budgets','/api/budgets/history','/schedules.js','/schedules.css','/api/schedules','/api/schedules/receipt','/readiness.js','/readiness.css','/api/readiness','/api/trials','/api/trials/mobile-trial',...tracking]) assert.equal((await call(port,path,{key:admin})).status,404);
+    for(const path of ['/','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics','/api/jobs/late',detail,'/late.js','/late.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/pricing.js','/pricing.css','/api/ledger','/api/pricing','/api/budgets','/api/budgets/history','/schedules.js','/schedules.css','/api/schedules','/api/schedules/receipt','/readiness.js','/readiness.css','/api/readiness','/api/trials','/api/trials/mobile-trial',...tracking]) assert.equal((await call(port,path,{key:admin})).status,404);
   }
   assert.equal((await call(APP_PORT,'/api/v1/capabilities',{key:admin})).status,401);
   assert.equal((await call(APP_PORT,'/api/v1/openapi.json')).status,200);

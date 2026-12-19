@@ -290,6 +290,7 @@ function appProfile(app){
       <div><h2>${esc(app.name)}</h2><p>${esc(app.id)}</p></div>
       <div class="tools">
         ${status==='active'?button('appConnect',app.id,'接入示例','primary'):''}
+        ${status==='active'&&Number.isInteger(app.revision)?button('appEdit',app.id,'修改授权'):''}
         ${button('appClone',app.id,'复制授权')}
         ${status==='revoked'?'':button('appRotate',app.id,'轮换令牌')+button('appRevoke',app.id,'撤销','danger')}
       </div>
@@ -305,12 +306,13 @@ function appProfile(app){
     <div class="appTimeline">
       <span>${app.revokedAt?'撤销时间':'令牌到期'}　${date(app.revokedAt||app.expiresAt)}</span>
       <span>最近使用　${app.lastUsedAt?date(app.lastUsedAt):'暂无记录'}</span>
+      ${Number.isInteger(app.revision)?`<span>授权版本 ${app.revision}　${action('appGrantHistory',app.id,'变更记录')}</span>`:''}
       ${action('appJobs',app.id,'查看任务')}
     </div>
     <div class="scopeTitle"><h3>授权能力 · ${app.capabilities.length}</h3><p>可用性取决于当前的节点、智能体及技能状态。</p></div>
     ${app.capabilities.map(cap=>grantPreview(cap,app)).join('')}
     ${status!=='active'?'<p class="notice">当前令牌不可用。能力列表仅用于核对授权记录。</p>':''}
-    <p class="appHint">调整授权时，先复制授权并修改范围，核对新应用后撤销旧应用。</p>
+    <p class="appHint">修改授权后，原令牌持有者立即获得新权限。接入不同平台或团队时，请复制授权并单独签发令牌。</p>
   </section>`;
 }
 
@@ -403,7 +405,7 @@ function labelCaps(){
   });
   $('#fields [data-action=capAdd]').hidden=caps.length>=32;
 }
-function addCap(initial={}){
+function addCap(initial={},preserve=false){
   if ($('#grantEditor').children.length>=32) return;
   const box=document.createElement('section');
   box.className='grantEntry';
@@ -417,8 +419,10 @@ function addCap(initial={}){
   box.innerHTML=`<div class="tools"><h3></h3>${action('capRemove','','移除')}</div>
     <label>公开能力 ID<input name="capId" required value="${esc(initial.id||'')}" placeholder="如 summarize" maxlength="64"></label>
     <label>给外部平台的能力说明<textarea name="description" required rows="2" maxlength="240" placeholder="如 将用户提供的公开资料整理成简报，返回中文文本">${esc(initial.description||'')}</textarea></label>
-    <fieldset class="picks"><legend>允许执行的 Mac</legend>${checkNodes}</fieldset>
-    ${missing.length?`<p class="notice">已移除不存在的节点 ${esc(missing.join('、'))}，请核对新授权。</p>`:''}
+    <fieldset class="picks"><legend>允许执行的 Mac</legend>${checkNodes}
+      ${preserve?missing.map(id=>`<label class="tick agMissing"><input type="checkbox" name="node" value="${esc(id)}" checked>
+        <span>${esc(id)} · 设备已不在列表，请核对后取消勾选</span></label>`).join(''):''}</fieldset>
+    ${missing.length&&!preserve?`<p class="notice">已移除不存在的节点 ${esc(missing.join('、'))}，请核对新授权。</p>`:''}
     <div class="pair">
       <label>派单方式<select name="routeType"><option value="agent">指定智能体</option><option value="role">按角色自动分配</option></select></label>
       <label><span data-target-label>智能体 ID</span><input name="routeTarget" list="agents${serial}" required placeholder="选择所授权的 ID" value="${esc(initial.agent||'')}" maxlength="64"></label></div>
@@ -432,7 +436,7 @@ function addCap(initial={}){
     <div class="pair">
       ${numberControl('超时秒数','timeoutSec',initial.timeoutSec||300,3600,30)}
       <div class="grantChecks"><label class="tick"><input type="checkbox" name="desktop" ${initial.desktop?'checked':''}>独占桌面</label>
-      <label class="tick"><input type="checkbox" name="approval" checked>管理员逐次审批</label></div>
+      <label class="tick"><input type="checkbox" name="approval" ${preserve&&initial.approval===false?'':'checked'}>管理员逐次审批</label></div>
     </div>`;
   $('#grantEditor').append(box);
   capField(box,'routeType').value=initial.byRole?'role':'agent';
@@ -446,6 +450,21 @@ function addCap(initial={}){
   };
   labelCaps();
   return box;
+}
+
+function checkedCapabilities(requireMatch){
+  const capabilities=Array.from($('#grantEditor').children).map(capValues);
+  const seen=new Set();
+  for (const [i,c] of capabilities.entries()) {
+    const label='能力 '+(i+1);
+    if(!portalId.test(c.id) || !c.description || seen.has(c.id.toLowerCase())) throw Error(label+' 的 ID 无效、重复或缺少说明');
+    if(c.nodes.length>256) throw Error(label+' 最多可选 256 台设备');
+    if(!c.nodes.length || !portalId.test(c.agent)) throw Error(label+' 需要选择设备以及有效的目标 ID');
+    if(requireMatch&&!grantCandidates(c).some(a=>!c.skill||a.skills.includes(c.skill)))
+      throw Error(label+' 的范围内没有匹配的智能体，请核对授权、标签和技能');
+    seen.add(c.id.toLowerCase());
+  }
+  return capabilities;
 }
 
 function appEditor(source){
@@ -470,17 +489,7 @@ function appEditor(source){
       const id=d.get('id').trim(), name=d.get('name').trim();
       if (!name || !portalId.test(id)) throw Error('请填写应用名称与有效 ID');
       if (pool.apps.some(a=>a.id.toLowerCase()===id.toLowerCase())) throw Error('应用 ID 已被使用，请换一个');
-      const capabilities=Array.from($('#grantEditor').children).map(capValues);
-      const seen=new Set();
-      for (const [i,c] of capabilities.entries()) {
-        const label='能力 '+(i+1);
-        if(!portalId.test(c.id) || !c.description || seen.has(c.id.toLowerCase())) throw Error(label+' 的 ID 无效、重复或缺少说明');
-        if(c.nodes.length>256) throw Error(label+' 最多可选 256 台设备');
-        if(!c.nodes.length || !portalId.test(c.agent)) throw Error(label+' 需要选择设备以及有效的目标 ID');
-        if(!grantCandidates(c).some(a=>!c.skill||a.skills.includes(c.skill)))
-          throw Error(label+' 的范围内没有匹配的智能体，请核对授权、标签和技能');
-        seen.add(c.id.toLowerCase());
-      }
+      const capabilities=checkedCapabilities(true);
       const direct=capabilities.filter(c=>!c.approval).map(c=>c.id);
       if(direct.length && !confirm(`以下能力允许外部任务无需逐次审批直接排队。请确认已限制智能体权限并核对用途。\n${direct.join('、')}\n确认签发吗？`)) throw Error('已取消签发');
       const input={id,name,dailyLimit:Number(d.get('dailyLimit')),maxActive:Number(d.get('maxActive')),days:Number(d.get('days')),capabilities};
@@ -705,6 +714,8 @@ async function portalAction(control){
       return;
     case 'copyText': return copyGuide(control,id);
     case 'appCreate': return appEditor();
+    case 'appEdit': return app && openAppGrants(id);
+    case 'appGrantHistory': return app && openAppGrants(id,true);
     case 'capAdd': return addCap()?.querySelector('input')?.focus();
     case 'capRemove':
       if ($('#grantEditor').children.length<2) return;

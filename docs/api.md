@@ -93,6 +93,9 @@
 | --- | --- |
 | `GET /api/state` | 管理员可见 `appUrl`、`apps`、`appApprovals`、`appApprovalCount`。待审列表按时间从早到晚最多返回 100 条 |
 | `POST /api/apps` | 下例创建应用，201 返回 `{id,token,expiresAt}`，明文令牌仅返回一次 |
+| `POST /api/apps/{app}/grants/preview` | 预览替换完整能力清单和两项额度的影响 |
+| `POST /api/apps/{app}/grants/apply` | 确认后同时更新授权、处理受影响的等待任务并记入审计 |
+| `GET /api/apps/{app}/grants/history` | 按页或按变更编号查询记录 |
 | `POST /api/apps/{app}/rotate` | 传 `{"days":30}`，200 返回新令牌及到期时间。旧令牌立即失效，可续发过期但未撤销的应用 |
 | `POST /api/apps/{app}/revoke` | 传 `{}`，返回 `{id,cancelled}`，`cancelled` 为撤销时取消的待审或排队任务数。已撤销应用不能轮换 |
 | `POST /api/apps/{app}/jobs/{id}/approve` | 传 `{}`，批准有效应用的待审请求，返回 `{id,status:"queued"}` |
@@ -124,7 +127,38 @@
 - `days` 为 1 至 365，默认 30。`dailyLimit` 为 1 至 100000，默认 100。`maxActive` 为 1 至 1000，默认 5。每个应用允许 1 至 32 项能力。
 - 每项至少提供 `id`、`description`、`nodes` 和 `agent`。`nodes` 为 1 至 256 台已登记且具有设备指纹的受管节点 ID，不可重复。`byRole` 默认 `false`，设为 `true` 时将 `agent` 作为角色匹配。可选 `tag` 限定设备标签，`skill` 要求智能体有已启用且可用的对应技能。`timeoutSec` 为 30 至 3600，默认 300。
 - `approval` 默认 `true`。`desktop` 默认 `false`，若为 `true` 则必须保留逐次审批。调度条件不能取代对实际执行端的安全限制。
-- `apps[]` 包含授权范围、可用性、时间及 `stats` 的使用量与费用估算，不返回明文令牌。生效范围和限额不能通过轮换变更。需调整时创建新应用、核对新旧任务归属并撤销旧应用。过期或撤销会取消待审与排队任务，运行中任务需另行跟踪。
+- `apps[]` 包含授权范围、可用性、时间及 `stats` 的使用量与费用估算，不返回明文令牌。轮换只替换令牌和有效期。调整授权与额度使用下方接口，首次修改前 `revision` 为 0。过期或撤销会取消待审与排队任务，运行中任务需另行跟踪。
+
+### 应用授权变更
+
+只有管理员可以通过本机或手机管理入口操作。外部调用平台不能修改自身权限。应用 ID 区分大小写。创建、预览和确认的请求体最大 768 KiB，创建与编辑共用能力校验规则。[手机操作步骤](apps.md#修改已有应用授权)
+
+1. 读取 `GET /api/state` 中目标应用的 `revision`。预览和确认均提交**完整能力清单**。逐项使用创建接口的字段，去掉只读的 `availability`。遗漏原能力等同删除，至少保留一项能力。不能在这里更改应用 ID、名称、令牌或到期时间。
+2. `POST /api/apps/{app}/grants/preview` 只接受如下四个字段，无查询参数。预览不修改队列、额度、最近调用时间或操作记录。
+
+```json
+{
+  "revision": 0,
+  "dailyLimit": 25,
+  "maxActive": 3,
+  "capabilities": [
+    {
+      "id": "brief",
+      "description": "将公开材料整理为简报",
+      "nodes": ["mini-02", "mini-03"],
+      "agent": "brief",
+      "byRole": true,
+      "approval": true
+    }
+  ]
+}
+```
+
+3. 返回 `{id,revision,confirmation,now,limits,proposed,changes,impact}`。`limits` 包含当前 `dailyLimit,maxActive,today,active`，`proposed` 为两项新额度。`changes` 各项包含 `id,kind,fields,before,after`，`kind` 可取 `add,remove,update`，`fields` 为被修改的字段名。只改变能力或设备排列顺序不算修改。没有变更时 `confirmation` 为 `null`。
+4. `impact.pending` 和 `impact.queued` 是变更或删除的能力下将被取消的待审批和排队请求数。超过等待时限的请求不计入，按超时处理。`impact.running` 是仍将继续执行的数量。修改说明或超时也会使该能力的等待任务取消。取消不会退回当日次数。调整额度本身不取消任务。
+5. 明确确认后向 `POST /api/apps/{app}/grants/apply` 提交相同的四个字段，另加预览的 `confirmation`、完整的 `confirmId`（目标应用 ID）、`confirm:true` 和本次操作唯一的 `changeId`（UUID）。成功返回 `{id,revision,changeId,impact}`，版本加一。控制端重新核对操作人、版本、令牌是否轮换、授权方案、受影响任务的 ID 和状态。变更额度时还核对当前用量。冲突返回 409，需刷新并重新核对。未找到应用返回 404。
+6. 提交结果不明时，先查 `GET /api/apps/{app}/grants/history?changeId=<UUID>`，不要自动重发。暂时没查到返回 200 与空 `items`，稍后再次查询。查列表用 `?page=1`，每页 20 项，按版本倒序，两种参数互斥。响应为 `{id,revision,total,page,items}`。记录含版本、变更编号、操作人、时间、修改前后额度、任务影响和每项能力变更的 ID、类型、字段名。不会在变更记录中保存凭据、指令或能力说明原文。
+7. 外部应用继续使用原令牌和请求号。新请求按新授权执行。原请求号、能力、正文完全一致时，即使能力已删除也返回原任务和 `duplicate:true`，不创建新任务。对已删除能力的新请求返回 403。更换团队时请新建独立应用。
 
 ## 控制端和 Worker 接口
 
@@ -363,7 +397,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.17`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.18`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -578,6 +612,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.17"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.18"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {once} from 'node:events';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdtempSync, mkdirSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -16,7 +16,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.11':'107d94e99a1f42250b58ee34ccff29bd9d03dba2','rc.12':'2fbf5b2f22f98655a7b0aa449a4f65f416baa2cc',
   'rc.13':'e393b9bed550ae3458621cff37ff972d6a4cc396','rc.14':'4b815c80fe44d08dbbb0305d808a3e512e15a0f3',
   'rc.15':'6df36b5d2c018dee4f35212d9084d682fac0f8d2',
-  'rc.16':'f895537deb1bc072d7759f93d83c73ab7531facd'};
+  'rc.16':'f895537deb1bc072d7759f93d83c73ab7531facd',
+  'rc.17':'fde63538c16488a8c4b45aa603678808be1c337b'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -323,6 +324,17 @@ async function upgrade(label,previous){
     assert.equal(state.appApprovalCount,1);
     assert.equal((await current.api('v1/jobs/'+pending.id,null,app.token)).status,'pending');
     assert.equal((await current.api('audit/history')).rows.length,before+Number(metered));
+    const grantBase='apps/briefs/grants/';
+    const originalApp=state.apps.find(a=>a.id==='briefs');
+    assert.equal(originalApp.revision,0);
+    assert.equal((await current.api(grantBase+'history')).total,0);
+    const grant={revision:0,dailyLimit:35,maxActive:3,capabilities:originalApp.capabilities.map(({availability,...c})=>c)};
+    const adjust=await current.api(grantBase+'preview',grant);
+    assert.deepEqual(adjust.changes,[]);
+    assert.deepEqual(adjust.impact,{pending:0,queued:0,running:0});
+    const intentGrant={...grant,confirmation:adjust.confirmation,confirm:true,confirmId:'briefs',changeId:randomUUID()};
+    assert.equal((await current.api(grantBase+'apply',intentGrant)).revision,1);
+    assert.equal((await current.api('v1/jobs/'+pending.id,null,app.token)).status,'pending');
     const budget={action:'set',month:'2024-06',department:'current-office',limitUsd:20,
       limitTokens:null,warningPct:85,revision:0,confirm:true};
     assert.equal((await current.api('budgets',budget)).revision,1);
@@ -357,6 +369,12 @@ async function upgrade(label,previous){
     await current.api('state',null,employeeToken,401);
     await current.stop();
     const restart=await connect(createPoolServer);
+    await restart.api(grantBase+'apply',intentGrant,admin,409);
+    const recoveredGrant=await restart.api(grantBase+'history?changeId='+intentGrant.changeId);
+    assert.equal(recoveredGrant.items[0].revision,1);
+    assert.equal((await restart.api('v1/capabilities',null,app.token)).limits.dailyLimit,35);
+    const oldReceipt=await restart.api('v1/jobs',{prompt:'sample',requestId:'one',capability:'news'},app.token);
+    assert.ok(oldReceipt.duplicate&&oldReceipt.id===pending.id&&oldReceipt.status==='pending');
     await restart.api('state',null,employeeToken,401);
     await restart.api(rotate,intent,admin,409);
     assert.equal((await restart.api(account)).version,2);
@@ -492,7 +510,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -557,6 +575,8 @@ async function upgrade(label,previous){
           expectedNextAt:scheduled.nextAt},alice,401);
       }else assert.deepEqual(plans,[]);
       await incident.api('v1/capabilities',null,app.token,401);
+      assert.equal((await incident.api(grantBase+'history')).revision,0);
+      await incident.api(grantBase+'preview',grant,admin,409);
       assert.equal((await incident.api('jobs/'+pending.id)).status,'cancelled');
       const interrupted=await incident.trace(legacy.id);
       assert.equal(interrupted.status,'review');

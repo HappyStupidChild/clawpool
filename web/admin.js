@@ -29,6 +29,7 @@ let editor, editForm;
 
 function clearWorkspace() {
   clearPersonalToken();
+  resetAppGrants();
   resetReadiness();
   resetAttempts();
   resetBlueprints();
@@ -66,6 +67,7 @@ function configureSession() {
 
 function setupRoute() {
   clearPersonalToken();
+  resetAppGrants();
   resetReadiness();
   resetAttempts();
   resetBlueprints();
@@ -130,6 +132,7 @@ function initializeWorkspace() {
   editor = $('#editor');
   editForm = $('#editForm');
   initializeAccountPrivacy();
+  initializeAppGrants();
   editor.addEventListener('close', () => {
     if (editor.open) return;
     $('#fields').replaceChildren();
@@ -715,6 +718,7 @@ async function handleWorkspaceAction(control) {
     case 'jobHistory': return openHistory(id);
     case 'resolveJob': case 'firstConnect': case 'firstJob': case 'openGuide': case 'copyText': case 'clearTicket':
     case 'appCreate': case 'appRotate': case 'appRevoke': case 'appReview': case 'appReject':
+    case 'appEdit': case 'appGrantHistory':
     case 'appConnect': case 'appJobs': case 'appClone': case 'capAdd': case 'capRemove':
       return portalAction(control);
     case 'clearBatch': batch.clear(); return syncSelection();
