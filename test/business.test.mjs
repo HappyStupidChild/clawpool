@@ -118,11 +118,15 @@ test('controller HTTP workflow start and cancellation coexist with audit transac
   t.after(()=>server.close());
   const base='http://127.0.0.1:'+server.address().port+'/api/';
   const admin={authorization:'Bearer '+'a'.repeat(40),'content-type':'application/json'};
-  const start=()=>fetch(base+'workflows',{method:'POST',headers:{...admin,'idempotency-key':'w1'},body:JSON.stringify(spec)});
+  const start=(key=spec.requestId)=>fetch(base+'workflows',{method:'POST',headers:{...admin,'idempotency-key':key},body:JSON.stringify(spec)});
+  assert.equal((await start('different-key')).status,400);
+  assert.equal(pool.state().jobs.length,0);
   const initial=await start();
   assert.equal(initial.status,201);
   const {id}=await initial.json();
-  assert.equal((await (await start()).json()).id,id);
+  const repeated=await start();
+  assert.equal(repeated.status,200);
+  assert.deepEqual(await repeated.json(),{id,duplicate:true});
   assert.equal(pool.state().jobs.length,1);
   assert.ok((await fetch(base+'workflows/'+id+'/cancel',{method:'POST',headers:admin,body:'{}'})).ok);
   const data=await (await fetch(base+'state',{headers:admin})).json();

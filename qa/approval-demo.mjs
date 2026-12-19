@@ -187,12 +187,118 @@ async function exercise(base){
   }
   assert.equal(writes.length,3);
   assert.deepEqual(errors,[]);
+  await p.close();
+}
+
+// Exercise the first-run example with the actual simulated workers. Only
+// explicit confirmation can start the flow. Both previews must be prompt-free.
+async function exerciseFlow(base){
+  const p=await browser.newPage({viewport:{width:320,height:659},isMobile:true,hasTouch:true,timezoneId:'Asia/Shanghai'});
+  p.setDefaultTimeout(12000);
+  const errors=[],starts=[],checks=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(url.origin!==base){errors.push('Off-origin request');return route.abort();}
+    if(req.method()!=='GET'){
+      const body=req.postDataJSON();
+      if(req.method()!=='POST'||url.search){errors.push('Unexpected request');return route.abort();}
+      if(url.pathname==='/api/dispatch/preview')checks.push(body);
+      else if(url.pathname==='/api/workflows')starts.push(body);
+      else if(url.pathname!=='/api/workflows/history'){errors.push('Unexpected write');return route.abort();}
+    }
+    return route.continue();
+  });
+  const api=async path=>{
+    const r=await fetch(base+'/api/'+path,{redirect:'error',signal:AbortSignal.timeout(5000)});
+    assert.equal(r.status,200,path);
+    return r.json();
+  };
+  const tap=s=>p.locator(s).tap();
+  const fit=async()=>assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
+  await p.goto(base+'/#workflows');
+  await tap('#wfDemo');await p.waitForSelector('#wfEditor');
+  const rows=p.locator('#steps .flowStep');
+  assert.equal(await rows.count(),2);
+  const prompts=[];
+  for(const [i,agent,pin] of [[0,'brief','mini-03'],[1,'writer','mini-02']]){
+    const row=rows.nth(i);
+    const prompt=await row.locator('[name=prompt]').inputValue();
+    assert.ok(prompt.trim());
+    prompts.push(prompt);
+    await row.locator('[data-action=stepPreflight]').tap();
+    await p.waitForSelector('#pfResult[data-status=ready]');
+    await fit();
+    assert.equal(checks.length,i+1);
+    assert.equal(checks[i].agent,agent);
+    assert.equal(checks[i].pin,pin);
+    assert.equal(!!checks[i].byRole,i===0);
+    assert.ok(!Object.hasOwn(checks[i],'prompt'));
+    await tap('#pfBack');
+    await p.waitForSelector('#preflightDialog',{state:'hidden'});
+    assert.equal(await row.locator('[name=prompt]').inputValue(),prompt);
+  }
+  assert.deepEqual(starts,[]);
+  assert.deepEqual((await api('state')).workflows,[]);
+  await tap('#save');
+  await p.waitForSelector('#editor',{state:'hidden'});
+  await p.waitForSelector('.wfRow');
+  assert.equal(starts.length,1);
+  const id=await p.locator('.wfRow').getAttribute('data-id');
+  const path='workflows/'+id;
+  let flow;
+  for(let i=0;i<150;i++){
+    flow=await api(path);
+    if(flow.status==='succeeded')break;
+    assert.equal(flow.status,'running');
+    await delay(200);
+  }
+  assert.equal(flow.status,'succeeded');
+  const [draft,report]=flow.steps;
+  assert.ok(['research','writer'].includes(draft.assignedAgent));
+  assert.equal(draft.node,'mini-03');
+  assert.deepEqual([report.node,report.assignedAgent],['mini-02','writer']);
+  for(const s of flow.steps)assert.equal(s.attempts,1);
+  const initial=await api('jobs/'+draft.jobId);
+  const final=await api('jobs/'+report.jobId);
+  assert.equal(initial.prompt,prompts[0]);
+  assert.ok(final.prompt.startsWith(prompts[1])&&final.prompt.endsWith(initial.output));
+  await tap('.wfRow [data-wf=detail]');
+  await p.waitForSelector('#wfDetail[data-status=succeeded]');
+  await fit();
+  const text=await p.innerText('#wfDetail');
+  assert.ok(!prompts.some(s=>text.includes(s)));
+  assert.ok(text.includes('mini-03')&&text.includes('mini-02'));
+  assert.equal(await p.locator('.wfStep[data-status=succeeded]').count(),2);
+  const detailButton='#detail [data-action=workflow][data-id="'+id+'"]';
+  await tap('.wfStep[data-step="1"] [data-action=job]');
+  await p.waitForSelector(detailButton);
+  assert.match(await p.innerText('#detailBody'),/工作流步骤\s*1 \/ 2/);
+  await fit();
+  await tap(detailButton);
+  await p.waitForSelector('#detail',{state:'hidden'});
+  assert.equal(await p.locator('#flowDialog[open]').count(),1);
+  await tap('#wfClose');
+  await p.goto(base+'/#jobs');
+  await p.locator('[data-action=job][data-id="'+report.jobId+'"]').filter({hasText:'详情'}).tap();
+  await tap(detailButton);
+  await p.waitForSelector('#wfDetail[data-id="'+id+'"]');
+  assert.equal(new URL(p.url()).hash,'#workflows/'+id);
+  await p.reload();
+  await p.waitForSelector('#wfDetail[data-id="'+id+'"]');
+  assert.equal(await p.locator('.wfStep[data-status=succeeded]').count(),2);
+  await fit();
+  assert.equal(starts.length,1);
+  assert.deepEqual(errors,[]);
+  await p.close();
 }
 
 try{
   const base=await origin();
   browser=await launchPhone(tmp);
   await exercise(base);
+  await exerciseFlow(base);
+  console.log('PASS 320px two-step demo, two route-only previews, one explicit start and cross-Mac output handoff');
   console.log('PASS 320px '+(process.argv.includes('--webkit')?'WebKit':'Chrome')+' approval demo, simulated completion, rejection and both receipts');
 }finally{
   try{await browser?.close();}

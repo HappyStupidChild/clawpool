@@ -221,7 +221,9 @@
 | POST /api/users/:id/revoke | 管理员 | 永久停用账号，撤回未执行的工作 |
 | POST /api/users/:id/scope/preview | 管理员 | 预览在用员工的目标和受影响工作数量 |
 | POST /api/users/:id/scope | 管理员 | 确认修改员工的派单授权，保留部门和个人令牌 |
-| POST /api/workflows、/api/workflows/:id/cancel | 管理员、运维员 | 创建和取消工作流 |
+| POST /api/workflows、/api/workflows/:id/cancel | 管理员、运维员 | 创建工作流，核对当前步骤后取消 |
+| POST /api/workflows/history、/api/workflows/receipt | 管理员、运维员 | 只读查询工作流历史或本人启动回执 |
+| GET /api/workflows/:id | 管理员、运维员 | 查看全部步骤的派单条件、任务 ID 和实际领取者 |
 | GET /api/knowledge?q=关键词 | 有资料权限的用户 | 检索授权范围内的资料 |
 | GET /api/files/:id、POST /api/files | 有资料权限的用户 | 下载和上传文件 |
 | POST /api/files/:id/delete | 管理员或上传者 | 删除资料 |
@@ -325,6 +327,46 @@ JS
 - 个人令牌与账号 ID 通过不同字段传递。请求体不要携带旧令牌。令牌通过 `Authorization` 请求头使用，收到新令牌的客户端不得把响应原文写入日志。
 - 请求字段或 ID 确认错误返回 400，无权操作返回 403，找不到在用账号返回 404，版本或停用影响已变化返回 409。冲突时重新核对，断网后先检查最新版本、账号状态和 `GET /api/audit/history`，不要自动重试。
 - 为兼容 rc.13 及以前的管理客户端，已授权管理员仍可用空对象 `{}` 直接停用，旧方式不校验影响预览。此兼容入口沿用旧版的 ID 大小写规则。新版控制台使用完整确认。不要将校验失败的请求降级为空对象。
+
+## 多步工作流
+
+只在本机管理端和受管手机入口使用管理员或运维员令牌。所有请求均不带 URL 参数，POST 使用 JSON 对象。第三方平台使用[外部应用接口](#外部应用接口)，无需读取工作流记录。
+
+### 启动和查回
+
+`POST /api/workflows` 创建 2 至 12 个顺序执行的步骤。名称最多 64 字，每步指令最多 2,000 字。指定 `byRole:true` 时 `agent` 填岗位 ID，其余情况填具体智能体 ID。每步的 `pin`、`tag`、`skill`、`desktop` 可省略，沿用[派单预检](#派单预检)的路由约束。
+
+```json
+{
+  "name": "周报",
+  "requestId": "report-2027-04-16",
+  "steps": [
+    {"agent":"brief","byRole":true,"pin":"mini-03","prompt":"整理本周公开信息，列出两个要点"},
+    {"agent":"writer","pin":"mini-02","prompt":"将上一步内容写成简短周报"}
+  ]
+}
+```
+
+- 发送前保存唯一请求号。可放在 `Idempotency-Key` 请求头或 `requestId` 字段，均提供时必须一致。以英文字母或数字开头，仅含英文、数字、短横线或下划线，最长 64 字符。显式 `null`、空串及不一致的请求号返回 400。为兼容旧客户端仍可同时省略两者，此时没有按号查回或去重能力。
+- 首次启动返回 201 与 `{"id":"流程ID"}`。同一身份复用同一请求号和相同内容时返回 200 与 `{"id":"原流程ID","duplicate":true}`，不会重复派发或增加一条启动审计。内容冲突返回 409。工作流完成或取消后复用原请求号也不会重新执行。
+- 响应丢失时，调用 `POST /api/workflows/receipt`，仅发送 `{"requestId":"report-2027-04-16"}`。200 返回 `{"id":"流程ID"}`。404 表示当前身份此刻没有匹配记录，请核对账号并稍后重查。网络超时后请勿换号重投。此接口只查询当前身份。
+- 每次只把紧邻上一步的结果附加到下一步指令。合并时按 16,000 个 UTF-16 码元的上限截断并标注。结果不会自动携带上一步的文件、登录会话或本地权限。
+
+### 查询和取消
+
+`POST /api/workflows/history` 和 `POST /api/workflows/receipt` 请求体上限为 32 KiB。发送 `{}` 查第一页。示例 `{"q":"周报","status":"review","page":1}`。
+
+| 字段 | 含义 |
+| --- | --- |
+| `q` | 最长 120 个 UTF-16 码元。对名称、发起人、流程 ID 和任一步任务 ID 做子串匹配，英文忽略大小写。百分号和下划线按原字符匹配。指令、结果和请求号不参与 |
+| `status` | 空字符串表示全部，其余为 `running`、`review`、`succeeded`、`failed` 或 `cancelled`。按流程状态过滤，当前步骤的任务可能仍在排队 |
+| `page` | 1 至 1000000 的整数，每页 25 条。按创建时间倒序，同一毫秒按后写入的在前。翻页期间状态可能改变，请刷新核对 |
+
+响应含 `now`、`page`、`pageSize`、`total`、`counts` 和 `items`。`counts` 汇总符合搜索词的各状态数量，`total` 同时应用状态条件。每条包含 `id`、`name`、`actor`、`status`、`step`、`total`、`jobId`、`createdAt`、`updatedAt` 和当前任务的 `jobStatus`、`attempts`、`jobUpdatedAt`。历史查询不受 `GET /api/state` 最近 200 条的限制。
+
+`GET /api/workflows/{id}` 返回上述单条字段及 `now`、`cancelGuard`、`steps`。`step` 从 1 开始。各步列出 `agent`、`byRole`、`skill`、`desktop`、`tag`、`pin`、`jobId`、`status`、`attempts`、`createdAt`、`updatedAt`、`node`、`assignedAgent`。未领取时实际设备和智能体为空字符串。未创建的任务 ID 与时间为 `null`，状态为 `waiting`（待启动）或 `skipped`（已停止后续步骤）。记录缺失显示 `missing`。已创建任务沿用任务状态。新历史与步骤接口均不返回任务指令、输出或请求号。需要核对正文时按权限读取 `GET /api/jobs/{jobId}`。管理员和运维员读取工作流任务详情时会收到 `workflowId`、`workflowStep` 和 `workflowTotal`，可用来定位所属流程和原步骤。
+
+取消前重新读取详情，核对流程 ID、当前步骤和任务状态。`cancelGuard` 非空时，用 `POST /api/workflows/{id}/cancel` 发送 `{"cancelGuard":"详情中的原值"}`。成功返回 `{"ok":true}`。领取、重试、完成或步骤变化后旧确认返回 409，需重新读取并人工确认。关闭流程无法撤销已执行的操作。旧客户端的空对象 `{}` 仍支持直接取消活动流程，缺少状态核对保护。新客户端应始终提交确认值。取消响应丢失后读取详情核对状态。
 
 ## 智能体目录
 
@@ -451,7 +493,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.20`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.21`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -667,6 +709,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.20"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.21"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

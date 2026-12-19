@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.20) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.21) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -78,6 +78,14 @@ A locally authorized Worker can inspect agents and skills, control the Gateway, 
 - [Worker guide](docs/worker-quickstart.md) · [Permissions and device controls](docs/worker-management.md) · [RustDesk OSS](docs/remote.md)
 - [Roles and scheduling](docs/operations.md) · [API](docs/api.md) · [Chat, Paperclip and workflows](docs/business.md)
 - [Monitoring and model gateway](observability/README.md) · [Queues](connectors/README.md) · [Backups and recovery](docs/recovery.md)
+
+### Follow a workflow across Macs
+
+Open [the local workflow demo](http://127.0.0.1:4311/#workflows) and select **体验示例**. Check the routing of both steps, then confirm **启动工作流**. The `brief` role on `mini-03` passes a simulated summary to `writer` on `mini-02`. The draft and individual routing previews do not start any work.
+
+On desktop or mobile, administrators and operators can search all workflows by name, initiator, workflow ID or any step's task ID. **步骤轨迹** shows the requested target, actual Mac and agent for each step. A task detail links back to its parent workflow. If a submission response gets lost, use the original account and request ID to check the receipt. Review the current step before cancelling. Work already running can still finish.
+
+[Desktop view](docs/images/flows.png) · [Mobile view](docs/images/flows-mobile.png) · [Workflow API](docs/api.md#多步工作流) · [Rollout checks](docs/acceptance.md#验证多步工作流)
 
 ### Find agents and check role coverage
 

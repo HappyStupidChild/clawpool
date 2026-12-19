@@ -29,6 +29,7 @@ let editor, editForm;
 
 function clearWorkspace() {
   resetDirectory();
+  resetFlows();
   clearPersonalToken();
   resetAppGrants();
   resetApprovals();
@@ -69,6 +70,7 @@ function configureSession() {
 
 function setupRoute() {
   resetDirectory();
+  resetFlows();
   clearPersonalToken();
   resetAppGrants();
   resetApprovals();
@@ -101,7 +103,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = page==='overview' || page==='agents' || !!deviceId;
+  $('#filters').hidden = page==='overview' || page==='agents' || page==='workflows' || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
@@ -538,42 +540,11 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
 }
 
 
-function workflowsPage() {
-  const rows = pool.workflows.filter(w=>statusMatch(w.status)&&match(w.id,w.name,w.actor));
-  return `<p class="hint">步骤按顺序执行，下一步会收到上一步的输出。点击当前任务查看详情与完整结果。</p>`+
-    (!rows.length?empty('暂无匹配的工作流'):`<div class="records panel flows">${rows.map(w=>`<div class="record">
-      <div><strong>${esc(w.name)}</strong><p>${esc(w.actor)} · ${date(w.createdAt)}</p></div>
-      <div>${pill(w.status)}</div>
-      <div><p>当前步骤 ${Number(w.step)} / ${Number(w.total)}</p>
-        <progress aria-label="当前步骤" value="${Number(w.step)}" max="${Number(w.total)}"></progress></div>
-      <div class="tools">${action('job',w.jobId,w.status==='succeeded'?'查看结果':'当前任务')}
-      ${['running','review'].includes(w.status)?action('stopFlow',w.id,'取消工作流'):''}</div>
-    </div>`).join('')}</div>`);
-}
-function workflowEditor() {
-  let requestId = crypto.randomUUID();
-  edit('新建工作流',`<label>流程名称<input name="name" required maxlength="64"></label>
-    <p>设置 2 至 12 个步骤。每步最多 2000 字，前一步的结果会作为下一步的参考资料。</p>
-    <datalist id="flowAgents">${selectItems(list(pool.nodes,'agents'))}</datalist>
-    <datalist id="flowRoles">${selectItems([...new Set(pool.nodes.flatMap(n=>(n.machine?.agents||[]).flatMap(a=>a.policy?.roles||[])))])}</datalist>
-    <div id="steps"></div>${button('addStep','','添加步骤')}`,'启动工作流',async d=>{
-      const steps = [...$('#steps').children].map(row=>{
-        const input = name=>row.querySelector(`[name="${name}"]`).value.trim();
-        return {agent:input('agent'),byRole:input('route')==='role',prompt:input('prompt'),tag:input('tag'),
-          pin:input('pin'),skill:input('skill'),desktop:row.querySelector('[name=desktop]').checked};
-      });
-      await request('workflows',{name:d.get('name').trim(),steps,requestId});
-      return '工作流已启动';
-    });
-  $('#fields').oninput = ()=>{ requestId=crypto.randomUUID(); };
-  addStep();
-  addStep();
-}
 function stepLabels() {
   const rows = [...$('#steps').children];
   for (const [i,row] of rows.entries()) {
     row.querySelector('strong').textContent = '步骤 '+(i+1);
-    row.querySelector('button').hidden = rows.length<=2;
+    row.querySelector('[data-action=removeStep]').hidden = rows.length<=2;
   }
   $('#fields button[data-action="addStep"]').hidden = rows.length>=12;
 }
@@ -588,7 +559,8 @@ function addStep() {
     <div class="pair"><label>标签要求<input name="tag" maxlength="64" placeholder="可选"></label>
       <label>执行节点<select name="pin">${option('','自动调度')}${selectItems(pool.nodes.map(n=>n.id))}</select></label></div>`;
   section.insertAdjacentHTML('beforeend',`<div class="pair"><label>技能要求<input name="skill" maxlength="100" placeholder="可选"></label>
-    <label class="tick"><input type="checkbox" name="desktop">独占桌面</label></div>`);
+    <label class="tick"><input type="checkbox" name="desktop">独占桌面</label></div>
+    ${button('stepPreflight','',icon('flow')+'预检本步派单')}`);
   section.querySelector('[name=route]').onchange=e=>{
     const byRole=e.target.value==='role';
     section.querySelector('[data-agent]').textContent=byRole?'路由角色':'智能体 ID';
@@ -598,7 +570,6 @@ function addStep() {
   };
   $('#steps').append(section);
   stepLabels();
-  $('#fields').oninput();
 }
 
 const formatSize = size=> size>=1048576 ? (size/1048576).toFixed(2)+' MiB' :
@@ -715,7 +686,7 @@ async function handleWorkspaceAction(control) {
     case 'deliveryQueue': return deliveryQueue();
     case 'impactList': return openImpact();
     case 'budgets': return openBudgets();
-    case 'jobPreflight': case 'capPreflight': case 'appPreflight': case 'memberPreflight':
+    case 'stepPreflight': case 'jobPreflight': case 'capPreflight': case 'appPreflight': case 'memberPreflight':
       return openPreflight(control);
     case 'impact': return openImpact(id);
     case 'waiting': return openWaiting();
@@ -761,12 +732,7 @@ async function handleWorkspaceAction(control) {
       if ($('#steps').children.length>2) {
         control.closest('.flowStep').remove();
         stepLabels();
-        $('#fields').oninput();
       }
-      return;
-    case 'stopFlow':
-      if (confirm('取消工作流后不会继续后续步骤。已经执行中的任务仍可能完成，确定取消吗？'))
-        return change(endpoint('workflows',id,'cancel'),{},'工作流已取消');
       return;
     case 'memberScope': return isAdmin() && !pool.demo && userEditor(id);
     case 'rotateUser': return openAccount(id,'rotate');

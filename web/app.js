@@ -152,6 +152,7 @@ async function refresh(includeHistory = true) {
     if ($('#detail').open) showDetail();
     if (includeHistory && jobHistory && page==='jobs') await openHistory('reload');
     if (!initial && includeHistory && page==='agents') await directorySession?.refresh();
+    if (!initial && includeHistory && page==='workflows') await flowSession?.refresh();
   } catch (error) {
     if (ticket !== version) return;
     if (pool) {
@@ -173,6 +174,7 @@ async function refresh(includeHistory = true) {
 function markStale(){
   if(!pool) return;
   directorySession?.offline();
+  flowSession?.offline();
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
@@ -319,7 +321,7 @@ function render() {
     case 'commands': html = commandPage(); break;
     case 'users': html = usersPage(); break;
     case 'apps': html = appsPage(); break;
-    case 'workflows': html = workflowsPage(); break;
+    case 'workflows': return renderFlows();
     case 'files': html = filesPage(); break;
     case 'jobs': html = jobQueueView(); break;
     case 'usage': html = reportTable(); break;
@@ -370,10 +372,13 @@ async function showDetail() {
   const employee=role()==='employee';
   const trace=canOperate()?button('attempts',j.id,icon('flow')+'执行轨迹'):'';
   const schedule=j.scheduleId?button('schedule',j.scheduleId,icon('clock')+'查看计划'):'';
+  const workflow=canOperate()&&itemId.test(j.workflowId||'')?
+    button('workflow',j.workflowId,icon('flow')+'查看工作流'):'';
   const decision=isAdmin()&&j.appId&&j.status!=='pending'?
     `<button type="button" data-action="appDecision" data-id="${esc(j.id)}" data-app="${esc(j.appId)}">审批记录</button>`:'';
-  const html = '<div class="detailState">'+pill(j.status)+trace+schedule+decision+'</div>' + rows({
+  const html = '<div class="detailState">'+pill(j.status)+trace+schedule+workflow+decision+'</div>' + rows({
       ...(j.scheduleDueAt!=null?{'定时派单':date(j.scheduleDueAt)+'（本地时间）'}:{}),
+      ...(workflow?{'工作流步骤':j.workflowStep+' / '+j.workflowTotal}:{}),
       '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability,...(isAdmin()&&j.appRequestId?{'原请求号':j.appRequestId}:{})}:{}),
       ...(j.waitReason && ['pending','queued'].includes(j.status)?{'等待原因':j.waitReason}:{}),
       ...(employee?{'派单方式':j.byRole?'按岗位分配':'指定智能体',[employeeLabel(j.byRole)]:j.agent}:{
@@ -525,13 +530,22 @@ document.addEventListener('click', async event => {
   if (verb === 'close') return button.closest('dialog').close();
   if (verb === 'node') { location.hash = 'nodes/'+encodeURIComponent(id); return; }
   if (verb === 'attempts') return openAttempts(id);
+  if (verb === 'workflow' && canOperate() && itemId.test(id)) {
+    $('#detail').close();
+    selected=null;
+    if(flowSession?.showing(id))return;
+    const target='#workflows/'+id;
+    if(location.hash===target)return flowSession?.inspect(id);
+    location.hash=target;
+    return;
+  }
   if (verb === 'schedule') {
     $('#detail').close();
     selected=null;
     return openSchedules(id);
   }
   if (verb === 'job') {
-    selected = {type: verb, id, fromSchedule:!!button.closest('#schedulesDialog')};
+    selected = {type: verb, id, fromSchedule:!!button.closest('#schedulesDialog'),fromFlow:!!button.closest('#flowDialog')};
     return showDetail();
   }
   if (submitting) return;

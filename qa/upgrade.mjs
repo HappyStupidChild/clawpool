@@ -19,7 +19,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.16':'f895537deb1bc072d7759f93d83c73ab7531facd',
   'rc.17':'fde63538c16488a8c4b45aa603678808be1c337b',
   'rc.18':'117e79f3893fdc959f7a8bb3fb09ad2c8f28b912',
-  'rc.19':'17fe82d7c4d76c98cf67515446c1045fd4e958b9'};
+  'rc.19':'17fe82d7c4d76c98cf67515446c1045fd4e958b9',
+  'rc.20':'075a880dd1db35ee7de138f67ef08452f1645939'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -214,6 +215,13 @@ async function upgrade(label,previous){
     const pilotBudget={action:'set',month:'2024-06',department:'previous-office',
       limitTokens:10,limitUsd:null,warningPct:75,revision:0,confirm:true};
     if(release>=15)assert.equal((await pilot.api('budgets',pilotBudget)).revision,1);
+    // Leave an unclaimed two-step flow across the upgrade and both recoveries.
+    const flowKey={requestId:'upgrade-flow'};
+    const definition={name:'Handoff',...flowKey,steps:[
+      {agent:'pending-role',byRole:true,skill:'review.draft',desktop:true,prompt:'draft'},
+      {agent:'writer',pin:'mini',prompt:'summarize the draft'}]};
+    const created=await pilot.api('workflows',definition,admin,201,flowKey.requestId);
+    const flowPath='workflows/'+created.id;
     const before=(await pilot.api('audit')).length;
     const backup=await snapshot(pilot.pool.db,credentials);
     await pilot.stop();
@@ -230,6 +238,12 @@ async function upgrade(label,previous){
     assert.equal(reported.nodes[0].workerRunning,0);
     assert.equal(reported.nodes[0].pending,outbox?0:null);
     const state=await current.api('state');
+    assert.deepEqual(await current.api('workflows/receipt',flowKey),created);
+    assert.deepEqual(await current.api('workflows',definition),{...created,duplicate:true});
+    const initialFlow=await current.api(flowPath);
+    assert.deepEqual(initialFlow.steps.map(s=>[s.status,s.agent,s.byRole,s.skill,s.desktop,s.pin]),
+      [['queued','pending-role',true,'review.draft',true,''],['waiting','writer',false,'',false,'mini']]);
+    assert.equal((await current.api('workflows/history',{q:initialFlow.jobId})).items[0].id,created.id);
     const directory='agents/directory',office={role:'office'};
     const members=await current.api(directory,office);
     assert.deepEqual(members.items.map(m=>[m.node,m.agent,m.limit]),[['mini','writer',1]]);
@@ -412,6 +426,12 @@ async function upgrade(label,previous){
     assert.equal((await restart.api('templates/'+template.id,null,alice)).prompt,'请汇总公开信息');
     await restart.api('templates/'+template.id,null,admin,404);
     assert.equal((await restart.beat(healthy)).deliveryProtocol,1);
+    assert.deepEqual(await restart.api('workflows/receipt',flowKey),created);
+    const resumedFlow=await restart.api(flowPath);
+    assert.deepEqual(resumedFlow.steps,initialFlow.steps);
+    assert.ok(resumedFlow.cancelGuard);
+    await restart.api(flowPath+'/cancel',{cancelGuard:resumedFlow.cancelGuard});
+    assert.deepEqual((await restart.api(flowPath)).steps.map(s=>s.status),['cancelled','skipped']);
     const coverage=await restart.api(directory,{...office,view:'roles'});
     assert.deepEqual(coverage.items.map(r=>[r.role,r.nodes,r.agents]),[['office',1,1]]);
     assert.deepEqual((await restart.api('state')).nodes[0].delivery,healthy);
@@ -538,7 +558,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve workflow receipts and steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -555,6 +575,12 @@ async function upgrade(label,previous){
       await incident.api(rotate,intent,admin,404);
       await incident.api(editPath+'/preview',scope,admin,404);
       assert.deepEqual((await incident.api('state')).registeredNodes,['mini']);
+      assert.deepEqual(await incident.api('workflows/receipt',flowKey),created);
+      const archived=await incident.api(flowPath);
+      assert.equal(archived.status,'cancelled');
+      assert.equal(archived.cancelGuard,null);
+      assert.equal(archived.steps[1].status,'skipped');
+      await incident.api(flowPath+'/cancel',{cancelGuard:initialFlow.cancelGuard},admin,409);
       const recovered=await incident.api(directory,{});
       assert.equal(recovered.total,0);
       assert.equal(recovered.unreportedNodes,1);

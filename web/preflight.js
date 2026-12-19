@@ -12,15 +12,18 @@ function resetPreflight(){
 function openPreflight(control){
   if(!pool||!canOperate()||preflightDialog?.open)return;
   const {action,id,capability}=control.dataset;
-  const kind={jobPreflight:'manual',capPreflight:'draft',appPreflight:'application',memberPreflight:'employee'}[action];
+  const kind={jobPreflight:'manual',stepPreflight:'manual',capPreflight:'draft',appPreflight:'application',memberPreflight:'employee'}[action];
   if(!kind||kind!=='manual'&&!isAdmin())return;
   const owner=pool.user.id,origin=page,admin=isAdmin();
   const parent=control.closest('dialog');
   const employee=kind==='employee'?pool.users.find(u=>u.id===id&&u.role==='employee'):null;
   if(kind==='employee'&&!employee)return toast('未找到在用的员工账号，请刷新后核对。');
   const editor=kind==='draft'?control.closest('.grantEntry'):null;
-  const source={manual:'新建任务',draft:'应用草稿',application:'应用能力',employee:'员工授权'}[kind];
-  const back={manual:'返回任务',draft:'返回草稿',application:'返回应用',employee:'返回用户'}[kind];
+  const step=control.closest('.flowStep');
+  if(action==='stepPreflight'&&(!step||page!=='workflows'))return;
+  const source=step?'工作流 · '+esc(step.querySelector('strong').textContent):
+    {manual:'新建任务',draft:'应用草稿',application:'应用能力',employee:'员工授权'}[kind];
+  const back=step?'返回工作流':{manual:'返回任务',draft:'返回草稿',application:'返回应用',employee:'返回用户'}[kind];
   const dialog=preflightDialog=document.createElement('dialog');
   dialog.id='preflightDialog';
   dialog.setAttribute('aria-labelledby','pfTitle');
@@ -58,6 +61,7 @@ function openPreflight(control){
   dialog.showModal();
 
   function route(){
+    if(step)return flowStepRoute(step);
     if(kind==='application')return {appId:id,capability};
     if(kind==='employee'){
       const [type,agent]=target.value.split(':');
