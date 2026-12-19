@@ -17,10 +17,10 @@ const admin=key(),nodes=Array.from({length:11},(_,i)=>'mini-'+String(i+1).padSta
 const workers=Object.fromEntries(nodes.map(id=>[id,key()]));
 const now=Date.now();
 const {server,pool,fleet}=createPoolServer({admin,workers,file:':memory:',clock:()=>now,recoveryEnv:{}});
-const beat=(i,ids=['writer','reviewer'])=>fleet.heartbeat({id:nodes[i],instance:'proc-'+i,mock:false,slots:6,
+const beat=(i,ids=['writer','reviewer'],known=true)=>fleet.heartbeat({id:nodes[i],instance:'proc-'+i,mock:false,slots:6,
   agents:i===2?['writer']:ids,tags:['office'],memory:36,cpu:20,running:[],
   machine:{fingerprint:(i+1).toString(16).repeat(64),hostname:nodes[i],ready:true,managed:true,gateway:true,checkedAt:now,
-    agents:ids.map(id=>({id,skills:[{name:'news.digest',enabled:true,eligible:i!==1 || id!=='reviewer'}]})),skills:[]}});
+    agents:ids.map(id=>({id,skills:known?[{name:'news.digest',enabled:true,eligible:i!==1 || id!=='reviewer'}]:null})),skills:[]}});
 const set=(i,id,roles,limit,paused=false)=>fleet.agentSettings(nodes[i],id,{roles,limit,paused},'admin');
 const policy=(i,id)=>pool.nodes().find(n=>n.id===nodes[i]).machine.agents.find(a=>a.id===id).policy;
 const planId='市场简报',source={limit:3,roles:['news','digest'],paused:false};
@@ -98,7 +98,16 @@ try {
   assert.match(await p.innerText('.bpBody'),/还没有岗位方案/);
   await close();
   const copy='[data-action=copyBlueprint][data-id=writer]';
+  beat(0,undefined,false);
+  await p.evaluate(()=>refresh(false));
   await go('#nodes/mini-01/agents/writer',copy);
+  await click(copy);await wait('#bpCreate');
+  assert.match(await p.innerText('.bpSpec .bpWarn'),/来源智能体的技能尚未核实/);
+  assert.equal(await p.inputValue('#bpCreate [name=skills]'),'');
+  await widths();await close();
+  beat(0);
+  await p.evaluate(()=>refresh(false));
+  console.log('PASS copying a policy with unverified inventory warns and leaves skills empty');
   await click(copy);await wait('#bpCreate');
   assert.equal(await p.inputValue('#bpCreate [name=roles]'),'news, digest');
   assert.equal(await p.inputValue('#bpCreate [name=limit]'),'3');

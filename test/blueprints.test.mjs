@@ -283,3 +283,38 @@ test('encrypted recovery preserves the plan library but retires old batch undo a
   assert.ok(after.pool.nodes().every(n=>n.paused&&n.machine.agents.every(a=>!a.policy.roles.length)));
   assert.equal(after.pool.sql('PRAGMA integrity_check').get().integrity_check,'ok');
 });
+
+test('a missing then rediscovered agent invalidates earlier previews and rollbacks, even without a policy row',async t=>{
+  const {api,create,ids:[a],view,beat,changes}=await setup(t);
+  const path=await create({...draft,roles:[],limit:null});
+  const first=selected([(await view(path)).find(direct(a,'research'))]);
+  beat(a,[asAgent('main')]);beat(a);
+  await api(path+'/apply',first,409);
+  const fresh=selected([(await view(path)).find(direct(a,'research'))]);
+  const {changeId}=await api(path+'/apply',fresh);
+  beat(a,[asAgent('main')]);beat(a);
+  assert.equal((await changes())[0].canUndo,false);
+  await api(path+'/undo',{changeId},409);
+});
+test('stale previews stay invalid after assignment-only changes that return to identical settings',async t=>{
+  const {api,create,view}=await setup(t);
+  const a=await create({...draft,roles:[],limit:null}),b=await create({...draft,name:'文稿岗'});
+  for(const action of ['undo','detach']){
+    const preview=selected(await view(b));
+    const {changeId}=await api(a+'/apply',selected(await view(a)));
+    await api(a+'/'+action,action==='undo'?{changeId}:selected(await view(a)));
+    await api(b+'/apply',preview,409);
+    assert.ok((await view(b)).every(t=>!t.assigned&&!t.boundName));
+  }
+});
+test('a confirmed agent removal invalidates default-policy previews even if the node still reports the old roster',async t=>{
+  const {api,create,ids:[a],view,beat,fleet}=await setup(t);
+  const path=await create(),first=selected([(await view(path)).find(direct(a,'research'))]);
+  const {ids:[id]}=fleet.submit({nodes:[a],kind:'agent.remove',args:{agent:'research'}},master);
+  assert.equal(beat(a).command.id,id);
+  const reply=fleet.heartbeat({id:a,instance:'test',agents:['main','research'],slots:6,tags:[],running:[],mock:false,cpu:5,memory:12,
+    machine:{fingerprint:'1'.padStart(64,'0'),checkedAt:1781680000000,ready:true,gateway:true,managed:true,
+      agents:['main','research'].map(asAgent),skills:[]},receipt:{id,ok:true,message:'fixture'}});
+  assert.equal(reply.ack,id);
+  await api(path+'/apply',first,409);
+});

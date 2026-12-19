@@ -154,7 +154,8 @@ function openBlueprints({nodes=[],source}={}){
     const skills=agent?listReadySkills(node,agent.id):[];
     screen('新建岗位方案',`
       ${from?`<div class="bpSpec">来源 ${title(from)}
-        <p>已填入当前角色、并发策略和上报的可用技能。请只保留岗位必需的技能。</p></div>`:''}
+        ${Array.isArray(agent.skills)?'<p>已填入当前角色、并发策略和上报的可用技能。请只保留岗位必需的技能。</p>':
+          '<p class="bpWarn">来源智能体的技能尚未核实。仅填入角色和并发。若需要技能，请先核对清单并手动填写。</p>'}</div>`:''}
       <form id="bpCreate" autocomplete="off">
         <label>方案名称<input name="name" required maxlength="40" placeholder="例如，市场简报"></label>
         <label>单个智能体并发上限<input name="limit" type="number" min="1" max="64" value="${esc(defaults.limit)}" placeholder="1 至 64，留空跟随本机"></label>
