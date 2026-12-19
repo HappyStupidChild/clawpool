@@ -22,7 +22,7 @@ if [[ ! -f ops/server.env ]]; then
   node ops/init.mjs "$endpoint"
 fi
 echo '管理员在本机打开 http://127.0.0.1:4310，使用 ops/server.env 中的 ADMIN_TOKEN 登录。'
-echo '只向执行机分发 ops/lan/root.crt，放入各自项目的 ops/root.crt。严禁分发 server.env 和私钥。'
+echo '仅向受管终端分发 ops/lan/root.crt。执行机放入项目的 ops/root.crt，手机由 IT 核验并配置信任。严禁分发 server.env 和私钥。'
 echo '可另行双击「配置远程入口.command」，按需启用局域网手机管理或第三方应用。'
 echo '按 Control+C 停止。'
 exec node --env-file=ops/server.env --env-file=ops/lan/listener.env ops/access.mjs --launch

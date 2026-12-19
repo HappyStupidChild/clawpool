@@ -26,15 +26,17 @@ function fixture(t) {
   execFileSync(process.execPath,['lan.mjs',ip],{cwd:root,env});
   const path=name=>join(dir,name);
   const read=name=>readFileSync(path(name),'utf8');
+  const messages=[];
   const ask=(...answers)=>configureAccess({dir,ask:async()=>answers.shift(),print:msg=>{
     assert.doesNotMatch(msg,/PRIVATE KEY|ADMIN_TOKEN|WORKER_TOKEN/);
+    messages.push(msg);
   }});
   const settings=kind=>({[kind+'_BIND']:'127.0.0.1',[kind+'_CERT']:path('server.crt'),[kind+'_KEY']:path('server.key')});
-  return {dir,path,read,env,root,ask,settings};
+  return {dir,path,read,env,root,ask,settings,messages};
 }
 
 test('LAN access choices only update an owner-only file on confirmation and reuse certificates byte-for-byte',async t=>{
-  const {dir,path,read,ask}=fixture(t);
+  const {dir,path,read,ask,messages}=fixture(t);
   const original=['listener.env','server.key','server.crt','root.crt'].map(read);
   const env={};
   loadAccess(dir,env);
@@ -43,7 +45,9 @@ test('LAN access choices only update an owner-only file on confirmation and reus
   assert.equal(await ask('3;pwd'),false);
   assert.equal(existsSync(path('access.env')),false);
   for(const mode of [1,2,3,0]){
+    messages.length=0;
     assert.equal(await ask(String(mode),'保存'),true);
+    assert.equal(messages.some(m=>m.includes('用户权限 → 添加用户')),!!(mode&1));
     assert.equal(statSync(path('access.env')).mode&0o777,0o600);
     const state={};loadAccess(dir,state);
     assert.equal(state.APP_URL,mode&2?'https://'+ip+':9444':undefined);

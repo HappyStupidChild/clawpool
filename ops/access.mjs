@@ -85,7 +85,10 @@ export async function configureAccess({dir=directory,ask,print=console.log}) {
   print('选择'+modes[next]+'，原 Worker 入口保持不变。');
   if(next){
     const {fingerprint,expires}=verify(dir,ip);
-    if(next&1) print('手机管理地址 https://'+ip+':9445/');
+    if(next&1){
+      print('手机管理地址 https://'+ip+':9445/');
+      print('请管理员在本机控制台「用户权限 → 添加用户」签发个人令牌。手机通过获准的 Wi-Fi 或 VPN 登录。');
+    }
     if(next&2) print('应用根地址 https://'+ip+':9444 · MCP https://'+ip+':9444/mcp');
     print('服务器证书有效期至 '+expires+'。只向受管终端分发 ops/lan/root.crt。');
     print('通过独立可信渠道核对根证书 SHA-256 指纹 '+fingerprint);

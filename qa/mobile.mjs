@@ -81,6 +81,9 @@ try{
   await p.press('.loginNote summary','Enter');
   await p.setViewportSize({width:320,height:520});
   await fit('first-login');
+  assert.match(await p.innerText('.loginNote'),/手机或电脑登录.*个人令牌.*用户权限 → 添加用户/);
+  const loginBox=await p.locator('#login').boundingBox();
+  assert.ok(loginBox.y+(await p.evaluate(()=>window.scrollY))>=-1,'expanded mobile login must be scrollable to the top');
   await login(key());
   await p.waitForSelector('#authError:not(:empty)');
   await active(credential);
