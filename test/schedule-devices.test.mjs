@@ -80,7 +80,19 @@ async function fixture(t,{disk=false,workers={}}={}){
     return held;
   }
   return {api,create,hello,enroll,restart,assertDetached,resume,get instance(){return instance;},
-    set:at=>{now=at;},tick:at=>{now=at;instance.schedules.tick();}};
+    set:at=>{now=at;},tick:at=>{
+      now=at;
+      // A busy disk can consume the 40 ms maintenance slice on one write.
+      // Check the real limit (at least one due plan per pass), not wall time.
+      const query=instance.pool.sql("SELECT count(*) n FROM schedules WHERE status='active' AND nextAt<=?");
+      let due=query.get(now).n;
+      do{
+        instance.schedules.tick();
+        const left=query.get(now).n;
+        assert.ok(!left||left<due,'each maintenance pass must make progress');
+        due=left;
+      }while(due);
+    }};
 }
 
 test('a registered offline Mac remains eligible through restart, but revocation pauses only pinned work',async t=>{

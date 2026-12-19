@@ -1,0 +1,117 @@
+#enroll { width:min(95vw,660px); overflow:auto; overflow-wrap:anywhere; color:var(--ink); }
+#enrollTitle { display:flex; align-items:center; gap:11px; outline:0; }
+#enrollTitle .icon { width:36px; height:36px; color:var(--blue); padding:8px; background:#ecf2ff; border-radius:11px; }
+#enroll :is(form,details,details > *,label,input,textarea,select,.obLine > *,#obReview,#invitations,article) { min-width:0; }
+#enroll details[open] { display:block; }
+#enroll button:disabled { cursor:default; }
+#enroll .obSteps { display:flex; align-items:center; gap:16px; margin:0 0 17px; padding:0; list-style:none; font-weight:550; color:var(--muted); font-size:13px; }
+#enroll .obSteps li { display:flex; align-items:center; gap:8px; }
+#enroll .obSteps li:not(:last-child) { flex:1; }
+#enroll .obSteps li:not(:last-child)::after { content:""; flex:1; height:1px; margin-left:8px; background:var(--rule); }
+.obSteps b { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:#eff3f9; font-size:12px; }
+.obSteps li[aria-current] { color:var(--blue); }
+.obSteps li[aria-current] b { background:var(--blue); color:white; }
+.obSteps .done { color:#08795e; }
+.obSteps .done b { background:#e5f7f0; }
+#enrollError:not(:empty),#enroll .obNotice { background:#fff5e3; color:#874609; padding:12px 15px; border-radius:10px; }
+#enrollError:not(:empty) { margin-bottom:12px; background:#fff0f0; color:#aa2540; }
+#enroll #enrollForm { gap:13px; }
+#enrollForm label:not(.tick) { font-weight:600; }
+#enrollForm p { margin-top:5px; font-size:12px; line-height:1.6; }
+#enroll .tick { margin-top:6px; line-height:1.6; }
+#enroll .tick input { flex:none; height:18px; width:18px; padding:0; accent-color:var(--blue); }
+#enrollForm .obLine label { display:flex; align-items:center; gap:10px; }
+#obCount { color:var(--muted); font-weight:500; font-size:12px; }
+#enrollForm textarea { display:block; margin-top:6px; }
+#obSequence { padding:12px; border-radius:10px; background:var(--wash); margin-top:6px; }
+.obSequenceFields,.obNetwork,.obAgents,.obFilter { display:grid; gap:12px; }
+.obSequenceFields { grid-template-columns:1.35fr repeat(3,minmax(0,1fr)); }
+.obNetwork { grid-template-columns:168px minmax(0,1fr); }
+.obAgents { grid-template-columns:minmax(0,1fr) 144px; }
+#obSequence .obLine { margin-top:8px; }
+#obSequence .obLine button { flex:none; font-size:13px; }
+#obSample { font-size:13px; color:#456080; }
+#enroll .obLine,#enroll .obActions,#enroll .obSecret { display:flex; align-items:center; gap:10px; justify-content:space-between; }
+#enroll .obActions { flex-wrap:wrap; }
+#enroll .obActions button { flex:1 1 auto; }
+#enroll .obActions .primary { flex-grow:3; }
+#obReview { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+#obReview h3,#invitations h3 { font-size:16px; font-weight:600; }
+#enroll .obHeading { margin-top:5px; }
+.obHeading span { font-size:13px; color:var(--muted); }
+.obSettings { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,156px); gap:8px 14px; padding:15px; background:#f2f6fc; border-radius:12px; margin:0; font-size:13px; }
+.obSettings div:nth-child(5) { grid-column:1/-1; }
+.obSettings dt { font-size:12px; margin-bottom:2px; }
+.obSettings dd { font-weight:550; }
+.obChecks { list-style:none; margin:0; padding:0; max-height:clamp(160px,27dvh,315px); overflow:auto; border:1px solid var(--rule); border-radius:12px; }
+.obChecks li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 14px; }
+.obChecks li+li { border-top:1px solid #e9eff5; }
+.obChecks li div { display:flex; flex-wrap:wrap-reverse; gap:6px 12px; align-items:center; justify-content:flex-end; }
+.obChecks small,.obSecret small { color:var(--muted); font-size:12px; }
+.obBadge { display:inline-block; font-size:12px; white-space:nowrap; color:#2158ac; background:#e9f1ff; border-radius:20px; padding:3px 10px; font-weight:550; }
+.obBadge.new,.obBadge.seen { color:#057254; background:#e6f8f0; }
+.obBadge.expired,.obBadge.claimed { color:#445570; background:#f1f4f9; }
+.obBadge.active { color:#9a5309; background:#fff2d8; }
+.obBadge.conflict,.obBadge.lost { color:#ad2841; background:#ffecf0; }
+#obReview #obStatus:empty,#obSync:empty,#invitations .obCopied:empty,#invitations .ticketState:empty { display:none; }
+#obSync:not(:empty) { color:#8a4b08; margin-top:12px; }
+.obProgress { border-radius:12px; background:#f0f6ff; padding:14px; }
+.obProgress progress { display:block; width:100%; height:8px; margin:9px 0; accent-color:var(--blue); }
+.obGuide { margin:15px 0 12px; padding-left:19px; color:#415572; font-size:13px; line-height:1.65; }
+.obGuide li+li { margin-top:5px; }
+.obGuide li::marker { color:var(--blue); font-weight:600; }
+.obFilter { margin-top:16px; grid-template-columns:minmax(0,1fr) 128px; }
+#obEmpty { padding:28px 0; text-align:center; }
+#invitations article { border:1px solid var(--rule); border-radius:12px; padding:15px; margin-top:12px; }
+#invitations h3 { display:flex; align-items:center; gap:8px; }
+#invitations h3 .icon { width:32px; height:25px; stroke:none; color:#4262c5; }
+#invitations .obActions { margin:12px 0; }
+#invitations .obCopy { color:var(--blue); background:#f3f7ff; border-color:#cadbfd; }
+#invitations .obSecret { background:var(--wash); padding:10px; border-radius:8px; flex-wrap:wrap; margin-bottom:10px; }
+#invitations .obCopied { display:block; color:#365791; font-size:13px; margin-bottom:8px; }
+#invitations .ticketCode { background:none; font:600 14px ui-monospace,monospace; color:#173c83; user-select:all; -webkit-user-select:all; overflow-wrap:anywhere; }
+#invitations details+details { margin-top:7px; }
+#invitations .obSetup { min-width:0; }
+#invitations summary { line-height:1.6; }
+#invitations .tools { display:flex; flex-wrap:wrap; gap:12px; }
+#invitations pre { padding:12px; }
+#enroll[aria-busy=true] { cursor:progress; }
+@media (max-width:740px) {
+  #enroll :is(input:not([type=checkbox]),textarea,select) { font-size:16px; }
+  #enroll :is(button,summary) { min-height:44px; }
+  #enroll summary { line-height:44px; }
+  #enroll details+details { margin-top:0; }
+  #enroll .obActions { gap:8px; }
+}
+@media (max-width:560px) {
+  #enroll { width:100%; }
+  #enroll .obSteps { gap:6px; margin-bottom:10px; }
+  #enroll .obSteps li { gap:5px; }
+  #enroll .obSteps li:not(:last-child)::after { margin-left:3px; }
+  #enroll .obSteps b { width:21px; height:21px; }
+  #enroll #enrollForm { gap:10px; }
+  #enroll .obActions button { font-size:14px; padding-inline:9px; }
+  .obNetwork { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .obAgents { grid-template-columns:minmax(0,1fr) 104px; }
+  .obSequenceFields { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  #obSequence { padding:10px; }
+  #enrollForm textarea { margin-top:1px; }
+  #enrollForm label:not(.tick) { font-size:13px; }
+  #obReview { gap:8px; }
+  .obSettings { grid-template-columns:minmax(0,1fr) 92px; padding:12px; gap:9px; }
+  .obChecks { max-height:clamp(160px,28dvh,254px); }
+  .obChecks li { padding:6px 11px; }
+  .obChecks li div { min-width:min-content; }
+  .obChecks strong { min-width:0; }
+  .obChecks small { text-align:right; }
+  .obFilter { grid-template-columns:minmax(0,1fr) 118px; gap:8px; }
+  #invitations article { padding:12px; }
+  #invitations .obActions button { padding-inline:8px; }
+  #invitations .obSecret { gap:4px; }
+}
+@media (max-width:365px) {
+  #enroll .obSteps { font-size:12px; gap:4px; }
+  #enroll .obSteps li { gap:4px; }
+  .obAgents { grid-template-columns:minmax(0,1fr) 90px; gap:7px; }
+  .obChecks small { font-size:11px; }
+}

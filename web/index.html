@@ -41,6 +41,10 @@
   <script defer src="/attempts.js"></script>
   <link rel="stylesheet" href="/impact.css">
   <script defer src="/impact.js"></script>
+  <link rel="stylesheet" href="/enroll-history.css">
+  <script defer src="/enroll-history.js"></script>
+  <link rel="stylesheet" href="/onboard.css">
+  <script defer src="/onboard.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/mobile.js"></script>
 </head>
@@ -236,34 +240,67 @@
     </form>
   </dialog>
   <dialog id="enroll" aria-labelledby="enrollTitle">
-    <div class="dialogHead"><h2 id="enrollTitle">接入设备</h2>
-      <button class="simple" type="button" data-action="close" aria-label="关闭"><svg class="icon"><use href="#x"/></svg></button></div>
-    <form id="enrollForm">
-      <p id="enrollHint"></p>
-      <details><summary>另一台 Mac 需要安装什么？</summary>
-        <p>每台 Mac 安装 Node.js 24.2+、已配置好的 OpenClaw，解压管理员提供的 ClawPool-Worker.zip。用运行 OpenClaw 的普通账号执行 <code>openclaw agents list</code> 获取本机智能体 ID。</p>
-        <p>一台 Mac 只需一个 Worker。多个智能体共用下面的整机并发上限，接入后可分别设置。</p>
+    <div class="dialogHead">
+      <h2 id="enrollTitle" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#server"/></svg>接入设备</h2>
+      <button class="simple" type="button" data-action="close" aria-label="关闭接入设备"><svg class="icon"><use href="#x"/></svg></button>
+    </div>
+    <ol class="obSteps">
+      <li><b>1</b>填写配置</li>
+      <li><b>2</b>核对签发</li>
+      <li><b>3</b>接入跟踪</li>
+    </ol>
+    <p class="error" role="alert" id="enrollError" tabindex="-1"></p>
+    <form id="enrollForm" autocomplete="off" spellcheck="false" autocapitalize="none" novalidate>
+      <div>
+        <div class="obLine"><label for="obIds">节点 ID <small id="obCount"></small></label>
+          <button type="button" class="simple" id="obGenerate" aria-expanded="false" aria-controls="obSequence">批量编号</button>
+        </div>
+        <div id="obSequence" hidden>
+          <div class="obSequenceFields">
+            <label>前缀<input name="prefix" value="mini-" maxlength="63"></label>
+            <label>起始值<input type="number" name="start" value="1" min="0" max="999999" inputmode="numeric"></label>
+            <label>数量<input type="number" name="count" value="10" min="1" max="100" inputmode="numeric"></label>
+            <label>最少位数<input type="number" name="padding" value="2" min="1" max="6" inputmode="numeric"></label>
+          </div>
+          <div class="obLine">
+            <span id="obSample" role="status"></span>
+            <button type="button" id="obFill">填入列表</button>
+          </div>
+        </div>
+        <textarea aria-describedby="obCount" name="ids" rows="2" id="obIds" required placeholder="替每台 Mac 取一个 ID，如 mini-01, mini-02"></textarea>
+        <p id="enrollHint"></p>
+      </div>
+      <div>
+        <div class="obNetwork">
+          <label>接入方式<select name="network">
+            <option value="lan">局域网或 VPN</option>
+            <option value="wan">跨网 HTTPS</option>
+            <option value="local">同机测试</option>
+          </select></label>
+          <label>调度服务器地址<input type="url" name="endpoint" required aria-describedby="networkHelp"></label>
+        </div>
+        <p id="networkHelp"></p>
+        <label class="tick"><input type="checkbox" name="internal">使用内部 CA，核验根证书后放到执行机 ops/root.crt</label>
+      </div>
+      <div>
+        <div class="obAgents">
+          <label>每台 Mac 的智能体 ID<input name="agents" value="main" required placeholder="main,writer"></label>
+          <label>整机并发上限<input name="slots" type="number" min="1" max="64" value="2" required inputmode="numeric"></label>
+        </div>
+        <p>多个智能体用逗号分隔，共享 1 至 64 个并发位。每台 Mac 运行一个 Worker。</p>
+      </div>
+      <label>设备能力标签（可选）<input name="tags" placeholder="如 web,report"></label>
+      <details><summary>执行机需要准备什么？</summary>
+        <p>在每台目标 Mac 安装 Node.js 24.2+ 和 OpenClaw，解压 ClawPool-Worker.zip。用运行 OpenClaw 的普通账号执行 <code>openclaw agents list</code>，核对允许接单的智能体 ID。不同配置可分批接入。</p>
+        <p>只填写执行机能访问的 Worker 入口。请勿填写手机管理地址、OpenClaw Gateway、应用入口或其他执行机的 IP。执行机无需开放入站端口。</p>
       </details>
-      <label>节点 ID，可批量输入<textarea name="ids" rows="2" required placeholder="mini-01, mini-02, mini-03"></textarea></label>
-      <label>设备和调度服务器的位置<select name="network">
-        <option value="lan">使用任意可达的 HTTPS 地址</option>
-        <option value="wan">使用公网 HTTPS 域名</option>
-        <option value="local">在同一台 Mac 上测试</option>
-      </select></label>
-      <label>调度服务器地址<input type="url" name="endpoint" required placeholder="https://pool.example.com"></label>
-      <p id="networkHelp"></p>
-      <details><summary>调度服务器地址如何填写？</summary>
-        <p>填写这台 Mac 能访问的 Worker 入口。用局域网脚本部署时，地址由调度器内网 IP 和端口组成，例如 <code>https://192.168.1.50:9443</code>。选择实际部署地址并核验内部根证书。</p>
-        <p>跨网时可使用 VPN 内可达的地址或对外发布的 HTTPS 域名。同机测试才可以用 127.0.0.1。不要填其他 Mac 的 IP、OpenClaw 地址或应用的 MCP 地址。</p>
-      </details>
-      <div class="pair"><label>本机智能体 ID<input name="agents" value="main" required placeholder="main,research"></label>
-        <label>本机并发上限<input name="slots" type="number" min="1" max="64" value="2" required></label></div>
-      <label>设备能力标签（可选）<input name="tags" placeholder="web,report"></label>
-      <label class="tick"><input type="checkbox" name="internal"> 使用内部 CA（证书文件 ops/root.crt）</label>
-      <p class="error" role="alert" id="enrollError"></p>
-      <button type="submit" class="primary" id="issue">生成接入码</button>
+      <div class="obActions">
+        <button type="button" id="obHistory">接入批次</button>
+        <button type="submit" class="primary" id="previewInvitations">预览并核对</button>
+      </div>
     </form>
-    <div id="invitations"></div>
+    <div id="obReview" hidden></div>
+    <div id="invitations" hidden></div>
   </dialog>
   <dialog id="detail" aria-labelledby="detailTitle">
     <div class="dialogHead"><h2 id="detailTitle"></h2>

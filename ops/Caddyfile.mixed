@@ -1,7 +1,12 @@
+{
+  # IP-literal clients do not send SNI. The container's bind address differs from the published LAN IP.
+  default_sni {$PRIVATE_NAME}
+}
+
 (worker_routes) {
   @worker {
     method POST
-    path /api/enroll /api/worker/heartbeat /api/worker/claim /api/worker/finish
+    path /api/enroll /api/worker/hello /api/worker/heartbeat /api/worker/claim /api/worker/finish
   }
   handle @worker {
     request_body {

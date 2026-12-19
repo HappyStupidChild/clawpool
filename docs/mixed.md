@@ -28,9 +28,24 @@ openssl x509 -in ops/root.crt -noout -fingerprint -sha256
 | 内网或 VPN 设备 | `https://10.1.2.3:9443` | 拷贝公有根证书到执行机 `ops/root.crt`，独立核验指纹，选择内部 CA |
 | 异地设备 | `https://workers.example.com` | 使用公网受信任证书，选择公有证书模式 |
 
-## 验证
+## 先验证入口，再签发接入码
 
-- 从两个网段分别访问 `GET /api/state`，都应为 404。向 `/api/worker/claim` 发送不带令牌的空 JSON POST，应为 401。内网验证用 `curl --cacert ops/root.crt`，不要跳过证书校验。
-- 在控制端分别签发接入码，确认两个入口的新机器出现在同一个设备列表。对两台机器分别完成固定节点试单，再验证暂停其中一台后的自动调度。
+在内网和异地各选一台执行机，使用对应命令发送空对象。内网先通过另一条可信渠道核对根证书指纹。以下命令不会登记设备，不需要任何令牌或接入码。
+
+```sh
+# 内网或 VPN
+curl --fail --silent --show-error --cacert ops/root.crt -H 'Content-Type: application/json' \
+  -d '{}' https://10.1.2.3:9443/api/worker/hello
+
+# 公网
+curl --fail --silent --show-error -H 'Content-Type: application/json' \
+  -d '{}' https://workers.example.com/api/worker/hello
+```
+
+两侧均应返回 HTTP 200 和包含 `"service":"ClawPool"`、`"purpose":"worker"`、`"version"` 的 JSON。版本应与调度器一致。核对地址和证书，预检只验证入口，不能单凭相同的版本号判断两侧属于同一调度器。
+
+- 从两个网段分别访问 `GET /api/state`，均应为 404。向 `/api/worker/claim` 发送不带令牌的空 JSON POST，应为 401。不要跳过证书校验。旧部署升级时同步更新控制端及 `ops/Caddyfile.mixed`，保留 `default_sni` 设置，以便按 IP 访问的执行机取得内网证书。
+- 在同一管理台选择「接入设备」，按两个入口分别建批，填写互不重复的 ID。内网选「局域网或 VPN」并启用内部 CA，公网选「跨网 HTTPS」并使用系统信任的证书。地址填上表中的站点根地址，不带 `/api/worker/hello`。点击「预览并核对」，移除冲突节点，确认是否需要替换有效码后再签发。详见[批量接入说明](network.md)。
+- 各台 Mac 双击「接入或启动执行机.command」，粘贴本机单行配置，完成只读预检后再输入对应接入码。管理员从「接入批次」核对两台设备的实际配置和上线状态，并确认两台都出现在同一个设备列表。分别完成固定节点试单，再验证暂停其中一台后的自动调度。
 - 设备更换网络时可在本机使用[配置执行机](worker-management.md)切换同一调度器的 HTTPS 地址。同一台机器无需在不同入口重复登记。
-- 公网模板只提供四个 Worker 接口。员工及管理人员需通过企业 VPN 内的受控 HTTPS 入口或[本机隧道](network.md)使用网页，各人使用独立角色令牌。RustDesk 和企业消息回调有独立的配置与授权。
+- 两个入口都只提供预检、接入、心跳、领取和回传五个 Worker POST 接口。员工及管理人员需通过企业 VPN 内的受控 HTTPS 入口或[本机隧道](network.md)使用网页，各人使用独立角色令牌。RustDesk 和企业消息回调有独立的配置与授权。

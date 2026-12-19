@@ -22,6 +22,10 @@
 
 可以在手机浏览器里将页面添加到主屏幕。iPhone 可参考 [Apple 的 Safari 主屏幕指南](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios)。主屏幕图标只是访问入口，断网或调度器停止时不能继续管理。
 
+## 手机接入设备
+
+管理员打开「接入设备」，可为同类 Mac 批量编号、预览冲突并逐台复制接入配置。配置与单独显示的一次性接入码分开交付。请在「接入设备 → 接入批次」检查进度。手机管理端口通常为 `9445`，它不能用来登记执行机。执行机应使用管理员确认的 Worker 入口。详见[接入步骤](https://github.com/HappyStupidChild/clawpool/blob/main/docs/network.md)。
+
 ## 手机派单和断网恢复
 
 先阅读[手机派单手册](dispatch.md)。提交任务时网络中断，先在原标签页查询回执，再核对队列。请勿在另一部手机上另建相同任务，以免重复执行。

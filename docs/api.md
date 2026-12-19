@@ -7,7 +7,8 @@
 | `/api/v1/…` 与 `/mcp` | 每个应用单独签发的 `cp_` 令牌 | 独立应用 HTTPS 入口或同机回环 |
 | `/api/apps`、`/api/jobs` 等管理接口 | 管理员或有相应权限的个人令牌 | 本机管理端或受管手机入口 |
 | `/api/integration/jobs` | 单独配置的集成令牌 | 传统 Paperclip 等集成使用的服务端入口 |
-| `/api/enroll` 与 `/api/worker/…` | 一次性接入码或节点令牌 | Worker 入口或同机回环 |
+| `/api/worker/hello` | 无，POST 空对象，仅返回入口类型和版本 | Worker 入口或同机回环 |
+| `/api/enroll` 与其余 `/api/worker/…` | 一次性接入码或节点令牌 | Worker 入口或同机回环 |
 
 令牌之间不能互换。第三方平台请使用应用接口。管理接口、Worker 和传统集成路径不会通过独立应用入口开放。本文时间戳均为 Unix 毫秒，路径中的 `{id}` 或 `:id` 需要替换为实际标识。示例内容不含可用令牌。
 
@@ -172,7 +173,11 @@
 | POST /api/ledger/export | 管理员 | 导出所有匹配分组，记录审计 |
 | GET /api/pricing | 管理员 | 查询模型列表、单价、缺项及最近变更 |
 | POST /api/pricing | 管理员 | 确认设置或撤回控制台单价 |
-| POST /api/invitations | 管理员 | 批量签发接入码，见完整包的 `docs/network.md` |
+| POST /api/invitations/preview | 管理员 | 检查设备 ID 和接入码状态，返回预览版本 |
+| POST /api/invitations | 管理员 | 确认签发，每台一个独立接入码 |
+| GET /api/invitations/batches | 管理员 | 按批次分页或精确匹配节点 ID |
+| GET /api/invitations/batches/:id | 管理员 | 核对接入状态、上报配置和调度策略 |
+| POST /api/worker/hello | 无 | 使用空对象确认执行机入口，不传设备资料和令牌 |
 | POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
 | POST /api/nodes/:id/withdraw | 管理员 | 只撤销已登记且从未发来心跳的动态设备，须提交当前登记标识和节点 ID |
 | POST /api/nodes/:id/revoke | 管理员 | 注销已排空的动态节点或撤销未使用的接入码，请求体为 {}。只撤销尚未使用的接入码时传 `{"invitationOnly":true,"expiresAt":1800000000000}`，用原接入码的到期毫秒值替换示例时间 |
@@ -265,7 +270,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.11`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.12`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -414,3 +419,20 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 ```
 
 4. 撤回时将 `action` 改为 `reset`，去掉 `rate`，保留其余字段并重新获取版本。撤回会沿用当前部署配置。变更会写入审计，返回 `seq` 及新版本。遇到 409 或响应丢失，重新读取该模型的价格与历史，核对后再决定是否变更。
+
+## 执行机批量接入与跟踪
+
+详细操作见[批量接入和网络](https://github.com/HappyStupidChild/clawpool/blob/main/docs/network.md)。签发和批次查询仅限管理员，使用管理地址。执行机使用自己的入口。
+
+### 核对和签发
+
+1. 向 `POST /api/invitations/preview` 发送 `{"ids":["mini-01","mini-02"],"expected":{"agents":["main","writer"],"tags":["docs"],"slots":2}}`。每批 1 至 100 个 ID，去重忽略大小写。可省略 `expected`。提供时，智能体至少一个，智能体和标签各最多 256 个唯一 ID，本机并发为 1 到 64 的整数。请勿传入地址、密钥或接入码。
+2. 返回 `revision` 和按输入顺序排列的 `items`。每行含 `id`、`state`，已签发未兑换的码还返回 `expiresAt`。允许新建 `new`、更新过期码 `expired`，覆盖有效码 `active` 需额外确认。`registered` 已登记、`static` 静态配置、`bound` 原设备占用、`retired` 已退役，均须先移除冲突项并重新预览。
+3. 保持节点列表顺序及配置不变，向 `POST /api/invitations` 发送原请求体并追加 `revision`、`confirm:true` 和布尔值 `replace`。只有存在 `active` 且用户明确同意时才设为 `true`，其余为 `false`。状态发生变化时返回 409，整批停止。旧版仅传 `ids` 的调用仍可直接替换原码。
+4. 成功返回 201 及 `{batchId,invitations}`。`invitations` 中每项有 `id,code,expiresAt,inviteId`。`code` 仅在本次响应出现。请勿记录整个响应，断网后先查询批次。`inviteId` 用于区分同一设备的不同签发，不能用于兑换。管理员的 `GET /api/state` 可通过 `enrollments` 查看待登记状态，通过 `enrollmentRefs` 核对已兑换的新批次关联。要撤销未兑换码，向 `POST /api/nodes/:id/revoke` 提交 `{"invitationOnly":true,"expiresAt":1800000000000,"inviteId":"本次签发标识"}`，时间替换为实际到期毫秒数。请勿传空对象，该操作会注销动态节点。
+
+### 首次连接和交接
+
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.12"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
+- `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

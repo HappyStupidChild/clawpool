@@ -4,7 +4,7 @@ import { request as http } from 'node:http';
 import { request as https } from 'node:https';
 import { parseArgs } from 'node:util';
 
-class EnrollmentError extends Error {}
+export class EnrollmentError extends Error {}
 function requireValue(ok, message) {
   if (!ok) throw new EnrollmentError(message);
 }
@@ -115,8 +115,8 @@ function redeem({ id, origin, ca }, code) {
   });
 }
 
-async function enroll() {
-  const options = settings();
+export async function enroll(options = settings()) {
+  const markCa = typeof options.internal === 'boolean';
   const { id, origin, agents, tags, slots } = options;
   const code = await readCode();
   const target = new URL(`./${id}.env`, import.meta.url);
@@ -132,7 +132,7 @@ WORKER_TOKEN=${token}
 AGENTS=${agents}
 TAGS=${tags}
 SLOTS=${slots}
-`);
+${markCa ? `WORKER_INTERNAL_CA=${options.internal ? 1 : 0}\n` : ''}`);
     fsyncSync(fd);
   } catch (e) {
     unlinkSync(target);
@@ -140,10 +140,10 @@ SLOTS=${slots}
   } finally {
     closeSync(fd);
   }
-  console.log(`已登记 ${id}，凭据仅存于 ops/${id}.env。启动 Worker 后节点才会上线。`);
+  if (!markCa) console.log(`已登记 ${id}，凭据仅存于 ops/${id}.env。启动 Worker 后节点才会上线。`);
 }
 
-enroll().catch(error => {
+if (import.meta.main) enroll().catch(error => {
   console.error(error instanceof EnrollmentError ? error.message : '接入异常，请检查文件权限并核对管理端的登记状态');
   process.exitCode = 1;
 });

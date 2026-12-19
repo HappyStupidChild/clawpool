@@ -83,6 +83,9 @@ try {
   await fill('#enroll [name=ids]',id+', mini-02');
   await fill('#enroll [name=agents]','main,writer');
   await fits('enrollment form');
+  await post('invitations/preview','#previewInvitations',true);
+  await wait('#issue');
+  await fits('enrollment preview');
   const {invitations}=await post('invitations','#issue',true);
   await wait('#invitations [data-ticket=mini-01]');
   await fits('enrollment result');

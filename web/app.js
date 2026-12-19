@@ -55,7 +55,7 @@ function signOut(message = '') {
   $('#login').hidden=false;
   document.title='ClawPool · 登录控制台';
   $('#login').reset();
-  $('#enrollForm').reset();
+  resetOnboarding();
   $('#mode').removeAttribute('title');
   $('#moreLinks').replaceChildren();
   $('#pendingCount').textContent='';
@@ -67,6 +67,7 @@ function signOut(message = '') {
   resetSchedules();
   resetLedger();
   resetPricing();
+  resetEnrollmentHistory();
   $('#openLedger').hidden=$('#pricingOpen').hidden=true;
   pool = selected = null;
   updateScheduleEntry();
@@ -164,6 +165,7 @@ function markStale(){
   $('#warning').hidden=false;
   $('#syncText').textContent='上次同步 · '+clock(pool.now);
   $('.sync').classList.add('stale');
+  if ($('#enroll').open) syncTickets();
 }
 
 function route() {
@@ -172,6 +174,8 @@ function route() {
   resetSchedules();
   resetLedger();
   resetPricing();
+  resetEnrollmentHistory();
+  resetOnboarding();
   setupRoute();
   $('#openLedger').hidden=page!=='usage' || !canOperate();
   $('#pricingOpen').hidden=page!=='usage' || !isAdmin();
@@ -551,81 +555,9 @@ $('#search').oninput = render;
 $('#status').onchange = () => { if(page==='jobs') return jobStatusChanged(); resetHistory(); render(); };
 const receipts=initializeReceipts();
 initializeTemplates();
+initializeOnboarding();
 initializeWorkspace();
 initializeRouting();
 window.addEventListener('hashchange', route);
 refresh();
 setInterval(() => { if (!document.hidden && pool && !syncing && !submitting) refresh(false); }, 3000);
-
-const enroll = $('#enroll'), enrollForm = $('#enrollForm');
-const uIsPrivate = value=>/^https:\/\/(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(value);
-function setNetwork() {
-  const {network,endpoint,internal} = enrollForm.elements;
-  const local = network.value==='local';
-  const wan = network.value==='wan';
-  const demoUrl = wan ? 'https://workers.example.com' : 'https://pool.example.com';
-  endpoint.placeholder = local ? 'http://127.0.0.1:4310' : demoUrl;
-  endpoint.value = local ? (pool.workerUrl?.startsWith('http:')?pool.workerUrl:'http://127.0.0.1:4310') :
-    (pool.workerUrl?.startsWith('https:') ? pool.workerUrl : (pool.demo?demoUrl:''));
-  internal.checked = network.value==='lan' && (pool.demo || uIsPrivate(endpoint.value));
-  internal.closest('label').hidden = local;
-  $('#networkHelp').textContent = local ?
-    '仅适用于执行机和调度器在同一台 Mac 上。其他 Mac 的 127.0.0.1 指向它自己。' :
-    (wan ? '填写实际对外发布的接入域名。管理后台的 SSH 隧道地址仅供管理员使用。' :
-      '设备可分布在不同网络。填写该设备能访问的调度服务器 HTTPS 地址。使用内部证书时，请先分发并核对根证书。') +
-      ' 此处填写服务器地址，执行机和 OpenClaw 网关无需对外开放端口。';
-}
-enrollForm.elements.network.onchange = setNetwork;
-$('#addDevice').onclick = () => {
-  enrollForm.reset();
-  enrollForm.hidden = false;
-  $('#enrollError').textContent = '';
-  $('#enrollHint').textContent = pool.demo ? '演示环境仅预览命令。真实设备请在正式控制端注册。' :
-    '每个接入码有效期 30 分钟，仅显示一次。重新生成会使同一节点未使用的旧码失效。';
-  $('#issue').textContent = pool.demo ? '预览接入步骤' : '生成接入码';
-  enrollForm.elements.network.value = pool.workerUrl?.startsWith('http:') ? 'local' : 'lan';
-  setNetwork();
-  enrollForm.elements.ids.value = pool.demo ? 'mini-04' : '';
-  enroll.showModal();
-};
-enroll.addEventListener('close',()=>$('#invitations').replaceChildren());
-enrollForm.onsubmit = async event => {
-  event.preventDefault();
-  $('#issue').disabled = true;
-  try {
-    const ids = enrollForm.elements.ids.value.trim().split(/[\s,，]+/);
-    if (ids.length > 100 || !ids.every(id=>/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id)))
-      throw Error('请填写 1 至 100 个节点 ID，使用字母或数字开头，只含字母、数字、下划线或短横线。');
-    const {network,endpoint,agents,slots,tags} = enrollForm.elements;
-    const u = new URL(endpoint.value);
-    const local = network.value==='local';
-    if (local !== ['127.0.0.1','localhost','[::1]'].includes(u.hostname) || (pool.demo && u.port==='4311'))
-      throw Error('请选择对应的网络模式。4311 是默认演示端口，请填写正式控制端的地址。');
-    if (!pool.demo && (u.hostname.endsWith('.example.com') || u.hostname==='example.com'))
-      throw Error('示例域名不能用于注册，请填写实际部署的调度服务器地址。');
-    const csv = field => field.value.trim().split(/[，,\s]+/).filter(Boolean);
-    const roles=csv(agents), labels=csv(tags);
-    if (!roles.length || ![...roles,...labels].every(v=>/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v)))
-      throw Error('请核对智能体 ID 与标签，使用英文逗号分隔多个值。');
-    if (new Set(ids.map(x=>x.toLowerCase())).size!==ids.length || ids.some(x=>['server','constructor','prototype'].includes(x.toLowerCase())))
-      throw Error('节点 ID 不可重复或使用保留名，请检查大小写、空格和逗号。');
-    if (roles.length>256 || labels.length>256) throw Error('智能体和标签分别最多 256 个。');
-    const options = '--agents '+roles.join(',')+' --slots '+Number(slots.value)+(labels.length?' --tags '+labels.join(','):'');
-    const ca = enrollForm.elements.internal.checked;
-    if (u.origin.includes("'")) throw Error('地址不可包含单引号');
-    if (u.username || u.password || u.pathname!=='/' || u.hash || u.search ||
-        !(u.protocol==='https:' || (!ca && u.protocol==='http:' && ['localhost','127.0.0.1','[::1]'].includes(u.hostname))))
-      throw Error('请检查控制端地址。远程注册只能使用 HTTPS 根地址。');
-    const {invitations} = pool.demo ? {invitations:ids.map(id=>({id,code:'演示环境不生成凭据'}))} :
-      await request('invitations',{ids});
-    if (!enroll.open) return;
-    enrollForm.hidden = true;
-    $('#invitations').innerHTML = (pool.demo?'<p class="preview">以下仅为命令示例。正式注册请先在调度服务器上启动控制端。</p>':'') + '<p>在目标 Mac 解压 ClawPool-Worker.zip，双击「接入或启动执行机.command」。按下面的参数填写，只把对应的接入码交给该机负责人。窗口保持打开才能持续接单。</p><p>'+(ca?'先核验企业根证书，放在执行机的 ops/root.crt。':'')+'接入码关闭后无法再次查看。可在此等待设备上线。</p><pre>'+esc(u.origin)+'\n智能体 '+esc(roles.join(','))+'　并发 '+Number(slots.value)+'\n标签 '+esc(labels.join(',')||'无')+'</pre>' +
-      invitations.map(({id,code,expiresAt})=>`<article data-ticket="${esc(id)}"><h3>${esc(id)}</h3><div class="ticketState"></div>
-        <p>${expiresAt?'有效期至 '+clock(expiresAt):'演示预览'}</p><pre class="ticketCode">${esc(code)}</pre><details><summary>改用终端接入</summary><p>在执行机目录逐行执行，根据提示单独输入接入码。</p>
-        <pre>node ops/enroll.mjs --url '${esc(u.origin)}' --id ${esc(id)} ${esc(options)}${ca?' --ca ops/root.crt':''}</pre>
-        <pre>${ca?'NODE_EXTRA_CA_CERTS="$PWD/ops/root.crt" ':''}node --env-file=ops/${esc(id)}.env worker.mjs</pre></details></article>`).join('');
-    syncTickets();
-  } catch (e) { $('#enrollError').textContent=e.message; }
-  finally { $('#issue').disabled=false; }
-};

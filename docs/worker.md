@@ -4,6 +4,8 @@
 
 ## 接入第一台 Mac
 
+从干净的执行机包开始时，建议使用[单行配置与接入预检](worker-quickstart.md)。以下步骤适用于手工维护配置的部署。
+
 1. 在执行机安装 Node.js 24.2 或更高版本，用平时运行 OpenClaw 的 macOS 用户登录。
 2. 检查下列命令，确认 Gateway 和目标 Agent 已配置。适配器按 OpenClaw 2026.12.14 的 CLI 参数实现，需要 `--session-key`、`--message-file -`、`--json` 和 `--timeout`。老版本缺少这些参数时请先评估升级。
 3. 参考[部署说明](../ops/README.md)生成并安全传输本机自己的配置文件。不要把控制端的 `server.env` 复制到执行机。

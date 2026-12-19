@@ -22,7 +22,7 @@ function pendingTickets(){
       t.expiresAt<=pool.now?'接入码已过期':'接入码有效至 '+date(t.expiresAt)}</p></div>
       ${t.claimed?
         `<button type="button" class="simple" data-action="clearTicket" data-id="${esc(t.id)}" data-registration="${esc(t.registrationId)}">撤销未上线登记</button>`:
-        action('clearTicket',t.id,'撤销接入码')}</div>`).join('')}
+        `<button type="button" class="simple" data-action="clearTicket" data-id="${esc(t.id)}" data-invite="${esc(t.inviteId)}">撤销接入码</button>`}</div>`).join('')}
   </section>`;
 }
 
@@ -36,7 +36,7 @@ function welcome(){
   <section class="panel inset firstSteps"><h2>从设备接入到第一次调用</h2>
     <ol><li><strong>确认接入地址</strong><p>填写执行机可以访问的调度器地址。地址连接到同一个调度器，设备可以在不同网络。</p>
       ${pool.workerUrl?`<code>${esc(pool.workerUrl)}</code>`:'<p>请先确认部署方式并配置 Worker 的 HTTPS 入口。</p>'}
-    </li><li><strong>在执行机完成登记</strong><p>安装 Node.js 24.2+ 和 OpenClaw。用接入码在 Worker 目录双击「接入或启动执行机.command」。</p></li>
+    </li><li><strong>在执行机完成登记</strong><p>安装 Node.js 24.2+ 和 OpenClaw。在执行机目录双击「接入或启动执行机.command」，先粘贴本机配置，再单独输入接入码。</p></li>
     <li><strong>验证后再开放能力</strong><p>上线后先给受限智能体派一条测试任务。确认结果后，按需为第三方 Agent 配置专用应用令牌。</p>
       <a href="#apps">了解应用接入 ${icon('next')}</a></li></ol>
   </section>`;
@@ -58,19 +58,6 @@ function onboarding(){
       <p>为每个平台分配独立令牌，选择允许它使用的智能体、设备和技能。</p></div><a href="#apps">应用接入 ${icon('next')}</a></section>`;
   }
   return prompt+pendingTickets();
-}
-
-function syncTickets(){
-  for(const article of document.querySelectorAll('[data-ticket]')){
-    const id=article.dataset.ticket;
-    const node=findNode(id);
-    const draft=pool.enrollments?.find(t=>t.id===id);
-    const html=pool.demo?'':node?`<div class="tools">${pill(nodeStatus(node))}${action('node',id,'检查设备')}
-      ${hasAgent(node)?action('firstJob',id,'准备测试任务'):''}</div>`:
-      `<p>${draft?.claimed?'已注册，正在等待 Worker 启动。':draft?.expiresAt<=pool.now?'接入码已过期，请重新签发。':'等待接入。请在执行机完成登记并启动 Worker。'}</p>`;
-    update(article.querySelector('.ticketState'),html);
-    if(node||draft?.claimed) article.querySelector('.ticketCode').textContent='已使用';
-  }
 }
 
 function guidedJob(id){
@@ -709,10 +696,10 @@ async function portalAction(control){
             return '已撤销未上线登记，可以重新签发接入码';
           });
       }
-      const ticket=pool.enrollments.find(t=>t.id===id&&!t.claimed);
+      const ticket=pool.enrollments.find(t=>t.id===id&&!t.claimed&&t.inviteId===control.dataset.invite);
       if (!ticket) return toast('设备接入状态已变化，请刷新');
       if (confirm('确定撤销 '+id+' 的接入码？如果执行机已经使用此码，请先核实设备状态。'))
-        return change(endpoint('nodes',id,'revoke'),{invitationOnly:true,expiresAt:ticket.expiresAt},'接入码已撤销');
+        return change(endpoint('nodes',id,'revoke'),{invitationOnly:true,expiresAt:ticket.expiresAt,inviteId:ticket.inviteId},'接入码已撤销');
       return;
     case 'copyText': return copyGuide(control,id);
     case 'appCreate': return appEditor();

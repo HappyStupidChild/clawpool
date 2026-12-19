@@ -1,0 +1,69 @@
+#enrollmentHistory {
+  width:min(94vw,760px); max-height:92dvh; max-width:100%; padding:0;
+  --ehSpace:22px; overflow:hidden; overscroll-behavior:contain; overflow-wrap:anywhere;
+}
+#enrollmentHistory[open] { display:flex; flex-direction:column; }
+#enrollmentHistory .dialogHead,#ehFoot {
+  flex:none; padding:15px var(--ehSpace); border-bottom:1px solid var(--rule); position:static; margin:0;
+}
+#ehFoot,.ehSpread,.ehLine,.ehQuantity,#ehSearch,#ehFilters { display:flex; align-items:center; gap:10px; }
+#ehFoot,.ehSpread { justify-content:space-between; flex-wrap:wrap; }
+#ehFoot {
+  border:0; border-top:1px solid var(--rule); padding-block:12px max(12px,env(safe-area-inset-bottom));
+  font-size:13px; color:var(--muted);
+}
+#ehFoot:empty { display:none; }
+.ehGlyph {
+  display:grid; place-items:center; flex:none; background:#eaf1ff; color:#2351d1;
+  width:44px; height:44px; border-radius:12px;
+}
+.ehGlyph svg { width:25px; height:25px; }
+#ehHeading { font-size:19px; }
+#enrollmentHistory p,#enrollmentHistory small { font-size:13px; line-height:1.6; color:#526688; }
+#ehBody { min-height:0; overflow:auto; overscroll-behavior:contain; flex:1 1 auto; padding:var(--ehSpace); }
+#ehBody:focus-visible { outline-offset:-3px; }
+#ehSearch input,#ehFilters input { flex:1 1 130px; min-width:0; }
+#ehSearch button,#ehFilters select { flex:none; }
+#ehFilters select { width:auto; max-width:53%; }
+#ehFilters { margin-top:16px; }
+#enrollmentHistory button,#ehExpected { font-size:13px; }
+#enrollmentHistory .ehHint { margin:10px 0 16px; }
+#enrollmentHistory .ehEmpty { padding:36px 12px; text-align:center; }
+.ehHero { padding:18px; border-radius:15px; color:white; background:linear-gradient(120deg,#193660,#274eaa); font-size:14px; }
+.ehHero strong { font-size:18px; font-variant-numeric:tabular-nums; }
+.ehHero progress { display:block; width:100%; height:8px; margin:15px 0; border:0; border-radius:6px; overflow:hidden; background:#ffffff36; }
+.ehHero progress::-webkit-progress-bar { background:#ffffff36; }
+.ehHero progress::-webkit-progress-value { background:#79f2d8; }
+.ehHero progress::-moz-progress-bar { background:#79f2d8; }
+#enrollmentHistory .ehHero p { color:#e4ecff; }
+#ehExpected { border:1px solid var(--rule); border-radius:12px; margin-top:12px; }
+#ehExpected summary { font-weight:600; color:#214fb7; cursor:pointer; padding:13px; }
+#ehExpected p { padding:0 13px 10px; }
+.ehRows { display:grid; gap:10px; }
+#enrollmentHistory .ehCard { width:100%; padding:14px; border:1px solid #dbe4f5; border-radius:13px; text-align:left; }
+.ehLink { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; }
+.ehCard strong { font-size:15px; }
+.ehCard p,.ehLink small { display:block; font-weight:450; margin-top:5px; }
+.ehQuantity,.ehLast a { font-weight:600; color:#214fb7; }
+.ehQuantity svg,.ehLast svg { width:16px; height:16px; }
+.ehBadge { background:#edf3ff; color:#2355b7; padding:5px 9px; border-radius:9px; font-size:12px; font-weight:600; }
+.ehCard[data-state=ready] .ehBadge { color:#016451; background:#ddf8ef; }
+.ehCard:is([data-state=expired],[data-state=review],[data-state=offline]) .ehBadge { color:#92430c; background:#fff2df; }
+.ehCard[data-state=inactive] .ehBadge { color:#526281; background:#eef1f6; }
+.ehLast { border-top:1px solid var(--rule); margin-top:10px; padding-top:5px; }
+.ehLast a { display:inline-flex; align-items:center; gap:4px; min-height:40px; font-size:13px; }
+@media(max-width:640px){
+  #enrollmentHistory { --ehSpace:15px; width:100%; max-height:94dvh; }
+  #enrollmentHistory :is(button,input,select,summary,.ehLast a) { min-height:44px; }
+  #enrollmentHistory :is(input,select) { font-size:16px; }
+  #enrollmentHistory .ehCard,.ehHero { padding:12px; }
+  #enrollmentHistory .dialogHead { padding-block:10px; }
+  #ehFoot { gap:6px; }
+  #ehFoot .ehLine { flex:1 0 auto; justify-content:space-between; }
+  .ehLast { gap:3px; }
+}
+@media(max-height:440px){
+  #enrollmentHistory { max-height:100dvh; }
+  #enrollmentHistory .dialogHead,#ehFoot { padding-block:5px; }
+  #ehNote { display:none; }
+}

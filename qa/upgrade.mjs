@@ -12,11 +12,14 @@ import {recover as recoverCurrent} from '../lib/snapshot.mjs';
 const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb94d069d3ae9f0aa39776b0932555eafefa',
   'rc.5':'5f7f128b06a6e6407c291ca491d6c694392405fb','rc.6':'401a577a3ddf4435ce995b7a6bb0a24690e5afb8',
   'rc.7':'b383b26698215676f57d8ff9bc80e541e37f9824','rc.8':'24aac82b0d5743f626f8bedccc16e0e7d2af2ab9',
-  'rc.9':'269613cf4811c47025ad870ea6f6b7386a644888','rc.10':'3aad6ec4b71227c7ae467c7eda8c5f2930af99d4'};
+  'rc.9':'269613cf4811c47025ad870ea6f6b7386a644888','rc.10':'3aad6ec4b71227c7ae467c7eda8c5f2930af99d4',
+  'rc.11':'107d94e99a1f42250b58ee34ccff29bd9d03dba2'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
 const ledgerPath='ledger?zone=UTC&month=2024-06';
+const model='fixture/writer',pricePath='pricing?model='+model;
+const oldRate={input:4_000_000,output:2_000_000};
 const usage=(input,output)=>({provider:'fixture',model:'writer',input,output,total:input+output});
 const metering=changed=>({
   AGENT_DEPARTMENTS:JSON.stringify({writer:'agent-department'}),
@@ -44,6 +47,29 @@ async function checkLegacy(client,reported,knownTokens){
   assert.deepEqual((await client.api(path+'&group=node')).items.map(r=>r.key),['mini']);
   return summary;
 }
+
+// RC11 has real claim-time prices. An override reset on the upgraded controller
+// must not change either settled charges or the still-running original attempt.
+async function checkMetered(client,reported,knownTokens){
+  const report=await client.api(ledgerPath+'&department=previous-office');
+  assert.deepEqual(report.items.map(r=>r.key),['previous-office']);
+  const summary=report.summary;
+  assert.equal(summary.reported,reported);
+  assert.equal(summary.legacy,0);
+  assert.equal(summary.knownTokens,knownTokens);
+  assert.equal(summary.priced,reported===2?1:2);
+  assert.equal(summary.unpriced,reported-summary.priced);
+  assert.equal(summary.knownCostUsd,reported===2?36:90);
+  assert.equal(summary.costUsd,null);
+  assert.equal((await client.api(ledgerPath+'&quality=legacy')).total,0);
+  return summary;
+}
+
+function allocations(client){
+  return client.pool.sql(`SELECT jobId,attempt,node,agent,department,source,claimedAt,rateVersion,prices
+    FROM ledger_entries JOIN ledger_rates ON rateVersion=version ORDER BY jobId,attempt`).all();
+}
+
 const root=join(import.meta.dirname,'..');
 const temp=join(root,'.local/tmp');
 mkdirSync(temp,{recursive:true,mode:0o700});
@@ -59,11 +85,12 @@ async function upgrade(label,previous){
   const credentials={SNAPSHOT_DIR:join(tmp,'backups'),SNAPSHOT_KEEP:'2',SNAPSHOT_KEY:randomBytes(32).toString('hex')};
   const oldModule=f=>import(pathToFileURL(join(tmp,'lib',f)));
   const active=new Set();
-  const release=Number(label.slice(3)),outbox=release>=8,traced=release>=7;
+  const release=Number(label.slice(3)),outbox=release>=8,traced=release>=7,metered=release>=11;
+  const checkOriginal=metered?checkMetered:checkLegacy;
   let offset=traced?-45000:0;
   const clock=()=>start+offset;
-  async function connect(controller,db=file,instance='sample'){
-    const {server,pool}=controller({...options,file:db,clock,accountingEnv:metering(instance==='replacement')});
+  async function connect(controller,db=file,instance='sample',accountingEnv=metering(instance==='replacement')){
+    const {server,pool}=controller({...options,file:db,clock,accountingEnv});
     active.add(server);
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
@@ -104,13 +131,28 @@ async function upgrade(label,previous){
     execFileSync('unzip',['-q',archive,'-d',tmp],{env});
     const old=await oldModule('http.mjs');
     const {snapshot,recover}=await oldModule('snapshot.mjs');
-    const pilot=await connect(old.createPoolServer);
+    const pilot=await connect(old.createPoolServer,file,'sample',{...metering(false),
+      NODE_AGENT_DEPARTMENTS:JSON.stringify({'mini/writer':'previous-office'})});
     await pilot.beat(outbox?healthy:undefined);
     const issue=async id=>(await pilot.api('users',{id,role:'operator'},admin,201)).token;
     const alice=await issue('alice'),bob=await issue('bob');
+    let registered,registrationToken,originalPrice;
     if(outbox){
       const ticket=(await pilot.api('invitations',{ids:['pending-mac']},admin,201)).invitations[0];
-      await pilot.api('enroll',ticket,admin);
+      registrationToken=(await pilot.api('enroll',ticket,admin)).token;
+      registered=(await pilot.api('state')).enrollments.find(n=>n.id===ticket.id);
+      assert.ok(registered.claimed);
+    }
+    const ids=['saved-one','saved-two'];
+    const tickets=(await pilot.api('invitations',{ids},admin,201)).invitations;
+    assert.deepEqual(tickets.map(t=>t.id),ids);
+    if(metered){
+      const {revision}=await pilot.api(pricePath);
+      await pilot.api('pricing',{model,action:'set',rate:oldRate,confirm:true,revision});
+      originalPrice=await pilot.api(pricePath);
+      assert.equal(originalPrice.origin,'override');
+      assert.deepEqual(originalPrice.rate,oldRate);
+      assert.equal(originalPrice.history.length,1);
     }
     const prior=await pilot.fail(alice),retained=prior.id;
     const revoked=(await pilot.fail(bob,usage(7,4))).id;
@@ -148,6 +190,11 @@ async function upgrade(label,previous){
     const previousRuns=new Map();
     if(traced)for(const id of [legacy.id,retained,revoked,lost.id])previousRuns.set(id,(await pilot.trace(id)).runs);
     if(outbox)assert.deepEqual((await pilot.api('state')).nodes[0].delivery,healthy);
+    const originalAllocations=metered?allocations(pilot):[];
+    if(metered){
+      assert.equal(originalAllocations.length,4);
+      await checkMetered(pilot,2,11);
+    }
     const before=(await pilot.api('audit')).length;
     const backup=await snapshot(pilot.pool.db,credentials);
     await pilot.stop();
@@ -156,13 +203,30 @@ async function upgrade(label,previous){
     if(outbox)assert.deepEqual((await current.api('state')).nodes[0].delivery,healthy);
     await current.beat(outbox?healthy:undefined);
     const state=await current.api('state');
+    // No actor, expected roster or batch membership can be inferred from old invitations.
+    assert.deepEqual(await current.api('invitations/batches'),{page:1,total:0,items:[]});
     assert.equal(state.nodes[0].freeSlots,0);
     assert.deepEqual(state.nodes[0].delivery,outbox?healthy:undefined);
     assert.deepEqual(state.registeredNodes,outbox?['mini','pending-mac']:['mini']);
+    const migratedTickets=state.enrollments.filter(n=>!n.claimed);
+    assert.deepEqual(migratedTickets.map(n=>[n.id,n.expiresAt]),tickets.map(t=>[t.id,t.expiresAt]));
+    assert.equal(new Set(migratedTickets.map(n=>n.inviteId)).size,ids.length);
+    for(const row of migratedTickets){
+      assert.ok(row.inviteId);
+      assert.deepEqual(Object.keys(row).sort(),['claimed','expiresAt','id','inviteId']);
+    }
     if(outbox){
       const pendingNode=state.enrollments.find(n=>n.id==='pending-mac');
       assert.ok(pendingNode.claimed && pendingNode.registrationId);
+      assert.ok(!('inviteId' in pendingNode));
+      if(registered.registrationId)assert.deepEqual(pendingNode,registered);
     }
+    const inspect={ids:[...ids,'mini','fresh-mac',...(outbox?['pending-mac']:[])]};
+    const preview=await current.api('invitations/preview',inspect);
+    assert.deepEqual(preview.items,[...tickets.map(({id,expiresAt})=>({id,expiresAt,state:'active'})),
+      {id:'mini',state:'static'},{id:'fresh-mac',state:'new'},...(outbox?[{id:'pending-mac',state:'registered'}]:[])]);
+    const guard={ids,revision:(await current.api('invitations/preview',{ids})).revision,confirm:true};
+    await current.api('invitations',{...guard,replace:false},admin,409);
     const preflight=await current.api('readiness?requireTrials=1');
     assert.equal(preflight.automaticPass,false);
     assert.equal(preflight.nodes[0].workerVersion,null);
@@ -171,9 +235,10 @@ async function upgrade(label,previous){
     assert.deepEqual((await current.api('schedules?scope=all')).items,expectedPlans);
     assert.deepEqual((await current.api('schedules',null,alice)).items,expectedPlans);
     if(scheduled)assert.deepEqual(await current.api('schedules/'+scheduled.id,null,alice),scheduled);
-    const previousSummary=await checkLegacy(current,2,11);
+    const previousSummary=await checkOriginal(current,2,11);
     assert.equal(previousSummary.failed,2);
-    assert.equal(current.pool.sql('SELECT count(*) n FROM ledger_entries').get().n,0);
+    assert.deepEqual(allocations(current),originalAllocations);
+    if(metered)assert.deepEqual(await current.api(pricePath),originalPrice);
     assert.deepEqual(state.attention.late,{total:0,latestAt:null});
     // Preserve actual trace rows where available. Counters alone cannot reconstruct them.
     for(const [id,status] of [[legacy.id,'running'],[retained,'failed'],[revoked,'failed']]){
@@ -188,10 +253,13 @@ async function upgrade(label,previous){
       assert.deepEqual((await current.trace(lost.id)).runs,previousRuns.get(lost.id));
       assert.deepEqual((await current.api('jobs/late')).items,[]);
     }
+    assert.equal((await current.api('audit/history')).rows.length,before);
+    if(metered)await current.api('pricing',{model,action:'reset',revision:originalPrice.revision,confirm:true});
     await current.finish(inFlight,{ok:true,usage:usage(10,7)});
-    const migrated=await checkLegacy(current,3,28);
+    const migrated=await checkOriginal(current,3,28);
     assert.equal(migrated.succeeded,1);
-    assert.equal(current.pool.sql('SELECT count(*) n FROM ledger_entries').get().n,0);
+    assert.deepEqual(allocations(current),originalAllocations);
+    assert.equal(current.pool.sql('SELECT count(*) n FROM ledger_entries').get().n,originalAllocations.length);
     assert.equal((await current.api(ledgerPath)).summary.unreported,traced?1:0);
     const finished=await current.trace(legacy.id);
     assert.equal(finished.status,'succeeded');
@@ -205,11 +273,13 @@ async function upgrade(label,previous){
     assert.equal((await current.api('state')).nodes[0].freeSlots,1);
     assert.equal(state.appApprovalCount,1);
     assert.equal((await current.api('v1/jobs/'+pending.id,null,app.token)).status,'pending');
-    assert.equal((await current.api('audit/history')).rows.length,before);
+    assert.equal((await current.api('audit/history')).rows.length,before+Number(metered));
     if(outbox){
       const pendingNode=state.enrollments.find(n=>n.id==='pending-mac');
       assert.equal(preflight.nodes.find(n=>n.id==='pending-mac').trialReady,false);
+      assert.deepEqual(await current.api('worker/claim',{id:'pending-mac',instance:'new'},registrationToken),{job:null});
       await current.api('nodes/pending-mac/withdraw',{confirm:pendingNode.id,registrationId:pendingNode.registrationId});
+      await current.api('worker/claim',{id:'pending-mac',instance:'new'},registrationToken,401);
       assert.deepEqual((await current.api('state')).registeredNodes,['mini']);
     }
     assert.equal((await current.api('state',null,alice)).user.id,'alice');
@@ -227,7 +297,10 @@ async function upgrade(label,previous){
     const template=await current.api('templates',{name:'简报',prompt:'请汇总公开信息'},alice,201);
     await current.stop();
     const restart=await connect(createPoolServer);
-    assert.deepEqual(await checkLegacy(restart,3,28),migrated);
+    assert.deepEqual(await checkOriginal(restart,3,28),migrated);
+    assert.deepEqual((await restart.api('state')).enrollments,migratedTickets);
+    assert.equal((await restart.api('invitations/preview',{ids})).revision,guard.revision);
+    if(metered)assert.deepEqual((await restart.api(pricePath)).history.map(h=>h.action),['reset','set']);
     if(scheduled)assert.deepEqual(await restart.api('schedules/'+scheduled.id,null,alice),scheduled);
     assert.equal((await restart.api('jobs/'+retained)).status,'queued');
     assert.ok((await restart.api('jobs/'+revoked)).retryBlocked);
@@ -243,7 +316,7 @@ async function upgrade(label,previous){
     assert.equal(recorded.summary.priced,1);
     assert.equal(recorded.summary.costUsd,17);
     assert.equal(recorded.summary.tokens,13);
-    assert.deepEqual(await checkLegacy(restart,3,28),migrated);
+    assert.deepEqual(await checkOriginal(restart,3,28),migrated);
     const resumed=await restart.trace(retained);
     assert.equal(resumed.attempts,2);
     assert.equal(resumed.missing,traced?0:1);
@@ -267,7 +340,7 @@ async function upgrade(label,previous){
     // attempts metered against the previous claim-time configuration.
     const afterRestart=await verified.api(ledgerPath);
     assert.deepEqual(afterRestart,{...beforeRestart,generatedAt:afterRestart.generatedAt});
-    assert.deepEqual(await checkLegacy(verified,3,28),migrated);
+    assert.deepEqual(await checkOriginal(verified,3,28),migrated);
     assert.equal((await verified.api(ledgerPath+'&department=replacement-office')).total,0);
     assert.equal((await verified.beat(healthy)).deliveryProtocol,1);
     assert.deepEqual(await verified.finish(recent,{ok:true,durable:true}),{ok:true,duplicate:true});
@@ -303,8 +376,29 @@ async function upgrade(label,previous){
       assert.deepEqual(await verified.finish(lost,{ok:true,durable:true}),{ok:true,duplicate:true});
       assert.equal((await verified.trace(lost.id)).status,'cancelled');
       assert.equal((await verified.api('jobs/late')).items.length,2);
-      assert.equal((await checkLegacy(verified,4,28)).uncertain,1);
+      assert.equal((await checkOriginal(verified,4,28)).uncertain,1);
     }
+    // A valid old code remains single-use, even after two restarts. A preview
+    // obtained before redemption can no longer authorize a batch replacement.
+    assert.deepEqual((await verified.api('state')).enrollments,migratedTickets);
+    const [first,second]=tickets;
+    assert.ok((await verified.api('enroll',first)).token);
+    await verified.api('enroll',first,admin,401);
+    await verified.api('invitations',{...guard,replace:true},admin,409);
+    const remaining={ids:[second.id],expected:{agents:['writer'],tags:[],slots:2}};
+    const {revision}=await verified.api('invitations/preview',remaining);
+    const {batchId,invitations:[issued]}=await verified.api('invitations',
+      {...remaining,revision,confirm:true,replace:true},admin,201);
+    assert.notEqual(issued.inviteId,migratedTickets[1].inviteId);
+    const batchPath='invitations/batches/'+batchId;
+    const batchView=await verified.api(batchPath);
+    assert.deepEqual(batchView.expected,remaining.expected);
+    assert.deepEqual(batchView.items,[{id:second.id,state:'waiting'}]);
+    await verified.api('enroll',second,admin,401);
+    assert.ok((await verified.api('enroll',issued)).token);
+    assert.deepEqual((await verified.api(batchPath)).items,[{id:second.id,state:'claimed'}]);
+    assert.deepEqual((await verified.api('state')).enrollmentRefs,
+      {[first.id]:migratedTickets[0].inviteId,[second.id]:issued.inviteId});
     if(scheduled){
       assert.deepEqual(await verified.api('schedules/receipt',null,alice,200,'rc10-plan'),scheduled);
       offset=scheduled.nextAt-start;
@@ -328,16 +422,38 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve audit, access, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and unpriced legacy usage'+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve audit, access, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
     for(const [name,restore] of [['prior',recover],['current',recoverCurrent]]){
+      offset=0; // Original invitations would still be valid if recovery missed them.
       const restored=await restore(backup,join(tmp,'restored-'+name),credentials);
       const incident=await connect(createPoolServer,restored.output);
       await incident.api('state',null,alice,401);
-      assert.deepEqual(await checkLegacy(incident,2,11),previousSummary);
-      assert.equal(incident.pool.sql('SELECT count(*) n FROM ledger_entries').get().n,0);
+      assert.deepEqual((await incident.api('state')).enrollments,[]);
+      assert.deepEqual((await incident.api('state')).enrollmentRefs,{});
+      assert.deepEqual(await incident.api('invitations/batches'),{page:1,total:0,items:[]});
+      assert.deepEqual((await incident.api('state')).registeredNodes,['mini']);
+      for(const ticket of tickets){
+        assert.ok(ticket.expiresAt>clock());
+        await incident.api('enroll',ticket,admin,401);
+      }
+      if(outbox)await incident.api('worker/claim',{id:'pending-mac',instance:'new'},registrationToken,401);
+      // Recovery stamps interrupted work with the actual recovery time rather
+      // than the fixture clock. Account for it if the two months coincide.
+      const recoveryAt=traced?(await incident.trace(legacy.id)).runs[0].endedAt:null;
+      const inMonth=metered && new Date(recoveryAt).toISOString().slice(0,7)==='2024-06';
+      assert.deepEqual(await checkOriginal(incident,2,11),{
+        ...previousSummary,unreported:previousSummary.unreported+Number(inMonth)});
+      assert.deepEqual(allocations(incident),originalAllocations);
+      assert.equal(incident.pool.sql('SELECT count(*) n FROM ledger_entries').get().n,originalAllocations.length);
+      if(metered){
+        const price=await incident.api(pricePath);
+        assert.deepEqual(price.history,originalPrice.history);
+        assert.equal(price.origin,'config');
+        assert.deepEqual(price.rate,originalPrice.base);
+      }
       const plans=(await incident.api('schedules?scope=all')).items;
       if(scheduled){
         assert.deepEqual(plans.map(r=>[r.id,r.status,r.nextAt,r.used]),[[scheduled.id,'archived',null,0]]);
@@ -347,6 +463,7 @@ async function upgrade(label,previous){
         assert.equal(quarantined.revision,scheduled.revision+1);
         assert.deepEqual(quarantined.slots,[]);
         assert.deepEqual(quarantined.runs,[]);
+        offset=scheduled.nextAt-start;
         incident.pool.schedules.tick();
         assert.equal(incident.pool.sql('SELECT count(*) n FROM schedule_runs').get().n,0);
         await incident.api(path+'/resume',{revision:scheduled.revision,confirm:true,
@@ -372,7 +489,7 @@ async function upgrade(label,previous){
       assert.ok((await incident.api('state')).nodes.every(n=>n.paused));
       assert.equal(incident.pool.sql('PRAGMA integrity_check').get().integrity_check,'ok');
       await incident.stop();
-      console.log('PASS '+label+' '+name+' recovery revokes credentials, preserves legacy usage, quarantines work'+(scheduled?' and archives schedules':'')+' with SQLite integrity checked');
+      console.log('PASS '+label+' '+name+' recovery revokes credentials and invitations, preserves '+(metered?'price and usage history':'legacy usage')+', quarantines work'+(scheduled?' and archives schedules':'')+' with SQLite integrity checked');
     }
   }finally{
     for(const server of active)await new Promise(resolve=>server.close(resolve));

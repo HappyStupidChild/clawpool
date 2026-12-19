@@ -122,14 +122,33 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
   });
-  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/schedules.js','/schedules.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
+  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/schedules.js','/schedules.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
     assert.equal((await call(MOBILE_PORT,file)).status,200);
   }
-  for(const p of ['/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
+  for(const p of ['/api/worker/hello','/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
     assert.equal((await call(MOBILE_PORT,p,{key:admin})).status,404);
     assert.equal((await call(MOBILE_PORT,p,{key:admin,body:{}})).status,404);
   }
   assert.equal((await call(MOBILE_PORT,'/api/state')).status,401);
+  const helloPath='/api/worker/hello';
+  const hello=await call(WORKER_PORT,helloPath,{body:{}});
+  assert.equal(hello.status,200);
+  assert.deepEqual(JSON.parse(hello.raw),{service:'ClawPool',purpose:'worker',version:JSON.parse((await call(MOBILE_PORT,'/api/state',{key:admin})).raw).controllerVersion});
+  assert.equal((await call(WORKER_PORT,helloPath)).status,404);
+  assert.equal((await call(WORKER_PORT,helloPath+'?id=mini',{body:{}})).status,404);
+  assert.equal((await call(WORKER_PORT,helloPath,{body:{code:'invalid'}})).status,400);
+  assert.equal((await call(APP_PORT,helloPath,{body:{}})).status,404);
+  const previewPath='/api/invitations/preview',selected={ids:['mini','new-mini']};
+  const previewInvites=await call(MOBILE_PORT,previewPath,{key:admin,body:selected});
+  assert.equal(previewInvites.status,200);
+  assert.deepEqual(JSON.parse(previewInvites.raw).items.map(item=>item.state),['static','new']);
+  assert.equal((await call(MOBILE_PORT,'/api/invitations/batches',{key:admin})).status,200);
+  for(const port of [WORKER_PORT,APP_PORT]){
+    assert.equal((await call(port,previewPath,{key:admin,body:selected})).status,404);
+    assert.equal((await call(port,'/api/invitations/batches',{key:admin})).status,404);
+    for(const file of ['enroll-history.js','enroll-history.css','onboard.js','onboard.css'])
+      assert.equal((await call(port,'/'+file,{key:admin})).status,404);
+  }
   assert.equal((await call(MOBILE_PORT,'/api/state',{key:worker})).status,401);
   const state=await call(MOBILE_PORT,'/api/state',{key:admin});
   assert.equal(state.status,200);
@@ -146,6 +165,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const created=await call(MOBILE_PORT,'/api/users',{key:admin,body:member,origin:'https://127.0.0.1:'+MOBILE_PORT});
   assert.equal(created.status,201);
   const viewer=JSON.parse(created.raw).token;
+  assert.equal((await call(MOBILE_PORT,previewPath,{key:viewer,body:selected})).status,403);
   assert.equal((await call(MOBILE_PORT,'/api/users',{key:viewer,body:{}})).status,403);
   // Exercise the real TLS listeners with synthetic reports, including a lost response.
   const beat={id:'mini',instance:'one',mock:false,slots:2,cpu:10,memory:20,agents:['main'],tags:[],running:[],

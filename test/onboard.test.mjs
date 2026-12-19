@@ -1,0 +1,367 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
+import { randomBytes, X509Certificate } from 'node:crypto';
+import { once } from 'node:events';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync,
+  symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createServer as secureServer } from 'node:https';
+import { join } from 'node:path';
+import { parseEnv } from 'node:util';
+
+const command = '接入或启动执行机.command';
+const shell = {skip:!existsSync('/bin/zsh')};
+const code = randomBytes(24).toString('base64url');
+const token = randomBytes(32).toString('base64url');
+const hello = {service:'ClawPool',purpose:'worker',version:'1.0.0-rc.12'};
+const probes = ['--version','agent --help','agents list --json','health --timeout 5000 --json'];
+const compatible = '--message-file <path>\n --session-key <name>\n --timeout <seconds>\n --json\n';
+const fake = `#!/bin/sh
+set -eu
+# These probes must have no access to the terminal, credentials or model tasks.
+test "$OPENCLAW_CONFIG_READONLY" = 1
+test -z "\${WORKER_TOKEN:-}"
+if IFS= read -r value; then exit 22; fi
+printf '%s\\n' "$*" >> "$HOME/probes"
+echo 'private-cli-stderr' >&2
+case "$*" in
+  '--version') cat "$HOME/version";;
+  'agent --help') cat "$HOME/help";;
+  'agents list --json') cat "$HOME/list";;
+  'health --timeout 5000 --json') cat "$HOME/health";;
+  *) exit 23;;
+esac
+`;
+
+function workspace(t) {
+  const temp=join(import.meta.dirname,'../.local/tmp');
+  mkdirSync(temp,{recursive:true,mode:0o700});
+  const root=mkdtempSync(join(temp,'onboard-'));
+  t.after(()=>rmSync(root,{force:true,recursive:true}));
+  const path=name=>join(root,name);
+  const write=(name,data,mode=0o600)=>writeFileSync(path(name),data,{mode});
+  const read=name=>readFileSync(path(name),'utf8');
+  for(const name of ['bin','lib','ops'])mkdirSync(path(name),{mode:0o700});
+  for(const name of [command,'lib/machine.mjs','lib/protocol.mjs','ops/onboard.mjs','ops/enroll.mjs'])
+    copyFileSync(join(import.meta.dirname,'..',name),path(name));
+  symlinkSync(process.execPath,path('bin/node'));
+  write('bin/openclaw',fake,0o700);
+  write('version','OpenClaw 2026.12.14');
+  write('help',compatible);
+  write('list',JSON.stringify({agents:[{id:'main'},{id:'Editor'},{id:'other'}]}));
+  write('health','{"ok":true}');
+  // Even the launcher exercises a fake Worker that cannot call a real Gateway.
+  write('worker.mjs',`import {writeFileSync} from 'node:fs';
+    const {WORKER_ID,POOL_URL,AGENTS,TAGS,SLOTS,NODE_EXTRA_CA_CERTS}=process.env;
+    writeFileSync('started',JSON.stringify({WORKER_ID,POOL_URL,AGENTS,TAGS,SLOTS,NODE_EXTRA_CA_CERTS}));`);
+  const env={HOME:root,TMPDIR:root,PATH:path('bin')+':/usr/bin:/bin',WORKER_TOKEN:'private-inherited-token',
+    POOL_URL:'https://unexpected.invalid',AGENTS:'wrong',TAGS:'wrong',SLOTS:'55'};
+  function run(text,args=['--check'],launch=false) {
+    return new Promise(resolve=>{
+      const child=execFile(launch?'/bin/zsh':process.execPath,
+        launch?['-f',command,...args]:['ops/onboard.mjs',...args],{cwd:root,env,timeout:10_000},
+        (error,out,err)=>resolve({status:error?error.code:0,out,err}));
+      child.stdin.on('error',()=>{});
+      child.stdin.end(text);
+    });
+  }
+  const calls=()=>existsSync(path('probes'))?read('probes').trim().split('\n'):[];
+  return {root,path,write,read,run,calls,env};
+}
+
+async function site(t,tls) {
+  const requests=[];
+  const replies={hello:(req,res)=>res.end(JSON.stringify(hello))};
+  const handler=async(req,res)=>{
+    let body='';
+    for await(const data of req)body+=data;
+    requests.push({path:req.url,method:req.method,headers:req.headers,body});
+    if(req.url==='/api/worker/hello')return replies.hello(req,res);
+    if(req.url==='/api/enroll' && JSON.parse(body).code===code)return res.end(JSON.stringify({token}));
+    res.writeHead(400).end();
+  };
+  const server=tls?secureServer(tls,handler):createServer(handler);
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url=(tls?'https':'http')+'://127.0.0.1:'+server.address().port;
+  const item={format:'clawpool-worker-v1',id:'Mini-01',url,agents:['main','Editor'],tags:['web'],slots:3,internal:!!tls};
+  const text=(patch={},tail='yes\n')=>JSON.stringify({...item,...patch})+'\n'+tail;
+  return {server,item,text,requests,replies};
+}
+
+function safe(result){
+  for(const value of [code,token,'private-'])assert.ok(!(result.out+result.err).includes(value),'must not log private values');
+}
+
+test('read-only check sends exactly one anonymous empty hello after local approval and four bounded probes',async t=>{
+  const w=workspace(t),s=await site(t);
+  const result=await w.run(s.text({},'yes\n'+code+'\n'));
+  assert.equal(result.status,0,result.err);
+  safe(result);
+  assert.match(result.out,/预检通过/);
+  assert.match(result.err,/Mini-01[\s\S]*127\.0\.0\.1[\s\S]*main、Editor[\s\S]*web[\s\S]*3/);
+  assert.deepEqual(w.calls(),probes);
+  assert.equal(s.requests.length,1);
+  const [{path,method,headers,body}]=s.requests;
+  assert.equal(path,'/api/worker/hello');
+  assert.equal(method,'POST');
+  assert.equal(headers.authorization,undefined);
+  assert.equal(headers.cookie,undefined);
+  assert.equal(body,'{}');
+  assert.doesNotMatch(JSON.stringify(headers),/Mini-01|Editor|private-/);
+  assert.ok(!existsSync(w.path('ops/Mini-01.env')));
+});
+
+test('pasted onboarding redeems only through stdin, never overwrites, then starts from ID without a new request',async t=>{
+  const w=workspace(t),s=await site(t);
+  const data=s.text({},'yes\n'+code+'\n');
+  const result=await w.run(data,[]);
+  assert.equal(result.status,0,result.err);
+  assert.equal(result.out,'Mini-01\n');
+  safe(result);
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
+  assert.deepEqual(JSON.parse(s.requests[1].body),{id:'Mini-01',code});
+  const file='ops/Mini-01.env';
+  const settings={WORKER_ID:'Mini-01',POOL_URL:s.item.url,AGENTS:'main,Editor',TAGS:'web',SLOTS:'3'};
+  assert.deepEqual({...parseEnv(w.read(file))},{...settings,WORKER_TOKEN:token,WORKER_INTERNAL_CA:'0'});
+  assert.equal(statSync(w.path(file)).mode&0o777,0o600);
+  const again=await w.run(data,[]);
+  assert.equal(again.status,1);
+  assert.match(again.err,/未覆盖/);
+  safe(again);
+  if (shell.skip) return;
+  const started=await w.run('Mini-01\n',[],true);
+  assert.equal(started.status,0,started.err);
+  assert.deepEqual(JSON.parse(w.read('started')),settings);
+  assert.deepEqual(w.calls(),probes);
+  assert.equal(s.requests.length,2);
+  assert.equal(parseEnv(w.read(file)).WORKER_TOKEN,token);
+});
+
+test('manual ID entry retains defaults and also requires consent and a successful preflight',shell,async t=>{
+  const w=workspace(t),s=await site(t);
+  const prefix='manual\n'+s.item.url+'\n\n\n\n';
+  const cancelled=await w.run(prefix+'no\n'+code+'\n',[],true);
+  assert.equal(cancelled.status,1);
+  assert.deepEqual(w.calls(),[]);
+  assert.deepEqual(s.requests,[]);
+  const done=await w.run(prefix+'yes\n'+code+'\n',[],true);
+  assert.equal(done.status,0,done.err);
+  safe(done);
+  assert.deepEqual(w.calls(),probes);
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
+  assert.deepEqual(JSON.parse(w.read('started')),{WORKER_ID:'manual',POOL_URL:s.item.url,AGENTS:'main',TAGS:'',SLOTS:'2'});
+});
+
+
+test('strict single-line format rejects extra fields, duplicate keys, invalid routing and non-local HTTP',async t=>{
+  const w=workspace(t),s=await site(t);
+  const invalid=[
+    {format:'another'}, {code}, {ca:'ops/root.crt'}, {path:'../worker.mjs'}, {tags:undefined},
+    {id:'../escape'}, {id:'Server'}, {id:'prototype'}, {agents:[]}, {agents:['main','main']},
+    {tags:['constructor']}, {tags:['foo,bar']}, {agents:['main\nSLOTS=1']}, {slots:'2'}, {slots:65},
+    {internal:1}, {internal:true}, {url:s.item.url+'/?'}, {url:s.item.url+'/#'}, {url:s.item.url+'/a/..'},
+    {url:s.item.url.replace('://','://user@')}, {url:'http://example.invalid'}, {url:'http://127.1:1280'},
+    {url:'https://127.0.0.1:0'}, {tags:Array.from({length:257},(_,i)=>'key'+i)},
+  ];
+  const raw=[...invalid.map(patch=>s.text(patch)),' '.repeat(49_153)+'\n','{}\n',
+    s.text().replace('{','{"slots":2,'),s.text().replace('{','{"sl\\u006fts":2,'),
+    s.text({},'no\n'),s.text({},'\n'),s.text({},'')];
+  for(const input of raw){
+    const result=await w.run(input);
+    assert.equal(result.status,1);
+    safe(result);
+  }
+  for(const args of [[code],['--check',code],['--code',code]]){
+    const result=await w.run(s.text(),args);
+    assert.equal(result.status,1);
+    safe(result);
+  }
+  assert.deepEqual(w.calls(),[]);
+  assert.deepEqual(s.requests,[]);
+  assert.ok(!existsSync(w.path('ops/Mini-01.env')));
+});
+
+test('missing, ambiguous or excessive local evidence blocks a code prompt and any controller request',async t=>{
+  const w=workspace(t),s=await site(t);
+  for(const [file,value,reason] of [
+    ['version','private-version',/版本/],
+    ['help',compatible.replace('--json','--json-lines'),/--json/],
+    ['help','private-help',/--message-file/],
+    ['list','[{"id":"main"},{"id":"editor"}]',/Editor/],
+    ['list','[{"id":"main"},{"id":"main"},{"id":"Editor"}]',/唯一/],
+    ['list','{"ok":false,"agents":[{"id":"main"},{"id":"Editor"}]}',/智能体/],
+    ['list','private-malformed',/智能体/],
+    ['health','{"ok":false,"detail":"private-health"}',/Gateway/],
+    ['health','{"ok":true,"status":"failed"}',/Gateway/],
+    ['health','{"ok":true,"error":"private-health"}',/Gateway/],
+    ['health','{"ok":true}'+ ' '.repeat(1024*1024),/Gateway/],
+  ]){
+    const before=w.read(file);
+    w.write(file,value);
+    const failed=await w.run(s.text({},'yes\ninvalid-code\n'),[]);
+    assert.equal(failed.status,1);
+    assert.match(failed.err,reason);
+    assert.doesNotMatch(failed.err,/32 位/);
+    safe(failed);
+    w.write(file,before);
+  }
+  assert.ok(w.calls().every(call=>probes.includes(call)));
+  assert.deepEqual(s.requests,[]);
+  assert.ok(!existsSync(w.path('ops/Mini-01.env')));
+});
+
+test('invalid, excessive or redirecting hello replies fail without redirect, retry or redemption',async t=>{
+  const w=workspace(t),s=await site(t);
+  const first=s.text({},'yes\n'+code+'\n');
+  for(const handler of [
+    (req,res)=>res.writeHead(307,{Location:'/redirect'}).end('private-redirect'),
+    (req,res)=>res.writeHead(404).end(),
+    (req,res)=>res.end('private-proxy-response'),
+    (req,res)=>res.end(JSON.stringify({...hello,purpose:'admin'})),
+    (req,res)=>res.end(JSON.stringify({...hello,service:'other'})),
+    (req,res)=>res.end(JSON.stringify({...hello,version:'private-version'})),
+    (req,res)=>res.end(JSON.stringify({...hello,field:' '.repeat(4096)})),
+    (req,res)=>res.destroy(),
+  ]){
+    const before=s.requests.length;
+    s.replies.hello=handler;
+    const result=await w.run(first,[]);
+    assert.equal(result.status,1);
+    safe(result);
+    assert.match(result.err,/入口|连接/);
+    assert.equal(s.requests.length,before+1);
+    assert.equal(s.requests.at(-1).path,'/api/worker/hello');
+    assert.ok(!existsSync(w.path('ops/Mini-01.env')));
+  }
+});
+
+test('existing links, invalid stored identities and a file appearing during preflight never launch or overwrite',shell,async t=>{
+  const w=workspace(t),s=await site(t);
+  const file='ops/Mini-01.env';
+  const data=s.text({},'yes\n'+code+'\n');
+  const stored='WORKER_ID=Other\nWORKER_TOKEN='+token+'\nPOOL_URL='+s.item.url+'\n';
+  w.write('saved',stored);
+  symlinkSync(w.path('saved'),w.path(file));
+  for(const input of ['Mini-01\n',data]){
+    const result=await w.run(input,[],true);
+    assert.equal(result.status,1);
+    safe(result);
+  }
+  assert.equal(w.read('saved'),stored);
+  assert.deepEqual(s.requests,[]);
+  assert.deepEqual(w.calls(),[]);
+  rmSync(w.path(file));
+  s.replies.hello=(req,res)=>{w.write(file,stored);res.end(JSON.stringify(hello));};
+  const cancelled=await w.run(data,[],true);
+  assert.equal(cancelled.status,1);
+  assert.match(cancelled.err,/未覆盖/);
+  assert.equal((await w.run('Mini-01\n',[],true)).status,1);
+  assert.equal(w.read(file),stored);
+  assert.ok(!existsSync(w.path('started')));
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello']);
+});
+
+
+test('internal enrollment pins the locally checked PEM for hello and redemption', {skip:!existsSync('/usr/bin/openssl')}, async t=>{
+  const w=workspace(t);
+  w.write('local.cnf',`[req]
+distinguished_name=local
+prompt=no
+x509_extensions=test
+[local]
+CN=loopback
+[test]
+subjectAltName=IP:127.0.0.1
+basicConstraints=critical,CA:TRUE
+`);
+  execFileSync('/usr/bin/openssl',['req','-newkey','rsa:2048','-nodes','-x509','-days','2','-config','local.cnf',
+    '-keyout','fixture.key','-out','fixture.crt'],{cwd:w.root,env:w.env,stdio:'ignore'});
+  const cert=w.read('fixture.crt');
+  const s=await site(t,{cert,key:w.read('fixture.key')});
+  const first=()=>w.run(s.text({},'yes\n'+code+'\n'),[]);
+  const missing=await first();
+  assert.equal(missing.status,1);
+  assert.match(missing.err,/root\.crt/);
+  w.write('ops/root.crt','private-invalid');
+  assert.equal((await first()).status,1);
+  assert.deepEqual(w.calls(),[]);
+  w.write('ops/root.crt',cert);
+  w.env.NODE_EXTRA_CA_CERTS=w.path('fixture.crt');
+  const notTrusted=await w.run(s.text({internal:false},'yes\n'+code+'\n'),[]);
+  delete w.env.NODE_EXTRA_CA_CERTS;
+  assert.equal(notTrusted.status,1);
+  assert.deepEqual(s.requests,[]);
+  const cancelled=await w.run(s.text({},'cancel\n'+code+'\n'),[]);
+  assert.equal(cancelled.status,1);
+  assert.ok(cancelled.err.includes(new X509Certificate(cert).fingerprint256));
+  assert.deepEqual(s.requests,[]);
+  const result=await first();
+  safe(result);
+  assert.equal(result.status,0,result.err);
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
+  assert.equal(parseEnv(w.read('ops/Mini-01.env')).WORKER_INTERNAL_CA,'1');
+  if (shell.skip) return;
+  const launch=await w.run('Mini-01\n',[],true);
+  assert.equal(launch.status,0,launch.err);
+  assert.equal(JSON.parse(w.read('started')).NODE_EXTRA_CA_CERTS,w.path('ops/root.crt'));
+});
+
+test('a terminal paste longer than the canonical line limit keeps the final Agent and hides the code', {
+  skip:!existsSync('/usr/bin/python3')||shell.skip,
+}, async t=>{
+  const w=workspace(t),s=await site(t);
+  const agents=Array.from({length:256},(_,i)=>'Worker'+String(i).padStart(3,'0')+'x'.repeat(55));
+  w.write('list',JSON.stringify(agents.map(id=>({id}))));
+  const script=`import os, sys, subprocess, time, select, pty
+master, slave = pty.openpty()
+config, approval, code = sys.stdin.buffer.read().splitlines()
+p = subprocess.Popen(['/bin/zsh', '-f', sys.argv[1]], stdin=slave, stdout=slave, stderr=slave)
+end = time.monotonic() + 10
+out = bytearray()
+def expect(text):
+    while text.encode('utf-8') not in out:
+        if time.monotonic() >= end or p.poll() is not None:
+            print('terminal did not reach prompt', text, file=sys.stderr)
+            sys.exit(1)
+        if select.select([master], [], [], .05)[0]:
+            out.extend(os.read(master, 4096))
+try:
+    if sys.argv[2] == 'combined':
+        expect('按回车核对')
+        os.write(master, config + b'\\r' + approval + b'\\r')
+        assert p.wait(timeout=5) == 1
+        sys.exit(0)
+    for prompt, data in [('按回车核对',config), ('输入 yes',approval), ('隐藏输入',code)]:
+        expect(prompt)
+        packet = data + b'\\r'
+        while packet:
+            packet = packet[os.write(master,packet):]
+    expect('正在连接调度服务器')
+    assert p.wait(timeout=5) == 0
+    assert code not in out
+finally:
+    if p.poll() is None:
+        p.kill()
+    os.close(slave)
+    os.close(master)
+`;
+  const terminal=(mode,patch)=>new Promise(resolve=>{
+    const child=execFile('/usr/bin/python3',['-I','-B','-X','utf8','-c',script,command,mode],{
+      cwd:w.root,env:w.env,timeout:16_000,
+    },(err,stdout,stderr)=>resolve({status:err?err.code:0,stderr}));
+    child.stdin.on('error',()=>{});
+    child.stdin.end(s.text(patch,'yes\n'+code+'\n'));
+  });
+  const combined=await terminal('combined',{});
+  assert.equal(combined.status,0,combined.stderr);
+  assert.deepEqual(w.calls(),[]);
+  assert.deepEqual(s.requests,[]);
+  const result=await terminal('separate',{agents});
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(w.read('started')).AGENTS.split(','),agents);
+  assert.deepEqual(w.calls(),probes);
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
+});
