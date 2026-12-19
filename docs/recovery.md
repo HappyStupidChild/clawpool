@@ -79,7 +79,7 @@ node --env-file=ops/backup.env ops/recovery.mjs verify 'data/snapshots/替换为
 | 工作流 | 正在运行和待核查的流程取消，不再创建后续步骤 |
 | 运维指令 | 待审批和排队的指令取消，执行中的指令转待核查，不会自动重新下发 |
 | 接入批次 | 保留恢复前的签发记录与预期配置，对应的接入资格全部失效。使用原 ID 时严格保持大小写，重新签发后在新批次里核对心跳。若尚未首次连接且本机丢失配置，可核对后撤销未上线登记 |
-| 本地身份 | 动态节点凭据、一次性接入码和历史成员令牌失效。清空旧设备指纹、当前实例、采样和远程连接标识。保留岗位、部门、策略与退役限制，恢复前应重新复核 |
+| 本地身份 | 动态节点凭据、一次性接入码和历史成员令牌失效。个人账号换发后的令牌也会失效。原账号停用且旧 ID 保留，按当前人事和授权清单另建新 ID。清空旧设备指纹、当前实例、采样和远程连接标识。保留岗位、部门、策略与退役限制，恢复前应重新复核 |
 | 数据库外的配置 | 仍需独立保管并重新授权。快照不包括 `*.env`、TLS 证书、节点本地 OpenClaw 工作区、独立 IM 队列、Redis、Temporal、LiteLLM 或 Grafana 数据 |
 
 运行 `node --test test/recovery.test.mjs` 可以在项目内临时目录对模拟数据执行真实备份、加密校验和恢复。测试不会读取生产数据库。参考 [SQLite 在线备份](https://www.sqlite.org/backup.html)、[Node.js SQLite](https://nodejs.org/api/sqlite.html) 和 [Node.js 认证加密接口](https://nodejs.org/api/crypto.html)。

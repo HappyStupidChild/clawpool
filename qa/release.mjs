@@ -31,6 +31,21 @@ function verifyContents(archive,name){
     assert.ok(entries.includes(prefix+file),'missing '+file);
   }
 }
+// Check the extracted archives individually. A relative guide link that works
+// in the repository can still be broken in the smaller Worker or Apps ZIP.
+function verifyGuides(directory){
+  const files=new Set(readdirSync(directory,{recursive:true}));
+  for(const file of files){
+    if(!file.endsWith('.md'))continue;
+    const markdown=readFileSync(join(directory,file),'utf8');
+    for(const [,raw] of markdown.matchAll(/(?:\]\(|(?:src|srcset|href)=")([^)"\s]+)/g)){
+      const path=raw.split('#')[0];
+      if(!path||path.includes(':'))continue;
+      const target=join(dirname(file),path).replace(/\/$/,'');
+      assert.ok(files.has(target),file+' missing link target in this distribution: '+path);
+    }
+  }
+}
 function verifyOutbox(){
   const dir=join(worker,'data/worker-results');
   const directory=lstatSync(dir);
@@ -74,6 +89,7 @@ try {
     verifyContents(archive,name);
     execFileSync('unzip',['-q',archive,'-d',root],{env});
   }
+  for(const directory of [control,worker,apps])verifyGuides(directory);
   assert.deepEqual(readdirSync(apps).sort(),['docs','integrations','lib']);
   assert.deepEqual(readdirSync(join(apps,'lib')),['mcp.mjs']);
   for(const f of ['配置远程入口.command','启动局域网控制台.command','启动演示.command']){
@@ -151,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -349,11 +365,28 @@ console.log(JSON.stringify(output[first]));
   assert.equal((await asEmployee('jobs/'+waiting.id)).status,'cancelled');
   assert.deepEqual((await asEmployee('state')).user,{id:'author',role:'employee',department:'editorial',...range,revision:2});
   await api('nodes/verified/resume',{});
+  const owner='users/author/',confirmId='author';
+  const currentAccount=await api(owner+'lifecycle');
+  assert.equal(currentAccount.version,1);
+  const updated=await api(owner+'rotate',{confirmId,version:currentAccount.version});
+  assert.equal(updated.version,2);
+  const checkLogin=async credential=>{
+    const response=await fetch(url+'/api/state',{headers:{authorization:'Bearer '+credential},redirect:'error'});
+    await response.arrayBuffer();
+    return response.status;
+  };
+  assert.equal(await checkLogin(personal),401);
+  const retained=await api('jobs/receipt',null,'report',updated.token);
+  assert.equal(retained.id,written.id);
+  const reviewAccount=await api(owner+'lifecycle');
+  assert.equal(reviewAccount.version,2);
+  await api(owner+'revoke',{confirmId,version:reviewAccount.version,confirmation:reviewAccount.confirmation});
+  assert.equal(await checkLogin(updated.token),401);
   const files=readdirSync(join(control,'data/snapshots')).filter(x=>x.endsWith('.cps'));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

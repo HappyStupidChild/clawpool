@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.13) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.14) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -50,6 +50,12 @@ Employees can use the phone or desktop dashboard to check availability, dispatch
   <img src="./docs/images/employee-mobile.png" width="32%" alt="Employee dispatch from a phone">
   <img src="./docs/images/members-mobile.png" width="32%" alt="Administrator review of affected jobs and schedules">
 </p>
+
+## Replace a personal token or retire an account
+
+Open **用户权限** on a phone or computer. For the same person, select **换发令牌**, verify the account and type the exact user ID. The old token stops working immediately. The replacement retains grants, schedules, job history, documents and templates. Save it before closing the dialog or switching apps. If the response is lost, read the latest version and check the audit history before retrying.
+
+For a departure, select **停用** to review the work involved. Confirmation permanently retires the ID, cancels queued jobs and pending operations, stops future workflow steps and archives plans. Tasks already in progress can still finish. Arrange a handover of shared material first. Only the primary administrator can manage a personal administrator account. See the [handover guide](docs/operations.md#换发个人令牌与停用账号).
 
 ## Operations
 

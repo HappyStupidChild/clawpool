@@ -25,7 +25,7 @@ openclaw skills list --json
 
 ## 同一台 Mac 上的多个智能体
 
-已验证的一套角色和并发可保存为[岗位方案](blueprints.md)，供同一台或多台 Mac 的其他智能体使用。
+已验证的一套角色和并发可保存为[岗位方案](https://github.com/HappyStupidChild/clawpool/blob/main/docs/blueprints.md)，供同一台或多台 Mac 的其他智能体使用。
 
 新版 Worker 每轮最多启动 8 次智能体技能探测，同时最多执行两次，先检查较旧清单。技能证据超过 180 秒会失效。机器探测达到 90 秒未更新、时钟回拨导致探测时间在未来，或 Gateway 明确报告失败时，暂停领取新任务直到重新核实。冲突的 Agent ID 不参与派单。明确失效的网关、角色或技能不会等其他慢探测完成后才停用。
 

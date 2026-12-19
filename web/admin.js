@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  clearPersonalToken();
   resetReadiness();
   resetAttempts();
   resetBlueprints();
@@ -64,6 +65,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  clearPersonalToken();
   resetReadiness();
   resetAttempts();
   resetBlueprints();
@@ -127,6 +129,7 @@ function info(title,html) { edit(title,html); }
 function initializeWorkspace() {
   editor = $('#editor');
   editForm = $('#editForm');
+  initializeAccountPrivacy();
   editor.addEventListener('close', () => {
     if (editor.open) return;
     $('#fields').replaceChildren();
@@ -750,10 +753,8 @@ async function handleWorkspaceAction(control) {
         return change(endpoint('workflows',id,'cancel'),{},'工作流已取消');
       return;
     case 'memberScope': return isAdmin() && !pool.demo && userEditor(id);
-    case 'revokeUser':
-      if (confirm(`确定停用用户 ${id}？令牌将立即失效，待处理任务和未完成流程将取消。该 ID 不可复用。`))
-        return change(endpoint('users',id,'revoke'),{},'已停用用户');
-      return;
+    case 'rotateUser': return openAccount(id,'rotate');
+    case 'revokeUser': return openAccount(id,'revoke');
     case 'deleteFile':
       if (confirm(`确定永久删除「${pool.files.find(f=>f.id===id)?.name}」？`)) {
         hits=null;

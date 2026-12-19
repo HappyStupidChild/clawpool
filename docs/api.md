@@ -154,7 +154,10 @@
 | POST /api/commands | 管理员、运维员 | 提交受控运维申请，参数为 nodes、kind 和 args |
 | POST /api/commands/:id/approve、reject、resolve | 管理员 | 批准、拒绝、核查结果后结案 |
 | POST /api/commands/:id/cancel | 管理员或提交者 | 撤销未执行的操作 |
-| POST /api/users、/api/users/:id/revoke | 管理员 | 发放个人身份、撤销授权 |
+| POST /api/users | 管理员 | 创建个人账号，令牌仅在成功响应中提供一次 |
+| GET /api/users/:id/lifecycle | 管理员 | 查在用个人账号的签发版本、时间与停用影响 |
+| POST /api/users/:id/rotate | 管理员 | 确认换发个人令牌，保留原身份及其工作 |
+| POST /api/users/:id/revoke | 管理员 | 永久停用账号，撤回未执行的工作 |
 | POST /api/users/:id/scope/preview | 管理员 | 预览在用员工的目标和受影响工作数量 |
 | POST /api/users/:id/scope | 管理员 | 确认修改员工的派单授权，保留部门和个人令牌 |
 | POST /api/workflows、/api/workflows/:id/cancel | 管理员、运维员 | 创建和取消工作流 |
@@ -225,6 +228,35 @@ JS
 ```
 
 `agent` 和 `prompt` 必填。可选字段包括 `skill`（需实际启用且可用）、`desktop`（同一台机器标记为 true 的任务互斥）、`pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。员工仅可选择获授权的智能体或岗位，按本人部门限制设备，不可指定设备或标签。员工任务使用默认资源与重试设置。可用 `knowledge` 数组引用至多 3 份可读知识资料，拼入的内容也计入正文长度。管理员和运维员可设置上述路由和资源条件。如任务允许重复执行，可在 maxAttempts 大于 1 时显式设置 `safeToReplay:true` 允许在失联或结果不明时自动重新排队。默认关闭。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。常规任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
+
+## 个人账号换发与停用
+
+这些接口仅供正式环境的管理入口使用，不接受查询参数。管理员可管理其他员工、运维员和只读用户，只有主管理员可管理个人管理员。不能操作当前账号或主管理员。请使用账号 ID 的原始大小写。
+
+**核对账号**　`GET /api/users/lin-01/lifecycle` 不改变账号或任务，返回 `id,role,department,issuedAt,version,impact,confirmation`。`issuedAt` 是最近一次签发的 Unix 毫秒时间，历史记录缺失时为 `null`。令牌 `version` 从 1 开始，每次换发递增，与派单授权 `revision` 彼此独立。此接口不提供原令牌、指令、资料内容或个人模板正文。
+
+| `impact` 字段 | 按当前账号统计 |
+| --- | --- |
+| `queued`、`running` | 排队、运行中的任务各多少条。手动任务、计划、验收试单与流程步骤按任务 ID 去重 |
+| `plans`、`workflows` | 未归档的计划数、仍在运行或待核查的工作流数 |
+| `operations`、`runningOperations` | 待审批或排队中的运维数、已经下发的运维数 |
+| `files`、`templates` | 原账号上传的资料数、个人模板数。停用保留原归属 |
+
+**换发**　向 `POST /api/users/lin-01/rotate` 提交以下字段。返回 200 和 `{token,version,issuedAt}`。原令牌立即失效。新令牌只在此次响应中出现，持有人仍使用原账号权限和原任务回执。相同版本不能重复换发。此操作不改变排队、执行或计划状态。
+
+```json
+{"version":1,"confirmId":"lin-01"}
+```
+
+**停用**　再次核对账号，使用本次读取的版本和确认值向 `POST /api/users/lin-01/revoke` 提交。确认值绑定当前管理员、目标账号、令牌及授权版本和受影响的工作。成功响应为 `{"ok":true}`。令牌失效、撤回待执行工作、停用计划与审计一起写入。已领取的任务仍可回传，原用户 ID 无法重新启用。
+
+```json
+{"version":2,"confirmId":"lin-01","confirmation":"替换为核对页返回的确认值"}
+```
+
+- 个人令牌与账号 ID 通过不同字段传递。请求体不要携带旧令牌。令牌通过 `Authorization` 请求头使用，收到新令牌的客户端不得把响应原文写入日志。
+- 请求字段或 ID 确认错误返回 400，无权操作返回 403，找不到在用账号返回 404，版本或停用影响已变化返回 409。冲突时重新核对，断网后先检查最新版本、账号状态和 `GET /api/audit/history`，不要自动重试。
+- 为兼容 rc.13 及以前的管理客户端，已授权管理员仍可用空对象 `{}` 直接停用，旧方式不校验影响预览。此兼容入口沿用旧版的 ID 大小写规则。新版控制台使用完整确认。不要将校验失败的请求降级为空对象。
 
 ## 员工派单授权
 
@@ -302,7 +334,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.13`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.14`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -354,7 +386,7 @@ JS
 
 ## 提交回执、个人模板和批量接单
 
-这些路径只供本机控制端和已启用的手机管理入口使用。外部平台应使用 `/api/v1/jobs` 和应用自身的 `requestId`。页面操作见[派单手册](dispatch.md)。
+这些路径只供本机控制端和已启用的手机管理入口使用。外部平台应使用 `/api/v1/jobs` 和应用自身的 `requestId`。页面操作见[派单手册](https://github.com/HappyStupidChild/clawpool/blob/main/docs/dispatch.md)。
 
 - `GET /api/jobs/receipt` 使用和原 `POST /api/jobs` 相同的个人令牌身份和 `Idempotency-Key` 请求头。查到时返回 `{id,status,createdAt}`，查不到返回 404，缺失或无效请求号返回 400。即使是管理员，也只能按请求号查本人提交的任务。原请求可能仍在传输，404 不保证没有接单。此操作不触发执行。确认重发时须沿用原请求号和原参数。回执可在引用资料被删除后查询，重新提交则仍需通过资料检查。
 - `POST /api/templates` 只接收 `{"name":"周报","prompt":"按部门汇总本周公开进展"}`，成功返回 201 和 `{id,name,createdAt}`。名称 1 至 40、指令 1 至 16000 个 UTF-16 码元。每人最多 50 个，重名或超限返回 409。`GET /api/templates` 返回这些元数据的数组，`GET /api/templates/:id` 另含 `prompt`。读取或删除他人的模板返回 404。创建和删除审计按模板 ID 记录，不保存模板名称和指令。套用模板仍需另行正常派单。
@@ -371,7 +403,7 @@ JS
 
 ## 岗位方案与多人编辑
 
-控制端和手机管理入口使用个人令牌，Worker 与外部应用入口不开放以下管理操作。[完整操作流程](blueprints.md)
+控制端和手机管理入口使用个人令牌，Worker 与外部应用入口不开放以下管理操作。[完整操作流程](https://github.com/HappyStupidChild/clawpool/blob/main/docs/blueprints.md)
 
 1. `POST /api/blueprints` 提交 `{"name":"简报岗","roles":["news"],"limit":2,"skills":["news.digest"]}`。名称 1 至 40 个 UTF-16 码元，不能重名。角色和技能各最多 32 项，均可传空数组。`limit` 为 1 至 64 或 `null`。成功返回 201 和方案对象。
 2. `GET /api/blueprints` 返回 `{plans,changes}`，包括最近 20 个应用批次、原策略、是否可回退及原因。`GET /api/blueprints/:id` 返回 `{plan,targets}`。每项有节点、Agent、预览版本、当前角色与并发、关联、偏差、不可应用原因和提醒。
@@ -465,6 +497,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.13"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.14"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

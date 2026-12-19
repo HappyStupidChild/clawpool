@@ -3,7 +3,7 @@
 function usersPage(){
   const rows=pool.users.filter(u=>statusMatch(u.role)&&match(u.id,u.department,...u.agents,...(u.roles||[])));
   const hint=pool.demo?'演示环境可按部门查看智能体和岗位，不签发令牌或修改授权。':
-    '员工只能向本部门派单。修改范围前可核对受影响的任务和定时计划。';
+    '员工只能向本部门派单。令牌遗失可直接换发。停用前请核对未完成的工作，停用后无法恢复账号。';
   const targets=(label,ids)=>ids.length?`<div><small>${label}</small>${esc(ids.slice(0,3).join('、'))}${ids.length>3?' 等 '+ids.length+' 项':''}</div>`:'';
   if(!rows.length){
     if(pool.users.length)return empty('暂无匹配的用户');
@@ -17,8 +17,8 @@ function usersPage(){
       <div><p>所属部门</p>${esc(u.department||'未指定')}</div>
       <div class="memberGrants">${u.role==='employee'?targets('智能体',u.agents)+targets('岗位',u.roles||[]):
         u.role==='viewer'?'只读':'全部部门'}</div>
-      <div class="tools">${!pool.demo && u.role==='employee'?button('memberScope',u.id,'修改范围','memberChange'):''}
-        ${!pool.demo && u.id!==pool.user.id && (u.role!=='admin'||pool.user.id==='admin')?action('revokeUser',u.id,'停用'):''}</div>
+      <div class="tools">${canManageAccount(u)?(u.role==='employee'?button('memberScope',u.id,'修改范围','memberChange'):'')+
+        action('rotateUser',u.id,'换发令牌')+action('revokeUser',u.id,'停用'):''}</div>
     </div>`).join('')}</div>`;
 }
 
@@ -196,8 +196,9 @@ function userEditor(id,draft){
       if(adding){
         const id=data.get('id').trim(),role=data.get('role');
         if(role==='admin'&&!confirm('确定授予 '+id+' 管理权限吗？'))return;
-        const {token}=await request('users',{id,role,department:department(),...target});
-        if(live())info('已添加用户',`<p>${esc(id)} 的访问令牌仅显示一次。请立即保存到密码管理器。</p><pre class="secret">${esc(token)}</pre>`);
+        const ticket=personalTokenTicket();
+        const result=await request('users',{id,role,department:department(),...target});
+        if(live())showPersonalToken(id,result,ticket,false);
       }else{
         const changes={...target,revision:current.revision};
         const preview=await request(endpoint('users',id,'scope/preview'),changes);
@@ -207,7 +208,7 @@ function userEditor(id,draft){
       if(!live())return;
       if(current && [409,404].includes(e.status))return memberConflict(current,target,e);
       if(!e.status||e.status>=500){
-        if(adding)return info('创建结果待核对','<p>没有收到创建确认，请刷新用户列表核对账号。已签发的令牌无法再次显示。如已创建且未保存令牌，请停用原账号并使用新 ID 重新添加。</p>');
+        if(adding)return info('创建结果待核对','<p>没有收到创建确认。请刷新用户列表，核对账号和角色。若已创建但令牌未保存，可在该账号旁选择「换发令牌」。</p>');
         throw Error('预览未完成，未保存变更。请检查连接后重新预览。');
       }
       throw e;

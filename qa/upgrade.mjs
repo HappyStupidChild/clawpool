@@ -13,7 +13,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.5':'5f7f128b06a6e6407c291ca491d6c694392405fb','rc.6':'401a577a3ddf4435ce995b7a6bb0a24690e5afb8',
   'rc.7':'b383b26698215676f57d8ff9bc80e541e37f9824','rc.8':'24aac82b0d5743f626f8bedccc16e0e7d2af2ab9',
   'rc.9':'269613cf4811c47025ad870ea6f6b7386a644888','rc.10':'3aad6ec4b71227c7ae467c7eda8c5f2930af99d4',
-  'rc.11':'107d94e99a1f42250b58ee34ccff29bd9d03dba2','rc.12':'2fbf5b2f22f98655a7b0aa449a4f65f416baa2cc'};
+  'rc.11':'107d94e99a1f42250b58ee34ccff29bd9d03dba2','rc.12':'2fbf5b2f22f98655a7b0aa449a4f65f416baa2cc',
+  'rc.13':'e393b9bed550ae3458621cff37ff972d6a4cc396'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -138,6 +139,12 @@ async function upgrade(label,previous){
     const alice=await issue('alice'),bob=await issue('bob');
     const originalEmployee={id:'author',role:'employee',agents:['writer'],department:'editorial'};
     const employeeToken=(await pilot.api('users',originalEmployee,admin,201)).token;
+    const issuedAt=clock();
+    if(release>=13){
+      const grants={agents:['writer'],roles:['weekly'],revision:1};
+      const {confirmation}=await pilot.api('users/author/scope/preview',grants);
+      await pilot.api('users/author/scope',{...grants,confirmation});
+    }
     let registered,registrationToken,originalPrice;
     if(outbox){
       const ticket=(await pilot.api('invitations',{ids:['pending-mac']},admin,201)).invitations[0];
@@ -209,7 +216,12 @@ async function upgrade(label,previous){
     const state=await current.api('state');
     // Do not infer batch membership on older controllers or infer role rights from a direct grant.
     assert.deepEqual(await current.api('invitations/batches'),olderBatches);
-    const initial={...originalEmployee,roles:[],revision:1};
+    const initial={...originalEmployee,roles:release>=13?['weekly']:[],revision:release>=13?2:1};
+    const account='users/author/lifecycle',rotate='users/author/rotate',intent={version:1,confirmId:'author'};
+    const legacyUser=await current.api(account);
+    assert.equal(legacyUser.issuedAt,issuedAt);
+    assert.equal(legacyUser.version,1);
+    await current.api('users/bob/lifecycle',null,admin,404);
     assert.deepEqual((await current.api('state',null,employeeToken)).user,initial);
     assert.deepEqual(state.users.find(u=>u.id==='author'),initial);
     await current.api('jobs',{agent:'writer',byRole:true,prompt:'unapproved'},employeeToken,403);
@@ -303,16 +315,22 @@ async function upgrade(label,previous){
     const batch=await current.api(path+'/apply',{targets:[{node,agent,version}]});
     assert.equal(batch.changed,1);
     const template=await current.api('templates',{name:'简报',prompt:'请汇总公开信息'},alice,201);
-    const scope={agents:[],roles:['office'],revision:1};
+    const scope={agents:[],roles:['office'],revision:initial.revision};
     const editPath='users/author/scope';
     const {confirmation,impact}=await current.api(editPath+'/preview',scope);
     assert.deepEqual(impact,{queued:0,running:0,schedules:0});
     await current.api(editPath,{...scope,confirmation});
+    const replacement=await current.api(rotate,intent);
+    assert.equal(replacement.version,2);
+    await current.api('state',null,employeeToken,401);
     await current.stop();
     const restart=await connect(createPoolServer);
-    assert.deepEqual((await restart.api('state',null,employeeToken)).user,{...initial,...scope,revision:2});
+    await restart.api('state',null,employeeToken,401);
+    await restart.api(rotate,intent,admin,409);
+    assert.equal((await restart.api(account)).version,2);
+    assert.deepEqual((await restart.api('state',null,replacement.token)).user,{...initial,...scope,revision:scope.revision+1});
     await restart.api(editPath,{...scope,confirmation},admin,409);
-    await restart.api('jobs',{agent:'writer',prompt:'unapproved'},employeeToken,403);
+    await restart.api('jobs',{agent:'writer',prompt:'unapproved'},replacement.token,403);
     assert.deepEqual(await checkOriginal(restart,3,28),migrated);
     assert.deepEqual((await restart.api('state')).enrollments,migratedTickets);
     assert.equal((await restart.api('invitations/preview',{ids})).revision,guard.revision);
@@ -438,7 +456,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve audit, employee grants, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -451,6 +469,8 @@ async function upgrade(label,previous){
       assert.deepEqual((await incident.api('state')).enrollmentRefs,{});
       assert.deepEqual(await incident.api('invitations/batches'),olderBatches);
       await incident.api('state',null,employeeToken,401);
+      await incident.api('state',null,replacement.token,401);
+      await incident.api(rotate,intent,admin,404);
       await incident.api(editPath+'/preview',scope,admin,404);
       assert.deepEqual((await incident.api('state')).registeredNodes,['mini']);
       for(const ticket of tickets){

@@ -122,7 +122,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
   });
-  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/schedules.js','/schedules.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
+  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/account.js','/account.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/schedules.js','/schedules.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
     assert.equal((await call(MOBILE_PORT,file)).status,200);
   }
   for(const p of ['/api/worker/hello','/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
@@ -146,7 +146,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   for(const port of [WORKER_PORT,APP_PORT]){
     assert.equal((await call(port,previewPath,{key:admin,body:selected})).status,404);
     assert.equal((await call(port,'/api/invitations/batches',{key:admin})).status,404);
-    for(const file of ['members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','onboard.js','onboard.css'])
+    for(const file of ['account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','onboard.js','onboard.css'])
       assert.equal((await call(port,'/'+file,{key:admin})).status,404);
   }
   assert.equal((await call(MOBILE_PORT,'/api/state',{key:worker})).status,401);
@@ -184,6 +184,27 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   assert.equal((await call(MOBILE_PORT,scopePath,{key:admin,body:save})).status,200);
   const self=await call(MOBILE_PORT,'/api/state',{key:employeeToken});
   assert.deepEqual(JSON.parse(self.raw).user.roles,['reports']);
+  const pathToMember='/api/users/mobile-writer/';
+  const info=pathToMember+'lifecycle',rotate=pathToMember+'rotate',revoke=pathToMember+'revoke';
+  const current=await call(MOBILE_PORT,info,{key:admin});
+  assert.equal(current.status,200);
+  const intent={confirmId:staff.id,version:JSON.parse(current.raw).version};
+  assert.equal((await call(MOBILE_PORT,info,{key:viewer})).status,403);
+  assert.equal((await call(MOBILE_PORT,rotate,{key:employeeToken,body:intent})).status,403);
+  assert.equal((await call(MOBILE_PORT,rotate,{key:admin,body:intent,origin:'https://external.invalid'})).status,403);
+  for(const port of [WORKER_PORT,APP_PORT]){
+    assert.equal((await call(port,info,{key:admin})).status,404);
+    assert.equal((await call(port,rotate,{key:admin,body:intent})).status,404);
+    assert.equal((await call(port,revoke,{key:admin,body:{}})).status,404);
+  }
+  const rotated=await call(MOBILE_PORT,rotate,{key:admin,body:intent});
+  assert.equal(rotated.status,200);
+  const replacement=JSON.parse(rotated.raw).token;
+  assert.equal((await call(MOBILE_PORT,'/api/state',{key:employeeToken})).status,401);
+  assert.equal((await call(MOBILE_PORT,'/api/state',{key:replacement})).status,200);
+  const {version,confirmation}=JSON.parse((await call(MOBILE_PORT,info,{key:admin})).raw);
+  assert.equal((await call(MOBILE_PORT,revoke,{key:admin,body:{version,confirmation,confirmId:staff.id}})).status,200);
+  assert.equal((await call(MOBILE_PORT,'/api/state',{key:replacement})).status,401);
   // Exercise the real TLS listeners with synthetic reports, including a lost response.
   const beat={id:'mini',instance:'one',mock:false,slots:2,cpu:10,memory:20,agents:['main'],tags:[],running:[],
     machine:{ready:true,gateway:true,checkedAt:Date.now(),fingerprint:'a'.repeat(64),agents:[{id:'main'}],skills:[]}};
