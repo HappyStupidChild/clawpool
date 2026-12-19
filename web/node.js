@@ -80,8 +80,10 @@ function agentQueue(n,id) {
 }
 function deviceAgents(n,m) {
   const entries = (m.agents || []).map(a=>agentView(n,a));
-  const selected = entries.find(a=>a.id===agentChoice()) || entries[0];
+  const selected = agentChoice()?entries.find(a=>a.id===agentChoice()):entries[0];
   const add = toolsFor(n,'agent.add','添加智能体');
+  if (!selected && agentChoice()) return `<section class="panel inset"><h2>未找到指定智能体</h2>
+    <p>请核对 ${esc(n.id)} 最新上报的清单。<a href="#nodes/${encodeURIComponent(n.id)}/agents">查看本机全部智能体</a></p></section>`;
   if (!selected) return `<div class="panel inset"><div class="tools"><h2>本机智能体</h2>${add}</div>
     <p>未收到智能体清单，请先刷新设备信息。</p>${toolsFor(n,'probe','刷新设备信息')}</div>`;
   const manager = canOperate();
@@ -154,7 +156,7 @@ function profileControls(n,a) {
 }
 const agentPolicyPath = (node,id)=>`nodes/${encodeURIComponent(node)}/agents/${encodeURIComponent(id)}`;
 const agentPolicy = a=>({paused:!!a.policy?.paused,roles:a.policy?.roles || [],limit:a.policy?.limit ?? null});
-function agentSettings(n,a) {
+function agentSettings(n,a,guard) {
   const initial=agentPolicy(a);
   edit('智能体调度设置',`<p>仅更改 ${esc(n.id)} 上的 ${esc(a.id)}，其他智能体维持当前设置。</p>
     <label>并发上限<input type="number" min="1" max="64" name="limit" value="${esc(initial.limit)}" placeholder="留空跟随本机"></label>
@@ -167,10 +169,18 @@ function agentSettings(n,a) {
       if (roles.length>32) throw Error('每个智能体最多设置 32 个角色');
       if (!roles.every(id=>/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id))) throw Error('角色 ID 以字母或数字开头，只能包含英文、数字、下划线或短横线，最长 64 字符。');
       const current = machineAgent(findNode(n.id),a.id);
-      if (!current || JSON.stringify(agentPolicy(current))!==JSON.stringify(initial))
-        throw Error('智能体配置已变化，请刷新后重新打开。');
-      await request(agentPolicyPath(n.id,a.id),{roles,paused:d.has('paused'),
-        limit:d.get('limit')?Number(d.get('limit')):null,expected:initial});
+      try{
+        guard?.validate();
+        if (!current || JSON.stringify(agentPolicy(current))!==JSON.stringify(initial))
+          throw Error('智能体配置已变化，请刷新后重新打开。');
+        await request(agentPolicyPath(n.id,a.id),{roles,paused:d.has('paused'),
+          limit:d.get('limit')?Number(d.get('limit')):null,expected:initial});
+      }catch(error){
+        if(guard&&!guard.current())return;
+        if(guard&&error.status!==400)throw Error(guard.stop(error));
+        throw error;
+      }
+      if(guard&&!guard.current())return;
       return '智能体调度设置已保存';
     });
 }

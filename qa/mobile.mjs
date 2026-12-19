@@ -189,14 +189,14 @@ try{
   await p.tap('nav a[href="#apps"]');
   await p.waitForSelector('nav a[aria-current][href="#apps"]');
   console.log('PASS primary tabs, more menu, node, agents, role routing, job detail, app entry');
-  const pages=['overview','nodes','nodes/mini-01/agents','nodes/mini-01/power','jobs','apps','users','commands','files','workflows','usage','events'];
+  const pages=['overview','nodes','agents','nodes/mini-01/agents','nodes/mini-01/power','jobs','apps','users','commands','files','workflows','usage','events'];
   for(const [width,height] of [[320,640],[375,812],[390,844],[430,932],[768,1024],[844,390],[1024,768]]){
     await p.setViewportSize({width,height});
     for(const hash of pages)await view(hash);
     if(width<=740)assert.equal(await p.locator('#more').isVisible(),true);
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS 7 mobile/tablet sizes × 12 views, no horizontal page overflow or JS errors');
+  console.log('PASS 7 mobile/tablet sizes × 13 views, no horizontal page overflow or JS errors');
 }finally{
   await browser?.close();
   server.close();

@@ -1,0 +1,172 @@
+/* Give all main sections room in the desktop bar. The phone bar uses More. */
+@media(min-width:1081px) {
+  .topbar { gap:clamp(13px,1.2vw,20px); }
+  .topbar nav { gap:clamp(11px,1vw,16px); }
+  .topbar nav .icon { width:16px; height:16px; }
+  .topbar nav a { gap:4px; }
+}
+@media(min-width:1081px) and (max-width:1200px) {
+  .topbar nav a { font-size:13px; }
+}
+@media(min-width:1321px) and (max-width:1399px) {
+  .topbar nav .icon { display:none; }
+}
+.adLink { color:#264eaf; border-radius:8px; border:1px solid #cedbf4; padding:7px 12px; background:#f6f9ff; }
+.adLink:hover { background:#e7efff; }
+.adLink .icon { width:16px; height:16px; }
+#adDirectory {
+  --adMuted:#586a86; --adGreen:#0a7361; --adRed:#ab3546; --adAmber:#9b570b;
+  min-width:0; overflow-wrap:anywhere; font-size:13px;
+}
+#adDirectory :is(div,article,section,b,strong,span,small,button) { min-width:0; }
+#adDirectory small,.adCapabilities,.adFree { font-size:12px; color:var(--adMuted); }
+#adDirectory strong,.adBadge,.adTabs button { font-weight:650; }
+#adDirectory button { font-size:13px; }
+#adDirectory button:disabled { cursor:not-allowed; }
+#adDirectory .icon { width:16px; height:16px; }
+.adHeader,.adTabs,.adCaption,.adPaging,.adActions,.adFind,.adIdentity > div,.adBadge,.adNote,.adFree {
+  display:flex; align-items:center; gap:10px;
+}
+.adHeader,.adCaption,.adNote { justify-content:space-between; }
+.adHeader { margin-bottom:13px; }
+.adTabs { gap:3px; padding:4px; border-radius:11px; background:#e3eaf6; }
+.adTabs button { background:none; border:0; color:#50627d; padding:7px 17px; }
+.adTabs button[aria-pressed=true] { color:#214dbb; background:white; box-shadow:0 2px 5px #24386a13; }
+.adTabs button:hover { color:var(--blue); }
+#adForm { padding:15px 18px 17px; gap:12px; }
+.adQuery,#adFilters,#adSummary,.adAgent,.adRole {
+  display:grid; align-items:center; gap:12px;
+}
+.adQuery { grid-template-columns:minmax(0,1fr) auto auto; gap:14px; }
+.adFind { padding-left:13px; gap:0; border-radius:9px; border:1px solid #d4dfef; color:var(--adMuted); }
+.adFind:focus-within { outline:2px solid #4176ec; outline-offset:1px; }
+.adFind input { border:0; color:var(--ink); }
+.adFind input:focus { outline:none; }
+#adSearch { min-width:86px; }
+#adReset { padding-inline:6px; }
+#adFilters { grid-template-columns:1.3fr 1fr 1fr 1fr 1fr 1fr auto; align-items:end; }
+#adFilters label { color:#455674; }
+#adFilters :is(select,input:not([type=checkbox])) { padding-inline:9px; color:var(--ink); }
+#adFilters .tick { white-space:nowrap; cursor:pointer; min-height:41px; }
+#adFilters input[type=checkbox] { width:18px; height:18px; }
+#adToggle,#adApplied { display:none; }
+#adResults { margin-top:16px; scroll-margin-top:15px; }
+#adSummary { grid-template-columns:repeat(6,minmax(0,1fr)); gap:0; padding-block:15px; }
+#adSummary > div { display:grid; gap:4px; padding-inline:clamp(14px,2vw,28px); }
+#adSummary > div + div { border-left:1px solid var(--rule); }
+#adSummary span { color:var(--adMuted); }
+#adSummary strong { font-size:25px; letter-spacing:-.4px; line-height:1.18; }
+.adGreen { color:var(--adGreen); }
+.adRed { color:var(--adRed); }
+.adAmber { color:var(--adAmber); }
+.adBlue { color:#2452c8; }
+.adCaption { margin:13px 1px 10px; font-size:12px; flex-wrap:wrap; color:var(--adMuted); gap:4px 12px; }
+.adMissing { border-radius:9px; color:#89540a; background:#fff2d8; padding:9px 13px; margin:0 0 10px; }
+.adNotice { text-align:center; padding:35px 13px; }
+.adNote { padding:18px; flex-wrap:wrap; }
+#adError { color:#a23d29; }
+.adAgent,.adRole {
+  grid-template-columns:minmax(0,1.1fr) minmax(0,1.3fr) minmax(0,1fr) minmax(126px,.8fr) auto;
+  padding:15px 20px; gap:18px;
+}
+.adRole { grid-template-columns:1.1fr 1fr 1fr .8fr auto; }
+.adRows article + article { border-top:1px solid #e4ebf5; }
+.adRows article:hover { background:#f9fbff; }
+.adRows article:first-child { border-radius:14px 14px 0 0; }
+.adRows article:last-child { border-radius:0 0 14px 14px; }
+.adIdentity,.adHealth,.adCapabilities,.adLoad,.adRoster { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; }
+.adIdentity > div { flex-wrap:wrap; gap:4px 8px; }
+.adIdentity strong { font-size:16px; line-height:1.35; }
+.adDefault { background:#eef3ff; color:#335db0; border-radius:6px; padding:1px 6px; font-size:11px; }
+.adCapabilities b { margin-left:6px; font-size:13px; color:#254270; font-weight:550; }
+.adHealth { font-size:12px; justify-items:start; }
+.adBadge { border-radius:7px; padding:3px 9px; gap:6px; background:#e5f7f1; color:var(--adGreen); }
+.adBadge:before { content:''; width:6px; height:6px; flex:none; border-radius:50%; background:currentColor; }
+:is([data-status=busy],[data-coverage=single]) .adBadge { color:var(--adAmber); background:#fff2da; }
+:is([data-status=unavailable],[data-coverage=none]) .adBadge { color:var(--adRed); background:#ffedf1; }
+.adLoad > span { display:flex; justify-content:space-between; max-width:123px; color:var(--adMuted); }
+.adLoad b { color:var(--ink); font-weight:600; }
+.adFree strong { font-size:20px; color:#2452c8; }
+.adActions { gap:14px; }
+.adActions a:hover { text-decoration:underline; }
+.adRows :is([data-ad=compose],[data-ad=members]) { color:#214cb9; background:#f3f7ff; border-color:#ceddf9; }
+.adRows :is([data-ad=compose],[data-ad=members]):enabled:hover { background:#e5eeff; }
+.adPaging { margin-top:14px; justify-content:end; color:var(--adMuted); flex-wrap:wrap; }
+.adPaging span { margin-right:auto; }
+.adPaging button { padding-inline:14px; }
+@media(max-width:1120px) {
+  #adFilters { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  #adFilters .tick { justify-content:center; min-height:44px; }
+  .adAgent { grid-template-columns:1fr 1.1fr 1fr 125px auto; padding:13px 15px; gap:12px; }
+  .adActions { display:grid; grid-template-columns:1fr; justify-items:center; gap:4px; }
+  .adActions button,.adActions a,.adRole button { min-height:38px; }
+}
+@media(max-width:940px) {
+  .adAgent { grid-template-columns:1fr 1.1fr 1fr 125px; padding:16px; }
+  .adActions { display:flex; grid-column:1/-1; justify-content:end; gap:18px; }
+  .adActions a,.adActions button,.adRole button { min-height:44px; }
+  .adRole { gap:8px; padding:15px; grid-template-columns:1fr 1.1fr 1.1fr .65fr auto; }
+  .adFree { flex-wrap:wrap; gap:3px; }
+  #adSummary strong { font-size:22px; }
+}
+@media(max-width:740px) {
+  .adLink,#adDirectory button,#adDirectory .tick { min-height:44px; }
+  .adHeader { margin-bottom:10px; }
+  .adTabs { padding:3px; }
+  .adTabs button { padding:4px 12px; }
+  #adForm { padding:12px; gap:10px; }
+  .adQuery { grid-template-columns:minmax(0,1fr) auto auto auto; gap:9px; }
+  #adToggle { display:flex; }
+  #adToggle[aria-expanded=true] { background:#edf3ff; color:var(--blue); }
+  #adSearch { min-width:0; }
+  #adSearch,#adToggle { padding-inline:10px; }
+  #adReset { padding:0 3px; }
+  #adFilters { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  #adFilters:not([data-expanded=true]) { display:none; }
+  #adFilters .tick { justify-content:start; grid-column:1/-1; }
+  #adFilters:not([data-expanded=true]) ~ #adApplied { display:block; font-size:12px; }
+  #adResults { margin-top:10px; }
+  #adSummary { grid-template-columns:repeat(3,minmax(0,1fr)); padding:10px 0; gap:12px 0; }
+  #adSummary > div { padding-inline:14px; gap:2px; }
+  #adSummary span { font-size:12px; }
+  #adSummary > div:nth-child(4) { border-left:0; }
+  .adCaption { margin-block:10px; }
+  .adRows.panel { border:none; background:none; box-shadow:none; }
+  .adRows article { background:white; }
+  .adRows article,.adRows article:first-child,.adRows article:last-child {
+    border:1px solid var(--rule); border-radius:13px; margin-bottom:9px; padding:14px;
+  }
+  .adAgent,.adRole { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:start; }
+  .adHealth { grid-column:2; grid-row:1; justify-items:end; text-align:right; }
+  .adIdentity strong { font-size:15px; }
+  .adDefault { font-size:11px; }
+  .adCapabilities { grid-column:1; grid-row:2; }
+  .adLoad { justify-self:end; text-align:right; }
+  .adLoad > span { width:115px; }
+  .adActions { border-top:1px solid #eaf0f8; padding-top:7px; margin-bottom:-5px; gap:20px; }
+  .adActions a { margin-right:auto; }
+  .adRole { align-items:center; gap:10px; }
+  .adRole .adFree { grid-column:1; grid-row:3; gap:8px; }
+  .adRole .adRoster { grid-column:1/-1; display:flex; justify-content:space-between; gap:4px; flex-wrap:wrap; font-size:12px; color:var(--adMuted); }
+  .adRole button { justify-self:end; padding:7px 12px; }
+  .adPaging { gap:8px; }
+  .adPaging button { padding-inline:10px; }
+}
+@media(max-width:480px){
+  .adFind { padding-left:8px; }
+  .adFind input { padding-inline:6px; }
+  .adQuery { gap:6px; }
+  #adQ::placeholder { font-size:13px; }
+  #adToggle .icon { display:none; }
+  .adActions button[data-ad=compose] { min-width:72px; }
+}
+@media(max-width:355px){
+  .adTabs button { padding-inline:9px; }
+  .adTabs .icon,.adFind .icon { display:none; }
+  .adFind { padding-left:0; }
+  #adToggle,#adSearch { padding-inline:7px; }
+  #adForm { padding:10px; }
+  .adRows article,.adRows article:first-child,.adRows article:last-child { padding:11px; }
+  .adPaging span { width:100%; }
+  .adLoad > span { width:105px; }
+}

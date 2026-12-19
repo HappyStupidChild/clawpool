@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetDirectory();
   clearPersonalToken();
   resetAppGrants();
   resetApprovals();
@@ -52,7 +53,7 @@ function canOpen(view) {
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
   if (['users','apps'].includes(view)) return isAdmin();
-  if (view==='files' || view==='workflows') return canOperate();
+  if (view==='files' || view==='workflows' || view==='agents') return canOperate();
   return true;
 }
 
@@ -67,6 +68,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetDirectory();
   clearPersonalToken();
   resetAppGrants();
   resetApprovals();
@@ -99,7 +101,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = page==='overview' || !!deviceId;
+  $('#filters').hidden = page==='overview' || page==='agents' || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
@@ -250,6 +252,7 @@ function nodeManagement() {
   if (!deviceId) return `<div class="fleetTools">
     <span>设备可跨网络接入，只需能访问调度服务器的 HTTPS 地址。</span>
     <div class="tools">
+      ${canOperate()?'<a class="adLink" href="#agents">'+icon('agentsIcon')+'智能体目录</a>':''}
       ${canOperate()?button('lateList','','补传结果'):''}
       ${canOperate()?button('blueprints','','岗位方案'+(pool.blueprintSummary?.drift?' · '+pool.blueprintSummary.drift+' 项偏差':'')):''}
       ${isAdmin()?button('policy','','集群与分组策略'):''}

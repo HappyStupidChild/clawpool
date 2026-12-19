@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', commands:'运维审批', jobs:'任务队列', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -151,6 +151,7 @@ async function refresh(includeHistory = true) {
     if ($('#composer').open) availability();
     if ($('#detail').open) showDetail();
     if (includeHistory && jobHistory && page==='jobs') await openHistory('reload');
+    if (!initial && includeHistory && page==='agents') await directorySession?.refresh();
   } catch (error) {
     if (ticket !== version) return;
     if (pool) {
@@ -171,6 +172,7 @@ async function refresh(includeHistory = true) {
 
 function markStale(){
   if(!pool) return;
+  directorySession?.offline();
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
@@ -312,6 +314,7 @@ function render() {
   let html;
   switch (page) {
     case 'overview': html = overview(); break;
+    case 'agents': return renderDirectory();
     case 'nodes': html = nodeManagement(); break;
     case 'commands': html = commandPage(); break;
     case 'users': html = usersPage(); break;

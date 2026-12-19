@@ -18,7 +18,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.15':'6df36b5d2c018dee4f35212d9084d682fac0f8d2',
   'rc.16':'f895537deb1bc072d7759f93d83c73ab7531facd',
   'rc.17':'fde63538c16488a8c4b45aa603678808be1c337b',
-  'rc.18':'117e79f3893fdc959f7a8bb3fb09ad2c8f28b912'};
+  'rc.18':'117e79f3893fdc959f7a8bb3fb09ad2c8f28b912',
+  'rc.19':'17fe82d7c4d76c98cf67515446c1045fd4e958b9'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -229,6 +230,11 @@ async function upgrade(label,previous){
     assert.equal(reported.nodes[0].workerRunning,0);
     assert.equal(reported.nodes[0].pending,outbox?0:null);
     const state=await current.api('state');
+    const directory='agents/directory',office={role:'office'};
+    const members=await current.api(directory,office);
+    assert.deepEqual(members.items.map(m=>[m.node,m.agent,m.limit]),[['mini','writer',1]]);
+    assert.equal(members.summary.roles,1);
+    await current.api(directory,office,employeeToken,403);
     // Do not infer batch membership on older controllers or infer role rights from a direct grant.
     assert.deepEqual(await current.api('invitations/batches'),olderBatches);
     const initial={...originalEmployee,roles:release>=13?['weekly']:[],revision:release>=13?2:1};
@@ -406,6 +412,8 @@ async function upgrade(label,previous){
     assert.equal((await restart.api('templates/'+template.id,null,alice)).prompt,'请汇总公开信息');
     await restart.api('templates/'+template.id,null,admin,404);
     assert.equal((await restart.beat(healthy)).deliveryProtocol,1);
+    const coverage=await restart.api(directory,{...office,view:'roles'});
+    assert.deepEqual(coverage.items.map(r=>[r.role,r.nodes,r.agents]),[['office',1,1]]);
     assert.deepEqual((await restart.api('state')).nodes[0].delivery,healthy);
     assert.deepEqual((await restart.api('state')).blueprintSummary,{assigned:1,drift:0,unavailable:0});
     await restart.api(path+'/undo',{changeId:batch.changeId});
@@ -530,7 +538,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -547,6 +555,9 @@ async function upgrade(label,previous){
       await incident.api(rotate,intent,admin,404);
       await incident.api(editPath+'/preview',scope,admin,404);
       assert.deepEqual((await incident.api('state')).registeredNodes,['mini']);
+      const recovered=await incident.api(directory,{});
+      assert.equal(recovered.total,0);
+      assert.equal(recovered.unreportedNodes,1);
       const quarantined=await incident.api(maintenance,target);
       assert.equal(quarantined.nodes[0].workerRunning,null);
       assert.equal(quarantined.summary.drained,0);

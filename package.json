@@ -1,6 +1,6 @@
 {
   "name": "clawpool",
-  "version": "1.0.0-rc.19",
+  "version": "1.0.0-rc.20",
   "private": true,
   "type": "module",
   "description": "Mac mini 上的 OpenClaw 多智能体任务调度与监控",

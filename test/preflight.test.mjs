@@ -388,3 +388,12 @@ test('a restored device needs a new heartbeat before its old roster, name or ava
   assert.equal(inspect().summary.freeSlots,3);
   assert.equal(inspect({agent:'old-agent'}).availability,'unavailable');
 });
+
+test('the snapshot timestamp controls freshness for every Mac at the 90 second boundary',t=>{
+  const {p,beat,advance}=setup(t,'ab');
+  for(const id of ['a','b'])beat(id,{machine:{checkedAt:start-89999}});
+  advance(1);
+  const state=now=>p.nodes({now,readOnly:true}).map(n=>n.ready);
+  assert.deepEqual(state(start),[true,true]);
+  assert.deepEqual(state(start+1),[false,false]);
+});

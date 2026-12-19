@@ -167,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','approvals.js','approvals.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -274,6 +274,12 @@ console.log(JSON.stringify(output[first]));
   const beforeRoute=await api(routePath,{agent:'draft',byRole:true,skill:'copy.edit',pin:'verified'});
   assert.equal(beforeRoute.summary.ready,1);
   assert.equal(beforeRoute.options[0].candidate,'editor');
+  const directory='agents/directory';
+  const editors=await api(directory,{role:'draft',skill:'copy.edit',node:'verified'});
+  assert.deepEqual(editors.items.map(a=>a.agent),[beforeRoute.options[0].candidate]);
+  assert.equal(editors.summary.freeSlots,beforeRoute.summary.freeSlots);
+  const office=await api(directory,{view:'roles',role:'office'});
+  assert.deepEqual(office.items.map(r=>[r.agents,r.nodes,r.coverage]),[[2,1,'single']]);
   const routed=await api('jobs',{agent:'draft',byRole:true,skill:'copy.edit',pin:'verified',prompt:'role test'});
   await waitFor(async()=>(await api('jobs/'+routed.id)).status==='succeeded');
   const job=await api('jobs/'+routed.id);

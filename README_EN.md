@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.19) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.20) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -78,6 +78,14 @@ A locally authorized Worker can inspect agents and skills, control the Gateway, 
 - [Worker guide](docs/worker-quickstart.md) · [Permissions and device controls](docs/worker-management.md) · [RustDesk OSS](docs/remote.md)
 - [Roles and scheduling](docs/operations.md) · [API](docs/api.md) · [Chat, Paperclip and workflows](docs/business.md)
 - [Monitoring and model gateway](observability/README.md) · [Queues](connectors/README.md) · [Backups and recovery](docs/recovery.md)
+
+### Find agents and check role coverage
+
+Open the [demo directory](http://127.0.0.1:4311/#agents) or select **智能体目录** from the mobile menu. Administrators and operators can filter by department, pool, device, role, available skill or desktop requirement. The **岗位** tab highlights roles that depend on a single eligible Mac. Busy Macs count toward coverage. The free slot total accounts for machine limits, work outside the filter and shared desktops.
+
+Choose **查看成员** on `brief` in the idle demo. Four agents share three Macs. The directory shows four free positions for ordinary work and three for exclusive desktop tasks. Select **派单** to review a draft pinned to the exact Mac and agent, with the chosen skill and desktop setting. Only administrators can edit concurrency and role bindings. Use [dispatch preview](docs/dispatch.md#派单预检) to check application or employee permissions separately.
+
+[Desktop view](docs/images/directory.png) · [Mobile view](docs/images/directory-mobile.png) · [Directory API](docs/api.md#智能体目录) · [Rollout checks](docs/acceptance.md#验证智能体目录)
 
 ### Per-Mac agent routing and recovery
 
