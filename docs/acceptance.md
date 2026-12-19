@@ -25,6 +25,7 @@ node --env-file=ops/acceptance.env ops/acceptance.mjs --url http://127.0.0.1:431
 | `--agent` | 每个目标节点都必须发现并授权该 Agent，且在检查时段内有该 Agent 的成功记录。与 `--all-agents` 互斥。两者都未指定时，每台至少一个当前有效 Agent 有成功记录即可 |
 | `--all-agents` | 每台目标 Mac 当前有效授权的每个 Agent 都要有独立成功记录。没有有效 Agent 的机器不会通过 |
 | `--require-power-status` | 仅管理员可用。要求每台目标 Mac 的 `machine.power.fileVault` 为 `on` 或 `off`，`autoRestart` 为布尔值。任一缺失或未知时不通过。可与任意 Agent 检查模式组合 |
+| `--require-blueprints` | 管理员和操作员均可用。全群须至少关联一个岗位方案目标，配置偏差和暂不可应用数都为 0。`--nodes` 和 Agent 筛选不改变此项的检查范围 |
 | `--hours` | 检查成功任务与控制端快照的时间窗口，默认为 24 小时，可填 1 至 8760 的整数 |
 | `--json` | 输出适合脚本处理的脱敏报告。包含节点 ID 和检查结果，不输出密钥、指令正文、模型回答、文件内容或 RustDesk 号码 |
 
@@ -49,6 +50,28 @@ node --env-file=ops/acceptance.env ops/acceptance.mjs --url http://127.0.0.1:431
 全局检查覆盖任务、运维和工作流的待核查记录，以及控制端最近一次加密快照结果。即使只指定部分节点，其他节点的待核查事项也需处理。待审批运维请求和应用任务汇总提醒。未启用控制端快照、无法证明已备份、最近一次备份失败或超过窗口时，需按 [灾备手册](recovery.md) 核实。
 
 JSON 中 `evidenceSource=database` 表示优先使用控制端按全库汇总的成功时间、备份和待核查信息。旧版回退到 `recent` 时，任务、事件和流程分别最多可见最近 200 条，运维记录最多可见 500 条。证据缺失需要人工查询，不宜据此认定历史任务从未成功。
+
+## 验收岗位方案
+
+如果企业要求岗位配置统一，可以把岗位方案的一致性作为上线条件。下面的命令只核查 `mini-01` 各有效 Agent 的任务记录，同时严格检查**整个集群**的岗位方案。
+
+```sh
+node --env-file=ops/acceptance.env ops/acceptance.mjs --nodes mini-01 --all-agents --require-blueprints --json
+```
+
+报告将统计范围标为 `blueprintScope: "fleet"`。`blueprintSummary` 汇总控制端当前记录的关联，不受 `--nodes`、`--agent`、`--all-agents` 或 `--hours` 影响。每台 Mac 上的每个关联 Agent 分别计数。
+
+| 字段 | 含义 |
+| --- | --- |
+| `assigned` | 全群已关联岗位方案的 Agent 数 |
+| `drift` | 角色或并发设置偏离方案、所需技能不满足或关联目标缺失的数量 |
+| `unavailable` | 暂时无法应用方案的关联目标数，例如机器离线、处于维护中、授权受限或技能尚未核实 |
+
+同一目标可以同时出现配置偏差和暂不可应用。例如一个关联 Agent 缺少所需技能，两个计数都会增加 1，仍只涉及一个目标。请在「节点管理」的「岗位方案」中核对差异和处理条件。
+
+默认检查只提醒偏差和暂不可应用情况。旧版控制端缺少汇总时，报告显示 `blueprintSummary: null`。加上 `--require-blueprints` 后，报告标记 `requireBlueprints: true`。缺少汇总、尚无关联、存在偏差或暂不可应用目标时，退出码为 1。收到格式错误的汇总时，两种模式均以退出码 2 结束。
+
+即使严格检查通过，也需对照投产清单逐项确认哪些 Mac 和 Agent 已关联正确的方案。汇总不证明指定的 `mini-01` 已关联方案，也不保证所有 Agent 都能接单。设备或 Agent 暂停状态需另行核对。
 
 ## 人工验收清单
 

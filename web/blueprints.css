@@ -1,0 +1,117 @@
+#blueprintDialog {
+  width:min(96vw,980px); max-width:100%; height:min(90dvh,828px); max-height:94dvh;
+  padding:0; overflow:hidden; overscroll-behavior:contain; overflow-wrap:anywhere;
+}
+#blueprintDialog[open] { display:flex; flex-direction:column; }
+#blueprintDialog .dialogHead,.bpFoot {
+  position:static; padding:16px 24px; flex:none; border-bottom:1px solid var(--rule); margin:0;
+}
+.bpHeading,.bpRow,.bpGroup,.bpFoot,.bpModes,.bpCounts,.bpPager,.bpIdentity { display:flex; align-items:center; gap:12px; }
+.bpRow,.bpFoot { justify-content:space-between; flex-wrap:wrap; }
+.bpHeading > span {
+  display:grid; place-items:center; width:44px; height:44px; border-radius:12px; background:#eaf1ff; color:var(--blue);
+}
+.bpHeading svg { width:25px; height:25px; }
+.bpHeading p,.bpCard p,.bpTarget p,#bpCreate small { font-size:12px; color:#526581; }
+#bpTitle { font-size:19px; outline:0; }
+.bpBody { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:18px 24px; }
+.bpBody:focus-visible { outline-offset:-3px; }
+#blueprintDialog button { font-size:13px; }
+#blueprintDialog button:disabled { cursor:default; }
+.bpFoot { border-bottom:0; border-top:1px solid var(--rule); color:#465d7d; font-size:13px; padding-block:12px; }
+.bpFoot:empty { display:none; }
+#bpStatus:not(:empty),#bpError:not(:empty) { padding:10px 24px; max-height:18dvh; overflow:auto; background:#e9f8f2; color:#046650; }
+#bpError:not(:empty) { color:#aa263c; background:#fff1f3; outline-offset:-3px; }
+#blueprintDialog .bpWarn { color:#995013; }
+#blueprintDialog .bpNote { color:#2554b0; font-weight:500; }
+.bpDanger { color:#ba3245; border-color:#f3d7da; }
+.bpEmpty { padding:58px 12px; text-align:center; }
+.bpEmpty h3 { font-size:16px; margin-bottom:6px; }
+.bpIntro { color:#536584; font-size:13px; margin-block:11px; }
+.bpGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.bpGrid .bpCard { display:flex; flex-direction:column; gap:12px; border:1px solid var(--rule); border-radius:14px; padding:16px; }
+.bpCard .bpRow { margin-top:auto; }
+.bpCard .bpRow button { padding:5px 9px; color:var(--blue); }
+.bpCard .bpRow svg { width:14px; }
+.bpCounts { flex-wrap:wrap; color:#1853b6; font-size:13px; font-weight:550; }
+.bpSpec { border:1px solid #dce7fc; border-radius:12px; padding:13px 17px; background:#f3f7ff; }
+.bpCard .bpSpec { padding:0; background:none; border:0; }
+.bpSpec h3 { margin-bottom:4px; font-size:16px; }
+.bpSpec p { color:#415a81; margin-top:3px; }
+.bpModes { padding:4px; gap:3px; background:#eef3fb; border-radius:10px; }
+.bpModes button { border:0; background:transparent; color:#516380; padding:7px 13px; font-weight:550; }
+.bpModes button[aria-pressed=true] { color:#2350bd; background:white; box-shadow:0 1px 4px #304d8930; }
+.bpBar { margin-bottom:14px; }
+.bpBar #bpHome { color:var(--blue); }
+#bpCreate { margin:18px auto; grid-template-columns:2fr 1fr; gap:18px; }
+#bpCreate label:has(textarea),#bpCreate p { grid-column:1/-1; }
+#bpCreate label { font-size:14px; gap:8px; }
+#bpCreate small { font-weight:400; }
+.bpControls { margin-top:16px; }
+.bpSearch { margin-left:auto; display:flex; flex-wrap:wrap; gap:10px; }
+.bpSearch input { width:195px; }
+.bpSearch select { width:auto; }
+.bpTally:focus-visible { outline-offset:2px; }
+.bpTally { color:#445e80; font-size:13px; margin:10px 0; }
+.bpTable { border:1px solid var(--rule); border-radius:12px; }
+.bpLabels,.bpTarget { display:grid; align-items:center; grid-template-columns:30% 32% minmax(0,1fr); gap:14px; padding:14px 16px; font-size:13px; }
+.bpLabels { color:#516588; font-weight:550; padding-block:10px; background:#f4f7fc; border-radius:12px 12px 0 0; }
+.bpTarget { border-top:1px solid #e9eef6; }
+.bpTarget:hover { background:#fafbff; }
+.bpTarget:has(:checked) { background:#f3f8ff; }
+.bpTarget :is(p,small) { margin-top:3px; }
+.bpIdentity input,.bpConfirm input { width:18px; height:18px; margin:0; flex:none; accent-color:var(--blue); }
+.bpIdentity label[for] { cursor:pointer; }
+.bpIdentity strong,.bpOriginal strong { font-size:14px; font-weight:600; }
+.bpCurrent small { display:block; color:#516380; font-size:12px; }
+.bpBadge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:8px; font-size:12px; font-weight:550; }
+.bpBadge.ready { background:#e4f7ef; color:#09705a; }
+.bpBadge.blocked { background:#fcecf0; color:#a82a49; }
+.bpBadge.drift { background:#fff0db; color:#914e0d; }
+.bpBadge.bound { background:#e6edff; color:#274fbf; }
+.bpChange,.bpOriginal { border-bottom:1px solid var(--rule); padding:14px 2px; }
+.bpChange h3 { margin-bottom:3px; }
+.bpChange details,.bpChange > p { margin-top:7px; }
+.bpChange .bpOriginal { padding:0; border:none; margin-top:0; }
+.bpConfirm { margin-top:18px; font-size:14px; }
+.bpPager { justify-content:center; margin:14px 0; }
+@media(max-width:730px) {
+  #blueprintDialog { width:100%; height:94dvh; margin:auto 0 0; border-radius:20px 20px 0 0; }
+  #blueprintDialog .dialogHead,.bpBody,.bpFoot,#bpError:not(:empty),#bpStatus:not(:empty) { padding:10px 15px; }
+  .bpFoot { padding-bottom:max(10px,env(safe-area-inset-bottom)); }
+  .bpRow,.bpFoot,.bpGroup { gap:8px; }
+  #blueprintDialog button,#blueprintDialog summary,.bpConfirm { min-height:44px; }
+  #blueprintDialog button:not(.simple) { padding-inline:10px; }
+  #blueprintDialog input,#blueprintDialog select,#blueprintDialog textarea { font-size:16px; }
+  .bpGrid,#bpCreate { grid-template-columns:minmax(0,1fr); }
+  .bpSearch,.bpControls .bpModes { width:100%; }
+  .bpControls .bpModes button { flex:1; }
+  .bpSearch input { flex:1; width:auto; }
+  .bpSearch select { max-width:49%; }
+  .bpLabels { display:none; }
+  .bpTable { border:0; }
+  .bpTarget { border:1px solid var(--rule); border-radius:12px; margin-bottom:10px; padding:10px 14px 13px; grid-template-columns:minmax(0,1fr); gap:6px; }
+  .bpIdentity input,.bpConfirm input { width:20px; height:20px; }
+  .bpIdentity { gap:10px; position:relative; min-height:46px; }
+  .bpIdentity label[for]::after { content:''; position:absolute; inset:0 0 0 28px; }
+  .bpCurrent { display:flex; flex-wrap:wrap; align-items:center; gap:5px 10px; }
+  .bpCurrent p,.bpDelta p,.bpCurrent small { margin:0; font-size:13px; }
+  .bpDelta p + p { margin-top:3px; }
+  .bpControls,.bpIntro { margin-block:10px; }
+  .bpBar,.bpTally { margin:0 0 9px; }
+  .bpIntro + #bpResults .bpTally { margin-block:0; }
+  .bpSpec { padding:11px 14px; }
+  .bpChange summary { display:flex; align-items:center; }
+  .bpChange summary::before { content:'＋'; margin-right:6px; }
+  .bpChange details[open] summary::before { content:'－'; }
+  .bpFoot .bpGroup { margin-left:auto; }
+}
+@media(max-width:360px) {
+  #blueprintDialog button:not(.simple) { padding-inline:7px; }
+  .bpBar #bpRefresh .icon { display:none; }
+  .bpFoot { gap:4px; }
+}
+@media(max-height:500px) {
+  #blueprintDialog .dialogHead,.bpFoot { padding-block:5px; }
+  .bpHeading p,.bpHeading > span { display:none; }
+}

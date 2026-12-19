@@ -41,7 +41,7 @@ function fixture(t, managed = true) {
     if (cmd === '--version') return { stdout: 'OpenClaw ' + state.version + ' (example)' };
     if (cmd === 'health') return json({ ok: state.active, private: 'private-value' });
     if (cmd === 'gateway') {
-      if (verb === 'status') return json({ port: { status: state.port } });
+      if (verb === 'status') return json(state.statusReply ?? { port: { status: state.port } });
       state.active = verb !== 'stop';
     } else if (cmd === 'models') {
       if (verb === 'status') return json({ defaultModel: state.model, auth: 'private-value' });
@@ -156,6 +156,18 @@ test('approved actions use fixed CLI arguments and refresh the discovered agent 
   assert.ok(calls.some(a => a.join(' ') === 'config unset agents.entries.editor'));
   assert.ok(!calls.some(a => a.includes('delete')));
   assert.deepEqual(machine.roster, ['main']);
+});
+
+test('a negative health response cannot confirm Gateway stop while the port is busy or a service still runs', async t=>{
+  const {state,send}=fixture(t);
+  state.port='busy';
+  assert.equal((await send('gateway.stop')).ok,false);
+  state.statusReply={port:{status:'free'},service:{runtime:{status:'running'}}};
+  assert.equal((await send('gateway.stop')).ok,false);
+  state.statusReply={port:{status:'free'},ok:false,error:'unconfirmed'};
+  assert.equal((await send('gateway.stop')).ok,false);
+  state.statusReply={port:{status:'free'},service:{runtime:{status:'stopped'}}};
+  assert.equal((await send('gateway.stop')).ok,true);
 });
 
 test('config restoration requires free port, stopped gateway, local verified backup and CLI validation', async t => {

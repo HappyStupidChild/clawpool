@@ -148,6 +148,7 @@ function profileDisplay(n,a) {
 function profileControls(n,a) {
   if (!isAdmin()) return '';
   return action('profile',a.id,'并发与角色')+
+    action('copyBlueprint',a.id,'存为岗位方案')+
     action('toggleAgent',a.id,a.paused?'恢复派单':'暂停派单');
 }
 const agentPolicyPath = (node,id)=>`nodes/${encodeURIComponent(node)}/agents/${encodeURIComponent(id)}`;
@@ -167,14 +168,15 @@ function agentSettings(n,a) {
       const current = machineAgent(findNode(n.id),a.id);
       if (!current || JSON.stringify(agentPolicy(current))!==JSON.stringify(initial))
         throw Error('智能体配置已变化，请刷新后重新打开。');
-      await request(agentPolicyPath(n.id,a.id),{roles,paused:d.has('paused'),limit:d.get('limit')?Number(d.get('limit')):null});
+      await request(agentPolicyPath(n.id,a.id),{roles,paused:d.has('paused'),
+        limit:d.get('limit')?Number(d.get('limit')):null,expected:initial});
       return '智能体调度设置已保存';
     });
 }
 
 function toggleAgent(n,a) {
   const current = agentPolicy(a);
-  return change(agentPolicyPath(n.id,a.id),{...current,paused:!current.paused},
+  return change(agentPolicyPath(n.id,a.id),{...current,paused:!current.paused,expected:current},
     current.paused?'已恢复向该智能体派单':'已暂停向该智能体派单，在途任务继续执行');
 }
 

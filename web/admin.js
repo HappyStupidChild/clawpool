@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetBlueprints();
   resetAudit();
   resetHistory();
   batch.clear();
@@ -61,6 +62,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetBlueprints();
   resetAudit();
   resetHistory();
   const [name,id,tab] = location.hash.slice(1).split('/');
@@ -227,7 +229,10 @@ function syncSelection() {
 function nodeManagement() {
   if (!deviceId) return `<div class="fleetTools">
     <span>设备可跨网络接入，只需能访问调度服务器的 HTTPS 地址。</span>
-    ${isAdmin()?button('policy','','集群与分组策略'):''}
+    <div class="tools">
+      ${canOperate()?button('blueprints','','岗位方案'+(pool.blueprintSummary?.drift?' · '+pool.blueprintSummary.drift+' 项偏差':'')):''}
+      ${isAdmin()?button('policy','','集群与分组策略'):''}
+    </div>
     </div>${canOperate() ? `<div class="toolbar">
       <strong id="batchSize"></strong>
       ${button('clearBatch','','清空选择','simple batchOnly')}
@@ -331,7 +336,7 @@ function capacityEditor(n) {
     <label>单机调度上限<input type="number" name="limit" min="1" max="${n.localSlots}" placeholder="留空跟随本机" value="${esc(n.cap ?? '')}"></label>
     <p>分组、集群策略与自动降载可能进一步限制并发。现有任务会继续执行。</p>`,
     '保存上限',async d=>{
-      await request(endpoint('nodes',n.id,'capacity'),{limit:d.get('limit')?Number(d.get('limit')):null});
+      await request(endpoint('nodes',n.id,'capacity'),{limit:d.get('limit')?Number(d.get('limit')):null,expected:n.cap});
       return '并发上限已更新';
     });
 }
@@ -358,12 +363,14 @@ function rulesInput(d) {
   return {allowedAgents,autoThrottle:d.has('autoThrottle')};
 }
 function settingsEditor(n) {
+  const expected={name:n.name,group:n.group,department:n.department,
+    allowedAgents:n.allowedAgents,autoThrottle:n.localThrottle};
   edit('设备设置',`<p>节点 ID 为 ${esc(n.id)}。变更部门前请先排空执行中的任务。</p>
     <label>设备名称<input name="name" maxlength="64" value="${esc(n.name)}" placeholder="${esc(n.id)}"></label>
     <div class="pair"><label>分组<input name="group" maxlength="64" value="${esc(n.group)}"></label>
     <label>部门<input name="department" maxlength="64" value="${esc(n.department)}"></label></div>
     ${rules(n)}`,'保存设置',async d=>{
-      await request(endpoint('nodes',n.id,'settings'),{...rulesInput(d),name:d.get('name').trim(),
+      await request(endpoint('nodes',n.id,'settings'),{expected,...rulesInput(d),name:d.get('name').trim(),
         group:d.get('group').trim(),department:d.get('department').trim()});
       return '设备设置已保存';
     });
@@ -377,7 +384,8 @@ function policyEditor() {
     <div id="scopeRules"></div>`,'应用策略',async d=>{
       const range = d.get('range'), name = range || d.get('group').trim();
       if (!name || (!range && (name==='*' || groups.includes(name)))) throw Error('请输入未使用的分组名称');
-      const body = {name,...rulesInput(d),maxSlots:d.get('limit')?Number(d.get('limit')):null};
+      const body = {name,...rulesInput(d),maxSlots:d.get('limit')?Number(d.get('limit')):null,
+        expected:Object.hasOwn(policies,name)?policies[name]:null};
       if (!confirm(`确定更改${name==='*'?'全部节点':`分组「${name}」`}的调度规则？`)) return;
       await request('policies',body);
       return '调度策略已更新';
@@ -736,6 +744,8 @@ async function handleWorkspaceAction(control) {
       return skillScopeEditor(current,machineAgent(current,id));
     }
     case 'agentTask': return compose('',id);
+    case 'blueprints': if(canOperate())return openBlueprints({nodes:[...batch]});return;
+    case 'copyBlueprint': if(isAdmin()&&deviceId)return openBlueprints({source:{node:deviceId,agent:id}});return;
     case 'profile':
     case 'toggleAgent': {
       if (!isAdmin()) return;

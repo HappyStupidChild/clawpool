@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.5"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.5-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.6"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.6-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./ops/README.md"><img alt="Docker Compose" src="https://img.shields.io/badge/deploy-Docker%20Compose-3164df?style=flat-square&amp;labelColor=142548"></a>
@@ -63,13 +63,13 @@ node demo.mjs
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.5)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.6)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，选择执行机能够访问的 HTTPS 地址，每台领取独立的一次性接入码，有效期 30 分钟。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.5/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 以运行 OpenClaw 的普通用户双击「接入或启动执行机.command」。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.6/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 以运行 OpenClaw 的普通用户双击「接入或启动执行机.command」。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **验证**　进入设备详情，核对真实硬件、网关、模型和可接单岗位。用受限 Agent 先做无副作用的单机试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.5 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。请配套升级 Worker，独立技能检查和电源操作需要新版执行端。
+> 当前是 **v1.0.0-rc.6 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。请配套升级 Worker，独立技能检查和电源操作需要新版执行端。
 
 ### 手机与其他 Agent 平台怎么接入
 
@@ -79,15 +79,24 @@ node demo.mjs
 | Dify、n8n、另一套 OpenClaw 等 | `https://192.168.1.50:9444` | [创建应用](docs/apps.md)，只交付应用令牌。远程 MCP 使用 `/mcp`，OpenAPI 使用 `/api/v1/openapi.json` |
 | 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
 
-请将示例 IP 换成调度器地址。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.5/ClawPool-Apps.zip)，无需在执行机上安装它。
+请将示例 IP 换成调度器地址。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.6/ClawPool-Apps.zip)，无需在执行机上安装它。
 
 ## 版本动态
 
-### v1.0.0-rc.5
+### v1.0.0-rc.6
+
+- **岗位方案**　从一台 Mac 上已有的智能体提取角色和并发设置，核对技能后一次应用到最多 50 个智能体，支持差异检查和按批回退。[使用指南](docs/blueprints.md)
+- **防止误覆盖**　管理员同时修改设备、资源池和智能体设置时，网页核对原值。出现冲突会提示刷新，已保存的修改继续生效。
+- **探测和监控**　Worker 执行前重新核对已发现的智能体、网关健康和指定技能。岗位偏差和不可用数量进入控制台、Prometheus、Grafana 及现场验收。[升级说明](CHANGELOG.md)
+
+<details>
+  <summary>v1.0.0-rc.5 · 个人模板、派单回执与历史搜索</summary>
 
 - **手机派单**　在新建任务中保存个人指令模板。提交时断网，回到原标签页可查询回执。控制端收到原单后直接显示那条任务。
 - **历史搜索**　跨页查找任务 ID、指令摘要和岗位。员工只查自己的任务。管理员和运维还能按 Mac、技能和来源应用查找。
 - **批量管理**　一次选中最多 50 台 Mac 暂停或恢复接单。任一变更失败，整批回滚。已开始的任务继续执行。[升级说明](CHANGELOG.md)
+
+</details>
 
 <details>
   <summary>v1.0.0-rc.4 · 值班、审计与告警</summary>
@@ -199,6 +208,21 @@ node demo.mjs
 | 员工查找业务资料 | 在本部门资料库检索关键词，选择最多三份知识资料交给受权 Agent |
 | Worker 异常时排障 | 管理员填写原因，启动已绑定设备的 RustDesk 客户端，由对端另行授权 |
 | 核算和恢复 | 查看单机用量、按 Agent 映射的部门预估成本，检查快照与待核查任务 |
+
+### 把验证好的岗位用到多台 Mac
+
+<table>
+  <tr>
+    <td width="73%" valign="top"><img src="./docs/images/blueprints.png" alt="批量对比多个 Mac 上的岗位设置" width="100%"><br><br>
+    <b>从一个已验证的岗位开始</b><br><br>
+    ① 在「智能体与技能」中选中一个 Agent，点「存为岗位方案」。<br>
+    ② 选择目标设备，对比原角色、并发和技能。一次最多确认 50 个智能体。<br>
+    ③ 从概览检查偏差。在「应用记录」中核对整批回退的原值。<br><br>
+    <a href="./docs/blueprints.md">查看前提、应用与恢复步骤 →</a><br>
+    <sub>模拟设备。保留暂停状态，技能只做核验。工作区、账号与模型不随方案复制。</sub></td>
+    <td width="27%" valign="top"><img src="./docs/images/blueprints-mobile.png" alt="在手机上核对待应用的岗位差异" width="100%"></td>
+  </tr>
+</table>
 
 ### 单机多智能体
 

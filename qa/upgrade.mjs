@@ -8,7 +8,8 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createPoolServer} from '../lib/http.mjs';
 
-const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb94d069d3ae9f0aa39776b0932555eafefa'};
+const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb94d069d3ae9f0aa39776b0932555eafefa',
+  'rc.5':'5f7f128b06a6e6407c291ca491d6c694392405fb'};
 const root=join(import.meta.dirname,'..');
 const temp=join(root,'.local/tmp');
 mkdirSync(temp,{recursive:true,mode:0o700});
@@ -69,6 +70,7 @@ async function upgrade(label,previous){
       id:'news',description:'write a brief',agent:'office',byRole:true,nodes:['mini'],approval:true
     }]},admin,201);
     const pending=await pilot.api('v1/jobs',{prompt:'sample',requestId:'one',capability:'news'},app.token,201);
+    const original=label==='rc.5'?await pilot.api('templates',{name:'上期',prompt:'上期纪要'},alice,201):null;
     const before=(await pilot.api('audit')).length;
     const backup=await snapshot(pilot.pool.db,credentials);
     await pilot.stop();
@@ -85,7 +87,13 @@ async function upgrade(label,previous){
     await current.api('jobs/'+revoked+'/retry',{expectedAttempt:1},admin,409);
     await current.api('jobs/'+retained+'/retry',{expectedAttempt:1},alice);
     assert.equal((await current.api('jobs?q=public',null,alice)).jobs.length,2);
-    assert.deepEqual(await current.api('templates',null,alice),[]);
+    assert.deepEqual(await current.api('templates',null,alice),original?[original]:[]);
+    assert.deepEqual(await current.api('blueprints'),{plans:[],changes:[]});
+    const plan=await current.api('blueprints',{name:'通用岗',roles:['office'],limit:1,skills:[]},admin,201);
+    const path='blueprints/'+plan.id;
+    const {node,agent,version}= (await current.api(path)).targets[0];
+    const batch=await current.api(path+'/apply',{targets:[{node,agent,version}]});
+    assert.equal(batch.changed,1);
     const template=await current.api('templates',{name:'简报',prompt:'请汇总公开信息'},alice,201);
     await current.stop();
     const restart=await connect(createPoolServer);
@@ -93,8 +101,12 @@ async function upgrade(label,previous){
     assert.ok((await restart.api('jobs/'+revoked)).retryBlocked);
     assert.equal((await restart.api('templates/'+template.id,null,alice)).prompt,'请汇总公开信息');
     await restart.api('templates/'+template.id,null,admin,404);
+    await restart.beat();
+    assert.deepEqual((await restart.api('state')).blueprintSummary,{assigned:1,drift:0,unavailable:0});
+    await restart.api(path+'/undo',{changeId:batch.changeId});
+    assert.equal((await restart.api('state')).blueprintSummary.assigned,0);
     await restart.stop();
-    console.log('PASS '+label+' upgrade and restart preserve audit, access, policies, approvals, history, templates and retry guards');
+    console.log('PASS '+label+' upgrade and restart preserve audit, access, policies, approvals, history, templates, blueprints, undo and retry guards');
 
     const restored=await recover(backup,join(tmp,'restored'),credentials);
     const incident=await connect(createPoolServer,restored.output);

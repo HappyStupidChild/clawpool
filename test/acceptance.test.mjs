@@ -40,6 +40,8 @@ test('loopback controller: one real-mode protocol fixture, only bounded state GE
   assert.equal(result.code,0,result.err);
   const report=JSON.parse(result.out);
   assert.equal(report.evidenceSource,'database');
+  assert.equal(report.blueprintScope,'fleet');
+  assert.deepEqual(report.blueprintSummary,{assigned:0,drift:0,unavailable:0});
   assert.equal(report.nodes.length,1);
   assert.equal(report.nodes[0].rustDesk,'已登记');
   assert.equal(report.automaticPass,true);
@@ -195,4 +197,120 @@ test('CLI enforces selection before requests and prints agent scope and sanitize
   state.user.role='operator';
   assert.equal((await cli(origin,...args)).code,2);
   assert.deepEqual(seen,Array.from({length:6},()=>['GET','/api/state']));
+});
+
+test('blueprints are optional on older and unassigned fleets, strict mode needs actual associations',()=>{
+  const state=multiAgentState(),strict={requireBlueprints:true};
+  assert.equal(evaluate(state).blueprintSummary,null);
+  assert.equal(evaluate(state).automaticPass,true);
+  const missing=evaluate(state,strict);
+  assert.equal(missing.automaticPass,false);
+  assert.match(missing.blockers.join(' '),/未提供全群岗位方案/);
+  state.blueprintSummary={assigned:0,drift:0,unavailable:0};
+  assert.equal(evaluate(state).automaticPass,true);
+  assert.equal(evaluate(state,strict).automaticPass,false);
+  state.blueprintSummary.assigned=1;
+  assert.equal(evaluate(state,{...strict,allAgents:true,requirePowerStatus:true}).automaticPass,true);
+  state.user.role='operator';
+  assert.equal(evaluate(state,strict).automaticPass,true);
+  state.evidence.successes=[];
+  assert.equal(evaluate(state,strict).automaticPass,false);
+});
+
+test('fleet-wide blueprint checks allow overlapping counts and do not narrow with node or agent filters',()=>{
+  const state=multiAgentState();
+  const options={nodes:['mini-01'],agent:'main'};
+  for(const [drift,unavailable] of [[2,0],[0,2],[2,2]]){
+    const counts={assigned:2,drift,unavailable};
+    state.blueprintSummary={...counts,details:['DO_NOT_DISCLOSE'],owner:'DO_NOT_DISCLOSE'};
+    const report=evaluate(state,options);
+    assert.equal(report.automaticPass,true);
+    assert.equal(report.blueprintScope,'fleet');
+    assert.deepEqual(report.blueprintSummary,counts);
+    assert.deepEqual(report.nodes.map(n=>n.id),['mini-01']);
+    assert.doesNotMatch(JSON.stringify(report),/DO_NOT_DISCLOSE/);
+    const strict=evaluate(state,{...options,requireBlueprints:true});
+    assert.equal(strict.automaticPass,false);
+    assert.equal(strict.requireBlueprints,true);
+    const expected=Number(!!drift)+Number(!!unavailable);
+    assert.equal(report.warnings.filter(m=>m.includes('全群')).length,expected);
+    assert.equal(strict.blockers.filter(m=>m.includes('全群')).length,expected);
+    assert.equal(strict.warnings.filter(m=>m.includes('全群')).length,0);
+  }
+});
+
+test('malformed blueprint evidence never passes as zero or leaks its contents',()=>{
+  const state=multiAgentState();
+  const counts={assigned:2,drift:0,unavailable:0};
+  const bad=[null,{},[],false,{assigned:1,drift:0},{...counts,drift:3},{...counts,unavailable:3}];
+  for(const key of Object.keys(counts))for(const value of [-1,0.5,Number.MAX_SAFE_INTEGER+1,null,'0',false,{}]){
+    bad.push({...counts,[key]:value});
+  }
+  for(const blueprintSummary of bad)for(const requireBlueprints of [true,false]){
+    assert.throws(()=>evaluate({...state,blueprintSummary},{requireBlueprints}),/岗位方案汇总格式无效/);
+  }
+});
+
+test('CLI blueprint summary is read-only, explicit about fleet scope, sanitized and opt-in for blocking',async t=>{
+  const state=multiAgentState();
+  const seen=[];
+  const origin=await listen(t,createServer((req,res)=>{
+    seen.push([req.method,req.url,!!req.headers.authorization]);
+    if (!req.headers.authorization) res.writeHead(401).end();
+    else res.end(JSON.stringify(state));
+  }));
+  const run=async(status,...args)=>{
+    const {code,out,err}=await cli(origin,'--nodes','mini-01',...args);
+    assert.equal(code,status,err);
+    assert.doesNotMatch(out+err,/DO_NOT_DISCLOSE|mini-02/);
+    assert.ok(!(out+err).includes(token));
+    return out+err;
+  };
+  assert.match((await cli(origin,'--help')).out,/--require-blueprints/);
+  assert.equal(seen.length,0);
+  assert.match(await run(0),/全群岗位方案.*未提供汇总/);
+  assert.equal(JSON.parse(await run(1,'--require-blueprints','--json')).blueprintSummary,null);
+  state.blueprintSummary={assigned:1,drift:1,unavailable:1,detail:'DO_NOT_DISCLOSE'};
+  const warn=await run(0);
+  assert.match(warn,/全群岗位方案.*--nodes.*已关联 1.*配置偏差 1.*暂不可应用 1.*重叠/);
+  assert.match(warn,/\[提醒\] 全群/);
+  assert.match(await run(1,'--require-blueprints'),/\[阻断\] 全群/);
+  state.user.role='operator';
+  state.blueprintSummary={assigned:1,drift:0,unavailable:0,detail:'DO_NOT_DISCLOSE'};
+  const ok=JSON.parse(await run(0,'--require-blueprints','--all-agents','--json'));
+  assert.equal(ok.requireBlueprints,true);
+  assert.equal(ok.blueprintScope,'fleet');
+  assert.deepEqual(ok.blueprintSummary,{assigned:1,drift:0,unavailable:0});
+  state.blueprintSummary.drift='DO_NOT_DISCLOSE';
+  assert.match(await run(2,'--json'),/岗位方案汇总格式无效/);
+  assert.deepEqual(seen,Array.from({length:12},(_,i)=>['GET','/api/state',i%2===1]));
+});
+
+test('a real controller reports off-selection blueprint drift without disclosing its source',async t=>{
+  const workers={selected:randomBytes(32).toString('hex'),spare:randomBytes(32).toString('hex')};
+  const {server,pool,fleet}=createPoolServer({admin:token,workers,recoveryEnv:{}});
+  const origin=await listen(t,server);
+  for(const id of Object.keys(workers))fleet.heartbeat({id,instance:'fixture',mock:false,agents:['main'],tags:[],
+    cpu:10,memory:20,slots:1,running:[],machine:{fingerprint:(id==='selected'?'a':'b').repeat(64),ready:true,
+      gateway:true,agents:[{id:'main'}],skills:[],checkedAt:Date.now(),backups:['cfg-123']}});
+  pool.create({agent:'main',pin:'selected',prompt:'fixture'});
+  const {job}=pool.claim('selected');
+  pool.finish({id:'selected',jobId:job.id,lease:job.lease,ok:true,output:'fixture'});
+  pool.event('备份完成','fixture');
+  const user={id:'admin',role:'admin'};
+  const plan=pool.blueprints.write(null,'create',{name:'DO_NOT_DISCLOSE',roles:['draft'],limit:1,skills:[]},user);
+  const {node,agent,version}=pool.blueprints.preview(plan.id).targets.find(t=>t.node==='spare');
+  pool.blueprints.write(plan.id,'apply',{targets:[{node,agent,version}]},user);
+  const opts=['--nodes','selected','--all-agents','--json'];
+  const pass=await cli(origin,...opts,'--require-blueprints');
+  assert.equal(pass.code,0,pass.err);
+  assert.deepEqual(JSON.parse(pass.out).blueprintSummary,{assigned:1,drift:0,unavailable:0});
+  fleet.agentSettings('spare','main',{paused:false,roles:['other'],limit:1},user.id);
+  fleet.settings('spare',{allowedAgents:[]});
+  for(const strict of [false,true]){
+    const result=await cli(origin,...opts,...(strict?['--require-blueprints']:[]));
+    assert.equal(result.code,strict?1:0,result.err);
+    assert.deepEqual(JSON.parse(result.out).blueprintSummary,{assigned:1,drift:1,unavailable:1});
+    assert.doesNotMatch(result.out+result.err,/DO_NOT_DISCLOSE|spare/);
+  }
 });

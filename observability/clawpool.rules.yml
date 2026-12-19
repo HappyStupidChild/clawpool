@@ -71,3 +71,15 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: 内置定时快照未开启，请核实是否有独立且可恢复的备份
+      - alert: ClawPoolBlueprintDrift
+        expr: clawpool_blueprint_agents{job="clawpool",state="drift"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 岗位方案与实际配置持续不一致，请核对角色、并发、技能和设备清单
+      - alert: ClawPoolBlueprintUnavailable
+        expr: clawpool_blueprint_agents{job="clawpool",state="unavailable"} > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: 关联的智能体持续无法应用岗位方案，请核查设备和授权

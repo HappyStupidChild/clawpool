@@ -6,7 +6,7 @@
   ],
   "editable": false,
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "timezone": "browser",
   "refresh": "15s",
   "time": {
@@ -1429,6 +1429,74 @@
           "calcs": []
         }
       }
+    },
+    {
+      "id": 25,
+      "title": "岗位方案 · 已关联智能体与待核查项",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_blueprint_agents{job=\"clawpool\",state=\"assigned\"}",
+          "legendFormat": "已关联",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_blueprint_agents{job=\"clawpool\",state=\"drift\"}",
+          "legendFormat": "配置或技能有偏差",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "clawpool_blueprint_agents{job=\"clawpool\",state=\"unavailable\"}",
+          "legendFormat": "暂无法应用",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        }
+      },
+      "description": "配置或技能偏差和暂时无法应用可同时发生，不应相加。暂停状态独立保留。"
     }
   ]
 }

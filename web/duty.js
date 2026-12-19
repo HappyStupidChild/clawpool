@@ -23,6 +23,10 @@ function dutyPanel(){
   if(queue.total)add(queue.total+' 项任务排队超过 '+queue.thresholdSeconds/60+' 分钟',
     '最长等待 '+elapsedLabel(pool.now,queue.oldestAt)+'，按本轮入队时间计算',action('waiting','','排队诊断'),true);
   if(isAdmin()&&approvalCount())add(approvalCount()+' 项外部请求待审批','请核对原文和授权范围，提交一小时后过期',link('apps','审核请求'));
+  const plans=pool.blueprintSummary;
+  if(plans?.drift || plans?.unavailable)add('岗位方案需要核对',
+    plans.assigned+' 个已关联智能体，'+plans.drift+' 个配置有偏差，'+plans.unavailable+' 个暂无法应用',
+    action('blueprints','','查看方案'));
   if(operations.total)add(operations.total+' 项运维申请待审批','最早申请于 '+date(operations.oldestAt),link('commands/pending','查看申请'));
   if(!pool.demo && (backup.lastFailed||backup.overdue||(!backup.enabled&&pool.nodes.length))){
     const label=backup.lastFailed?'最近一次快照失败':backup.overdue?'控制端快照缺少近期成功记录':'尚未启用控制端定时快照';

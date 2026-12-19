@@ -108,3 +108,23 @@ tests:
         exp_alerts:
           - exp_labels: {job: clawpool, instance: test, severity: warning}
             exp_annotations: {summary: 指标版本不匹配，请检查采集目标和控制端版本}
+  - name: Blueprint mismatch and unavailability resolve independently
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_blueprint_agents{job="clawpool",state="drift"}', values: '1x22 0x26'}
+      - {series: 'clawpool_blueprint_agents{job="clawpool",state="unavailable"}', values: '1x42 0x6'}
+    alert_rule_test:
+      - {eval_time: 4m45s, alertname: ClawPoolBlueprintDrift, exp_alerts: []}
+      - eval_time: 5m
+        alertname: ClawPoolBlueprintDrift
+        exp_alerts:
+          - exp_labels: {job: clawpool, state: drift, severity: warning}
+            exp_annotations: {summary: 岗位方案与实际配置持续不一致，请核对角色、并发、技能和设备清单}
+      - {eval_time: 6m, alertname: ClawPoolBlueprintDrift, exp_alerts: []}
+      - {eval_time: 9m45s, alertname: ClawPoolBlueprintUnavailable, exp_alerts: []}
+      - eval_time: 10m
+        alertname: ClawPoolBlueprintUnavailable
+        exp_alerts:
+          - exp_labels: {job: clawpool, state: unavailable, severity: warning}
+            exp_annotations: {summary: 关联的智能体持续无法应用岗位方案，请核查设备和授权}
+      - {eval_time: 11m, alertname: ClawPoolBlueprintUnavailable, exp_alerts: []}

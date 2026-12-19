@@ -8,7 +8,7 @@ const slug=x=>typeof x==='string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(x);
 const count=x=>Number.isSafeInteger(x) && x>=0;
 class Fault extends Error {}
 function check(ok,msg) { if (!ok) throw new Fault(msg); }
-const usage='node --env-file=ops/server.env ops/acceptance.mjs [--nodes mini-01,mini-02] [--agent main | --all-agents] [--require-power-status] [--hours 24] [--url http://127.0.0.1:4310] [--json]';
+const usage='node --env-file=ops/server.env ops/acceptance.mjs [--nodes mini-01,mini-02] [--agent main | --all-agents] [--require-power-status] [--require-blueprints] [--hours 24] [--url http://127.0.0.1:4310] [--json]';
 
 function checkSelection(agent,allAgents) {
   check(!allAgents || agent===undefined,'--agent 和 --all-agents 不能同时使用');
@@ -18,7 +18,7 @@ function settings(args,env) {
   const str={type:'string'};
   const {values:v}=parseArgs({args,options:{
     nodes:str, agent:str, hours:str, url:str, json:{type:'boolean'}, help:{type:'boolean'},
-    'all-agents':{type:'boolean'},'require-power-status':{type:'boolean'}
+    'all-agents':{type:'boolean'},'require-power-status':{type:'boolean'},'require-blueprints':{type:'boolean'}
   }});
   if (v.help) return v;
   checkSelection(v.agent,v['all-agents']);
@@ -33,7 +33,7 @@ function settings(args,env) {
   const hours=v.hours??'24';
   check(/^[1-9]\d{0,3}$/.test(hours) && Number(hours)<=8760,'检查时段应为 1 至 8760 小时');
   return {nodes,agent:v.agent,hours:Number(hours),json:v.json,token,https:m[1]==='https',
-    allAgents:v['all-agents'],requirePowerStatus:v['require-power-status'],
+    allAgents:v['all-agents'],requirePowerStatus:v['require-power-status'],requireBlueprints:v['require-blueprints'],
     host:m[2]==='[::1]'?'::1':'127.0.0.1',port:Number(m[3]),localhost:m[2]==='localhost'};
 }
 
@@ -71,7 +71,16 @@ function readState(opts,authenticated) {
   });
 }
 
-export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowerStatus=false}={}) {
+// The scope is always the entire fleet. A target may be both different and unavailable.
+function blueprintCounts(summary) {
+  if (summary===undefined) return null;
+  const {assigned,drift,unavailable}=summary??{};
+  check([assigned,drift,unavailable].every(count) && drift<=assigned && unavailable<=assigned,
+    '全群岗位方案汇总格式无效');
+  return {assigned,drift,unavailable};
+}
+
+export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowerStatus=false,requireBlueprints=false}={}) {
   checkSelection(agent,allAgents);
   check(state?.demo===false,'拒绝演示或无法识别的控制端');
   check(['admin','operator'].includes(state.user?.role),'请使用管理员或操作员身份，其他角色看不到完整验收数据');
@@ -98,6 +107,12 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowe
   }
   const blockers=[], warnings=[];
   if (!evidence) warnings.push('当前版本只能检查近期任务、事件和流程列表，请额外核实历史记录');
+  const blueprintSummary=blueprintCounts(state.blueprintSummary);
+  const notices=requireBlueprints?blockers:warnings;
+  if (requireBlueprints && !blueprintSummary) blockers.push('控制端未提供全群岗位方案汇总，请检查控制端版本');
+  else if (requireBlueprints && !blueprintSummary.assigned) blockers.push('全群尚未关联任何岗位方案');
+  if (blueprintSummary?.drift) notices.push('全群岗位方案存在配置偏差，请在「节点管理」的「岗位方案」中核对差异');
+  if (blueprintSummary?.unavailable) notices.push('全群部分关联目标暂不可应用岗位方案，请核对设备、智能体授权和技能状态');
   const selected=nodes??state.nodes.map(n=>n.id);
   if (!selected.length) blockers.push('没有可验收的节点');
   if (state.nodes.some(n=>n.mock!==false)) blockers.push('检测到模拟节点或来源未标明的节点');
@@ -150,7 +165,10 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requirePowe
     '另行核对机外备份、密钥托管和隔离恢复演练。检查更早的待核查及审批记录。'
   ];
   if (requirePowerStatus) manual.push('电源与 FileVault 仅检查状态上报。请现场验证断电恢复、开机、解锁和执行机重新上线。');
+  if (blueprintSummary?.assigned || requireBlueprints)
+    manual.push('对照投产清单确认每个目标智能体的岗位关联与实际派单结果，全群汇总无法证明某台设备的覆盖情况。');
   return {automaticPass:!blockers.length && rows.every(r=>!r.issues.length),
+    blueprintScope:'fleet',blueprintSummary,...(requireBlueprints?{requireBlueprints:true}:{}),
     ...(allAgents?{allAgents:true}:{}),...(requirePowerStatus?{requirePowerStatus:true}:{}),
     checkedAt:new Date(state.now).toISOString(),evidenceSource:evidence?'database':'recent',hours,agent:agent??null,nodes:rows,
     snapshot,review,blockers,warnings,manual};
@@ -165,7 +183,11 @@ function format(r) {
     ...(r.requirePowerStatus?['电源状态上报 '+(n.powerStatusKnown?'完整':'未知')]:[]),
     '近期成功 '+(n.latestSuccess??'无可见记录'),'RustDesk '+(n.rustDesk??'未知')
   ].join('  ·  '));
-  lines.push('控制端快照 '+r.snapshot,
+  const b=r.blueprintSummary;
+  lines.push('全群岗位方案（不受 --nodes 筛选）'+(r.requireBlueprints?'  ·  严格检查':'')+
+    (b?'  ·  已关联 '+b.assigned+'  ·  配置偏差 '+b.drift+'  ·  暂不可应用 '+b.unavailable+'（后两项可重叠）':
+      '  ·  控制端未提供汇总'),
+    '控制端快照 '+r.snapshot,
     '全局待核查  ·  任务 '+r.review.jobs+'  ·  运维 '+r.review.operations+'  ·  流程 '+r.review.workflows+
     '  ·  待审批 '+r.review.approvals);
   for (const [label,items] of [['阻断',r.blockers],['提醒',r.warnings],['待人工验证',r.manual]])

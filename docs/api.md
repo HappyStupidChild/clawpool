@@ -135,6 +135,10 @@
 | --- | --- | --- |
 | GET /healthz | 无 | 进程在线检查 |
 | GET /api/state | 已登录用户，各角色内容不同 | 节点、任务统计、最近的任务与事件 |
+| GET /api/blueprints 或 /api/blueprints/:id | 管理员、运维员 | 查询岗位方案、最近批次与智能体差异 |
+| POST /api/blueprints | 管理员 | 创建不可变岗位方案 |
+| POST /api/blueprints/:id/apply 或 /detach | 管理员 | 批量应用或解除关联 |
+| POST /api/blueprints/:id/undo 或 /delete | 管理员 | 回退整批或删除无关联方案 |
 | POST /api/nodes/:id/agents/:agent | 管理员 | 覆盖指定节点上单个 Agent 的暂停、并发、角色策略 |
 | POST /api/nodes/:id/start | 管理员 | 使用预先绑定的 LOM 或 Home Assistant 送出开机请求 |
 | POST /api/nodes/:id/unlock | 管理员 | 取得事先核验的 SSH 别名，操作员自行在终端解锁 |
@@ -221,6 +225,25 @@ JS
 - `q` 可选，去除首尾空白后最多 120 个 UTF-16 码元。按字面子串查询任务 ID、智能体名称、指令开头 320 个字符，ASCII 字母不区分大小写。员工仅查自己的任务。管理侧还可匹配角色、指定节点、标签、技能、应用和能力 ID，以及实际分配的设备和智能体。执行结果不参与搜索。只支持 `q`、`limit`、`status`、`before` 各一次。
 - `GET /api/state` 的任务列表最多 200 条。允许翻页的用户可见 `nextBefore`，仅管理员和运维员可见最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。
 - 必须先在执行设备和业务系统核对实际影响。管理员对仍为 `review` 的记录调用 `POST /api/jobs/:id/resolve`，例如 `{"expectedAttempt":1,"note":"已与业务方核对原单并登记处理情况"}`。`expectedAttempt` 使用刚核查的 `attempts`，说明为单行 4 至 160 个 UTF-16 码元。状态或尝试次数已变时返回 409。成功后仅将调度记录标为 `cancelled`，保留核查人、说明及时间，未撤销外部操作。
+
+## 岗位方案与多人编辑
+
+控制端和手机管理入口使用个人令牌，Worker 与外部应用入口不开放以下管理操作。[完整操作流程](blueprints.md)
+
+1. `POST /api/blueprints` 提交 `{"name":"简报岗","roles":["news"],"limit":2,"skills":["news.digest"]}`。名称 1 至 40 个 UTF-16 码元，不能重名。角色和技能各最多 32 项，均可传空数组。`limit` 为 1 至 64 或 `null`。成功返回 201 和方案对象。
+2. `GET /api/blueprints` 返回 `{plans,changes}`，包括最近 20 个应用批次、原策略、是否可回退及原因。`GET /api/blueprints/:id` 返回 `{plan,targets}`。每项有节点、Agent、预览版本、当前角色与并发、关联、偏差、不可应用原因和提醒。
+3. `POST /api/blueprints/:id/apply` 从预览中选择 1 至 50 个目标，仅回传 `{"targets":[{"node":"mini-01","agent":"writer","version":"预览返回的值"}]}`。版本发生变化、存在不可应用项或目标关联其他方案时返回 409。成功返回 `{changed,unchanged,changeId}`。没有变化时 `changeId` 为 null。`detach` 使用相同格式，只解除当前方案的关联，返回 `{changed}`。
+4. `POST /api/blueprints/:id/undo` 接收 `{"changeId":"原应用批次 ID"}`。服务器会重新检查整批状态。回退失败不修改任何目标。`delete` 接收空对象，仅允许删除没有关联的方案。回退和应用的逐项审计中均含原批次 ID。
+5. `GET /api/state` 对管理员和运维员额外返回 `blueprintSummary`，包括已关联数量 `assigned`、偏差数量 `drift`、暂不可应用数量 `unavailable`，后两项可能重叠。
+
+独立编辑时，建议把打开表单时的以下对象放在请求体 `expected` 字段中。服务器在同一事务中比较原值，冲突返回 409。刷新并核对后再提交。省略该字段的旧客户端继续使用原行为。
+
+| 接口 | `expected` 原值 |
+| --- | --- |
+| `/api/nodes/:id/agents/:agent` | `{paused,roles,limit}`，默认值为 `false`、空数组、`null` |
+| `/api/nodes/:id/settings` | `{name,group,department,allowedAgents,autoThrottle}`，降载取本机 `localThrottle` |
+| `/api/nodes/:id/capacity` | 原先配置的 `cap` 数值或 null |
+| `/api/policies` | 对应名称原有的 `{maxSlots,autoThrottle,allowedAgents}`，未创建时为 null |
 
 ## 一个节点内的角色、技能与电源
 

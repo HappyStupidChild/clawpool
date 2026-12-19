@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.5) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.6) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Mobile and external applications
 
@@ -50,6 +50,12 @@ Use the agent panel to pause individual agents, set concurrent limits, assign ro
 
 [Power operations](docs/power.md) require explicit local authorization. [NanoMDM with Apple LOM](docs/lom.md) or a preconfigured Home Assistant outlet can provide a separate start path on supported hardware. [Bitwarden and SSH](docs/start-and-unlock.md) support administrator-assisted recovery. ClawPool stores item references only. FileVault still requires authorized authentication, and a per-user Worker needs a logged-in user session.
 
+### Fleet-wide agent policies
+
+Save a [blueprint](docs/blueprints.md) from a working agent, compare differences and apply routing roles and concurrency to up to 50 existing agents per batch. Required skills are checked against each agent's own verified inventory. Pauses, workspaces, credentials and installed tools remain untouched. Only administrators can commit changes. Operators can inspect differences and recent rollouts. A conflicting edit invalidates the preview and protects the newer settings.
+
+<img src="./docs/images/blueprints.png" width="100%" alt="Simulated cross-Mac agent policy comparison">
+
 ### Dispatching jobs from a phone or desktop
 
 Save a private instruction template, then select an authorized agent and review the inputs for each submission. A lost reply triggers a read-only receipt lookup. In the original tab, a user can explicitly resend the same request with the same key if the first one cannot be found. Reloading keeps the request ID only, so a reload supports lookup but disables resending.
@@ -58,7 +64,7 @@ Employees can search their full job history by ID, agent or the first 320 charac
 
 ### On-call operations
 
-The overview highlights unresolved work, tasks waiting longer than five minutes, pending approvals, backup issues and expiring app tokens. Open a queued job to compare eligible Macs and check agent capacity, skills and desktop contention. Administrators can search and export the current page of audit metadata in JSON. The [Prometheus and Grafana guide](observability/README.md) includes 12 alert rules.
+The overview highlights unresolved work, tasks waiting longer than five minutes, pending approvals, backup issues and expiring app tokens. Open a queued job to compare eligible Macs and check agent capacity, skills and desktop contention. Administrators can search and export the current page of audit metadata in JSON. The [Prometheus and Grafana guide](observability/README.md) includes 14 alert rules.
 
 The console checks the current attempt before retrying or cancelling. Jobs owned by disabled users, closed workflow steps and historical jobs quarantined during recovery cannot be replayed directly. Check the original business outcome before starting a new task.
 

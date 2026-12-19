@@ -74,7 +74,7 @@ console.log(JSON.stringify(output[first]));
 `,{mode:0o700});
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css']){
+  for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -98,12 +98,21 @@ console.log(JSON.stringify(output[first]));
     assert.deepEqual(change,{changed:1,unchanged:0});
   }
   for (const a of ['main','editor']) await api('nodes/verified/agents/'+a,{limit:1,paused:false,roles:['office']});
-  const routed=await api('jobs',{agent:'office',byRole:true,skill:'copy.edit',pin:'verified',prompt:'role test'});
+  const plan=await api('blueprints',{name:'Editorial team',roles:['office','draft'],limit:1,skills:['copy.edit']});
+  const path='blueprints/'+plan.id;
+  const {targets}=await api(path);
+  assert.ok(targets.find(t=>t.agent==='main').blocked.length);
+  const {node,agent,version}=targets.find(t=>t.agent==='editor');
+  const update=await api(path+'/apply',{targets:[{node,agent,version}]});
+  assert.equal((await api('state')).blueprintSummary.assigned,1);
+  const routed=await api('jobs',{agent:'draft',byRole:true,skill:'copy.edit',pin:'verified',prompt:'role test'});
   await waitFor(async()=>(await api('jobs/'+routed.id)).status==='succeeded');
   const job=await api('jobs/'+routed.id);
-  assert.equal(job.agent,'office');
+  assert.equal(job.agent,'draft');
   assert.equal(job.assignedAgent,'editor');
   assert.equal(job.output,'archived worker editor');
+  assert.deepEqual(await api(path+'/undo',{changeId:update.changeId}),{changed:1});
+  assert.equal((await api('state')).blueprintSummary.assigned,0);
   const {token}=await api('apps',{id:'demo',name:'测试',capabilities:[{
     id:'brief',agent:'office',byRole:true,skill:'copy.edit',nodes:['verified'],description:'summary',approval:true
   }]});
@@ -138,13 +147,18 @@ console.log(JSON.stringify(output[first]));
   assert.equal(done.node,undefined);
   assert.equal(done.assignedAgent,undefined);
   await waitFor(async()=>(await api('state')).evidence.lastBackup?.kind==='备份完成');
-  const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--json']));
+  const fresh=(await api(path)).targets.find(t=>t.agent===agent);
+  const last=await api(path+'/apply',{targets:[{node,agent,version:fresh.version}]});
+  const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--require-blueprints','--json']));
+  await api(path+'/undo',{changeId:last.changeId});
   assert.equal(acceptance.nodes[0].agentsPassed,2);
+  assert.deepEqual(acceptance.blueprintSummary,{assigned:1,drift:0,unavailable:0});
+  assert.equal(acceptance.requireBlueprints,true);
   const files=readdirSync(join(control,'data/snapshots')).filter(x=>x.endsWith('.cps'));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, templates, receipts, history, batch scheduling, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, templates, receipts, history, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

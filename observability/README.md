@@ -40,8 +40,10 @@ Grafana 密码文件仅控制初始化，后续改密请通过 Grafana 管理界
 | `Review` | 任务、运维或流程存在待核查记录 1 分钟 | 先查实际执行结果，再按权限结案。状态不明时不要重派、重启或自动审批 |
 | `AppApproval`、`OperationApproval` | 应用等待超过 5 分钟，或发现待审批的运维请求 | 分别在应用接入和运维审批中核对调用方、目标和有效期 |
 | `SnapshotFailed`、`SnapshotOverdue` | 最近一次快照失败，或启用后缺失、超过两个配置周期、时间戳超前且持续 5 分钟 | 核实磁盘、目录权限、时间同步和最近可恢复备份。失败期间抑制重复的过期告警 |
+| `BlueprintDrift`、`BlueprintUnavailable` | 关联目标的配置或技能偏差持续 5 分钟，或无法应用持续 10 分钟 | 在「岗位方案」对比偏差，核对智能体、技能、设备和有效权限后再决定是否修复 |
 | `SnapshotDisabled` | 内置定时快照关闭 30 分钟 | 确认是否采用受控外部备份和恢复演练。仅在确有替代方案时按环境调整规则 |
 
+- `clawpool_blueprint_agents` 只提供集群计数。`state="assigned"` 为关联总数，`drift` 为策略或技能有偏差的数量，`unavailable` 为目前无法应用的数量。后两者会重叠。仅暂停本身不会计为偏差或不可应用。详见[岗位方案](../docs/blueprints.md)。
 - 指标接口使用 [Prometheus 文本格式 0.0.4](https://prometheus.io/docs/instrumenting/exposition_formats/)，可用 `promtool check metrics` 检查临时测试数据。请勿把授权头或真实企业指标复制到外部工具。
 - 采集只含聚合数、固定分类与既有节点 ID。不要用姓名、邮箱或密钥作为节点 ID。令牌只授予指标采集程序。Prometheus 的历史样本在保留期内仍可能含已注销设备 ID。
 - 已登记数量含静态配置和已完成注册的动态设备。未领取的接入码不计入。首个心跳到达前按离线统计。注销或移除配置后，该节点不再产生新样本。CPU、内存图仅展示在线时段，全离线时图中没有新点，节点数与可用槽位仍为零。
