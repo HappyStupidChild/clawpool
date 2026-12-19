@@ -1,0 +1,156 @@
+.maintenanceOpen { color:#17548d; background:#eef7ff; border-color:#cce4f7; font-weight:600; }
+.maintenanceOpen:hover { background:#e2f1ff; border-color:#a7d1ef; }
+#maintenanceDialog {
+  --pad:23px; width:min(96vw,990px); max-width:100%; height:min(93dvh,934px); max-height:94dvh; padding:0;
+  overflow:hidden; overflow-wrap:anywhere; overscroll-behavior:contain;
+}
+#maintenanceDialog[open] { display:flex; flex-direction:column; }
+#maintenanceDialog:has(#mtError) { height:auto; width:min(96vw,590px); }
+#maintenanceDialog .dialogHead,#mtFoot {
+  position:static; margin:0; flex:none; padding:14px var(--pad); border-bottom:1px solid var(--rule); gap:10px;
+}
+#maintenanceDialog button { font-size:13px; }
+#maintenanceDialog button:disabled { cursor:default; }
+#maintenanceDialog .dialogHead #mtRefresh { width:auto; padding-inline:11px; color:#2656b5; }
+.mtHeading,.mtLine,.mtActions,#mtFoot,#mtTracking strong,.mtPhase,#mtCheck {
+  display:flex; align-items:center; gap:10px;
+}
+.mtHeading { margin-right:auto; }
+.mtHeading > span {
+  background:#e7f2ff; color:#225aa7; flex:none; width:44px; height:44px; display:grid; place-items:center; border-radius:12px;
+}
+.mtHeading svg { width:25px; height:25px; }
+#mtTitle { outline:0; font-size:19px; }
+#mtTitle small { color:#506684; font-size:13px; font-weight:500; margin-left:5px; }
+.mtHeading p,#mtStatus,.mtLine > span:not(.mtPhase),.mtNode small,.mtJob small { color:#566885; font-size:12px; }
+#mtBody { min-height:0; flex:auto; padding:15px var(--pad); overflow:auto; overscroll-behavior:contain; }
+#mtBody:focus-visible,#mtImpact:focus-visible { outline-offset:-3px; }
+#mtFoot { border:0; border-top:1px solid var(--rule); padding-block:12px; flex-wrap:wrap; }
+#mtStatus { margin-right:auto; }
+#mtCheck { gap:8px; color:#234880; cursor:pointer; }
+#mtPause:disabled { opacity:1; color:#526381; background:#e7edf7; border-color:#e0e7f3; }
+#mtError,#mtTracking,.mtWarn,#mtRestricted { padding:11px 15px; border-radius:11px; }
+#mtError { color:#a52e3c; background:#fff4f5; margin-block:8px; }
+#mtError p { color:inherit; margin:7px 0; }
+#mtError button { margin-top:5px; }
+.mtWarn,#mtTracking,#mtRestricted { margin:0 0 12px; color:#80500d; background:#fff4dd; }
+#mtTracking { display:flex; align-items:center; gap:4px 14px; flex-wrap:wrap; background:#ecf3ff; color:#234b99; }
+#mtTracking p { color:inherit; }
+#mtTracking[data-drained=true] { background:#e5f9f3; color:#086452; }
+#mtImpact #mtRestricted { color:#2c4d8b; background:#eef4ff; margin:10px 0; }
+#mtSummary,#mtOutcomes { display:grid; align-items:center; text-align:center; border-radius:12px; }
+#mtSummary {
+  grid-template-columns:repeat(5,minmax(0,1fr)); padding:15px 0;
+  background:linear-gradient(113deg,#1c3566,#205089 64%,#18607a); color:white;
+}
+#mtSummary b { display:block; line-height:1.35; font-size:23px; }
+#mtSummary span { color:#e5efff; font-size:13px; }
+#mtSummary > div + div { border-left:1px solid #ffffff36; }
+#mtSummary [data-stat=drained] b { color:#9ef9dc; }
+#mtSummary [data-stat=pending] b { color:#ffde9c; }
+#mtSummary [data-stat=review] b { color:#ffbeac; }
+.mtExplain,.mtEnd,#mtImpact > p { font-size:12px; color:#516581; margin-top:7px; }
+.mtExplain b { color:#8e510c; font-weight:550; }
+.mtLine { justify-content:space-between; flex-wrap:wrap; gap:3px 8px; }
+.mtLine h3 { font-size:16px; }
+.mtSection { margin:12px 0 7px; }
+#mtJump .icon { width:15px; height:15px; transform:rotate(90deg); }
+#mtNodes { display:grid; gap:11px; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); }
+.mtNode { padding:13px; border:1px solid #dce4f0; border-radius:12px; background:white; box-shadow:0 2px 6px #1e388207; }
+.mtNode .mtLine { flex-wrap:nowrap; }
+.mtNode strong { color:var(--ink); font-size:15px; }
+.mtNode small { display:block; margin-top:3px; }
+.mtPhase,.mtOutcome {
+  border-radius:18px; font-size:12px; font-weight:600; line-height:1.5; white-space:nowrap; padding:4px 9px;
+}
+.mtPhase { gap:5px; flex:none; background:#eaf1ff; color:#204eaa; }
+.mtNode:is([data-phase=delivery],[data-phase=waiting]) .mtPhase { background:#fff3d8; color:#89520b; }
+.mtNode:is([data-phase=offline],[data-phase=review],[data-phase=unknown]) .mtPhase { background:#ffeff2; color:#a73348; }
+.mtNode[data-phase=drained] .mtPhase { background:#e4f8ee; color:#086451; }
+.mtMeasures {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-block:9px; padding:8px 0;
+  text-align:center; font-size:12px; color:#546682; background:#f4f7fc; border-radius:8px;
+}
+.mtMeasures span + span { border-left:1px solid #dfe6f1; }
+.mtMeasures strong { display:block; font-size:14px; }
+.mtNode p { color:#455b7b; font-size:12px; }
+#mtImpact { margin-top:17px; padding-top:2px; }
+#mtOutcomes { grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:10px; }
+#mtOutcomes > div { display:flex; align-items:center; justify-content:center; gap:8px; border-radius:9px; padding:7px 4px; font-size:13px; }
+#mtOutcomes b { font-size:17px; }
+#mtOutcomes [data-stat=pinned],.mtJob[data-status=pinned] .mtOutcome { background:#eff1fb; color:#534a97; }
+#mtOutcomes [data-stat=uncovered],.mtJob[data-status=uncovered] .mtOutcome { background:#ffeff1; color:#a63145; }
+#mtOutcomes [data-stat=busy],.mtJob[data-status=busy] .mtOutcome { background:#fff4dd; color:#835009; }
+#mtOutcomes [data-stat=covered],.mtJob[data-status=covered] .mtOutcome { background:#e4f8f0; color:#086554; }
+#mtImpact > .mtWarn { color:#80500d; }
+#mtJobs { border:1px solid var(--rule); border-radius:12px; margin-top:11px; }
+.mtJob {
+  display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) 82px minmax(0,1fr);
+  align-items:center; padding:10px 14px; gap:6px 18px; color:#40577a; font-size:13px;
+}
+.mtJob + .mtJob { border-top:1px solid #e7edf5; }
+.mtJob strong { font-weight:600; color:#263e65; }
+.mtJob small { display:block; }
+.mtOutcome { text-align:center; }
+.mtQuiet { padding:34px 12px; text-align:center; }
+.mtEnd { margin-top:14px; }
+@media(max-width:800px){
+  #maintenanceDialog { --pad:16px; }
+  #mtNodes { gap:8px; }
+  .mtJob { gap:6px 10px; }
+  #mtFoot { gap:8px; }
+  #mtCheck { order:-1; margin-right:auto; }
+  #mtFoot:has(#mtCheck:not([hidden])) #mtStatus { display:none; }
+}
+@media(max-width:660px){
+  #mtNodes { grid-template-columns:1fr; }
+  .mtNode { padding:10px 12px; }
+  .mtMeasures { padding:6px 0; margin-block:6px; }
+  .mtMeasures strong { display:inline; font-size:13px; }
+  #mtOutcomes { gap:6px; }
+  #mtOutcomes > div { flex-direction:column; gap:0; font-size:12px; }
+  #mtSummary span { font-size:12px; }
+  #mtSummary b { font-size:20px; }
+  #mtSummary { padding-block:12px; }
+  .mtJob { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); align-items:start; padding:11px; }
+  .mtJob > div:nth-child(2) { grid-column:1; grid-row:2; }
+  .mtOutcome { grid-row:1; grid-column:2; justify-self:end; }
+  .mtJob > div:last-child { text-align:right; font-size:12px; }
+  .mtActions { margin-left:auto; }
+}
+@media(max-width:560px){
+  #maintenanceDialog,#maintenanceDialog:has(#mtError) { --pad:14px; width:100%; }
+  #maintenanceDialog .dialogHead,#mtFoot { padding-block:10px; gap:5px; }
+  #mtFoot { padding-bottom:calc(10px + env(safe-area-inset-bottom)); }
+  .mtHeading > span { width:38px; height:38px; }
+  #mtTitle { font-size:17px; }
+  #mtBody { padding-block:12px; }
+  .mtSection { margin:6px 0 1px; }
+  .mtLine h3 { font-size:15px; }
+  #mtImpact { margin-top:11px; }
+  #mtCheck { width:100%; }
+  #mtFoot:has(#mtCheck:not([hidden])) #mtStatus { display:block; }
+  #mtStatus { flex:1; font-size:11px; }
+  .mtActions button { padding-inline:11px; }
+  #mtCheck input { width:20px; height:20px; }
+  #mtTracking { gap:4px; }
+  #mtSummary b { font-size:18px; }
+}
+@media(max-width:395px){
+  #maintenanceDialog,#maintenanceDialog:has(#mtError) { --pad:10px; }
+  .mtHeading > span,#mtRefresh .icon { display:none; }
+  .mtNode { padding:9px 10px; }
+  .mtNode strong { font-size:14px; }
+  .mtMeasures strong { font-size:12px; }
+  .mtActions { gap:6px; }
+  .mtActions button { padding-inline:8px; }
+  #mtSummary b { font-size:16px; }
+  #mtSummary span,.mtNode small,.mtMeasures,#mtOutcomes > div { font-size:11px; }
+}
+@media(max-height:470px){
+  #maintenanceDialog .dialogHead,#mtFoot { padding-block:5px; }
+  #mtCheck { width:auto; }
+  #mtFoot:has(#mtCheck:not([hidden])) #mtStatus { display:none; }
+  .mtHeading > span,.mtHeading p { display:none; }
+  #mtTitle { font-size:16px; }
+}

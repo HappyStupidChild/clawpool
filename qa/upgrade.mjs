@@ -15,7 +15,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.9':'269613cf4811c47025ad870ea6f6b7386a644888','rc.10':'3aad6ec4b71227c7ae467c7eda8c5f2930af99d4',
   'rc.11':'107d94e99a1f42250b58ee34ccff29bd9d03dba2','rc.12':'2fbf5b2f22f98655a7b0aa449a4f65f416baa2cc',
   'rc.13':'e393b9bed550ae3458621cff37ff972d6a4cc396','rc.14':'4b815c80fe44d08dbbb0305d808a3e512e15a0f3',
-  'rc.15':'6df36b5d2c018dee4f35212d9084d682fac0f8d2'};
+  'rc.15':'6df36b5d2c018dee4f35212d9084d682fac0f8d2',
+  'rc.16':'f895537deb1bc072d7759f93d83c73ab7531facd'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -216,7 +217,15 @@ async function upgrade(label,previous){
 
     const current=await connect(createPoolServer);
     if(outbox)assert.deepEqual((await current.api('state')).nodes[0].delivery,healthy);
+    const maintenance='nodes/maintenance/preview',target={ids:['mini']};
+    const imported=await current.api(maintenance,target);
+    assert.equal(imported.nodes[0].workerRunning,null);
+    assert.equal(imported.nodes[0].pending,null);
+    assert.equal(imported.summary.drained,0);
     await current.beat(outbox?healthy:undefined);
+    const reported=await current.api(maintenance,target);
+    assert.equal(reported.nodes[0].workerRunning,0);
+    assert.equal(reported.nodes[0].pending,outbox?0:null);
     const state=await current.api('state');
     // Do not infer batch membership on older controllers or infer role rights from a direct grant.
     assert.deepEqual(await current.api('invitations/batches'),olderBatches);
@@ -500,6 +509,10 @@ async function upgrade(label,previous){
       await incident.api(rotate,intent,admin,404);
       await incident.api(editPath+'/preview',scope,admin,404);
       assert.deepEqual((await incident.api('state')).registeredNodes,['mini']);
+      const quarantined=await incident.api(maintenance,target);
+      assert.equal(quarantined.nodes[0].workerRunning,null);
+      assert.equal(quarantined.summary.drained,0);
+      assert.equal(quarantined.confirmation,null);
       const afterRecovery=await incident.api('dispatch/preview',{agent:'writer'});
       assert.equal(afterRecovery.summary.freeSlots,0);
       assert.equal(afterRecovery.options[0].id,'mini');

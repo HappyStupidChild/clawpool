@@ -71,6 +71,7 @@ function signOut(message = '') {
   resetLedger();
   resetBudgets();
   resetPreflight();
+  resetMaintenance();
   $('#jobPreflight').hidden=true;
   resetPricing();
   resetEnrollmentHistory();
@@ -145,13 +146,17 @@ async function refresh(includeHistory = true) {
     $('.sync').classList.remove('stale');
     if (initial) { route(); receipts.resume(); }
     else render();
+    maintenanceSession?.state(ticket,true);
     if ($('#enroll').open) syncTickets();
     if ($('#composer').open) availability();
     if ($('#detail').open) showDetail();
     if (includeHistory && jobHistory && page==='jobs') await openHistory('reload');
   } catch (error) {
     if (ticket !== version) return;
-    if (pool) markStale();
+    if (pool) {
+      markStale();
+      maintenanceSession?.state(ticket,false);
+    }
     else if(sessionStorage.getItem(tokenKey)){
       $('#auth').hidden=$('#reconnect').hidden=false;
       $('#login').hidden=true;
@@ -183,6 +188,7 @@ function route() {
   resetLedger();
   resetBudgets();
   resetPreflight();
+  resetMaintenance();
   resetPricing();
   resetEnrollmentHistory();
   resetOnboarding();

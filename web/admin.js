@@ -252,6 +252,7 @@ function nodeManagement() {
       <strong id="batchSize"></strong>
       ${button('readiness','',icon('check')+'投产检查','readinessOpen')}
       ${button('clearBatch','','清空选择','simple batchOnly')}
+      ${button('maintenance','',icon('events')+'维护检查','maintenanceOpen batchOnly')}
       ${button('batchPause','','暂停接单','batchOnly')}
       ${button('batchResume','','恢复接单','batchOnly')}
       ${button('batchCommand','','批量运维','primary batchOnly')}
@@ -262,6 +263,7 @@ function nodeManagement() {
   const m = n.machine || {};
   const operations = canOperate() ?
     `<div class="tools">${button('impact',n.id,'任务追踪')}${button('capacity',n.id,'并发上限')}
+      ${button('maintenance',n.id,'维护检查','maintenanceOpen')}
       ${!n.maintenance ? button(n.paused?'resume':'pause',n.id,n.paused?'恢复接单':'暂停接单') : ''}
       ${isAdmin()?button('settings',n.id,'设备设置'):''}
       ${isAdmin() && !pool.demo && n.remoteId ? button('connect',n.id,'远程桌面'):''}
@@ -699,6 +701,7 @@ async function handleWorkspaceAction(control) {
   const node = findNode(id);
   switch (verb) {
     case 'readiness': if(canOperate())return openReadiness(id?[id]:[...batch]);return;
+    case 'maintenance': return openMaintenance(id?[id]:[...batch]);
     case 'lateList': return openLateList();
     case 'deliveryQueue': return deliveryQueue();
     case 'impactList': return openImpact();

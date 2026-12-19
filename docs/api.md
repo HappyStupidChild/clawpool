@@ -201,6 +201,8 @@
 | GET /api/templates 或 /api/templates/:id | 管理员、运维员、员工 | 本人模板列表或单条详情 |
 | POST /api/templates | 管理员、运维员、员工 | 创建个人指令模板 |
 | POST /api/templates/:id/delete | 管理员、运维员、员工 | 删除本人模板，请求体为 {} |
+| POST /api/nodes/maintenance/preview | 管理员、运维员 | 只读检查整批设备的接手情况和排空进度 |
+| POST /api/nodes/maintenance/confirm-pause | 管理员、运维员 | 重新核对影响范围后一次性暂停，按设备审计 |
 | POST /api/nodes/intake | 管理员、运维员 | 同一事务内批量暂停或恢复接单 |
 | POST /api/jobs | 管理员、运维员、授权员工 | 新建任务，返回 id |
 | GET /api/jobs/:id | 管理员、运维员、本人任务的员工 | 查询状态和文本输出 |
@@ -361,7 +363,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.16`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.17`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -418,6 +420,29 @@ JS
 - `GET /api/jobs/receipt` 使用和原 `POST /api/jobs` 相同的个人令牌身份和 `Idempotency-Key` 请求头。查到时返回 `{id,status,createdAt}`，查不到返回 404，缺失或无效请求号返回 400。即使是管理员，也只能按请求号查本人提交的任务。原请求可能仍在传输，404 不保证没有接单。此操作不触发执行。确认重发时须沿用原请求号和原参数。回执可在引用资料被删除后查询，重新提交则仍需通过资料检查。
 - `POST /api/templates` 只接收 `{"name":"周报","prompt":"按部门汇总本周公开进展"}`，成功返回 201 和 `{id,name,createdAt}`。名称 1 至 40、指令 1 至 16000 个 UTF-16 码元。每人最多 50 个，重名或超限返回 409。`GET /api/templates` 返回这些元数据的数组，`GET /api/templates/:id` 另含 `prompt`。读取或删除他人的模板返回 404。创建和删除审计按模板 ID 记录，不保存模板名称和指令。套用模板仍需另行正常派单。
 - `POST /api/nodes/intake` 接收 `{"ids":["mini-01","mini-02"],"paused":true}`，恢复时使用 `false`。接收 1 至 50 项，按 ID 去重，成功返回 `{changed,unchanged}` 两个数量。维护中的设备需要变更或命中恢复保护时返回 409，未找到设备返回 404。失败时不保存部分变更。仅对实际变更的设备记录逐台审计，连接中断请先读取 `/api/state` 核实。
+
+## 维护检查
+
+管理员和运维员通过本机或手机管理入口操作。两个接口均使用 JSON 对象，最大 32 KiB，不接受查询参数。外部应用、MCP 和 Worker 无管理权限。详见[值班流程](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#维护检查)。
+
+1. `POST /api/nodes/maintenance/preview`，请求体如 `{"ids":["mini-01","mini-02"]}`。只传 1 到 50 个不同的节点 ID。尚无首次心跳或未知节点返回 404。可在暂停前后重复读取，不修改任务、计划、运维或审批状态。
+2. 返回 `{now,demo,ids,confirmation,summary,nodes,impact}`。`summary` 汇总 `total`、`paused`、`drained` 台数和 `running` 调度器在途任务、`review` 待核查任务及运维、`pending` 已知待回传结果数。`nodes` 每项含 `id,name,paused,online,lastSeen,active,workerRunning,pending,review,phase,reason`。缺少当前有效上报时 `workerRunning` 或 `pending` 为 `null`，不能按 0 处理。
+3. 需要暂停时，先向值班人员展示完整检查结果。全已暂停或存在妨碍暂停的运维冲突时 `confirmation` 为 `null`。用户明确同意后向 `POST /api/nodes/maintenance/confirm-pause` 提交 `{"ids":["mini-01","mini-02"],"confirmation":"上一步返回的确认值","confirm":true}`。控制端在同一事务中重新检查账号、选择、设备状态、受影响任务、计划版本和替补情况。变化时返回 409，重新检查再确认。成功返回 `{changed,unchanged}`，只记录实际暂停的节点。重复使用旧确认值无法再次暂停已恢复的节点。
+4. 提交应答丢失时只重复第一步，核对 `nodes[].paused` 与操作记录。所有设备暂停后可每 5 秒刷新一次。检查不会自动运维或恢复。恢复时按原有 `/api/nodes/intake` 接口明确指定设备。
+
+| `phase` | 含义 |
+| --- | --- |
+| `needsPause` | 尚未暂停 |
+| `waiting` | 需收到暂停或控制端重启后的新心跳 |
+| `running` | 调度器或 Worker 仍报告在途任务 |
+| `delivery` | 有待传结果或队列阻塞、异常 |
+| `review` | 有待核查任务、未结运维或仍在重启、关机观察期 |
+| `offline` / `unknown` | 离线、心跳时间异常或缺少设备、回传信息 |
+| `drained` | 已暂停，当前心跳显示本平台在途任务和回传队列均已清空，无未结运维与待核查任务 |
+
+`impact.summary` 按来源统计 `queued,pending,schedules`，按接手结果统计 `pinned,uncovered,busy,covered`。前者的 `pending` 指应用审批，区别于节点的待回传结果。指定所选设备的任务直接归入 `pinned`。其他任务须符合至少一台所选设备的条件，检查时忽略所选设备的接单暂停开关。替代范围只包括本批之外的在线、就绪、未暂停且符合权限与路由条件的设备。
+
+`impact.restricted` 是运维员无权读取明细的他人定时计划数，仍计入汇总。`impact.items` 最多返回 100 条可见明细，依次优先指定设备、无替补、替补繁忙、可接手。每项包含 `kind,id,agent,byRole,pin,tag,skill,desktop,nextAt,status,alternatives,candidate`，`kind` 为 `queued`、`pending` 或 `schedule`。`alternatives` 包括符合条件的繁忙设备，`candidate` 为当前建议的空闲替代设备 ID 或 `null`。估算逐项独立进行，不预留并发。结果中没有指令或任务输出。
 
 ## 任务历史和待核查结案
 
@@ -553,6 +578,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.16"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.17"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

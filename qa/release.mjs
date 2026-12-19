@@ -167,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -238,10 +238,21 @@ console.log(JSON.stringify(output[first]));
   const csv=await api('ledger/export'+filter,{format:'csv'});
   assert.match(csv.content,/fixture\/ok/);
   for(const paused of [true,false]){
-    const change=await api('nodes/intake',{ids:['verified'],paused});
+    const selected={ids:['verified']};
+    const inspect=()=>api('nodes/maintenance/preview',selected);
+    const {confirmation}=await inspect();
+    const change=paused?await api('nodes/maintenance/confirm-pause',{...selected,confirmation,confirm:true}):
+      await api('nodes/intake',{...selected,paused});
     assert.deepEqual(change,{changed:1,unchanged:0});
     if(paused){
       const held=await api('jobs',{agent:'main',pin:'verified',prompt:'paused fixture'});
+      await waitFor(async()=>(await inspect()).summary.drained===1);
+      const observed=await inspect();
+      assert.equal(observed.nodes[0].workerRunning,0);
+      assert.equal(observed.nodes[0].pending,0);
+      assert.equal(observed.confirmation,null);
+      assert.equal(observed.impact.summary.pinned,1);
+      assert.equal(observed.impact.items[0].id,held.id);
       const affected=await api('nodes/impact');
       assert.deepEqual(affected.items.map(n=>[n.id,n.counts.queued]),[['verified',1]]);
       assert.ok(affected.items[0].reasons.includes('paused'));
@@ -406,7 +417,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, application approval, CLI retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;
