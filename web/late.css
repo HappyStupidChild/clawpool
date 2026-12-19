@@ -1,0 +1,39 @@
+.lateLine { display:flex; justify-content:space-between; gap:8px 12px; align-items:center; flex-wrap:wrap; }
+.lateLine > * { min-width:0; overflow-wrap:anywhere; }
+#lateList,#deliveryList,.lateEvidence { font-size:13px; overflow-wrap:anywhere; color:#435b7e; }
+#lateList ul,#deliveryList ul { margin:0; padding:0; list-style:none; }
+#lateList li,#deliveryList li { padding:14px 0; }
+#lateList li + li,#deliveryList li + li,.latePager { border-top:1px solid var(--rule); }
+#lateList strong,#deliveryList strong { font-size:14px; color:var(--ink); }
+#lateList small,#deliveryList small,.lateEvidence small { color:#53688a; font-size:12px; display:block; }
+#lateList li > p,#deliveryList li > p { margin:6px 0; }
+.lateIntro { margin-top:10px; border-radius:10px; background:#f2f6fe; color:#3d567f; padding:12px 14px; }
+.lateBadge { color:#284cac; background:#e6edff; border-radius:8px; padding:3px 9px; font-size:12px; font-weight:600; }
+#lateList li .lateLine:last-child,#deliveryList li .lateLine:last-child { margin-top:8px; }
+.lateLine button { font-size:13px; color:#204fbd; border-color:#cdddfa; padding:7px 10px; }
+.lateLine .icon { width:16px; height:16px; }
+.latePager { padding-top:13px; }
+.latePager button:disabled { cursor:default; }
+.deviceName .deliveryHint.hold { color:#994b10; }
+.deliveryPanel .tools button { min-height:37px; }
+.lateEvidence { padding:13px 14px; margin-top:11px; border-radius:12px; background:#f6f8fc; border:1px solid #e1e8f4; }
+.lateTarget .lateEvidence { border-color:#bccff3; background:#f3f7ff; }
+.lateEvidence p { color:#435b7e; margin-top:6px; }
+.lateEvidence p + .lateLine { border-top:1px solid #dbe4f6; margin-top:11px; padding-top:10px; }
+#lateOutputDialog { padding:0; max-height:90dvh; overflow:hidden; overflow-wrap:anywhere; }
+#lateOutputDialog[open] { display:flex; flex-direction:column; }
+#lateOutputDialog .dialogHead,.lateEnd { position:static; margin:0; padding:13px 20px; flex:none; border-bottom:1px solid var(--rule); }
+.lateEnd { display:flex; justify-content:flex-end; border-top:1px solid var(--rule); border-bottom:0; }
+.lateContent { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:16px 20px; }
+.lateContent:focus-visible { outline-offset:-3px; }
+.lateContent p + p { margin-top:7px; }
+.latePrivacy { color:#8e4c05; }
+#lateText { background:var(--wash); color:var(--ink); margin:14px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+@media(max-width:740px) {
+  .lateLine :is(button,a),#lateRetry,#lateOutputDialog button,.deliveryPanel .tools button { min-height:44px; }
+  #lateOutputDialog .dialogHead,.lateContent,.lateEnd { padding:11px 15px; }
+  .lateEnd { padding-bottom:max(11px,env(safe-area-inset-bottom)); }
+  .lateEnd button { width:100%; }
+  .lateEvidence { padding:11px; }
+  .lateEvidence [data-late-output] { flex-grow:1; }
+}

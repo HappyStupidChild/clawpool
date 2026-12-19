@@ -107,3 +107,16 @@ test('endpoint change requires HTTPS, independent host confirmation and verified
   }), true);
   assert.equal(env().WORKER_INTERNAL_CA, '1');
 });
+
+test('durable result delivery is local, deliberate and independent of management grants', async t => {
+  const {run,read,env,original}=fixture(t);
+  await assert.rejects(run(['mini','6','true']));
+  assert.equal(await run(['mini','6','0','取消']),false);
+  assert.equal(read(),original);
+  for(const value of ['0','1']) {
+    assert.equal(await run(['mini','6',value,'补传 mini']),true);
+    assert.equal(env().WORKER_OUTBOX,value);
+    assert.equal(env().WORKER_MANAGED,undefined);
+    assert.equal(env().POOL_URL,'https://192.168.1.50:9443');
+  }
+});

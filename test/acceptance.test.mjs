@@ -8,6 +8,7 @@ import { createPoolServer } from '../lib/http.mjs';
 import { evaluate } from '../ops/acceptance.mjs';
 
 const token=randomBytes(32).toString('hex');
+const healthyOutbox={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 async function listen(t,server) {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>server.close());
@@ -25,7 +26,7 @@ test('loopback controller: one real-mode protocol fixture, only bounded state GE
   const seen=[];
   server.on('request',req=>seen.push([req.method,req.url,!!req.headers.authorization]));
   const origin=await listen(t,server);
-  fleet.heartbeat({id:'mini',instance:'x',mock:false,agents:['main'],tags:[],slots:1,running:[],
+  fleet.heartbeat({id:'mini',instance:'x',mock:false,agents:['main'],tags:[],slots:1,running:[],delivery:healthyOutbox,
     cpu:5,memory:40,machine:{fingerprint:'a'.repeat(64),ready:true,gateway:true,agents:[{id:'main'}],skills:[],
       checkedAt:Date.now(),hostname:'DO_NOT_DISCLOSE_HOST',backups:['cfg-123']}});
   fleet.remote('mini',{remoteId:'12345678901234'},false);
@@ -51,10 +52,12 @@ test('loopback controller: one real-mode protocol fixture, only bounded state GE
   assert.ok(!(result.out+result.err).includes(token));
   assert.doesNotMatch(result.out+result.err,/DO_NOT_DISCLOSE|12345678901234|aaaaaaa/);
   assert.deepEqual(seen,[['GET','/api/state',false],['GET','/api/state',true]]);
-  const strict=await cli(origin,'--nodes','mini','--agent','main','--require-attempts','--json');
+  const strict=await cli(origin,'--nodes','mini','--agent','main','--require-attempts','--require-outbox','--json');
   assert.equal(strict.code,0,strict.err);
   const checked=JSON.parse(strict.out);
   assert.equal(checked.requireAttempts,true);
+  assert.equal(checked.requireOutbox,true);
+  assert.deepEqual(checked.nodes[0].outbox,{pending:0,blocked:false,fault:false,expired:0});
   assert.equal(checked.nodes[0].latestSuccess,new Date(pool.evidence().tracedSuccesses[0].updatedAt).toISOString());
   for (const privateValue of [token,job.id,job.lease,'DO_NOT_DISCLOSE','12345678901234'])
     assert.ok(!(strict.out+strict.err).includes(privateValue));
@@ -427,4 +430,105 @@ test('a real controller reports off-selection blueprint drift without disclosing
     assert.deepEqual(JSON.parse(result.out).blueprintSummary,{assigned:1,drift:1,unavailable:1});
     assert.doesNotMatch(result.out+result.err,/DO_NOT_DISCLOSE|spare/);
   }
+});
+
+test('outbox readiness is opt-in, per selected Mac and independent of successful Agent evidence',()=>{
+  const state=multiAgentState();
+  const [a,b]=state.nodes;
+  const strict={requireOutbox:true};
+  a.machine.delivery=healthyOutbox;
+  const defaults=evaluate(state);
+  assert.ok(!Object.hasOwn(defaults,'requireOutbox'));
+  assert.ok(!Object.hasOwn(defaults.nodes[0],'outbox'));
+  assert.equal(evaluate(state,strict).automaticPass,false);
+  a.delivery={...healthyOutbox,raw:'DO_NOT_DISCLOSE'};
+  assert.deepEqual(evaluate(state),defaults);
+  const all=evaluate(state,strict);
+  assert.equal(all.requireOutbox,true);
+  assert.equal(all.automaticPass,false);
+  assert.deepEqual(all.nodes[0].outbox,{pending:0,blocked:false,fault:false,expired:0});
+  assert.equal(all.nodes[1].outbox,null);
+  assert.match(all.nodes[1].issues.join(' '),/未上报本地回传队列/);
+  assert.doesNotMatch(JSON.stringify(all),/DO_NOT_DISCLOSE|oldestAt/);
+  assert.ok(all.manual.some(s=>s.includes('补传')));
+  b.delivery={...healthyOutbox,fault:true,blocked:true};
+  state.blueprintSummary={assigned:1,drift:0,unavailable:0};
+  state.evidence.tracedSuccesses=state.evidence.successes;
+  const opts={...strict,nodes:[a.id],requireAttempts:true,requireBlueprints:true,allAgents:true};
+  assert.equal(evaluate(state,{...opts,requirePowerStatus:true}).automaticPass,true);
+  state.user.role='operator';
+  assert.equal(evaluate(state,opts).automaticPass,true);
+  assert.equal(evaluate(state,{...strict,nodes:['missing']}).automaticPass,false);
+  for(const role of ['employee','viewer']){
+    state.user.role=role;
+    assert.throws(()=>evaluate(state,opts),/管理员/);
+  }
+});
+
+test('outbox faults, blocking and any outstanding results impede acceptance, historic expiry only warns',()=>{
+  const state=multiAgentState(),n=state.nodes[0];
+  const opts={requireOutbox:true,nodes:[n.id],agent:'main'};
+  for(const [patch,issue] of [
+    [{fault:true,blocked:true},/故障/],[{fault:true},/故障/],[{blocked:true},/阻塞/],
+    [{pending:1,oldestAt:state.now},/未确认/],[{pending:256,oldestAt:state.now-5000},/未确认/]
+  ]){
+    n.delivery={...healthyOutbox,...patch};
+    assert.equal(evaluate(state).automaticPass,true);
+    const report=evaluate(state,opts);
+    assert.equal(report.automaticPass,false);
+    assert.match(report.nodes[0].issues.join(' '),issue);
+  }
+  n.delivery={...healthyOutbox,expired:3};
+  const report=evaluate(state,opts);
+  assert.equal(report.automaticPass,true);
+  assert.equal(report.nodes[0].outbox.expired,3);
+  assert.ok(report.warnings.some(w=>w.includes('过期的待回传结果')));
+  assert.ok(!evaluate(state).warnings.some(w=>w.includes('回传')));
+  state.counts.review=1;
+  assert.equal(evaluate(state,opts).automaticPass,false);
+});
+
+test('invalid outbox evidence cannot satisfy strict acceptance or affect unselected nodes',()=>{
+  const state=multiAgentState();
+  state.nodes[1].delivery=healthyOutbox;
+  for(const bad of [null,{},[],false,{pending:0},{...healthyOutbox,pending:-1},
+    {...healthyOutbox,pending:257,oldestAt:state.now},{...healthyOutbox,pending:1},
+    {...healthyOutbox,pending:1,oldestAt:-1},{...healthyOutbox,oldestAt:state.now},
+    {...healthyOutbox,fault:0},{...healthyOutbox,blocked:'false'},
+    {...healthyOutbox,expired:1.5},{...healthyOutbox,expired:Number.MAX_SAFE_INTEGER+1}]){
+    state.nodes[0].delivery=bad;
+    assert.equal(evaluate(state).automaticPass,true);
+    assert.equal(evaluate(state,{nodes:['mini-02'],requireOutbox:true}).automaticPass,true);
+    assert.throws(()=>evaluate(state,{requireOutbox:true}),/回传队列状态格式无效/);
+  }
+});
+
+test('outbox CLI only reads loopback state and does not echo extra fields or malformed evidence',async t=>{
+  const state=multiAgentState(),seen=[];
+  state.user.role='operator';
+  const origin=await listen(t,createServer((req,res)=>{
+    seen.push([req.method,req.url,!!req.headers.authorization]);
+    if(!req.headers.authorization) res.writeHead(401).end();
+    else res.end(JSON.stringify(state));
+  }));
+  const run=async(status,...args)=>{
+    const {out,err,code}=await cli(origin,'--nodes','mini-01','--require-outbox',...args);
+    assert.equal(code,status,err);
+    assert.doesNotMatch(out+err,/DO_NOT_DISCLOSE|mini-02/);
+    assert.ok(!(out+err).includes(token));
+    return out+err;
+  };
+  assert.match((await cli(origin,'--help')).out,/--require-outbox/);
+  assert.deepEqual(seen,[]);
+  assert.match(await run(1),/回传队列 未上报/);
+  const n=state.nodes[0];
+  n.delivery={...healthyOutbox,pending:1,oldestAt:state.now,error:'DO_NOT_DISCLOSE'};
+  assert.match(await run(1),/本地回传队列.*待确认 1/);
+  n.delivery={...healthyOutbox,expired:2,path:'DO_NOT_DISCLOSE'};
+  const success=JSON.parse(await run(0,'--all-agents','--json'));
+  assert.equal(success.requireOutbox,true);
+  assert.deepEqual(success.nodes[0].outbox,{pending:0,blocked:false,fault:false,expired:2});
+  n.delivery.expired='DO_NOT_DISCLOSE';
+  assert.match(await run(2,'--json'),/回传队列状态格式无效/);
+  assert.deepEqual(seen,Array.from({length:8},(_,i)=>['GET','/api/state',i%2===1]));
 });

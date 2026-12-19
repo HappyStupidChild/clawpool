@@ -203,6 +203,8 @@ function nodeCards(nodes) {
       <div class="deviceName">${selector(n.id)}<svg class="device ${nodeStatus(n)}" aria-hidden="true"><use href="#mini"/></svg>
         <div class="nodeAlias" title="${esc([n.id,n.group,n.department].filter(Boolean).join(' · '))}">
           ${action('node',n.id,esc(n.name || n.id))}
+          ${canOperate() && (!n.delivery || n.delivery.pending || n.delivery.blocked || n.delivery.fault || n.delivery.expired)?
+            `<small class="deliveryHint ${n.delivery?'hold':''}">${esc(deliveryState(n.delivery))}${n.delivery?.expired?' · 过期清理 '+n.delivery.expired+' 条':''}</small>`:''}
           ${page==='nodes' ? `<small>${esc([n.name && n.id, n.group || n.machine?.chip,n.department].filter(Boolean).join(' · '))}</small>` : ''}
         </div></div>
       ${pill(nodeStatus(n))}
@@ -233,6 +235,7 @@ function nodeManagement() {
   if (!deviceId) return `<div class="fleetTools">
     <span>设备可跨网络接入，只需能访问调度服务器的 HTTPS 地址。</span>
     <div class="tools">
+      ${canOperate()?button('lateList','','补传结果'):''}
       ${canOperate()?button('blueprints','','岗位方案'+(pool.blueprintSummary?.drift?' · '+pool.blueprintSummary.drift+' 项偏差':'')):''}
       ${isAdmin()?button('policy','','集群与分组策略'):''}
     </div>
@@ -322,7 +325,7 @@ function deviceOverview(n,m) {
       ${canOperate() ? '<p>设备本机设置 WORKER_MANAGED=1 才能执行写操作。可用模型、技能、升级版本和允许解绑的智能体分别由 WORKER_MODELS、WORKER_SKILLS、WORKER_UPGRADES 和 WORKER_REMOVABLE 控制。</p>' : ''}
       ${isAdmin() && !pool.demo && n.dynamic && !n.active && (!n.online || n.paused) ?
         action('revoke',n.id,'注销设备') : ''}
-    </section>${nodeUsage(n.usage)}</div></div>`;
+    </section>${deliveryView(n)}${nodeUsage(n.usage)}</div></div>`;
 }
 
 function deviceBackups(n,m) {
@@ -724,6 +727,8 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'lateList': return openLateList();
+    case 'deliveryQueue': return deliveryQueue();
     case 'impactList': return openImpact();
     case 'impact': return openImpact(id);
     case 'waiting': return openWaiting();

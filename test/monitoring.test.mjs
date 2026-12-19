@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {createPoolServer} from '../lib/http.mjs';
 import {Devices} from '../lib/devices.mjs';
+import {prepareDeliveries} from '../lib/deliveries.mjs';
 import {Fleet} from '../lib/fleet.mjs';
 import {Pool} from '../lib/pool.mjs';
 import {metrics,snapshotHealth} from '../lib/monitoring.mjs';
@@ -39,7 +40,10 @@ function parse(text) {
 
 test('empty pools emit explicit zeros for all bounded task and availability states',t=>{
   const {pool}=fixture(t,[]);
+  prepareDeliveries(pool);
   const get=parse(pool.metrics());
+  for(const state of ['reported','unknown','blocked','fault'])assert.equal(get('delivery_nodes','state="'+state+'"'),0);
+  for(const key of ['delivery_pending','delivery_expired','delivery_oldest_seconds','late_reports_24h'])assert.equal(get(key),0);
   for(const s of ['pending','queued','running','review','succeeded','failed','cancelled']) assert.equal(get('jobs','status="'+s+'"'),0);
   for(const s of ['registered','online','offline','available']) assert.equal(get('nodes','state="'+s+'"'),0);
   for(const k of ['available_slots','queue_oldest_seconds','uncertain_replays_24h','snapshot_interval_seconds','snapshot_last_failed','snapshot_overdue'])
@@ -168,6 +172,98 @@ test('missing trace storage leaves the replay gauge absent without dropping othe
   assert.equal(get('queue_oldest_seconds'),0);
 });
 
+test('delivery gauges include offline reports, distinguish unknown workers, clamp clock skew and forget retired machines',t=>{
+  const {pool,advance}=fixture(t,['mini','office','legacy','new']);
+  const fleet=new Fleet(pool);
+  const beat=(id,fingerprint,delivery)=>{
+    const body=heartbeat(pool,id);
+    body.machine.fingerprint=fingerprint.repeat(64);
+    fleet.heartbeat({...body,delivery});
+  };
+  const snapshot=()=>{
+    const read=parse(metrics(pool));
+    const count=state=>read('delivery_nodes','state="'+state+'"');
+    return [count('reported'),count('unknown'),count('blocked'),count('fault'),
+      read('delivery_pending'),read('delivery_oldest_seconds'),read('delivery_expired')];
+  };
+  assert.deepEqual(snapshot(),[0,4,0,0,0,0,0]);
+  beat('legacy','b');
+  beat('mini','a',{pending:2,expired:1,oldestAt:pool.clock()+60000,blocked:true,fault:false});
+  assert.deepEqual(snapshot(),[1,3,1,0,2,0,1]);
+  beat('office','c',{pending:5,expired:3,oldestAt:pool.clock()-1500,blocked:false,fault:true});
+  assert.deepEqual(snapshot(),[2,2,2,1,7,1.5,4]);
+  assert.equal(parse(metrics(pool))('available_slots'),4);
+  advance(22000);
+  assert.deepEqual(snapshot(),[2,2,2,1,7,23.5,4]);
+  assert.equal(parse(metrics(pool))('available_slots'),0);
+  pool.enabled.delete('office');
+  assert.deepEqual(snapshot(),[1,2,1,0,2,0,1]);
+  beat('mini','a',{pending:0,expired:2,oldestAt:null,blocked:false,fault:false});
+  assert.deepEqual(snapshot(),[1,2,0,0,0,0,2]);
+  beat('mini','a');
+  assert.deepEqual(snapshot(),[0,3,0,0,0,0,0]);
+  for(const line of metrics(pool).split('\n').filter(row=>row.startsWith('clawpool_delivery_')))
+    assert.match(line,/^clawpool_delivery_[a-z_]+(?:\{state="(?:reported|unknown|blocked|fault)"\})? [0-9.]+$/);
+});
+
+test('accepted late reports produce one aggregate sample per attempt without late content, even after a retry',async t=>{
+  let now=1800000000000;
+  const worker=key(),token=key();
+  const {pool,server,fleet}=createPoolServer({admin:key(),workers:{mini:worker},metrics:token,clock:()=>now,recoveryEnv:{}});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port;
+  const send=async(verb,input={})=>{
+    const r=await fetch(url+'/api/worker/'+verb,{method:'POST',headers:{Authorization:'Bearer '+worker,'content-type':'application/json'},
+      body:JSON.stringify({id:'mini',instance:'privateInstance',...input})});
+    assert.equal(r.status,200);
+    return r.json();
+  };
+  const sample=()=>parse(pool.metrics())('late_reports_24h');
+  fleet.heartbeat(heartbeat(pool));
+  const {id}=pool.create({agent,prompt,maxAttempts:3,safeToReplay:true});
+  const leases=[];
+  for(let i=0;i<2;i++){
+    leases.push((await send('claim')).job.lease);
+    now+=46000;
+    pool.expire();
+    fleet.heartbeat(heartbeat(pool));
+    assert.equal(sample(),0);
+  }
+  const last=(await send('claim')).job;
+  await send('finish',{jobId:id,lease:last.lease,ok:true,output:'privateCurrent'});
+  for(const [i,lease] of leases.entries()){
+    now+=100;
+    const report={jobId:id,lease,durable:true,ok:!i,output:'privateLateReport',usage:{total:1234567}};
+    assert.equal((await send('finish',report)).late,true);
+    assert.equal((await send('finish',report)).duplicate,true);
+    assert.equal(sample(),i+1);
+  }
+  assert.equal(pool.get(id).status,'succeeded');
+  pool.enabled.delete('mini');
+  const response=await fetch(url+'/metrics',{headers:{Authorization:'Bearer '+token}});
+  assert.equal(response.status,200);
+  const text=await response.text();
+  assert.deepEqual(text.match(/^clawpool_late_reports_24h.*$/gm),['clawpool_late_reports_24h 2']);
+  for(const field of [id,last.lease,...leases,'private','mini',token,worker,'1234567'])assert.ok(!text.includes(field));
+  now-=1;
+  assert.equal(sample(),1,'future-dated reports are excluded');
+  now+=86400_000-99;
+  assert.equal(sample(),2,'inclusive lower boundary');
+  now++;
+  assert.equal(sample(),1);
+  now+=100;
+  assert.equal(sample(),0);
+});
+
+test('missing late storage is distinct from an empty rolling window',t=>{
+  const {pool}=fixture(t);
+  assert.equal(parse(metrics(pool))('late_reports_24h'),undefined);
+  prepareDeliveries(pool);
+  assert.equal(parse(metrics(pool))('late_reports_24h'),0);
+});
+
 test('snapshot status uses the latest restore boundary, event order, configured interval and controller clock',t=>{
   const {pool,advance}=fixture(t);
   assert.deepEqual(snapshotHealth(pool),{enabled:false,intervalSeconds:null,lastSuccess:null,lastFailed:false,overdue:false});
@@ -244,6 +340,7 @@ test('authenticated metrics report separate app, operation and workflow queues w
 
 test('provisioned dashboard and alert rules only refer to exported metrics, with unique panel positions',t=>{
   const {pool}=fixture(t);
+  prepareDeliveries(pool);
   const read=file=>readFileSync(new URL('../observability/'+file,import.meta.url),'utf8');
   const text=metrics(pool),rules=read('clawpool.rules.yml'),cases=read('clawpool.rules.test.yml');
   const {panels}=JSON.parse(read('grafana/fleet.json'));
@@ -263,7 +360,11 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
     for(const name of expr.match(/\bclawpool_[a-z_][a-z0-9_]*/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
   }
   const alertNames=Array.from(rules.matchAll(/- alert: (\w+)/g),m=>m[1]);
-  assert.ok(alertNames.length>=10);
+  assert.ok(alertNames.length>=19);
+  for(const suffix of ['LateReports','DeliveryFault','DeliveryBlocked','DeliveryBacklog'])
+    assert.ok(alertNames.includes('ClawPool'+suffix));
+  for(const name of ['delivery_nodes','delivery_pending','delivery_expired','delivery_oldest_seconds','late_reports_24h'])
+    assert.ok(expressions.some(expr=>expr.includes('clawpool_'+name+'{job="clawpool"')),name);
   assert.ok(alertNames.includes('ClawPoolUncertainReplay'));
   assert.ok(expressions.includes('clawpool_uncertain_replays_24h{job="clawpool"}'));
   for(const name of alertNames) assert.ok(cases.includes('alertname: '+name),name);

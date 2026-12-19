@@ -3,7 +3,7 @@ import {spawn,execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
-import {readFileSync,writeFileSync,mkdtempSync,mkdirSync,rmSync,statSync,readdirSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdtempSync,mkdirSync,rmSync,statSync,lstatSync,readdirSync} from 'node:fs';
 import {join,dirname,delimiter} from 'node:path';
 import {parseEnv} from 'node:util';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -17,7 +17,39 @@ const worker=join(root,'ClawPool-Worker'), control=join(root,'ClawPool-Controlle
 const apps=join(root,'ClawPool-Apps');
 const children=[];
 const run=(cwd,script,args=[],input)=>execFileSync(process.execPath,[script,...args],{cwd,env,input,encoding:'utf8',timeout:12000});
-const env={HOME:root,TMPDIR:root,PATH:[root,dirname(process.execPath),'/usr/bin','/bin'].join(delimiter)};
+const env={HOME:root,TMPDIR:root,XDG_CACHE_HOME:root,PATH:[root,dirname(process.execPath),'/usr/bin','/bin'].join(delimiter)};
+function verifyContents(archive,name){
+  const prefix='ClawPool-'+name+'/';
+  const entries=execFileSync('unzip',['-Z1',archive],{env,encoding:'utf8'}).trimEnd().split('\n');
+  assert.ok(entries.length);
+  for(const path of entries){
+    assert.ok(path.startsWith(prefix) && !path.split('/').includes('..'),'unexpected archive path');
+    assert.doesNotMatch(path,/(^|\/)(?:\.git|\.local|\.env|\.DS_Store|node_modules|data|dist)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i);
+  }
+  if(name==='Worker')for(const file of ['lib/outbox.mjs','lib/return-queue.mjs','docs/delivery.md']){
+    assert.ok(entries.includes(prefix+file),'missing '+file);
+  }
+}
+function verifyOutbox(){
+  const dir=join(worker,'data/worker-results');
+  const directory=lstatSync(dir);
+  assert.ok(directory.isDirectory());
+  assert.equal(directory.uid,process.getuid());
+  assert.equal(directory.mode&0o777,0o700);
+  const key=join(worker,'ops/worker-results.key'),database=join(dir,'outbox.sqlite');
+  for(const path of [key,database]){
+    const info=lstatSync(path);
+    assert.ok(info.isFile());
+    assert.equal(info.uid,process.getuid());
+    assert.equal(info.nlink,1);
+    assert.equal(info.mode&0o777,0o600);
+    if(path===key)assert.equal(info.size,32);
+    else assert.ok(info.size>=512);
+  }
+  const bytes=readFileSync(database);
+  for(const text of ['archived worker main','archived worker editor','incomplete fixture'])
+    assert.ok(!bytes.includes(text),'plaintext fixture in Worker outbox');
+}
 function start(cwd,settings,script){
   const child=spawn(process.execPath,['--env-file='+settings,script],{cwd,env,stdio:'ignore'});
   children.push(child);
@@ -38,6 +70,7 @@ try {
     const digest=createHash('sha256').update(readFileSync(archive)).digest('hex');
     assert.ok(sums.includes(digest+'  ClawPool-'+name+'.zip'));
     execFileSync('unzip',['-tq',archive],{env});
+    verifyContents(archive,name);
     execFileSync('unzip',['-q',archive,'-d',root],{env});
   }
   assert.deepEqual(readdirSync(apps).sort(),['docs','integrations','lib']);
@@ -61,6 +94,17 @@ try {
     const res=await fetch(url+'/api/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+ADMIN_TOKEN,'content-type':'application/json',...(key?{'idempotency-key':key}:{})},body:body?JSON.stringify(body):undefined});
     assert.ok(res.ok,path+' '+res.status);
     return res.json();
+  };
+  const verifyDelivery=async()=>{
+    const state=await api('state');
+    const node=state.nodes.find(n=>n.id==='verified');
+    assert.deepEqual(node.delivery,{pending:0,oldestAt:null,expired:0,blocked:false,fault:false});
+    assert.ok(!Object.hasOwn(node.machine,'delivery'));
+    assert.deepEqual(state.attention.late,{total:0,latestAt:null});
+    const page=await api('jobs/late');
+    assert.ok(Number.isSafeInteger(page.now));
+    assert.deepEqual(page,{now:page.now,items:[],nextBefore:null});
+    verifyOutbox();
   };
   const verifyRun=async(jobId,agent)=>{
     const history=await api('jobs/'+jobId+'/attempts');
@@ -98,7 +142,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -106,6 +150,8 @@ console.log(JSON.stringify(output[first]));
   const {invitations:[ticket]}=await api('invitations',{ids:['verified']});
   run(worker,'ops/enroll.mjs',['--url',url,'--id','verified','--agents','main,editor'],ticket.code+'\n');
   start(worker,'ops/verified.env','worker.mjs');
+  await waitFor(async()=>(await api('state')).nodes.some(n=>n.id==='verified' && n.online && n.delivery));
+  await verifyDelivery();
   const template=await api('templates',{name:'Weekly',prompt:'fixture'});
   const {prompt}=await api('templates/'+template.id);
   assert.equal(prompt,'fixture');
@@ -191,12 +237,15 @@ console.log(JSON.stringify(output[first]));
   await waitFor(async()=>(await api('state')).evidence.lastBackup?.kind==='备份完成');
   const fresh=(await api(path)).targets.find(t=>t.agent===agent);
   const last=await api(path+'/apply',{targets:[{node,agent,version:fresh.version}]});
-  const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--require-blueprints','--require-attempts','--json']));
+  await waitFor(async()=>(await api('state')).nodes.some(n=>n.id==='verified' && n.delivery?.pending===0));
+  const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--require-blueprints','--require-attempts','--require-outbox','--json']));
   await api(path+'/undo',{changeId:last.changeId});
   assert.equal(acceptance.nodes[0].agentsPassed,2);
   assert.deepEqual(acceptance.blueprintSummary,{assigned:1,drift:0,unavailable:0});
   assert.equal(acceptance.requireBlueprints,true);
   assert.equal(acceptance.requireAttempts,true);
+  assert.equal(acceptance.requireOutbox,true);
+  assert.deepEqual(acceptance.nodes[0].outbox,{pending:0,expired:0,blocked:false,fault:false});
   const uncertain=await api('jobs',{agent:'main',pin:'verified',prompt:'incomplete fixture',maxAttempts:2});
   await waitFor(async()=>(await api('jobs/'+uncertain.id)).status==='review');
   const uncertainTrace=await api('jobs/'+uncertain.id+'/attempts');
@@ -205,11 +254,16 @@ console.log(JSON.stringify(output[first]));
   assert.deepEqual(review.jobs.map(j=>j.id),[uncertain.id]);
   assert.equal((await api('report')).find(r=>r.agent==='main').uncertain,1);
   await api('jobs/'+uncertain.id+'/resolve',{expectedAttempt:1,note:'checked simulated output'});
+  // Wait for a fresh heartbeat after the explicit uncertain result. A normal
+  // report should leave no backlog or evidence in the late-delivery inbox.
+  await waitFor(async()=>(await api('state')).nodes.some(n=>n.id==='verified' &&
+    n.lastSeen>uncertainTrace.runs[0].endedAt && n.delivery?.pending===0));
+  await verifyDelivery();
   const files=readdirSync(join(control,'data/snapshots')).filter(x=>x.endsWith('.cps'));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, archive privacy, Worker outbox permissions and status, late inbox, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, batch scheduling, blueprint apply and undo, application approval, CLI retry, registration, discovery, simulated direct + role assignments, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

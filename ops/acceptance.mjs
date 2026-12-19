@@ -8,7 +8,7 @@ const slug=x=>typeof x==='string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(x);
 const count=x=>Number.isSafeInteger(x) && x>=0;
 class Fault extends Error {}
 function check(ok,msg) { if (!ok) throw new Fault(msg); }
-const usage='node --env-file=ops/server.env ops/acceptance.mjs [--nodes mini-01,mini-02] [--agent main | --all-agents] [--require-attempts] [--require-power-status] [--require-blueprints] [--hours 24] [--url http://127.0.0.1:4310] [--json]';
+const usage='node --env-file=ops/server.env ops/acceptance.mjs [--nodes mini-01,mini-02] [--agent main | --all-agents] [--require-attempts] [--require-outbox] [--require-power-status] [--require-blueprints] [--hours 24] [--url http://127.0.0.1:4310] [--json]';
 
 function checkSelection(agent,allAgents) {
   check(!allAgents || agent===undefined,'--agent 和 --all-agents 不能同时使用');
@@ -18,7 +18,7 @@ function settings(args,env) {
   const str={type:'string'};
   const {values:v}=parseArgs({args,options:{
     nodes:str, agent:str, hours:str, url:str, json:{type:'boolean'}, help:{type:'boolean'},
-    'all-agents':{type:'boolean'},'require-attempts':{type:'boolean'},
+    'all-agents':{type:'boolean'},'require-attempts':{type:'boolean'},'require-outbox':{type:'boolean'},
     'require-power-status':{type:'boolean'},'require-blueprints':{type:'boolean'}
   }});
   if (v.help) return v;
@@ -34,7 +34,7 @@ function settings(args,env) {
   const hours=v.hours??'24';
   check(/^[1-9]\d{0,3}$/.test(hours) && Number(hours)<=8760,'检查时段应为 1 至 8760 小时');
   return {nodes,agent:v.agent,hours:Number(hours),json:v.json,token,https:m[1]==='https',
-    allAgents:v['all-agents'],requireAttempts:v['require-attempts'],
+    allAgents:v['all-agents'],requireAttempts:v['require-attempts'],requireOutbox:v['require-outbox'],
     requirePowerStatus:v['require-power-status'],requireBlueprints:v['require-blueprints'],
     host:m[2]==='[::1]'?'::1':'127.0.0.1',port:Number(m[3]),localhost:m[2]==='localhost'};
 }
@@ -82,7 +82,18 @@ function blueprintCounts(summary) {
   return {assigned,drift,unavailable};
 }
 
-export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requireAttempts=false,requirePowerStatus=false,requireBlueprints=false}={}) {
+// A missing delivery report can mean an older Worker or disabled persistence.
+// Never infer queue status from Agent success or from raw machine metadata.
+function outboxStatus(delivery) {
+  if (delivery===undefined) return null;
+  const {pending,oldestAt,expired,blocked,fault}=delivery??{};
+  check(count(pending) && pending<=256 && count(expired) &&
+    (pending?count(oldestAt):oldestAt===null) &&
+    typeof blocked==='boolean' && typeof fault==='boolean','执行机回传队列状态格式无效');
+  return {pending,blocked,fault,expired};
+}
+
+export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requireAttempts=false,requireOutbox=false,requirePowerStatus=false,requireBlueprints=false}={}) {
   checkSelection(agent,allAgents);
   check(state?.demo===false,'拒绝演示或无法识别的控制端');
   check(['admin','operator'].includes(state.user?.role),'请使用管理员或操作员身份，其他角色看不到完整验收数据');
@@ -128,7 +139,7 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requireAtte
   if (state.nodes.some(n=>n.mock!==false)) blockers.push('检测到模拟节点或来源未标明的节点');
   const rows=selected.map(id=>{
     const n=state.nodes.find(n=>n.id===id);
-    if (!n) return {id,issues:['没有找到该节点']};
+    if (!n) return {id,issues:['没有找到该节点'],...(requireOutbox?{outbox:null}:{})};
     const issues=[];
     const test=(pass,reason)=>{if (!pass) issues.push(reason);};
     test(n.mock===false,'非真实节点或来源未知');
@@ -138,6 +149,15 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requireAtte
     test(n.paused===false,'已暂停或暂停状态未知');
     test(n.maintenance===false,'运维锁定或运维状态未知');
     test(count(n.slots) && n.slots>0 && count(n.active),'并发配置异常');
+    const outbox=requireOutbox?outboxStatus(n.delivery):null;
+    if (requireOutbox) {
+      test(outbox,'未上报本地回传队列，请核对版本及是否启用');
+      if (outbox) {
+        if (outbox.fault) issues.push('回传队列故障，请保留原文件并核查');
+        else test(!outbox.blocked,'回传队列阻塞，暂不可接单');
+        test(!outbox.pending,'仍有未确认的执行结果');
+      }
+    }
     const installed=new Set(n.machine?.agents?.map(entry=>entry.id));
     const usable=[...new Set(n.agents?.filter(a=>slug(a) && (!agent || a===agent) && installed.has(a)))];
     test(usable.length>0,'目标 Agent 未安装或不在有效授权中');
@@ -152,11 +172,13 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requireAtte
     const remote=state.user.role!=='admin'?'角色不可见':n.remoteId?'已登记':'未登记';
     return {id,issues,latestSuccess:latest?new Date(latest).toISOString():null,
       ...(allAgents?{agentsPassed:times.length,agentsRequired:usable.length}:{}),
+      ...(requireOutbox?{outbox}:{}),
       ...(requirePowerStatus?{powerStatusKnown}:{}),
       nodeConfigBackups:Array.isArray(n.machine?.backups)?n.machine.backups.length:null,slots:count(n.slots)?n.slots:null,
       busy:count(n.active)&&n.active>=n.slots,rustDesk:remote};
   });
   if (rows.some(r=>r.busy)) warnings.push('部分节点当前已满载，不代表节点故障');
+  if (rows.some(r=>r.outbox?.expired)) warnings.push('部分目标节点曾清理过期的待回传结果，请核对执行轨迹和外部业务记录');
   if (rows.some(r=>!r.nodeConfigBackups)) warnings.push('部分目标节点未发现本机 OpenClaw 配置备份，请核查独立备份');
   const review={jobs:state.counts.review??0,
     operations:evidence?.review.operations??state.commands.filter(c=>c.status==='review').length,
@@ -176,12 +198,14 @@ export function evaluate(state,{nodes,agent,hours=24,allAgents=false,requireAtte
     '另行核对机外备份、密钥托管和隔离恢复演练。检查更早的待核查及审批记录。'
   ];
   if (requireAttempts) manual.push('成功执行轨迹仅证明控制端记录了成功结果。请逐台核对 Worker 版本，确认是否全部升级。');
+  if (requireOutbox) manual.push('回传队列仅核对当前心跳，请在隔离环境验证断网与执行机重启后的结果补传和去重。');
   if (requirePowerStatus) manual.push('电源与 FileVault 仅检查状态上报。请现场验证断电恢复、开机、解锁和执行机重新上线。');
   if (blueprintSummary?.assigned || requireBlueprints)
     manual.push('对照投产清单确认每个目标智能体的岗位关联与实际派单结果，全群汇总无法证明某台设备的覆盖情况。');
   return {automaticPass:!blockers.length && rows.every(r=>!r.issues.length),
     requireAttempts,blueprintScope:'fleet',blueprintSummary,...(requireBlueprints?{requireBlueprints:true}:{}),
     ...(allAgents?{allAgents:true}:{}),...(requirePowerStatus?{requirePowerStatus:true}:{}),
+    ...(requireOutbox?{requireOutbox:true}:{}),
     checkedAt:new Date(state.now).toISOString(),evidenceSource:evidence?'database':'recent',hours,agent:agent??null,nodes:rows,
     snapshot,review,blockers,warnings,manual};
 }
@@ -193,6 +217,7 @@ function format(r) {
     n.id,n.issues.length?n.issues.join('、'):'通过',
     ...(r.allAgents?['Agent 达标 '+(n.agentsRequired===undefined?'未知':n.agentsPassed+'/'+n.agentsRequired)]:[]),
     ...(r.requirePowerStatus?['电源状态上报 '+(n.powerStatusKnown?'完整':'未知')]:[]),
+    ...(r.requireOutbox?[n.outbox?'本地回传队列  ·  待确认 '+n.outbox.pending+'  ·  累计过期 '+n.outbox.expired:'本地回传队列 未上报']:[]),
     (r.requireAttempts?'近期成功执行轨迹 ':'近期成功 ')+(n.latestSuccess??'无可见记录'),'RustDesk '+(n.rustDesk??'未知')
   ].join('  ·  '));
   const b=r.blueprintSummary;

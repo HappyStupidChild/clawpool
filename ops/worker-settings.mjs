@@ -106,7 +106,7 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
   const { env } = current;
   const existing = origin(env.POOL_URL, false);
   print(`节点 ${id} · ${existing.origin} · ${env.WORKER_MANAGED === '1' ? '允许受限管理' : '只读探测'}`);
-  const choice = await ask('1 启用或调整管理授权   2 关闭管理   3 更改控制端   4 调整接单范围   5 电源权限   其他退出\n请选择：');
+  const choice = await ask('1 启用或调整管理授权   2 关闭管理   3 更改控制端   4 调整接单范围   5 电源权限   6 结果补传   其他退出\n请选择：');
   const changes = {};
   const edit = async (key, title, valid, fallback = '') => {
     const previous = env[key] ?? fallback;
@@ -132,7 +132,7 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     print('将停用管理写操作并清空运维授权列表，保留只读探测与业务派单。');
     confirmation = '关闭 ' + id;
   } else if (choice === '3') {
-    print('仅限同一调度器换入口。请向管理员独立核对新地址，迁移到其他调度器应重新登记。');
+    print('更改地址前请先确认没有待补传结果。原队列不会发送到新地址。仅限同一调度器换入口。请向管理员独立核对新地址，迁移到其他调度器应重新登记。');
     const target = origin((await ask('新的 HTTPS 根地址（含非默认端口）：')).trim());
     const trust = await ask('1 公有证书   2 已核对指纹的 ops/root.crt 内部证书：');
     ensure(['1','2'].includes(trust), '请选择证书模式');
@@ -162,6 +162,13 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     print('写操作还需要本机管理员独立授权，请先阅读 docs/power.md。这里不会安装 sudo 规则或保存登录密码。');
     await edit('WORKER_POWER','本机电源权限',x=>['status','restart','shutdown','schedule','autorestart'].includes(x));
     confirmation='电源 '+id;
+  } else if (choice === '6') {
+    print('默认加密保存待确认结果，重启后自动补传，满 24 小时在下次访问时清理。请先升级调度器。');
+    print('切换前请确认队列已排空。仅内存模式下重启会丢失新结果，也不会读取或清理原队列。');
+    const mode = (await ask('1 本地加密补传   0 仅内存回传（当前 ' + (env.WORKER_OUTBOX ?? '1') + '）：')).trim();
+    ensure(['0','1'].includes(mode), '请选择 1 或 0');
+    changes.WORKER_OUTBOX = mode;
+    confirmation='补传 '+id;
   } else return false;
   if ((await ask(`输入「${confirmation}」确认，其他内容取消：`)).trim() !== confirmation) return false;
   saveConfig(directory, id, current, changes);

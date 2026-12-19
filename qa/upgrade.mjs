@@ -9,7 +9,9 @@ import {pathToFileURL} from 'node:url';
 import {createPoolServer} from '../lib/http.mjs';
 
 const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb94d069d3ae9f0aa39776b0932555eafefa',
-  'rc.5':'5f7f128b06a6e6407c291ca491d6c694392405fb','rc.6':'401a577a3ddf4435ce995b7a6bb0a24690e5afb8'};
+  'rc.5':'5f7f128b06a6e6407c291ca491d6c694392405fb','rc.6':'401a577a3ddf4435ce995b7a6bb0a24690e5afb8',
+  'rc.7':'b383b26698215676f57d8ff9bc80e541e37f9824'};
+const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 const root=join(import.meta.dirname,'..');
 const temp=join(root,'.local/tmp');
 mkdirSync(temp,{recursive:true,mode:0o700});
@@ -25,8 +27,11 @@ async function upgrade(label,previous){
   const credentials={SNAPSHOT_DIR:join(tmp,'backups'),SNAPSHOT_KEEP:'2',SNAPSHOT_KEY:randomBytes(32).toString('hex')};
   const oldModule=f=>import(pathToFileURL(join(tmp,'lib',f)));
   const active=new Set();
-  async function connect(controller,db=file){
-    const {server,pool}=controller({...options,file:db});
+  const traced=label==='rc.7';
+  let offset=traced?-45000:0;
+  const clock=()=>Date.now()+offset;
+  async function connect(controller,db=file,instance='sample'){
+    const {server,pool}=controller({...options,file:db,clock});
     active.add(server);
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
@@ -39,21 +44,22 @@ async function upgrade(label,previous){
       return data;
     }
     const stop=()=>new Promise(resolve=>server.close(()=>{active.delete(server);resolve();}));
-    const beat=()=>api('worker/heartbeat',{id:'mini',instance:'sample',mock:false,slots:4,agents:['writer'],tags:[],
+    const beat=delivery=>api('worker/heartbeat',{id:'mini',instance,delivery,mock:false,slots:4,agents:['writer'],tags:[],
       memory:14,cpu:19,running:[],machine:{ready:true,managed:true,gateway:true,fingerprint:'c'.repeat(64),
-        checkedAt:Date.now(),agents:[{id:'writer'}],skills:[]}},worker);
+        checkedAt:clock(),agents:[{id:'writer'}],skills:[]}},worker);
     const claim=async id=>{
-      const {job}=await api('worker/claim',{id:'mini',instance:'sample'},worker);
+      const {job}=await api('worker/claim',{id:'mini',instance},worker);
       assert.equal(job?.id,id);
       assert.equal(job.agent,'writer');
       return job;
     };
-    const finish=(job,result)=>api('worker/finish',{id:'mini',instance:'sample',jobId:job.id,
-      lease:job.lease,output:'fixture',...result},worker);
+    const finish=(job,result,status)=>api('worker/finish',{id:'mini',instance,jobId:job.id,
+      lease:job.lease,output:'fixture',...result},worker,status);
     const fail=async token=>{
       const job=await api('jobs',{agent:'writer',prompt:'public text for test'},token,201);
-      await finish(await claim(job.id),{ok:false});
-      return job.id;
+      const claimed=await claim(job.id);
+      await finish(claimed,{ok:false});
+      return claimed;
     };
     const trace=id=>api('jobs/'+id+'/attempts');
     return {api,stop,beat,fail,pool,claim,finish,trace};
@@ -69,17 +75,30 @@ async function upgrade(label,previous){
     await pilot.beat();
     const issue=async id=>(await pilot.api('users',{id,role:'operator'},admin,201)).token;
     const alice=await issue('alice'),bob=await issue('bob');
-    const retained=await pilot.fail(alice);
-    const revoked=await pilot.fail(bob);
+    const prior=await pilot.fail(alice),retained=prior.id;
+    const revoked=(await pilot.fail(bob)).id;
     await pilot.api('users/bob/revoke',{});
     await pilot.api('nodes/mini/agents/writer',{roles:['office'],limit:1,paused:false});
     const app=await pilot.api('apps',{id:'briefs',name:'Reports',capabilities:[{
       id:'news',description:'write a brief',agent:'office',byRole:true,nodes:['mini'],approval:true
     }]},admin,201);
     const pending=await pilot.api('v1/jobs',{prompt:'sample',requestId:'one',capability:'news'},app.token,201);
-    const original=['rc.5','rc.6'].includes(label)?await pilot.api('templates',{name:'上期',prompt:'上期纪要'},alice,201):null;
+    const original=['rc.5','rc.6','rc.7'].includes(label)?await pilot.api('templates',{name:'上期',prompt:'上期纪要'},alice,201):null;
+    // RC7 kept traces and normal receipts, but no lease proofs for late reports.
+    let lost;
+    if(traced){
+      const oldJob=await pilot.api('jobs',{agent:'writer',prompt:'legacy expired'},alice,201);
+      lost=await pilot.claim(oldJob.id);
+      offset+=45000;
+      pilot.pool.expire();
+      assert.equal((await pilot.trace(lost.id)).runs[0].outcome,'uncertain');
+      await pilot.api('jobs/'+lost.id+'/resolve',{expectedAttempt:1,note:'fixture verified separately'});
+      await pilot.beat();
+    }
     const legacy=await pilot.api('jobs',{agent:'office',byRole:true,prompt:'before upgrade'},alice,201);
     const inFlight=await pilot.claim(legacy.id);
+    const previousRuns=new Map();
+    if(traced)for(const id of [legacy.id,retained,revoked,lost.id])previousRuns.set(id,(await pilot.trace(id)).runs);
     const before=(await pilot.api('audit')).length;
     const backup=await snapshot(pilot.pool.db,credentials);
     await pilot.stop();
@@ -88,16 +107,31 @@ async function upgrade(label,previous){
     await current.beat();
     const state=await current.api('state');
     assert.equal(state.nodes[0].freeSlots,0);
-    // Existing counters and billing data cannot establish a complete claim record.
+    assert.equal(state.nodes[0].delivery,undefined);
+    assert.deepEqual(state.attention.late,{total:0,latestAt:null});
+    // Preserve actual trace rows where available. Counters alone cannot reconstruct them.
     for(const [id,status] of [[legacy.id,'running'],[retained,'failed'],[revoked,'failed']]){
       const history=await current.trace(id);
-      assert.deepEqual(history,{now:history.now,id,status,attempts:1,missing:1,nextBefore:null,runs:[]});
+      assert.deepEqual(history,{now:history.now,id,status,attempts:1,missing:traced?0:1,nextBefore:null,runs:previousRuns.get(id)??[]});
+    }
+    if(traced){
+      assert.deepEqual(await current.finish(prior,{ok:false}),{ok:true,duplicate:true});
+      await current.finish(prior,{ok:true},409);
+      assert.equal((await current.beat(healthy)).deliveryProtocol,1);
+      await current.finish(lost,{ok:true,durable:true},409);
+      assert.deepEqual((await current.trace(lost.id)).runs,previousRuns.get(lost.id));
+      assert.deepEqual((await current.api('jobs/late')).items,[]);
     }
     await current.finish(inFlight,{ok:true,usage:{total:17}});
     const finished=await current.trace(legacy.id);
     assert.equal(finished.status,'succeeded');
-    assert.equal(finished.missing,1);
-    assert.deepEqual(finished.runs,[]);
+    assert.equal(finished.missing,traced?0:1);
+    if(traced){
+      const originalRun=previousRuns.get(legacy.id)[0];
+      assert.equal(originalRun.outcome,'running');
+      assert.deepEqual(finished.runs,[{...originalRun,endedAt:finished.runs[0].endedAt,outcome:'succeeded',tokens:17}]);
+      assert.ok(finished.runs[0].endedAt>=originalRun.startedAt);
+    }else assert.deepEqual(finished.runs,[]);
     assert.equal((await current.api('state')).nodes[0].freeSlots,1);
     assert.equal(state.appApprovalCount,1);
     assert.equal((await current.api('v1/jobs/'+pending.id,null,app.token)).status,'pending');
@@ -121,26 +155,33 @@ async function upgrade(label,previous){
     assert.ok((await restart.api('jobs/'+revoked)).retryBlocked);
     assert.equal((await restart.api('templates/'+template.id,null,alice)).prompt,'请汇总公开信息');
     await restart.api('templates/'+template.id,null,admin,404);
-    await restart.beat();
+    assert.equal((await restart.beat(healthy)).deliveryProtocol,1);
+    assert.deepEqual((await restart.api('state')).nodes[0].delivery,healthy);
     assert.deepEqual((await restart.api('state')).blueprintSummary,{assigned:1,drift:0,unavailable:0});
     await restart.api(path+'/undo',{changeId:batch.changeId});
     assert.equal((await restart.api('state')).blueprintSummary.assigned,0);
     await restart.finish(await restart.claim(retained),{ok:true,usage:{total:13}});
     const resumed=await restart.trace(retained);
     assert.equal(resumed.attempts,2);
-    assert.equal(resumed.missing,1);
-    assert.deepEqual(resumed.runs.map(r=>[r.attempt,r.outcome,r.node,r.agent,r.tokens]),[[2,'succeeded','mini','writer',13]]);
+    assert.equal(resumed.missing,traced?0:1);
+    assert.deepEqual(resumed.runs.slice(1),previousRuns.get(retained)??[]);
+    assert.deepEqual(resumed.runs.slice(0,1).map(r=>[r.attempt,r.outcome,r.node,r.agent,r.tokens]),[[2,'succeeded','mini','writer',13]]);
     const fresh=await restart.api('jobs',{agent:'office',byRole:true,prompt:'after upgrade',
       maxAttempts:2,safeToReplay:true},alice,201);
     await restart.finish(await restart.claim(fresh.id),{uncertain:true});
-    await restart.finish(await restart.claim(fresh.id),{ok:true});
+    const recent=await restart.claim(fresh.id);
+    await restart.finish(recent,{ok:true,durable:true});
     const history=await restart.trace(fresh.id);
     assert.equal(history.missing,0);
     assert.deepEqual(history.runs.map(r=>[r.attempt,r.outcome,r.agent,r.requeued]),[
       [2,'succeeded','writer',false],[1,'uncertain','writer',true]
     ]);
     await restart.stop();
-    const verified=await connect(createPoolServer);
+    offset+=21000;
+    const verified=await connect(createPoolServer,file,'replacement');
+    assert.equal((await verified.beat(healthy)).deliveryProtocol,1);
+    assert.deepEqual(await verified.finish(recent,{ok:true,durable:true}),{ok:true,duplicate:true});
+    await verified.finish(recent,{ok:false,durable:true},409);
     assert.deepEqual((await verified.trace(retained)).runs,resumed.runs);
     assert.deepEqual((await verified.trace(fresh.id)).runs,history.runs);
     const affected=await verified.api('nodes/impact',null,alice);
@@ -149,8 +190,25 @@ async function upgrade(label,previous){
     assert.deepEqual(succeeded.jobs.map(j=>j.id).sort(),[legacy.id,retained,fresh.id].sort());
     const replayed=await verified.api('nodes/mini/impact?group=replayed');
     assert.deepEqual(replayed.jobs.map(j=>[j.id,j.attempt,j.agent]),[[fresh.id,1,'writer']]);
+    const held=await verified.api('jobs',{agent:'writer',prompt:'new expiry'},alice,201);
+    const delayed=await verified.claim(held.id);
+    offset+=45000;
+    verified.pool.expire();
+    await verified.beat(healthy);
+    const reply={ok:true,durable:true,usage:{total:5},output:'late fixture only'};
+    assert.deepEqual(await verified.finish(delayed,reply),{ok:true,late:true});
+    assert.deepEqual(await verified.finish(delayed,reply),{ok:true,duplicate:true});
+    const recentHistory=await verified.trace(held.id),entry=recentHistory.runs[0];
+    assert.equal(recentHistory.status,'review');
+    assert.equal(entry.outcome,'uncertain');
+    assert.deepEqual(entry.late,{receivedAt:entry.late.receivedAt,outcome:'succeeded',tokens:5});
+    const late=await verified.api('jobs/late',null,alice);
+    assert.deepEqual(late.items,[{id:held.id,attempt:1,node:'mini',agent:'writer',receivedAt:entry.late.receivedAt,
+      outcome:'succeeded',status:'review'}]);
+    assert.deepEqual((await verified.api('state')).attention.late,{total:1,latestAt:entry.late.receivedAt});
+    assert.equal((await verified.api('jobs/'+held.id+'/attempts/1/late')).output,reply.output);
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve audit, access, policies, approvals, templates, blueprints, retry guards, trace gaps, new attempts and device impact');
+    console.log('PASS '+label+' upgrade and restart preserve audit, access, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts and late evidence');
 
     const restored=await recover(backup,join(tmp,'restored'),credentials);
     const incident=await connect(createPoolServer,restored.output);
@@ -159,8 +217,14 @@ async function upgrade(label,previous){
     assert.equal((await incident.api('jobs/'+pending.id)).status,'cancelled');
     const interrupted=await incident.trace(legacy.id);
     assert.equal(interrupted.status,'review');
-    assert.equal(interrupted.missing,1);
-    assert.deepEqual(interrupted.runs,[]);
+    assert.equal(interrupted.missing,traced?0:1);
+    if(traced){
+      assert.deepEqual(interrupted.runs,[{...previousRuns.get(legacy.id)[0],endedAt:interrupted.runs[0].endedAt,outcome:'uncertain'}]);
+      assert.ok(Number.isSafeInteger(interrupted.runs[0].endedAt)&&interrupted.runs[0].endedAt>=interrupted.runs[0].startedAt);
+    }else assert.deepEqual(interrupted.runs,[]);
+    await incident.beat(healthy);
+    await incident.finish(inFlight,{ok:true,durable:true},409);
+    assert.deepEqual((await incident.api('jobs/late')).items,[]);
     const review=await incident.api('nodes/mini/impact?group=review');
     assert.deepEqual(review.jobs.map(j=>j.id),[legacy.id]);
     assert.match((await incident.api('jobs/'+retained)).retryBlocked,/灾备/);

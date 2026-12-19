@@ -2,6 +2,7 @@
 
 let attemptsDialog=null;
 function resetAttempts(){
+  resetLateOutput();
   const dialog=attemptsDialog;
   if(!dialog) return;
   attemptsDialog=null;
@@ -40,13 +41,14 @@ function attemptRow(run,now){
     </div>
     <div class="runMetrics">
       <span>${running?'已运行':lost?'至判定':'用时'} <strong>${esc(duration)}</strong></span>
-      <span>Token <strong>${Number.isFinite(tokens)?tokens.toLocaleString('zh-CN'):'未上报'}</strong></span>
+      ${run.late?'':`<span>Token <strong>${Number.isFinite(tokens)?tokens.toLocaleString('zh-CN'):'未上报'}</strong></span>`}
     </div>
     ${lost?'<p class="runWarning">可能失联或超时，也可能是执行机未能确认结果。请先核查，避免重复执行。</p>':''}
+    ${run.late?lateEvidence(run):''}
   </li>`;
 }
 
-function openAttempts(id){
+function openAttempts(id,anchor=null){
   if(!id || !pool || !canOperate()) return;
   resetAttempts();
   const dialog=document.createElement('dialog');
@@ -88,6 +90,11 @@ function openAttempts(id){
   const problem=get('#runsProblem'),prev=get('#runsPrev'),next=get('#runsNext');
   const owner=pool.user?.id;
   const active=()=>dialog.open && attemptsDialog===dialog && pool && pool.user?.id===owner && canOperate();
+  list.onclick=e=>{
+    const button=e.target.closest('[data-late-output]');
+    if(button && active() && isAdmin() && list.getAttribute('aria-busy')!=='true')
+      openLateOutput(id,Number(button.dataset.lateOutput));
+  };
   get('#runsClose').onclick=resetAttempts;
   get('#runsDetail').onclick=()=>{
     if(!active())return;
@@ -102,8 +109,9 @@ function openAttempts(id){
   // The cursor trail only advances after a successful read. Refresh starts at
   // the newest run so a newly queued retry is visible even from an older page.
   let trail=[],cursor=null,revision=0;
-  async function load(proposed,moveFocus=false){
+  async function load(proposed,moveFocus=false,locate=false){
     if(!active())return;
+    resetLateOutput();
     const ticket=++revision;
     const before=proposed.at(-1);
     const current=()=>active() && ticket===revision;
@@ -117,16 +125,34 @@ function openAttempts(id){
       const data=await request('jobs/'+encodeURIComponent(id)+'/attempts'+(before?'?before='+encodeURIComponent(before):''));
       if(!current())return;
       if(data.id!==id || !Array.isArray(data.runs))throw Error('执行记录与任务不匹配，请刷新后核对。');
+      const {runs,attempts,now}=data;
+      // Find a specific late reply without walking a long history. The cursor
+      // is exclusive. Older pages can come back to this run and then to latest.
+      if(locate && !before && data.nextBefore && anchor<data.nextBefore)
+        return load([anchor+1],false,true);
       trail=proposed;
       cursor=data.nextBefore;
-      const {runs,attempts,now}=data;
       status.innerHTML=pill(data.status)+`<strong>共执行 ${esc(attempts)} 次</strong>`;
       missing.hidden=!data.missing;
       missing.textContent=missing.hidden?'':`有 ${data.missing} 次执行缺少轨迹，可能发生在启用记录之前。`;
       list.innerHTML=runs.length?`<ol class="runTimeline">${runs.map(run=>attemptRow(run,now)).join('')}</ol>`:
         `<p class="runsEmpty">${attempts?'本页没有可显示的执行记录。':'尚无执行记录，智能体领取任务后会在此显示。'}</p>`;
       get('#runsPages').hidden=!trail.length && !cursor;
-      get('#runsPage').textContent='第 '+(trail.length+1)+' 页';
+      const targeted=!!anchor && trail[0]===anchor+1;
+      prev.textContent=targeted && trail.length===1?'最新记录':'上一页';
+      get('#runsPage').textContent=targeted?'指定记录':'第 '+(trail.length+1)+' 页';
+      if(locate){
+        const found=get('[data-run="'+anchor+'"]');
+        if(found){
+          found.classList.add('lateTarget');
+          if(found.getBoundingClientRect().bottom>body.getBoundingClientRect().bottom)
+            found.scrollIntoView({block:'start'});
+        } else {
+          problem.hidden=false;
+          get('#runsProblem p').textContent='未找到对应执行记录，请刷新后核对。';
+          get('#runsRetry').onclick=()=>load([],true,true);
+        }
+      }
       get('#runsTime').textContent=clock(now)+' 更新';
       get('#runsTime').hidden=!get('#runsPages').hidden;
       get('#runsRefresh').title=trail.length?'刷新并回到最新执行记录':'刷新执行记录';
@@ -136,7 +162,7 @@ function openAttempts(id){
       problem.hidden=false;
       get('#runsProblem p').textContent=(e.status?e.message:'请检查网络和调度器连接。')+
         (list.childElementCount?' 下方保留上次成功读取的记录。':'');
-      get('#runsRetry').onclick=()=>load(proposed,true);
+      get('#runsRetry').onclick=()=>load(proposed,true,locate);
     } finally {
       if(current()){
         list.setAttribute('aria-busy','false');
@@ -149,5 +175,5 @@ function openAttempts(id){
   next.onclick=()=>load([...trail,cursor],true);
   get('#runsRefresh').onclick=()=>load([]);
   dialog.showModal();
-  load([]);
+  load([],false,Number.isSafeInteger(anchor) && anchor>0);
 }

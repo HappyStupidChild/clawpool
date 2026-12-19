@@ -160,6 +160,8 @@
 | POST /api/files/:id/delete | 管理员或上传者 | 删除资料 |
 | GET /api/audit/history | 管理员 | 按操作人、操作、目标与时间查询审计，支持游标翻页 |
 | GET /api/queue | 管理员、运维员 | 查本轮等待超过 5 分钟的排队任务 |
+| GET /api/jobs/late | 管理员、运维员 | 补传证据列表，仅元数据 |
+| GET /api/jobs/:id/attempts/:attempt/late | 管理员 | 审计后返回指定尝试的补传原文 |
 | GET /api/jobs/:id/diagnostics | 管理员、运维员 | 逐台核查可接单范围、技能与并发情况 |
 | GET /api/audit?after=0 | 管理员 | 按 seq 游标读取审计 |
 | GET /api/report | 管理员、运维员、只读用户 | 按 Agent 汇总的用量与费用 |
@@ -226,7 +228,14 @@ JS
 
 执行端使用独立 Worker 身份。`POST /api/worker/claim` 可附带 `exclude`，最多 64 个本机尚未释放的任务 ID，控制端会跳过它们。`POST /api/worker/heartbeat` 成功响应在续租失败时附带 `invalidated`，仅包含本次上报未续上的 `{id,lease}`。仅应中止本地仍匹配两项的执行。
 
-`POST /api/worker/finish` 提交 `id,instance,jobId,lease,output` 和可选 `usage`。成功或明确失败提供布尔 `ok`。结果不确定时提供 `uncertain:true` 并省略 `ok`。控制端在一次事务中登记结果、轨迹、用量和回执摘要。当前已认证实例重复提交同一租约、结果和相同标准化用量时，返回 `{"ok":true,"duplicate":true}`，不再计量。已失效租约上的新结果或不同回传会被拒绝。此确认仅适用于控制端收取结果，无法替业务系统消除副作用。
+`POST /api/worker/finish` 提交 `id,instance,jobId,lease,output` 和可选 `usage`。成功或明确失败提供布尔 `ok`。结果不确定时提供 `uncertain:true` 并省略 `ok`。控制端在一次事务中登记结果、轨迹、用量和回执摘要。当前已认证实例重复提交同一租约、结果和相同标准化用量时，返回 `{"ok":true,"duplicate":true}`，不再计量。普通回传遇到已失效租约或结果冲突会被拒绝。此确认仅适用于控制端收取结果，无法替业务系统消除副作用。
+
+### 加密队列与补传核查
+
+- Worker 在完整设备心跳顶层附加 `delivery`。示例为 `{"pending":0,"oldestAt":null,"expired":0,"fault":false,"blocked":false}`。`pending` 为 0 至 256，非空时 `oldestAt` 为最早待传的 Unix 毫秒数。`expired` 为该身份在本地累计清理的过期数。`blocked` 表示暂停领取新任务，故障必定阻塞。省略 `delivery` 表示没有上报。支持补传的控制端在此心跳中返回 `deliveryProtocol:1`。
+- `POST /api/worker/finish` 附带 `durable:true` 时，调用者必须是已登记设备的当前实例。相同身份、租约、结果、输出和标准化用量可跨实例去重。若租约已失效，只有控制端仍持有该次匹配凭据，且失联判定未超过 24 小时时，才允许补充一次证据，返回 `{"ok":true,"late":true}`。重复确认只返回 `{"ok":true,"duplicate":true}`。恢复隔离会清空未使用的补传凭据。
+- 管理员和运维员可从 `GET /api/state` 查看 `nodes[].delivery` 以及近 24 小时的 `attention.late`（`total,latestAt`）。`GET /api/jobs/late` 每页返回 20 条以内，格式为 `{now,items,nextBefore}`，下一页使用 `?before=<nextBefore>`。按接收时间倒序列出所有历史补传的 `id,attempt,node,agent,receivedAt,outcome,status`。`outcome` 表示补传结果，`status` 表示任务当前状态。
+- `GET /api/jobs/:id/attempts` 的对应记录可附带 `late:{receivedAt,outcome,tokens}`。单独的 `GET /api/jobs/:id/attempts/:attempt/late` 仅管理员可访问，无查询参数，返回 `id,attempt,node,agent,receivedAt,outcome,tokens,output`。每次成功读取登记「查看补传原文」及任务 ID、执行序号。普通任务结果及对外应用接口不会返回此证据。见[处置手册](https://github.com/HappyStupidChild/clawpool/blob/main/docs/delivery.md)。
 
 ## 提交回执、个人模板和批量接单
 

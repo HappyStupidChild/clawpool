@@ -26,7 +26,7 @@ try{
   const revision=args.length?head():null;
   run(['--test']);
   run(['--test','checks/*.spec.mjs'],join(root,'connectors'));
-  for(const script of ['browser','node-console','portal','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','fleet-load','blueprint-load'])run(['qa/'+script+'.mjs']);
+  for(const script of ['browser','node-console','portal','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','late','fleet-load','blueprint-load'])run(['qa/'+script+'.mjs']);
   if(process.env.PROMTOOL_PATH){
     console.log('▶ promtool check metrics');
     const {Pool}=await import('../lib/pool.mjs');

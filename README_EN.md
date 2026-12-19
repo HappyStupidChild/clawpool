@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.7) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.8) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Mobile and external applications
 
@@ -64,11 +64,17 @@ Employees can search their full job history by ID, agent or the first 320 charac
 
 ### On-call operations
 
-The overview highlights unresolved work, tasks waiting longer than five minutes, pending approvals, backup issues and expiring app tokens. Open a queued job to compare eligible Macs and check agent capacity, skills and desktop contention. Administrators can search and export the current page of audit metadata in JSON. The [Prometheus and Grafana guide](observability/README.md) includes 15 alert rules.
+The overview highlights unresolved work, tasks waiting longer than five minutes, pending approvals, backup issues and expiring app tokens. Open a queued job to compare eligible Macs and check agent capacity, skills and desktop contention. Administrators can search and export the current page of audit metadata in JSON. The [Prometheus and Grafana guide](observability/README.md) includes 19 alert rules and 31 dashboard panels.
 
 The [device tracking guide](docs/tracking.md) covers jobs outside the recent activity list, previous attempts on other Macs, and requeues after an uncertain result. An interrupted CLI run normally requires review. Only explicitly replayable work with remaining attempts and valid permissions can be requeued automatically after an inconclusive result. Worker reports are deduplicated at the controller. A successful later attempt cannot prove that earlier business operations had no effect.
 
 The console checks the current attempt before retrying or cancelling. Jobs owned by disabled users, closed workflow steps and historical jobs quarantined during recovery cannot be replayed directly. Check the original business outcome before starting a new task.
+
+### Result delivery across restarts
+
+Upgrade the controller first. Starting with rc.8, the Worker CLI stores unconfirmed results in an encrypted local queue by default. On restart it waits for an authenticated heartbeat before sending saved results. An active lease allows normal completion. A late report can add evidence and usage to the original attempt without changing its outcome, later attempts, or human decisions. Operators can review metadata on mobile or desktop. Each administrator read of the raw late report is audited.
+
+Keep `ops/worker-results.key` and `data/worker-results` together on the original Mac. Each Worker identity has a limit of 256 entries. The next queue access removes entries aged 24 hours or more. Changing the controller origin, token or node ID selects a separate queue. Drain it before changing settings. For memory-only operation set `WORKER_OUTBOX=0`. The optional `--require-outbox` acceptance check requires reporting and healthy, empty queues on all selected nodes. See the [delivery guide](docs/delivery.md) for recovery and retention of controller-side reports.
 
 ## Verification
 

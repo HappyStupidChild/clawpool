@@ -18,6 +18,20 @@ function dutyPanel(){
     <div><strong>${esc(label)}</strong><p>${esc(note)}</p></div>${control}</li>`);
   const link=(target,label)=>`<a href="#${target}">${label} ${icon('next')}</a>`;
   if(pool.counts.review)add(pool.counts.review+' 项任务结果待核查','先核对实际执行情况，避免重复操作',link('jobs/review','核查任务'),true);
+  const late=pool.attention.late;
+  if(late?.total)add('近 24 小时收到 '+late.total+' 次结果补传','最近收到于 '+lateTime(late.latestAt)+' · 补传不会自动结案',
+    action('lateList','','补传结果'));
+  const deliveries=pool.nodes.map(n=>n.delivery).filter(Boolean);
+  const affected=deliveries.filter(d=>d.blocked || d.fault || d.pending);
+  if(affected.length){
+    const pending=deliveries.reduce((n,d)=>n+d.pending,0);
+    const expired=deliveries.reduce((n,d)=>n+d.expired,0);
+    const faults=deliveries.filter(d=>d.fault).length;
+    const blocked=deliveries.filter(d=>d.fault || d.blocked).length;
+    const notes=[pending+' 条待回传',blocked && blocked+' 台暂停接单',faults && faults+' 台故障',
+      expired && '累计过期清理 '+expired+' 条',pool.nodes.length>deliveries.length && (pool.nodes.length-deliveries.length)+' 台状态未知'];
+    add(affected.length+' 台执行机有回传积压或异常',notes.filter(Boolean).join(' · '),action('deliveryQueue','','查看回传'),!!blocked);
+  }
   const impact=pool.attention.impact;
   if(impact?.nodes){
     const notes=[impact.review&&impact.review+' 项待核查',impact.replayed&&'近 24 小时 '+impact.replayed+' 次结果不明后重派',

@@ -25,6 +25,7 @@ node --env-file=ops/acceptance.env ops/acceptance.mjs --url http://127.0.0.1:431
 | `--agent` | 每个目标节点都必须发现并授权该 Agent，且在检查时段内有该 Agent 的成功记录。与 `--all-agents` 互斥。两者都未指定时，每台至少一个当前有效 Agent 有成功记录即可 |
 | `--all-agents` | 每台目标 Mac 当前有效授权的每个 Agent 都要有独立成功记录。没有有效 Agent 的机器不会通过 |
 | `--require-attempts` | 管理员和操作员均可用。每个验收目标须有控制端在检查时段内记录的成功执行轨迹。可与 `--agent` 或 `--all-agents` 组合，未指定时每台至少一个当前有效 Agent 达标 |
+| `--require-outbox` | 管理员和操作员均可用。每台目标 Mac 都须上报本地加密回传队列，且无故障、无阻塞、没有尚未确认的执行结果 |
 | `--require-power-status` | 仅管理员可用。要求每台目标 Mac 的 `machine.power.fileVault` 为 `on` 或 `off`，`autoRestart` 为布尔值。任一缺失或未知时不通过。可与任意 Agent 检查模式组合 |
 | `--require-blueprints` | 管理员和操作员均可用。全群须至少关联一个岗位方案目标，配置偏差和暂不可应用数都为 0。`--nodes` 和 Agent 筛选不改变此项的检查范围 |
 | `--hours` | 检查成功任务与控制端快照的时间窗口，默认为 24 小时，可填 1 至 8760 的整数 |
@@ -65,6 +66,28 @@ node --env-file=ops/acceptance.env ops/acceptance.mjs --nodes mini-01,mini-02 --
 - JSON 的 `requireAttempts` 默认为 `false`。开启后为 `true`，`latestSuccess` 只显示符合条件的最近一次轨迹结束时间，`--all-agents` 下的 `agentsPassed` 也只统计有合格轨迹的 Agent。
 - 旧版成功任务若没有执行轨迹，即使更新时间仍在窗口内也无法通过严格检查。缺少汇总或目标缺少有效轨迹时退出码为 1，汇总格式无效时为 2。未启用此项时仍兼容旧版成功记录。
 - 成功轨迹证明控制端采集到该次执行的成功回报。旧版 Worker 也可能留下成功轨迹，仍须逐台核对 Worker 版本和实际输出。核对是否重复执行时，请在任务详情中查看更早的执行轨迹。
+
+## 验收执行机回传队列
+
+建议先升级控制端，再升级执行机。等待验收任务完成和下一次心跳，再对准备上线的 Mac 检查执行轨迹和结果回传。
+
+```sh
+node --env-file=ops/acceptance.env ops/acceptance.mjs --nodes mini-01,mini-02 --all-agents --require-attempts --require-outbox --json
+```
+
+`--require-outbox` 只核对 `--nodes` 选中的设备，不指定则检查全部已登记节点。每台 Mac 上的多个 Agent 共用该 Worker 的队列。Agent 筛选和 `--hours` 不会缩小回传检查范围。未加此参数时，脚本沿用原有的就绪和成功记录检查，不额外要求上报队列。
+
+开启后，JSON 报告含 `requireOutbox=true` 和每个节点的 `outbox`。工具仅读取控制端保存的最近一次心跳，不访问执行机文件、不读取本地密钥，也不会触发补传。
+
+| 检查结果 | 处理建议 |
+| --- | --- |
+| `outbox` 为 `null` | 未取得队列状态，退出码为 1。检查节点是否存在、两个组件是否都已升级，以及执行机是否用 `WORKER_OUTBOX=0` 关闭了默认补传功能 |
+| `fault=true` | 队列故障，退出码为 1。保留原文件，核对磁盘、权限、密钥、设备身份和控制端版本，避免删除积压记录 |
+| `blocked=true` | 暂停接单，退出码为 1。若正在补传，等待恢复后重新验收 |
+| `pending` 大于 0 | 尚有执行结果未获确认，退出码为 1。正常传输中也可能短暂出现，先等待心跳刷新，再核对原任务，避免重复派单 |
+| `expired` 大于 0 | 当前身份累计有未确认的结果在 24 小时后被清理。此计数仅提醒，不随 `--hours` 重置。请核对任务轨迹与外部业务记录，控制端的待核查任务仍会阻断验收 |
+
+目标节点上报的队列字段格式无效时退出码为 2。自动检查通过后，还需在隔离测试环境用无副作用任务演练网络中断和 Worker 重启，确认恢复后只补传结果，控制端只记录一次执行和用量。
 
 ## 验收岗位方案
 

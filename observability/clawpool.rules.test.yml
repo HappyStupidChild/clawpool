@@ -8,6 +8,8 @@ tests:
       - {series: 'up{job="clawpool"}', values: '1x120'}
       - {series: 'clawpool_queue_oldest_seconds{job="clawpool"}', values: '0x120'}
       - {series: 'clawpool_uncertain_replays_24h{job="clawpool"}', values: '0x120'}
+      - {series: 'clawpool_late_reports_24h{job="clawpool"}', values: '0x120'}
+      - {series: 'clawpool_delivery_pending{job="clawpool"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="registered"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="online"}', values: '0x120'}
       - {series: 'clawpool_jobs{job="clawpool",status="queued"}', values: '0x120'}
@@ -121,6 +123,8 @@ tests:
       - {series: 'up{job="clawpool",instance="test"}', values: '1x12'}
       - {series: 'clawpool_queue_oldest_seconds{job="clawpool",instance="test"}', values: '0x12'}
       - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="test"}', values: '0 1x2 2x6 0x1'}
+      - {series: 'clawpool_late_reports_24h{job="clawpool",instance="test"}', values: '0x12'}
+      - {series: 'clawpool_delivery_pending{job="clawpool",instance="test"}', values: '0x12'}
       - {series: 'clawpool_nodes{job="clawpool",instance="test",state="registered"}', values: '1x3 0x8'}
       - {series: 'clawpool_jobs{job="clawpool",instance="test",status="succeeded"}', values: '0x3 1x8'}
       - {series: 'clawpool_uncertain_replays_24h{job="other"}', values: '3x12'}
@@ -158,3 +162,64 @@ tests:
           - exp_labels: {job: clawpool, state: unavailable, severity: warning}
             exp_annotations: {summary: 关联的智能体持续无法应用岗位方案，请核查设备和授权}
       - {eval_time: 11m, alertname: ClawPoolBlueprintUnavailable, exp_alerts: []}
+  - name: Delivery fault is immediate and does not trigger the recovery warning on its own
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_delivery_nodes{job="clawpool",instance="a",state="blocked"}', values: '1x10 2x10 0x3'}
+      - {series: 'clawpool_delivery_nodes{job="clawpool",instance="a",state="fault"}', values: '1x21 0x3'}
+      - {series: 'clawpool_delivery_nodes{job="clawpool",instance="b",state="blocked"}', values: '0x25'}
+      - {series: 'clawpool_delivery_nodes{job="clawpool",instance="b",state="fault"}', values: '0x25'}
+      - {series: 'clawpool_delivery_nodes{job="other",state="fault"}', values: '1x25'}
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: ClawPoolDeliveryFault
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: a, state: fault, severity: critical}
+            exp_annotations: {summary: 执行机回传队列故障，请保留原文件并检查存储、权限和设备日志}
+      - {eval_time: 2m30s, alertname: ClawPoolDeliveryBlocked, exp_alerts: []}
+      - {eval_time: 4m30s, alertname: ClawPoolDeliveryBlocked, exp_alerts: []}
+      - eval_time: 4m45s
+        alertname: ClawPoolDeliveryBlocked
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: a, severity: warning}
+            exp_annotations: {summary: 有执行机因恢复回传持续暂停接单，请检查网络和调度器连接}
+      - {eval_time: 5m30s, alertname: ClawPoolDeliveryBlocked, exp_alerts: []}
+      - {eval_time: 5m30s, alertname: ClawPoolDeliveryFault, exp_alerts: []}
+  - name: Old delivery queue and late report window clear independently
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_delivery_oldest_seconds{job="clawpool"}', values: '0+15x26 0x4'}
+      - {series: 'clawpool_late_reports_24h{job="clawpool"}', values: '0x26 2x2 0x2'}
+      - {series: 'clawpool_delivery_oldest_seconds{job="other"}', values: '900x32'}
+      - {series: 'clawpool_late_reports_24h{job="other"}', values: '5x32'}
+    alert_rule_test:
+      - {eval_time: 6m, alertname: ClawPoolDeliveryBacklog, exp_alerts: []}
+      - eval_time: 6m15s
+        alertname: ClawPoolDeliveryBacklog
+        exp_alerts:
+          - exp_labels: {job: clawpool, severity: warning}
+            exp_annotations: {summary: 有执行结果待回传超过五分钟，请核对设备心跳及待回传记录，避免重复执行}
+      - {eval_time: 6m30s, alertname: ClawPoolLateReports, exp_alerts: []}
+      - {eval_time: 6m45s, alertname: ClawPoolDeliveryBacklog, exp_alerts: []}
+      - eval_time: 6m45s
+        alertname: ClawPoolLateReports
+        exp_alerts:
+          - exp_labels: {job: clawpool, severity: warning}
+            exp_annotations: {summary: 近 24 小时收到补传结果，请核对补传记录、执行轨迹和业务结果}
+      - {eval_time: 7m30s, alertname: ClawPoolLateReports, exp_alerts: []}
+  - name: Older controller lacks durable delivery telemetry
+    interval: 15s
+    input_series:
+      - {series: 'up{job="clawpool",instance="old"}', values: '1x12'}
+      - {series: 'clawpool_queue_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_late_reports_24h{job="clawpool",instance="old"}', values: '_x9 0x4'}
+      - {series: 'clawpool_delivery_pending{job="clawpool",instance="old"}', values: '_x9 0x4'}
+    alert_rule_test:
+      - {eval_time: 1m45s, alertname: ClawPoolMetricsMissing, exp_alerts: []}
+      - eval_time: 2m
+        alertname: ClawPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: old, severity: warning}
+            exp_annotations: {summary: 指标版本不匹配，请检查采集目标和控制端版本}
+      - {eval_time: 3m, alertname: ClawPoolMetricsMissing, exp_alerts: []}

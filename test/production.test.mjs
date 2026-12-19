@@ -73,7 +73,12 @@ console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o
   const r = await fetch(url+'/api/jobs',{headers,method:'POST',body:JSON.stringify({agent:'main',prompt:'验证'})});
   assert.equal(r.status,201);
   const {id} = await r.json();
-  start('worker.mjs','mini-01.env');
+  const fixture=root+'/execution';
+  mkdirSync(fixture+'/lib',{recursive:true});
+  for(const name of ['worker.mjs',...['worker','outbox','return-queue','machine','power','accounting'].map(m=>'lib/'+m+'.mjs')]){
+    copyFileSync(name,fixture+'/'+name);
+  }
+  start(fixture+'/worker.mjs','mini-01.env');
   let result;
   await until(async()=>{
     result = await (await fetch(url+'/api/jobs/'+id,{headers})).json();
@@ -82,4 +87,6 @@ console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o
   assert.equal(result.status,'succeeded');
   assert.equal(result.output,'fixture: 验证');
   assert.equal(result.node,'mini-01');
+  assert.equal(statSync(fixture+'/data/worker-results/outbox.sqlite').mode&0o777,0o600);
+  assert.equal(statSync(fixture+'/ops/worker-results.key').mode&0o777,0o600);
 });

@@ -3,6 +3,8 @@
 // Keep this work list separate from the latest 200 jobs. A device warning
 // can concern an older pinned task or an earlier run of a completed job.
 const impactReasons={
+  outbox:['回传异常','检查本机结果队列、目录权限与控制端版本。先保留原数据，再恢复接单。'],
+  draining:['补传中','等待 Worker 补传原结果。过期租约的报告仅供核查。'],
   offline:['设备离线','检查电源、网络和 Worker。断线时任务仍可能在执行。'],
   inventory:['清单缺失','核对 Worker 版本，等待设备上报 OpenClaw 清单。'],
   stale:['探测过期','检查两端时钟和设备探测，确认 Gateway 状态。'],

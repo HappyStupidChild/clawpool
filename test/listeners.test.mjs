@@ -122,7 +122,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
   });
-  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/touch.png','/manifest.webmanifest']) {
+  for(const file of ['/','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/touch.png','/manifest.webmanifest']) {
     assert.equal((await call(MOBILE_PORT,file)).status,200);
   }
   for(const p of ['/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
@@ -161,6 +161,10 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     jobId,lease:job.lease,uncertain:true,output:'simulated lost reply',usage:{total:15}}});
   assert.equal((await finish()).status,200);
   assert.equal(JSON.parse((await finish()).raw).duplicate,true);
+  const detail='/api/jobs/'+jobId+'/attempts/1/late';
+  assert.equal((await call(MOBILE_PORT,'/api/jobs/late',{key:admin})).status,200);
+  assert.equal((await call(MOBILE_PORT,'/api/jobs/late',{key:viewer})).status,403);
+  assert.equal((await call(MOBILE_PORT,detail,{key:viewer})).status,403);
   const tracking=['/api/jobs/'+jobId+'/attempts','/api/nodes/impact','/api/nodes/mini/impact'];
   for(const path of tracking){
     const read=await call(MOBILE_PORT,path,{key:admin});
@@ -173,7 +177,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal((await call(MOBILE_PORT,path,{key:viewer})).status,403);
   }
   for(const port of [APP_PORT,WORKER_PORT]){
-    for(const path of ['/','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics',...tracking]) assert.equal((await call(port,path,{key:admin})).status,404);
+    for(const path of ['/','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics','/api/jobs/late',detail,'/late.js','/late.css',...tracking]) assert.equal((await call(port,path,{key:admin})).status,404);
   }
   assert.equal((await call(APP_PORT,'/api/v1/capabilities',{key:admin})).status,401);
   assert.equal((await call(APP_PORT,'/api/v1/openapi.json')).status,200);

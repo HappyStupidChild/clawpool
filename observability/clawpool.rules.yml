@@ -11,7 +11,10 @@ groups:
       - alert: ClawPoolMetricsMissing
         expr: |
           up{job="clawpool"} == 1 unless on(job,instance)
-            (clawpool_queue_oldest_seconds{job="clawpool"} and on(job,instance) clawpool_uncertain_replays_24h{job="clawpool"})
+            (clawpool_queue_oldest_seconds{job="clawpool"}
+             and on(job,instance) clawpool_uncertain_replays_24h{job="clawpool"}
+             and on(job,instance) clawpool_late_reports_24h{job="clawpool"}
+             and on(job,instance) clawpool_delivery_pending{job="clawpool"})
         for: 2m
         labels: {severity: warning}
         annotations:
@@ -51,6 +54,30 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: 近 24 小时有任务因结果不明而自动重派，请核对执行轨迹及业务记录，排查重复执行
+      - alert: ClawPoolDeliveryFault
+        expr: clawpool_delivery_nodes{job="clawpool",state="fault"} > 0
+        labels: {severity: critical}
+        annotations:
+          summary: 执行机回传队列故障，请保留原文件并检查存储、权限和设备日志
+      - alert: ClawPoolDeliveryBlocked
+        expr: |
+          clawpool_delivery_nodes{job="clawpool",state="blocked"}
+            > on(job,instance) clawpool_delivery_nodes{job="clawpool",state="fault"}
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: 有执行机因恢复回传持续暂停接单，请检查网络和调度器连接
+      - alert: ClawPoolDeliveryBacklog
+        expr: clawpool_delivery_oldest_seconds{job="clawpool"} > 300
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: 有执行结果待回传超过五分钟，请核对设备心跳及待回传记录，避免重复执行
+      - alert: ClawPoolLateReports
+        expr: clawpool_late_reports_24h{job="clawpool"} > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 近 24 小时收到补传结果，请核对补传记录、执行轨迹和业务结果
       - alert: ClawPoolAppApproval
         expr: clawpool_approval_oldest_seconds{job="clawpool",kind="app"} > 300
         labels: {severity: warning}
