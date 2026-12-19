@@ -24,6 +24,8 @@ groups:
              and on(job,instance) (count by(job,instance)
                (clawpool_usage_24h{job="clawpool",state=~"priced|missing_rate|incomplete_usage|overflow|legacy|other|unreported"}) == 7)
              and on(job,instance) (count by(job,instance)
+               (clawpool_budget_departments{job="clawpool",state=~"configured|warning|exceeded|incomplete"}) == 4)
+             and on(job,instance) (count by(job,instance)
                (clawpool_worker_versions{job="clawpool",state=~"current|mismatch|unknown|unseen"}) == 4))
         for: 2m
         labels: {severity: warning}
@@ -152,6 +154,23 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: 近 24 小时有计价溢出或记录状态异常，请核对费率和用量账本
+      - alert: ClawPoolBudgetWarning
+        expr: clawpool_budget_departments{job="clawpool",state="warning"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 有部门达到当月预算预警线，请核对剩余额度和后续任务
+      - alert: ClawPoolBudgetExceeded
+        expr: clawpool_budget_departments{job="clawpool",state="exceeded"} > 0
+        labels: {severity: warning}
+        annotations:
+          summary: 有部门达到或超过当月预算上限，任务仍会继续执行，请核对用量和预算安排
+      - alert: ClawPoolBudgetIncomplete
+        expr: clawpool_budget_departments{job="clawpool",state="incomplete"} > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: 有部门当月预算用量不完整，请核对月报、补传记录和计价配置
       - alert: ClawPoolAppApproval
         expr: clawpool_approval_oldest_seconds{job="clawpool",kind="app"} > 300
         labels: {severity: warning}

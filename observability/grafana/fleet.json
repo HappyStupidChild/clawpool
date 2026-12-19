@@ -6,7 +6,7 @@
   ],
   "editable": false,
   "schemaVersion": 39,
-  "version": 8,
+  "version": 9,
   "timezone": "browser",
   "refresh": "15s",
   "time": {
@@ -2380,6 +2380,196 @@
         }
       },
       "description": "按收到回传的时间统计无法计价的记录。缺少用量或单价时无法确定成本，不能当作零费用。"
+    },
+    {
+      "id": 39,
+      "title": "部门预算 · 覆盖与数据完整度",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 92,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_budget_departments{job=\"clawpool\",state=\"configured\"}",
+          "legendFormat": "已配置预算",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_budget_departments{job=\"clawpool\",state=\"incomplete\"}",
+          "legendFormat": "用量不完整",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "已配置预算"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "用量不完整"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "按上海自然月统计部门数。数据不完整的部门属于已配置部门，也可能同时达到预警线或上限。请到控制台核对，不要把缺失用量当作零。"
+    },
+    {
+      "id": 40,
+      "title": "部门预算 · 本月预警与上限",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 92,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_budget_departments{job=\"clawpool\",state=\"warning\"}",
+          "legendFormat": "达到预警线但未达上限",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_budget_departments{job=\"clawpool\",state=\"exceeded\"}",
+          "legendFormat": "达到或超过上限",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "达到预警线但未达上限"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "达到或超过上限"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "按上海自然月统计已配置预算的部门。达到或超过上限后只计入上限分类。告警不会阻止派单，请在控制台核对部门用量与预算安排。"
     }
   ]
 }

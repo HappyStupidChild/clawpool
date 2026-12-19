@@ -69,9 +69,10 @@ function signOut(message = '') {
   receipts.reset();
   resetSchedules();
   resetLedger();
+  resetBudgets();
   resetPricing();
   resetEnrollmentHistory();
-  $('#openLedger').hidden=$('#pricingOpen').hidden=true;
+  $('#openBudgets').hidden=$('#openLedger').hidden=$('#pricingOpen').hidden=true;
   pool = selected = null;
   updateScheduleEntry();
   clearWorkspace();
@@ -178,11 +179,13 @@ function route() {
   $('#detail').close();
   resetSchedules();
   resetLedger();
+  resetBudgets();
   resetPricing();
   resetEnrollmentHistory();
   resetOnboarding();
   setupRoute();
   $('#openLedger').hidden=page!=='usage' || !canOperate();
+  $('#openBudgets').hidden=page!=='usage' || !canOperate();
   $('#pricingOpen').hidden=page!=='usage' || !isAdmin();
   render();
   window.scrollTo(0, 0);
@@ -565,6 +568,7 @@ $('#reload').onclick = async()=>{
 $('#create').onclick = () => compose();
 $('#openSchedules').onclick = () => openSchedules();
 $('#openLedger').onclick = () => openLedger();
+$('#openBudgets').onclick = () => openBudgets();
 $('#pricingOpen').onclick = () => openPricing();
 $('#openAudit').onclick = () => openAudit();
 $('#search').oninput = render;

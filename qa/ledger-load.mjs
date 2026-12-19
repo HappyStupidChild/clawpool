@@ -5,6 +5,8 @@ import {Pool} from '../lib/pool.mjs';
 import {Access,master} from '../lib/access.mjs';
 import {Accounting} from '../lib/accounting.mjs';
 import {Ledger} from '../lib/ledger.mjs';
+import {Fleet} from '../lib/fleet.mjs';
+import {Budgets} from '../lib/budgets.mjs';
 import {exportLedger} from '../lib/ledger-export.mjs';
 
 const zone='America/New_York';
@@ -21,9 +23,12 @@ const combinations=nodes.length*models.length*agents.length*sources.length;
 const rounds=[1,3,1];
 const historical=rounds.reduce((sum,n)=>sum+n*combinations,0);
 const start=performance.now();
-const pool=new Pool({file:':memory:',clock:()=>edges.at(-1)+86400_000});
+let now=edges.at(-1)+86400_000;
+const pool=new Pool({file:':memory:',clock:()=>now});
 pool.db.exec('PRAGMA temp_store=MEMORY');
 const access=new Access(pool),ledger=new Ledger(pool,new Accounting(pool,{}));
+new Fleet(pool);
+const budgets=new Budgets(pool,ledger,access);
 const query=(options={})=>new URLSearchParams({month:months[1],zone,...options});
 const report=options=>ledger.report(query(options));
 const download=(format,options)=>exportLedger(ledger,access,master,query(options),{format}).content;
@@ -33,6 +38,9 @@ const empty=()=>({n:0,succeeded:0,failed:0,uncertain:0,tokens:0,micros:0});
 const expected=months.map(empty);
 const dimensions=Object.fromEntries(groups.map(g=>[g,new Map()]));
 const mainByDepartment=new Map();
+const shanghai={zone:'Asia/Shanghai',group:'department',month:'2025-03'};
+const marchStart=Date.UTC(2025,1,28,16),marchEnd=Date.UTC(2025,2,31,16);
+const localTotals=empty(),localDepartments=new Map();
 function accumulate(total,ok,tokens,micros){
   total.n++;
   total[ok===1?'succeeded':ok===0?'failed':'uncertain']++;
@@ -77,6 +85,10 @@ function seed(){
       add.run('run-'+String(++serial).padStart(6,'0'),node,department,agent,model,source,received,ok,input,output);
       const values=[ok,input+output,input*2+output*7];
       accumulate(totals,...values);
+      if(received>=marchStart && received<marchEnd){
+        accumulate(localTotals,...values);
+        group(localDepartments,department,...values);
+      }
       if(month===1){
         const keys={node,department,agent,model:'fixture/'+model,source};
         for(const name of groups)group(dimensions[name],keys[name],...values);
@@ -95,6 +107,119 @@ function seed(){
     SELECT id,1,node,agent,department,source,received-2000,?,received,(input*2+output*7)/1000000.0,'priced'
     FROM history`).run(version);
   pool.db.exec('DROP TABLE history');
+}
+
+function setLimit(month,department,limitTokens,limitUsd=null,revision=0,warningPct=80){
+  budgets.change(master,{action:'set',month,department,limitTokens,limitUsd,revision,warningPct,confirm:true});
+}
+function budgetMetrics(expected){
+  const rows=pool.metrics().split('\n').filter(s=>s.startsWith('clawpool_budget_departments{'));
+  assert.deepEqual(rows.sort(),Object.entries(expected).map(([state,n])=>
+    'clawpool_budget_departments{state="'+state+'"} '+n).sort());
+}
+
+function verifyBudgets(){
+  now=marchEnd-120_000;
+  const page=report(shanghai);
+  assert.equal(page.from,marchStart);
+  assert.equal(page.until,marchEnd);
+  assert.equal(page.total,departments.length);
+  assert.notEqual(page.summary.tokens,expected[1].tokens,'Shanghai and New York monthly cutoffs differ');
+  checkTotals(page.summary,localTotals);
+  const emptyBudget={configured:0,warning:0,exceeded:0,incomplete:0};
+  // Count real ledger reads instead of relying on a machine-specific timing limit.
+  let scans=0;
+  const totals=ledger.departmentTotals.bind(ledger);
+  ledger.departmentTotals=(...args)=>{scans++;return totals(...args);};
+  const probes=1000,start=performance.now();
+  for(let i=0;i<probes;i++)assert.deepEqual(budgets.summary(),{month:shanghai.month,...emptyBudget});
+  const idleMs=performance.now()-start;
+  budgetMetrics(emptyBudget);
+  assert.equal(scans,0,'monitoring must not scan a populated month without a budget');
+  const [a,b,c]=departments;
+  setLimit(shanghai.month,a,localDepartments.get(a).tokens);
+  setLimit(shanghai.month,b,localDepartments.get(b).tokens*2,null,0,50);
+  setLimit(shanghai.month,c,null,localDepartments.get(c).micros/1_000_000);
+  const state={configured:3,warning:1,exceeded:2,incomplete:0};
+  const expectedSummary={...state,unconfigured:departments.length-3};
+  const current={month:shanghai.month,...expectedSummary};
+  const cold=performance.now();
+  assert.deepEqual(budgets.summary(),current);
+  const coldMs=performance.now()-cold;
+  assert.equal(scans,1);
+  const warm=performance.now();
+  for(let i=0;i<probes;i++)assert.deepEqual(budgets.summary(),current);
+  const warmMs=performance.now()-warm;
+  budgetMetrics(state);
+  now+=29_999;
+  budgetMetrics(state);
+  assert.equal(scans,1,'repeated metric scrapes share the dashboard cache');
+  now++;
+  budgetMetrics(state);
+  assert.equal(scans,2,'the monthly cache expires after 30 seconds');
+  const fresh=budgets.list();
+  assert.equal(scans,3,'opening the current budget panel bypasses the cache');
+  assert.deepEqual(fresh.summary,expectedSummary);
+  assert.equal(fresh.items.length,page.total);
+  const byDept=new Map(fresh.items.map(r=>[r.department,r]));
+  for(const {key,...usage} of page.items){
+    const row=byDept.get(key);
+    assert.deepEqual(row.usage,usage);
+    checkTotals(usage,localDepartments.get(key));
+    assert.equal(row.status,key===b?'warning':key===a||key===c?'exceeded':'unconfigured');
+  }
+  budgetMetrics(state);
+  assert.equal(scans,3);
+  now=marchEnd;
+  budgetMetrics(emptyBudget);
+  assert.equal(scans,3);
+  delete ledger.departmentTotals;
+  return {shanghaiMarchReports:localTotals.n,shanghaiMarchTokens:localTotals.tokens,budgetReads:scans,
+    probes,idleMs:Math.round(idleMs),coldMs:Math.round(coldMs),warmMs:Math.round(warmMs)};
+}
+
+function verifyLargeDepartmentMonth(){
+  const month='2025-01',at=Date.UTC(2025,0,15),last='team-5001';
+  const options={...shanghai,month};
+  now=at+60_000;
+  // One receipt per department; the last key falls past both the UI page
+  // boundary and the administrator export limit. Use the same frozen rate card.
+  pool.transaction(()=>{
+    pool.sql(`WITH RECURSIVE rows(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM rows WHERE i<5001)
+      INSERT INTO usage_runs(jobId,attempt,agent,ok,recordedAt,provider,model,input,output,cacheRead,cacheWrite,tokens)
+      SELECT printf('large-%04d',i),1,CASE WHEN i=5001 THEN 'writer' ELSE 'main' END,1,?,
+        'fixture','model-01',i,0,0,0,i FROM rows`).run(at);
+    pool.sql(`INSERT INTO job_attempts(jobId,attempt,node,agent,startedAt,endedAt,outcome)
+      SELECT jobId,1,'mini-01',agent,recordedAt-2,recordedAt-1,'succeeded' FROM usage_runs WHERE recordedAt=?`).run(at);
+    pool.sql(`INSERT INTO usage_nodes(jobId,attempt,node)
+      SELECT jobId,1,'mini-01' FROM usage_runs WHERE recordedAt=?`).run(at);
+    pool.sql(`INSERT INTO ledger_entries(jobId,attempt,node,agent,department,source,claimedAt,rateVersion,recordedAt,costUsd,priceState)
+      SELECT jobId,1,'mini-01',agent,printf('team-%04d',tokens),'manual',recordedAt-2,
+        (SELECT version FROM ledger_rates),recordedAt,2*tokens/1000000.0,'priced'
+      FROM usage_runs WHERE recordedAt=?`).run(at);
+  });
+  const tail=report({...options,page:251});
+  assert.equal(tail.total,5001);
+  assert.deepEqual(tail.items.map(r=>r.key),[last]);
+  for(const format of ['csv','json'])assert.throws(()=>download(format,options),{status:413});
+  const {items}=JSON.parse(download('json',{...options,agent:'main'}));
+  assert.equal(items.length,5000);
+  assert.equal(pool.sql("SELECT count(*) n FROM audits WHERE action='导出用量月报'").get().n,4);
+  setLimit(month,last,6000);
+  budgetMetrics({configured:1,warning:1,exceeded:0,incomplete:0});
+  const start=performance.now();
+  const panel=budgets.list(new URLSearchParams({month}));
+  const duration=performance.now()-start;
+  assert.deepEqual(panel.summary,{configured:1,warning:1,exceeded:0,incomplete:0,unconfigured:5000});
+  assert.equal(panel.items.length,5001);
+  assert.equal(panel.items[0].department,last);
+  assert.equal(panel.items[0].status,'warning');
+  const comparison=new Map(panel.items.map(r=>[r.department,r.usage]));
+  for(const {key,...usage} of [...items,...tail.items])assert.deepEqual(comparison.get(key),usage);
+  assert.equal(comparison.get(last).tokens,5001);
+  setLimit(month,last,5001,null,1);
+  budgetMetrics({configured:1,warning:0,exceeded:1,incomplete:0});
+  return {budgetDepartments:panel.items.length,lastDepartment:tail.items[0].key,largePanelMs:Math.round(duration)};
 }
 
 try{
@@ -161,12 +286,14 @@ try{
   assert.equal(limited.summary.tokens,5000*5001/2);
   assert.equal(limited.summary.costUsd,null);
   assert.equal(pool.sql("SELECT count(*) n FROM audits WHERE action='导出用量月报'").get().n,3);
-  const done=performance.now();
+  const exported=performance.now();
+  const budgetStats=verifyBudgets(),largeStats=verifyLargeDepartmentMonth();
   console.log(JSON.stringify({nodes:nodes.length,departments:departments.length,agents:agents.length,
     models:models.length,sources:sources.length,pricedAttempts:historical,legacy:5001,
     marchReports:expected[1].n,mainReports:main.summary.reported,mainTokens:main.summary.tokens,
     monthTokens:expected[1].tokens,monthMicros:expected[1].micros,exportGroups:limited.total,
-    seedMs:Math.round(seeded-start),reportMs:Math.round(checked-seeded),exportMs:Math.round(done-checked)}));
+    seedMs:Math.round(seeded-start),reportMs:Math.round(checked-seeded),exportMs:Math.round(exported-checked),
+    ...budgetStats,...largeStats}));
 }finally{
   pool.close();
 }

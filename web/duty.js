@@ -60,6 +60,13 @@ function dutyPanel(){
       add(soon.length+' 个应用令牌将在 72 小时内到期',first.name+' · '+date(first.expiresAt)+' 到期',link('apps/'+first.id,'管理令牌'));
     }
   }
+  const budget=pool.attention.budgets;
+  if(budget && (budget.warning||budget.exceeded||budget.incomplete)){
+    const notes=[budget.exceeded&&budget.exceeded+' 个部门达到预算',budget.warning&&budget.warning+' 个部门预警',
+      budget.incomplete&&budget.incomplete+' 个部门用量不完整'].filter(Boolean);
+    add(budget.month+' 部门预算提醒',notes.join(' · ')+'。仅提醒，不影响派单。',
+      action('budgets','','查看预算'),!!budget.exceeded);
+  }
   if(!entries.length)return '';
   return `<section class="panel duty" aria-labelledby="dutyTitle">
     <h2 id="dutyTitle">待处理</h2><ul>${entries.join('')}</ul></section>`;

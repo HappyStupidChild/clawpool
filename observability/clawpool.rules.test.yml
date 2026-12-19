@@ -27,6 +27,10 @@ tests:
       - {series: 'clawpool_usage_24h{job="clawpool",state="overflow"}', values: '0x120'}
       - {series: 'clawpool_usage_24h{job="clawpool",state="unreported"}', values: '0x120'}
       - {series: 'clawpool_usage_24h{job="clawpool",state="other"}', values: '0x120'}
+      - {series: 'clawpool_budget_departments{job="clawpool",state="configured"}', values: '0x120'}
+      - {series: 'clawpool_budget_departments{job="clawpool",state="warning"}', values: '0x120'}
+      - {series: 'clawpool_budget_departments{job="clawpool",state="exceeded"}', values: '0x120'}
+      - {series: 'clawpool_budget_departments{job="clawpool",state="incomplete"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="registered"}', values: '0x120'}
       - {series: 'clawpool_nodes{job="clawpool",state="online"}', values: '0x120'}
       - {series: 'clawpool_jobs{job="clawpool",status="queued"}', values: '0x120'}
@@ -159,6 +163,10 @@ tests:
       - {series: 'clawpool_usage_24h{job="clawpool",instance="test",state="overflow"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="test",state="unreported"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="test",state="other"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="test",state="configured"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="test",state="warning"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="test",state="exceeded"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="test",state="incomplete"}', values: '0x12'}
       - {series: 'clawpool_nodes{job="clawpool",instance="test",state="registered"}', values: '1x3 0x8'}
       - {series: 'clawpool_jobs{job="clawpool",instance="test",status="succeeded"}', values: '0x3 1x8'}
       - {series: 'clawpool_uncertain_replays_24h{job="other"}', values: '3x12'}
@@ -266,6 +274,10 @@ tests:
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="overflow"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="unreported"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="other"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="configured"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="warning"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="exceeded"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="incomplete"}', values: '0x12'}
     alert_rule_test:
       - {eval_time: 1m45s, alertname: ClawPoolMetricsMissing, exp_alerts: []}
       - eval_time: 2m
@@ -340,6 +352,10 @@ tests:
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="overflow"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="unreported"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="other"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="configured"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="warning"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="exceeded"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="incomplete"}', values: '0x12'}
     alert_rule_test:
       - eval_time: 2m
         alertname: ClawPoolMetricsMissing
@@ -414,6 +430,10 @@ tests:
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="overflow"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="unreported"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="other"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="configured"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="warning"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="exceeded"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="incomplete"}', values: '0x12'}
       - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="other",state="expired"}', values: '0x12'}
     alert_rule_test:
       - eval_time: 2m
@@ -447,6 +467,10 @@ tests:
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="overflow"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="unreported"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="other"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="configured"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="warning"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="exceeded"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="incomplete"}', values: '0x12'}
       - {series: 'clawpool_usage_24h{job="clawpool",instance="other",state="legacy"}', values: '0x12'}
     alert_rule_test:
       - eval_time: 2m
@@ -508,3 +532,74 @@ tests:
       - {eval_time: 5m30s, alertname: ClawPoolUsageIncomplete, exp_alerts: []}
       - {eval_time: 5m45s, alertname: ClawPoolUsageUnreported, exp_alerts: []}
       - {eval_time: 1m, alertname: ClawPoolUsageInvalid, exp_alerts: []}
+  - name: A missing budget category cannot be supplied by a different instance
+    interval: 15s
+    input_series:
+      - {series: 'up{job="clawpool",instance="old"}', values: '1x12'}
+      - {series: 'clawpool_queue_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_late_reports_24h{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_delivery_pending{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="current"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
+      - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="skipped"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="expired"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="priced"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="legacy"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="missing_rate"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="incomplete_usage"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="overflow"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="unreported"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="other"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="configured"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="warning"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="exceeded"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="incomplete"}', values: '_x9 0x4'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="other",state="incomplete"}', values: '0x12'}
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ClawPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: old, severity: warning}
+            exp_annotations: {summary: 指标版本不匹配，请检查采集目标和控制端版本}
+      - {eval_time: 3m, alertname: ClawPoolMetricsMissing, exp_alerts: []}
+  - name: Budget warnings and limits are distinct while a data gap can coexist through both states
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="a",state="configured"}', values: '2x45'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="a",state="warning"}', values: '1x20 0x24'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="a",state="exceeded"}', values: '0x20 1x19 0x4'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="a",state="incomplete"}', values: '1x42 0x2'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="b",state="warning"}', values: '1x18 0x26'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="b",state="incomplete"}', values: '1x38 0x6'}
+      - {series: 'clawpool_budget_departments{job="other",state="warning"}', values: '3x45'}
+      - {series: 'clawpool_budget_departments{job="other",state="exceeded"}', values: '2x45'}
+      - {series: 'clawpool_budget_departments{job="other",state="incomplete"}', values: '1x45'}
+    alert_rule_test:
+      - {eval_time: 4m45s, alertname: ClawPoolBudgetWarning, exp_alerts: []}
+      - {eval_time: 5m, alertname: ClawPoolBudgetExceeded, exp_alerts: []}
+      - eval_time: 5m
+        alertname: ClawPoolBudgetWarning
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: a, state: warning, severity: warning}
+            exp_annotations: {summary: 有部门达到当月预算预警线，请核对剩余额度和后续任务}
+      - {eval_time: 5m15s, alertname: ClawPoolBudgetWarning, exp_alerts: []}
+      - eval_time: 5m15s
+        alertname: ClawPoolBudgetExceeded
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: a, state: exceeded, severity: warning}
+            exp_annotations: {summary: 有部门达到或超过当月预算上限，任务仍会继续执行，请核对用量和预算安排}
+      - {eval_time: 9m45s, alertname: ClawPoolBudgetIncomplete, exp_alerts: []}
+      - eval_time: 10m
+        alertname: ClawPoolBudgetIncomplete
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: a, state: incomplete, severity: warning}
+            exp_annotations: {summary: 有部门当月预算用量不完整，请核对月报、补传记录和计价配置}
+      - {eval_time: 10m15s, alertname: ClawPoolBudgetExceeded, exp_alerts: []}
+      - {eval_time: 10m45s, alertname: ClawPoolBudgetIncomplete, exp_alerts: []}

@@ -14,7 +14,7 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.7':'b383b26698215676f57d8ff9bc80e541e37f9824','rc.8':'24aac82b0d5743f626f8bedccc16e0e7d2af2ab9',
   'rc.9':'269613cf4811c47025ad870ea6f6b7386a644888','rc.10':'3aad6ec4b71227c7ae467c7eda8c5f2930af99d4',
   'rc.11':'107d94e99a1f42250b58ee34ccff29bd9d03dba2','rc.12':'2fbf5b2f22f98655a7b0aa449a4f65f416baa2cc',
-  'rc.13':'e393b9bed550ae3458621cff37ff972d6a4cc396'};
+  'rc.13':'e393b9bed550ae3458621cff37ff972d6a4cc396','rc.14':'4b815c80fe44d08dbbb0305d808a3e512e15a0f3'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -235,6 +235,7 @@ async function upgrade(label,previous){
       assert.ok(row.inviteId);
       assert.deepEqual(Object.keys(row).sort(),['claimed','expiresAt','id','inviteId']);
     }
+    assert.equal((await current.api('budgets')).summary.configured,0);
     if(outbox){
       const pendingNode=state.enrollments.find(n=>n.id==='pending-mac');
       assert.ok(pendingNode.claimed && pendingNode.registrationId);
@@ -294,6 +295,9 @@ async function upgrade(label,previous){
     assert.equal(state.appApprovalCount,1);
     assert.equal((await current.api('v1/jobs/'+pending.id,null,app.token)).status,'pending');
     assert.equal((await current.api('audit/history')).rows.length,before+Number(metered));
+    const budget={action:'set',month:'2024-06',department:'current-office',limitUsd:20,
+      limitTokens:null,warningPct:85,revision:0,confirm:true};
+    assert.equal((await current.api('budgets',budget)).revision,1);
     if(outbox){
       const pendingNode=state.enrollments.find(n=>n.id==='pending-mac');
       assert.equal(preflight.nodes.find(n=>n.id==='pending-mac').trialReady,false);
@@ -350,6 +354,9 @@ async function upgrade(label,previous){
     assert.equal(recorded.summary.priced,1);
     assert.equal(recorded.summary.costUsd,17);
     assert.equal(recorded.summary.tokens,13);
+    const allowance=(await restart.api('budgets')).items.find(x=>x.department===budget.department);
+    assert.equal(allowance.status,'warning');
+    assert.deepEqual(allowance.usage,recorded.summary);
     assert.deepEqual(await checkOriginal(restart,3,28),migrated);
     const resumed=await restart.trace(retained);
     assert.equal(resumed.attempts,2);
@@ -372,6 +379,7 @@ async function upgrade(label,previous){
     const verified=await connect(createPoolServer,file,'replacement');
     // A new rate and department must not affect either pre-upgrade attempts or
     // attempts metered against the previous claim-time configuration.
+    assert.equal((await verified.api('budgets/history?month=2024-06&department=current-office')).items[0].limitUsd,20);
     const afterRestart=await verified.api(ledgerPath);
     assert.deepEqual(afterRestart,{...beforeRestart,generatedAt:afterRestart.generatedAt});
     assert.deepEqual(await checkOriginal(verified,3,28),migrated);
@@ -456,7 +464,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.

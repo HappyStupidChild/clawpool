@@ -11,8 +11,9 @@ function resetLedger(){
   current.dialog.close();
   current.dialog.remove();
 }
-function openLedger(){
-  if(!pool || !canOperate() || page!=='usage' || ledgerSession?.dialog.open)return;
+function openLedger(budget){
+  const parent=budget && document.querySelector('#budgetsDialog[open]');
+  if(!pool || !canOperate() || (!parent && page!=='usage') || ledgerSession?.dialog.open)return;
   resetLedger();
   const admin=isAdmin(),owner=pool.user.id;
   const dialog=document.createElement('dialog');
@@ -36,7 +37,8 @@ function openLedger(){
   const on=(key,fn)=>{const b=get('#lg'+key);if(b)b.onclick=fn;};
   const session=ledgerSession={dialog,release};
   let generation=0,download;
-  const active=()=>ledgerSession===session && dialog.open && pool?.user.id===owner && admin===isAdmin() && canOperate() && page==='usage';
+  const active=()=>ledgerSession===session && dialog.open && pool?.user.id===owner && admin===isAdmin() && canOperate() &&
+    (parent?parent.open:page==='usage');
   const valid=t=>active() && generation===t;
   function release(){
     generation++;
@@ -296,5 +298,5 @@ function openLedger(){
       if(valid(ticket))foot.inert=get('#lgPeriod').inert=get('#lgReport').inert=false;
     }
   }
-  read(defaults());
+  read(parent?{...defaults(),month:budget.month,group:'agent',filters:{department:budget.department??''}}:defaults());
 }

@@ -174,6 +174,9 @@
 | POST /api/trials | 管理员、运维员 | 逐项确认后发出标准试单，使用 `Idempotency-Key` |
 | GET /api/trials、/api/trials/:id | 管理员、运维员 | 查询本人的试单批次和逐项回执 |
 | GET /api/report | 管理员、运维员、只读用户 | 按 Agent 汇总的累计用量，按当前单价估算 |
+| GET /api/budgets | 管理员、运维员 | 部门月预算、已知用量与数据缺口 |
+| GET /api/budgets/history | 管理员、运维员 | 单一部门在指定月份最近 30 条变更 |
+| POST /api/budgets | 管理员 | 核对版本后设置或删除当月或指定月份的预算 |
 | GET /api/ledger | 管理员、运维员 | 按月分组统计，保留每次领取时的部门及价格 |
 | POST /api/ledger/export | 管理员 | 导出所有匹配分组，记录审计 |
 | GET /api/pricing | 管理员 | 查询模型列表、单价、缺项及最近变更 |
@@ -334,7 +337,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.14`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.15`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -460,6 +463,35 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 完成时结果写入进程标准输出，可能保存在 Paperclip 运行日志中。默认不修改工单。可按完整包 `docs/business.md` 的回写配置启用 `PAPERCLIP_WRITEBACK=document`，签出并向原工单保存结果文档。等待超过约六分钟会退出，集群任务可能仍在排队或运行，需在 ClawPool 核查。测试用的是本地协议替身，首次接入须先用无敏感内容的工单联调。
 
+## 部门月预算
+
+仅供管理控制台和移动管理入口调用。管理员、运维员可读，管理员可写。应用、Worker、员工和只读账号不具备这些权限。详见[操作指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/ledger.md#设置部门月预算)。
+
+### 查询与历史
+
+- `GET /api/budgets?month=2027-03` 接受单个 `month`，省略后使用调度器时钟的上海当月。可选 `2000-01` 至 `2099-12`。响应有 `month`、`currentMonth`、`zone`、`generatedAt`、`summary` 和 `items`。按月独立保存，无自动继承。
+- 每项返回 `department`、`editable`、`revision`、`limitUsd`、`limitTokens`、`warningPct`、`status`、`incomplete` 和 `usage`。集合包括实际用量、设备及在用成员的部门、智能体部门映射和该月设置过预算的部门。无部门的执行归为 `null`。`editable` 表示该名称是否合规，写入还需管理员权限。
+- `usage` 与同月 `GET /api/ledger?zone=Asia%2FShanghai&group=department` 统计口径一致。`knownCostUsd` 和 `knownTokens` 为已知数，无法安全汇总时为 `null`。对应的完整值 `costUsd` 或 `tokens` 为 `null` 时，不能按零用量解释。
+- `status` 依次判断未配置 `unconfigured`、任一已知用量达到对应限额 `exceeded`、达到预警比例 `warning`、已配置限额的维度有缺口 `incomplete`，其余为 `ok`。布尔值 `incomplete` 独立保留缺口。`summary` 包含 `configured`、`warning`、`exceeded`、`incomplete` 和 `unconfigured`。预警与达限互斥，缺口可以重叠。
+- 当月有配置时，管理和运维的 `GET /api/state` 返回 `attention.budgets`，包含 `month` 与汇总计数。概览与监控最多缓存 30 秒，设置变更会使缓存失效，查询当月预算会立即刷新。
+- `GET /api/budgets/history?month=2027-03&department=research` 按版本降序返回 `{month,department,items}`。每项有 `action`、`revision`、`actor`、`at`、两个限额和预警比例。删除记录的两个限额和预警比例为 `null`。
+
+### 设置与删除
+
+管理员以 JSON 调用 `POST /api/budgets`，不加查询参数。以部门当月首次设置为例，提交前请先查询当前版本。
+
+```json
+{"action":"set","month":"2027-03","department":"research","limitUsd":500,"limitTokens":10000000,"warningPct":80,"revision":0,"confirm":true}
+```
+
+部门名称区分大小写，长度 1 至 100，不允许首尾空格、控制或格式字符、行或段分隔符。两个限额至少设置一个，另一项显式传 `null`。美元大于 0 且不超过 10 亿，最多 6 位小数。Token 为正安全整数。`warningPct` 为 1 至 99 的整数。删除时仅传以下字段。
+
+```json
+{"action":"remove","month":"2027-03","department":"research","revision":1,"confirm":true}
+```
+
+版本按月份和部门独立递增。首次设置版本传 0，删除后重建要传删除后的最新版本。成功返回 `{"ok":true,"revision":2}` 等新版本并写入审计。版本过期、重复设置相同值或删除不存在的预算会返回 409。响应丢失时，重新查询预算及历史，核对后再决定是否提交。以上操作只调整预警，任务、月报和此前的变更记录均保留。
+
 ## 用量月报与模型单价
 
 仅限登录控制台或移动管理入口。应用和 Worker 接口不提供月报或单价管理。详见[月报指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/ledger.md)。
@@ -497,6 +529,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.14"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.15"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

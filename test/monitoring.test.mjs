@@ -7,6 +7,7 @@ import {createPoolServer} from '../lib/http.mjs';
 import {Access,master} from '../lib/access.mjs';
 import {Accounting} from '../lib/accounting.mjs';
 import {Ledger} from '../lib/ledger.mjs';
+import {Budgets} from '../lib/budgets.mjs';
 import {Devices} from '../lib/devices.mjs';
 import {prepareDeliveries} from '../lib/deliveries.mjs';
 import {Fleet} from '../lib/fleet.mjs';
@@ -16,6 +17,7 @@ import {releaseVersion} from '../lib/protocol.mjs';
 import {Schedules} from '../lib/schedules.mjs';
 import {quarantine} from '../lib/snapshot.mjs';
 
+const budgetStates=['configured','warning','exceeded','incomplete'];
 const versionStates=['current','mismatch','unknown','unseen'];
 const scheduleStates=['active','paused','review','finished','archived'];
 const runStates=['skipped','expired','pending','queued','running','review','succeeded','failed','cancelled','other'];
@@ -65,6 +67,62 @@ function usageSnapshot(pool){
   assert.doesNotMatch(raw,/654321\.12345/);
   return Object.fromEntries(usageStates.map(state=>[state,read('usage_24h','state="'+state+'"')]));
 }
+
+function budgetSnapshot(pool){
+  const raw=pool.metrics(),read=parse(raw);
+  assert.equal(raw.match(/^clawpool_budget_departments\{/gm)?.length,budgetStates.length);
+  assert.doesNotMatch(raw,/194875\.123456|2027-01|unconfigured/);
+  return Object.fromEntries(budgetStates.map(state=>[state,read('budget_departments','state="'+state+'"')]));
+}
+
+test('budget telemetry uses four fixed counts and does not mistake missing evidence for zero',t=>{
+  const {pool}=fixture(t);
+  assert.doesNotMatch(pool.metrics(),/clawpool_budget_departments/);
+  const values={configured:3,warning:1,exceeded:2,incomplete:3};
+  pool.budgets={summary:()=>({...values,month:'2027-01',unconfigured:99,privateDepartment:194875.123456})};
+  assert.deepEqual(budgetSnapshot(pool),values);
+  for(const patch of [{warning:2},{incomplete:4},{warning:-1},{configured:3.5},{incomplete:undefined}]){
+    pool.budgets={summary:()=>({...values,...patch})};
+    assert.doesNotMatch(pool.metrics(),/clawpool_budget_departments/);
+    assert.equal(parse(pool.metrics())('queue_oldest_seconds'),0);
+  }
+});
+
+test('monthly budget telemetry follows the Shanghai boundary, shared refreshes and overlapping coverage gaps',t=>{
+  const {pool,advance}=fixture(t);
+  advance(Date.UTC(2027,0,31,15,59,20)-pool.clock());
+  const access=new Access(pool),fleet=new Fleet(pool),accounting=setupUsage(pool);
+  const budgets=new Budgets(pool,pool.ledger,access);
+  const empty={configured:0,warning:0,exceeded:0,incomplete:0};
+  assert.deepEqual(budgetSnapshot(pool),empty);
+  const policy={month:'2027-01',department:'privateDepartment',action:'set',revision:0,confirm:true,
+    limitUsd:194875.123456,limitTokens:60,warningPct:80};
+  budgets.change(master,policy);
+  assert.deepEqual(budgetSnapshot(pool),{...empty,configured:1});
+  const run=usage=>{
+    fleet.heartbeat(heartbeat(pool));
+    const {id}=pool.create({agent,prompt});
+    const {job}=pool.claim('mini');
+    assert.equal(job.id,id);
+    const body={id:'mini',jobId:id,lease:job.lease,ok:true,usage,output:'privateResult'};
+    pool.transaction(()=>{pool.finish(body);accounting.record(body);});
+  };
+  run({total:48});
+  advance(29_999);
+  assert.deepEqual(budgetSnapshot(pool),{...empty,configured:1});
+  advance(1);
+  assert.deepEqual(budgetSnapshot(pool),{configured:1,warning:1,exceeded:0,incomplete:1});
+  run({total:12});
+  budgets.list(); // The live budget panel bypasses the metrics cache.
+  assert.deepEqual(budgetSnapshot(pool),{configured:1,warning:0,exceeded:1,incomplete:1});
+  budgets.change(master,{...policy,revision:1,limitUsd:null});
+  assert.deepEqual(budgetSnapshot(pool),{...empty,configured:1,exceeded:1});
+  run(detailed); // Alerts must not block work.
+  advance(9_999);
+  assert.equal(budgetSnapshot(pool).exceeded,1);
+  advance(1);
+  assert.deepEqual(budgetSnapshot(pool),empty);
+});
 
 test('usage telemetry distinguishes a missing ledger or trace table from an empty reporting window',t=>{
   const {pool}=fixture(t);
@@ -671,6 +729,7 @@ test('authenticated metrics report separate app, operation and workflow queues w
   assert.match(r.headers.get('content-type'),/^text\/plain/);
   const raw=await r.text(),get=parse(raw);
   for(const secret of [admin,worker,token,appToken,op,job.id,flow.id,step.id,step.lease,plan.id]) assert.ok(!raw.includes(secret));
+  for(const state of budgetStates)assert.equal(get('budget_departments','state="'+state+'"'),0);
   assert.equal(get('schedules','state="active"'),1);
   assert.equal(get('schedule_runs_24h','state="skipped"'),0);
   for(const k of ['app','operation']){
@@ -698,7 +757,9 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
   const {pool}=fixture(t);
   prepareDeliveries(pool);
   new Schedules(pool,new Access(pool));
+  new Fleet(pool);
   setupUsage(pool);
+  new Budgets(pool,pool.ledger,pool.access);
   const read=file=>readFileSync(new URL('../observability/'+file,import.meta.url),'utf8');
   const text=metrics(pool),rules=read('clawpool.rules.yml'),cases=read('clawpool.rules.test.yml');
   const {panels}=JSON.parse(read('grafana/fleet.json'));
@@ -718,8 +779,12 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
     for(const name of expr.match(/\bclawpool_[a-z_][a-z0-9_]*/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
   }
   const alertNames=Array.from(rules.matchAll(/- alert: (\w+)/g),m=>m[1]);
-  assert.ok(alertNames.length>=29);
-  assert.ok(panels.length>=38);
+  assert.ok(alertNames.length>=32);
+  assert.ok(panels.length>=40);
+  for(const suffix of ['BudgetWarning','BudgetExceeded','BudgetIncomplete'])
+    assert.ok(alertNames.includes('ClawPool'+suffix));
+  for(const state of budgetStates)
+    assert.ok(expressions.includes('clawpool_budget_departments{job="clawpool",state="'+state+'"}'));
   for(const suffix of ['UsageMissingRate','UsageIncomplete','UsageUnreported','UsageInvalid'])
     assert.ok(alertNames.includes('ClawPool'+suffix));
   for(const state of usageStates)

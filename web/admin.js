@@ -702,6 +702,7 @@ async function handleWorkspaceAction(control) {
     case 'lateList': return openLateList();
     case 'deliveryQueue': return deliveryQueue();
     case 'impactList': return openImpact();
+    case 'budgets': return openBudgets();
     case 'impact': return openImpact(id);
     case 'waiting': return openWaiting();
     case 'diagnose': return openDiagnostic(id);

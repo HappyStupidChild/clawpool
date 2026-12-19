@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createPoolServer } from './lib/http.mjs';
+import { master } from './lib/access.mjs';
 import { startWorker } from './lib/worker.mjs';
 
 const token = () => randomBytes(32).toString('base64url');
@@ -16,7 +17,7 @@ const accountingEnv={
   AGENT_DEPARTMENTS:JSON.stringify({research:'调研组',writer:'运营组'}),
   MODEL_RATES:JSON.stringify({'demo/assistant':{input:2,output:8}})
 };
-const { server, pool, fleet } = createPoolServer({demo:true,admin:token(),workers,accountingEnv});
+const { server, pool, fleet, budgets } = createPoolServer({demo:true,admin:token(),workers,accountingEnv});
 server.listen(Number(process.env.PORT ?? 4311), '127.0.0.1');
 await once(server, 'listening');
 const url = 'http://127.0.0.1:' + server.address().port;
@@ -33,6 +34,9 @@ for (const n of pool.nodes()) {
     fleet.agentSettings(n.id,id,{limit:id==='main'?null:1,paused:false,roles},'demo');
   }
 }
+const {month}=budgets.summary();
+for(const [department,limitUsd,limitTokens] of [['调研组',0.05,9000],['运营组',0.0195,5500]])
+  budgets.change(master,{action:'set',month,department,limitUsd,limitTokens,warningPct:80,revision:0,confirm:true});
 for (const [agent,prompt] of [
   ['research','汇总本周公开产品更新，列出信息来源'],
   ['writer','整理产品周会纪要，提取负责人和截止日期'],
