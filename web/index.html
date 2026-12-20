@@ -79,6 +79,9 @@
   <script defer src="/employee.js"></script>
   <link rel="stylesheet" href="/progress.css">
   <script defer src="/progress.js"></script>
+  <link rel="stylesheet" href="/quick.css">
+  <script defer src="/quick-items.js"></script>
+  <script defer src="/quick.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/mobile.js"></script>
 </head>
@@ -173,6 +176,7 @@
         </button>
       </nav>
       <div class="foot">
+        <button type="button" id="quickOpen" aria-label="快速查找" title="快速查找（⌘ K 或 Ctrl K）" aria-haspopup="dialog" aria-keyshortcuts="Meta+k Control+k"><svg class="icon" aria-hidden="true"><use href="#searchIcon"/></svg><span>查找</span></button>
         <div id="mode"></div>
         <button id="logout" class="simple"><svg class="icon"><use href="#exit"/></svg>退出登录</button>
       </div>

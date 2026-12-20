@@ -101,13 +101,13 @@ function bindEmployeeTarget(container,note,draft,scheduled=false){
 }
 
 let employeeComposer=null;
-function showEmployeeComposer(){
+function showEmployeeComposer(target){
   const original=form.elements.agent.closest('.pair');
   original.insertAdjacentHTML('afterend',employeeFields('byRole'));
   const section=original.nextElementSibling;
   original.remove();
   const note=$('#availability');
-  const control=bindEmployeeTarget(section,note);
+  const control=bindEmployeeTarget(section,note,target);
   employeeComposer={...control,reset(){
     section.replaceWith(original);
     note.classList.remove('epHint');

@@ -48,6 +48,7 @@ function toast(text) {
 }
 
 function signOut(message = '') {
+  resetQuick();
   navigationPress=null;
   version++;
   activeToken=null;
@@ -201,6 +202,8 @@ async function refresh(includeHistory = true) {
 
 function markStale(){
   if(!pool) return;
+  resetQuick();
+  closeQuickDetail();
   directorySession?.offline();
   flowSession?.offline();
   operationsSession?.offline();
@@ -222,6 +225,8 @@ function markStale(){
 
 function route() {
   if (!pool) return;
+  resetQuick();
+  closeQuickDetail();
   $('#detail').close();
   resetSchedules();
   resetLedger();
@@ -407,9 +412,21 @@ async function showDetail(explicit=false) {
   let data;
   if (role() === 'viewer') data = pool.jobs.find(j => j.id === id);
   else {
+    if(!explicit&&target.reading)return;
+    const read=target.read=(target.read||0)+1;
+    target.reading=true;
+    const current=()=>selected===target&&target.read===read&&(!target.fromQuick||$('#detail').open);
     try { data = await request('jobs/' + encodeURIComponent(id)); }
-    catch (err) { if (selected===target && err.message) toast(err.message); return; }
-    if (selected !== target) return;
+    catch (err) {
+      if(current()){
+        if(target.fromQuick)closeQuickDetail();
+        if(err.message)toast(err.status?err.message:'无法读取任务详情，请检查网络后重试。');
+      }
+      return;
+    }finally{
+      if(target.read===read)target.reading=false;
+    }
+    if(!current())return;
   }
   if(target.fromReceipt&&!appReceiptSession?.matches(data)){
     selected=null;
@@ -423,6 +440,10 @@ async function showDetail(explicit=false) {
     .map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join('') + '</dl>';
   $('#detailTitle').textContent = '任务详情';
   const j = data;
+  // Search can open a pending job outside both the recent jobs and approval
+  // preview. Keep only its routing identity for the separate live review.
+  target.pendingApp=isAdmin()&&j.id===id&&j.status==='pending'&&j.appId?
+    {id,appId:j.appId,capability:j.capability,requestId:j.appRequestId}:null;
   const trace=canOperate()?button('attempts',j.id,icon('flow')+'执行轨迹'):'';
   const schedule=j.scheduleId?button('schedule',j.scheduleId,icon('clock')+'查看计划'):'';
   const workflow=canOperate()&&itemId.test(j.workflowId||'')?
@@ -451,7 +472,7 @@ async function showDetail(explicit=false) {
   if (!$('#detail').open) $('#detail').showModal();
 }
 
-function compose(knowledgeId = '', targetAgent = '') {
+function compose(knowledgeId = '', targetAgent = '', employeeTarget) {
   if(submitting){toast('正在同步提交结果，请稍后再新建任务');return false;}
   if(!receipts.mayCompose())return false;
   const { nodes } = pool;
@@ -479,7 +500,7 @@ function compose(knowledgeId = '', targetAgent = '') {
     if (candidates.length) form.elements.agent.value = candidates[0];
     if (targetAgent) form.elements.agent.value = targetAgent;
   }
-  if(employee)showEmployeeComposer();
+  if(employee)showEmployeeComposer(employeeTarget);
   else {
     const offered=routeSuggestions();
     if (!targetAgent && offered.length && !offered.includes(form.elements.agent.value)) form.elements.agent.value=offered[0];
@@ -637,7 +658,7 @@ document.addEventListener('click', async event => {
 
 $('#detail').addEventListener('close', () => {
   if($('#detail').open)return;
-  if(selected?.fromReceipt||$('#pgDetail')||$('#pgDetailError')){
+  if(selected?.fromReceipt||selected?.fromQuick||$('#pgDetail')||$('#pgDetailError')){
     views.delete($('#detailBody'));
     $('#detailBody').replaceChildren();
   }
@@ -676,6 +697,7 @@ initializeTemplates();
 initializeOnboarding();
 initializeWorkspace();
 initializeRouting();
+initializeQuick();
 window.addEventListener('hashchange', route);
 refresh();
 setInterval(() => { if (!document.hidden && pool && !syncing && !submitting) refresh(false); }, 3000);

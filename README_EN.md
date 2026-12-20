@@ -18,7 +18,13 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.28) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.29) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Find a Mac, an agent or an older job
+
+Tap the magnifying glass on a phone, or press **⌘ K** or **Ctrl K** on a computer. Try `mini-03 writer` in the demo to distinguish agents that share an ID across Macs. Administrators can also type `MCP` to open the integration guide. Employees can pick an authorized role or agent to prefill a new job and review it before sending.
+
+Choose **任务** and submit a job ID or the original target ID to look up older jobs. Employees can search only their own jobs. Administrators can use **应用请求号** to find an exact, case-sensitive application request ID and distinguish callers by application and capability. [Mobile screenshot](docs/images/quick-mobile.png) · [Usage guide](docs/dispatch.md#快速查找)
 
 ## Enroll a batch of Macs
 

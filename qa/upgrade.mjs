@@ -27,7 +27,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.24':'c346e659f36dd3f3d7c4ecdbcd9501ca5b956d8c',
   'rc.25':'8e4a550e11a44dd60a1a0df7084520e71c9f6fea',
   'rc.26':'95cffd3775bb140ac47af75e1c65ba6741f52d1b',
-  'rc.27':'a09631490dc95c739e135db21e8c3196040b0c59'};
+  'rc.27':'a09631490dc95c739e135db21e8c3196040b0c59',
+  'rc.28':'85b59b9d703b374e645f8bab7a15d107b93a9e5d'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -332,6 +333,18 @@ async function upgrade(label,previous){
     assert.equal(appGrant.query.byRole,true);
     const checkEmployee=await current.api('dispatch/preview',{employeeId:'author',agent:'writer'});
     assert.equal(checkEmployee.scope.department,originalEmployee.department);
+    const lookupPath='jobs/lookup';
+    async function checkLookups(client,personal){
+      const original=await client.api(lookupPath,{q:'one',mode:'request'});
+      assert.deepEqual(original.items.map(j=>[j.id,j.appId,j.capability]),[[pending.id,'briefs','news']]);
+      assert.doesNotMatch(JSON.stringify(original),/prompt|output|requestId|sample/);
+      assert.equal((await client.api(lookupPath,{q:pending.id},personal)).total,0);
+      if(previousPersonal){
+        const own=await client.api(lookupPath,{q:previousPersonal.id},personal);
+        assert.deepEqual(own.items.map(j=>[j.id,j.agent,j.status]),[[previousPersonal.id,'writer','cancelled']]);
+      }
+    }
+    await checkLookups(current,employeeToken);
     const coverPath='dispatch/coverage';
     const rep=await current.api(coverPath,{kind:'application',owner:'briefs',q:'news',exclude:['mini']});
     const news=rep.items.find(row=>row.capability==='news');
@@ -503,6 +516,8 @@ async function upgrade(label,previous){
     await current.stop();
     const restart=await connect(createPoolServer);
     assert.deepEqual((await restart.api('state')).workerConnections,[]);
+    await checkLookups(restart,replacement.token);
+    await restart.api(lookupPath,{q:'writer'},employeeToken,401);
     const restoredGrants=await restart.api(coverPath,employeeCoverage);
     assert.deepEqual(restoredGrants.items.map(row=>[row.agent,row.byRole]),[['office',true]]);
     assert.deepEqual(await restart.api('commands/receipt',opKey),batchReceipt);

@@ -1,0 +1,156 @@
+'use strict';
+
+// Use the same role gates as the target screen. Shortcuts open a view or
+// an empty form. Never run a command, issue a credential or submit a task.
+function quickFeatures(){
+  const entries=[];
+  function add(id,destination,title,subtitle,icon,aliases='',open){
+    if(canOpen(destination))entries.push({id,destination,title,subtitle,icon,aliases,open});
+  }
+  function screen(id,subtitle,icon,aliases=''){
+    add(id,id,id==='jobs'&&role()==='employee'?'我的任务':titles[id],subtitle,icon,aliases);
+  }
+  const employee=role()==='employee',staff=canOperate();
+  if(isAdmin()){
+    add('enroll','nodes','接入设备','添加 Mac，核对 Worker 入口','server','首次 注册 接入码 局域网 VPN 批量编号',()=>$('#addDevice').click());
+    screen('coverage','模拟移出 Mac，检查员工与应用授权','flow','备用 授权覆盖 停机 影响 岗位');
+  }
+  if(staff||employee){
+    add('compose','jobs','新建任务','选择派单目标，填写指令','add','派单 模板 创建 提交 发送',()=>compose());
+    add('schedules','jobs','定时派单','查看或安排周期任务','clock','日报 周报 计划 定时任务 每日',()=>openSchedules());
+  }
+  screen('progress','查看我的任务进度和等待原因','clock','排队 个人 结果');
+  screen('connections','排查心跳、离线和 Worker 版本','server','升级 连不上 报到 故障');
+  screen('queue','查看任务为什么没有开始','clock','等待 堵塞 积压 排队原因');
+  screen('executions','核对实际接单的设备和智能体','jobs','领取 历史 重试 补传');
+  if(isAdmin()){
+    add('approvals','apps','应用审批','核对外部平台提交的请求','check','待审批 审批中心 批准 拒绝',()=>openApprovals());
+    add('guide','apps','应用接入指南','连接其他 Agent 平台','plug','接入方式 MCP OpenAPI HTTP Dify Coze n8n LangChain 外部',()=>apiGuide());
+    if(!pool.demo)add('batches','nodes','接入批次','检查批量接入进度和配置差异','server','登记 上线 Worker',()=>openEnrollmentHistory());
+    add('pricing','usage','模型单价','查看计价规则与历史价格','usage','价格 模型 成本 token',()=>openPricing());
+    add('audit','events','审计记录','按账号和时间核对操作','events','追溯 变更 日志',()=>openAudit());
+  }
+  if(staff){
+    add('readiness','nodes','投产检查','检查版本、回传和标准试单','check','验收 部署 试单',()=>openReadiness());
+    add('late','nodes','补传结果','核对超时后收到的执行结果','clock','逾期 租约 证据',()=>openLateList());
+    add('blueprints','nodes','岗位方案','对照多台 Mac 的岗位配置','people','批量 智能体 偏差 角色',()=>openBlueprints());
+    add('ledger','usage','用量月报','按部门、设备或模型核对用量','usage','账单 成本 费用 token 导出',()=>openLedger());
+    add('budgets','usage','部门预算','查看本月费用和预警','usage','成本 额度 用量',()=>openBudgets());
+  }
+  screen('overview','查看集群状态和待处理事项','home','首页 仪表盘');
+  screen('nodes','查看 Mac、设备状态和智能体','server',staff?'设备列表 维护检查 接单 OpenClaw':'设备列表 OpenClaw');
+  screen('agents','按岗位和技能查看接单能力','agentsIcon','agent skills 角色 成员');
+  screen('commands','查看运维批次和操作回执','controls','升级 批量 运维记录 待审批');
+  screen('jobs',employee?'查看自己的派单记录':'查看任务状态与详情','jobs','历史 结果');
+  screen('workflows','查看多步任务与执行轨迹','flow','流程 步骤');
+  screen('apps','查看外部应用、能力与回执','plug','MCP API 第三方 Agent Dify n8n');
+  screen('files','查看可用的文件与知识','file','知识库 文档');
+  screen('usage','按部门和设备查看统计','usage','成本 费用 Token');
+  screen('events','查看控制端事件','events','日志 记录');
+  screen('users','查看账号与员工派单范围','people','人员 部门 用户 管理员');
+  return entries;
+}
+
+function closeQuickDetail(){
+  if(!selected?.fromQuick)return;
+  selected=null;
+  $('#detail').close();
+  views.delete($('#detailBody'));
+  $('#detailBody').replaceChildren();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)closeQuickDetail();});
+window.addEventListener('pagehide',closeQuickDetail);
+
+// Only match fields already visible to the current account. Keep the resource
+// identity distinct from translated labels and from other Macs' agent IDs.
+function quickItems(q=''){
+  if(!pool)return [];
+  const query=q.trim().toLowerCase(),words=query.split(/\s+/);
+  const ranks=[[],[],[],[]];
+  const matches=(keys)=>{
+    if(!query)return 3;
+    const fields=keys.filter(Boolean).map(k=>k.toLowerCase());
+    if(fields.includes(query))return 0;
+    if(fields.some(k=>k.startsWith(query)))return 1;
+    if(fields.some(k=>k.includes(query)))return 2;
+    return words.every(word=>fields.some(k=>k.includes(word)))?3:-1;
+  };
+  function include(item,keys){
+    const rank=matches(keys);
+    if(rank>=0)ranks[rank].push(item);
+  }
+  const firstMatch=ids=>ids.find(id=>id.toLowerCase()===query)||
+    ids.find(id=>words.some(word=>id.toLowerCase().includes(word)))||ids[0];
+  for(const {id,title,subtitle,icon,aliases} of quickFeatures()){
+    include({kind:'feature',id,title,subtitle,icon},[title,aliases,subtitle]);
+  }
+  // Blank input offers destinations without displaying personal records.
+  if(!query)return ranks[3];
+  if(role()==='employee'){
+    for(const {agent:id,byRole,status} of pool.employeeTargets||[]){
+      if(!employeeAllowed(id,byRole))continue;
+      const title=employeeLabel(byRole)+' · '+id;
+      const subtitle=(employeeStatusNames[status]||'状态待更新')+' · 打开新建任务';
+      include({kind:'target',id,byRole,title,subtitle,icon:byRole?'people':'agentsIcon'},[id,title]);
+    }
+  }
+  if(canOpen('nodes'))for(const n of pool.nodes){
+    const {id,name,department,group,tags}=n;
+    const title=name||id,meta=[name&&name!==id&&id,department,group,nodeStates[nodeStatus(n)]];
+    include({kind:'node',id,title,subtitle:meta.filter(Boolean).join(' · '),icon:'server'},
+      [id,name,department,group,...(tags||[]),n.machine?.chip,nodeStates[nodeStatus(n)]]);
+    for(const a of n.machine?.agents||[]){
+      const roles=a.policy?.roles||[],role=firstMatch(roles);
+      const skills=(a.skills||[]).filter(skillReady).map(s=>s.name);
+      const skill=firstMatch(skills);
+      const detail=[id,name!==id&&name,role&&'岗位 '+role];
+      if(skill&&words.some(word=>skill.toLowerCase().includes(word)))detail.push('技能 '+skill);
+      include({kind:'agent',id:a.id,node:id,title:a.id,subtitle:detail.filter(Boolean).join(' · '),icon:'agentsIcon'},
+        [a.id,...roles,...skills,id,name,department,group]);
+    }
+  }
+  if(isAdmin())for(const app of pool.apps){
+    const caps=app.capabilities.map(c=>c.id);
+    const match=firstMatch(caps);
+    const subtitle=[app.id,appStatusNames[appStatus(app)],match&&'能力 '+match].filter(Boolean).join(' · ');
+    include({kind:'app',id:app.id,title:app.name||app.id,subtitle,icon:'plug'},[app.id,app.name,...caps]);
+  }
+  return ranks.flat();
+}
+
+function quickVisit(item){
+  if(!pool||document.hidden||!$('#warning').hidden||submitting||activeToken!==sessionStorage.getItem(tokenKey))return;
+  function go(hash){
+    // Dispatch the existing router synchronously, then open a dialog on its
+    // destination. No pending action survives Back, sign-out or account change.
+    if(location.hash!==hash)history.pushState(null,'',hash);
+    route();
+  }
+  const {kind,id,node,byRole}=item;
+  const missing=()=>toast('目标已变化，请刷新后重新查找。');
+  if(kind==='feature'){
+    const entry=quickFeatures().find(x=>x.id===id);
+    if(!entry)return missing();
+    go('#'+entry.destination);
+    return entry.open?.();
+  }
+  if(!portalId.test(id))return missing();
+  if(kind==='target'&&role()==='employee'&&typeof byRole==='boolean'&&employeeAllowed(id,byRole))
+    return compose('','',{agent:id,byRole});
+  if(kind==='job'&&(canOperate()||role()==='employee')){
+    // Show a dismissible loading view even on slow networks. Closing the
+    // dialog invalidates its request before it can reopen over another page.
+    const body=$('#detailBody');
+    views.delete(body);
+    body.innerHTML='<p role="status">正在读取任务详情…</p>';
+    $('#detailTitle').textContent='任务详情';
+    selected={type:'job',id,fromQuick:true};
+    $('#detail').showModal();
+    return showDetail(true);
+  }
+  if(kind==='node'&&canOpen('nodes')&&findNode(id))return go('#nodes/'+id);
+  if(kind==='agent'&&canOpen('nodes')&&portalId.test(node)&&machineAgent(findNode(node),id))
+    return go(agentRoute({id:node},id));
+  if(kind==='app'&&isAdmin()&&appById(id))return go('#apps/'+id);
+  return missing();
+}

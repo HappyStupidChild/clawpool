@@ -173,6 +173,13 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const employeeToken=JSON.parse(grant.raw).token;
   const executionsURL='/api/executions/history';
   assert.equal((await call(MOBILE_PORT,executionsURL,{key:employeeToken,body:{}})).status,403);
+  const lookupURL='/api/jobs/lookup';
+  const lookup=(key,body={q:'writer'},port=MOBILE_PORT)=>call(port,lookupURL,{key,body});
+  for(const port of [WORKER_PORT,APP_PORT])assert.equal((await lookup(admin,undefined,port)).status,404);
+  assert.equal((await lookup(viewer)).status,403);
+  assert.equal((await lookup(employeeToken,{mode:'request',q:'writer'})).status,403);
+  assert.equal((await lookup(employeeToken)).status,200);
+  assert.equal((await call(MOBILE_PORT,lookupURL,{key:admin,body:{q:'writer'},origin:'https://external.invalid'})).status,403);
   const progressURL='/api/jobs/progress';
   const progress=async(key,port=MOBILE_PORT,origin)=>call(port,progressURL,{key,body:{},origin});
   for(const port of [WORKER_PORT,APP_PORT])assert.equal((await progress(employeeToken,port)).status,404);
@@ -214,6 +221,8 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   assert.equal((await call(MOBILE_PORT,'/api/state',{key:replacement})).status,200);
   assert.equal((await progress(employeeToken)).status,401);
   assert.equal((await progress(replacement)).status,200);
+  assert.equal((await lookup(employeeToken)).status,401);
+  assert.equal((await lookup(replacement)).status,200);
   const {version,confirmation}=JSON.parse((await call(MOBILE_PORT,info,{key:admin})).raw);
   assert.equal((await call(MOBILE_PORT,revoke,{key:admin,body:{version,confirmation,confirmId:staff.id}})).status,200);
   assert.equal((await call(MOBILE_PORT,'/api/state',{key:replacement})).status,401);
@@ -234,6 +243,8 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const issued=await call(MOBILE_PORT,'/api/apps',{key:admin,body:appBody});
   assert.equal(issued.status,201);
   const appAuth=JSON.parse(issued.raw).token;
+  assert.equal((await lookup(appAuth)).status,401);
+  assert.equal((await lookup(worker)).status,401);
   const coveragePath='/api/dispatch/coverage';
   for(const port of [WORKER_PORT,APP_PORT]){
     assert.equal((await call(port,coveragePath,{key:admin,body:{}})).status,404);
@@ -278,7 +289,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal((await call(MOBILE_PORT,controlPath,{key,body:receiptBody})).status,status);
   assert.equal((await call(MOBILE_PORT,controlPath,{key:admin,body:receiptBody,origin:'https://outside.invalid'})).status,403);
   assert.equal((await call(APP_PORT,externalPath,{key:admin,body:receiptBody})).status,401);
-  for(const url of ['/coverage.js','/coverage.css','/connections.js','/connections.css','/executions.css','/executions.js','/progress.css','/progress.js','/receipts.css','/receipts.js']){
+  for(const url of ['/quick.js','/quick-items.js','/quick.css','/coverage.js','/coverage.css','/connections.js','/connections.css','/executions.css','/executions.js','/progress.css','/progress.js','/receipts.css','/receipts.js']){
     assert.equal((await call(MOBILE_PORT,url)).status,200);
     for(const port of [APP_PORT,WORKER_PORT])assert.equal((await call(port,url)).status,404);
   }
@@ -408,6 +419,10 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const dispatch=await call(MOBILE_PORT,'/api/jobs',{key:admin,body:{pin:'mini',agent:'main',prompt:'test only',maxAttempts:2}});
   assert.equal(dispatch.status,201);
   const jobId=JSON.parse(dispatch.raw).id;
+  const lookupResult=await lookup(admin,{q:jobId});
+  assert.equal(lookupResult.status,200);
+  assert.deepEqual(JSON.parse(lookupResult.raw).items.map(item=>item.id),[jobId]);
+  assert.doesNotMatch(lookupResult.raw,/prompt|output|assignedAgent|lease|requestKey/);
   const live=await call(WORKER_PORT,'/api/worker/claim',{key:worker,body:{id:'mini',instance:'one',exclude:[]}});
   const job=JSON.parse(live.raw).job;
   assert.equal(job.id,jobId);

@@ -61,13 +61,14 @@ async function fixture(t,lookup=()=>receipts) {
   return {calls,env,client:appClient(env)};
 }
 async function processRun(env,file,argv=[],input=''){
+  // Argument-only commands may exit before the parent can write an empty string.
   const child=spawn(process.execPath,[join(import.meta.dirname,'../integrations',file),...argv],
-    {env:{...env,TMPDIR:join(import.meta.dirname,'../.local/tmp')},timeout:8000});
+    {stdio:[input?'pipe':'ignore','pipe','pipe'],env:{...env,TMPDIR:join(import.meta.dirname,'../.local/tmp')},timeout:8000});
   let stdout='',stderr='';
   child.stdout.setEncoding('utf8').on('data',s=>stdout+=s);
   child.stderr.setEncoding('utf8').on('data',s=>stderr+=s);
   const done=once(child,'close');
-  child.stdin.end(input);
+  if(input)child.stdin.end(input);
   const [code]=await done;
   assert.ok(!stdout.includes(key)&&!stderr.includes(key));
   return {stdout,stderr,code};

@@ -16,7 +16,7 @@ function initializeApprovals(){
   editor.addEventListener('close',()=>{if(!editor.open)resetApprovals();});
 }
 function reviewApplicationJob(id){
-  const job=pendingAppJob(id);
+  const job=selected?.pendingApp?.id===id&&$('#detail').open?selected.pendingApp:pendingAppJob(id);
   if(!job)return toast('待审任务已变更，请刷新后核对');
   openApprovals(job.appId,{id,appId:job.appId,capability:job.capability,requestId:job.appRequestId||job.requestId});
 }
