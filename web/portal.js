@@ -26,29 +26,6 @@ function pendingTickets(){
   </section>`;
 }
 
-function showEndpoints(){
-  if(!pool||!isAdmin())return;
-  const row=(id,title,purpose,url,empty)=>{
-    const local=url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname);
-    return `<article class="guideCode epAddress">
-      <div class="tools"><strong>${title}</strong>
-        ${url?action('copyText',id,icon('copy')+'复制地址')+'<span role="status" data-copy-status></span>':''}</div>
-      ${url?`<pre id="${id}">${esc(url)}</pre>`:`<p class="epNone">${empty}</p>`}
-      <p>${local?'仅限调度器本机。':''}${purpose}</p>
-    </article>`;
-  };
-  info('接入地址',`<div id="endpointList">
-    ${row('epWorker','Mac 执行机 · Worker','在执行机登记时使用。每台 Mac 还需要自己的接入码。',
-      pool.workerUrl,'未设置 Worker 发布地址，请核对 WORKER_URL 或代理配置。')}
-    ${row('epMobile','手机与电脑 · 管理控制台','通过可信内网或 VPN 访问，核验证书后用个人令牌登录。',
-      pool.mobileUrl,'未启用原生手机入口。如有管理代理，请向部署人员核对网址。')}
-    ${row('epApp','外部 Agent · 应用入口','工作流或 API 使用此根地址。远程 MCP 在地址后加 /mcp，凭据使用独立应用令牌。',
-      pool.appUrl,'未设置应用发布地址，请核对 APP_URL 和应用入口。')}
-    <p class="notice">${pool.demo?'演示只在本机运行，不能用于登记真实设备。':
-      '这里显示控制端配置，不能保证其他网络可达。原生局域网部署可通过「配置远程入口.command」启用手机与应用入口，保存后在维护窗口重启调度器。'}</p>
-    </div>`);
-}
-
 function welcome(){
   return `<section class="capacity welcome">
     <h2>接入第一台 Mac</h2>

@@ -181,6 +181,7 @@ async function refresh(includeHistory = true) {
     maintenanceSession?.state(ticket,true);
     if ($('#enroll').open) syncTickets();
     if ($('#composer').open) availability();
+    syncEndpoints();
     if ($('#detail').open) showDetail(includeHistory);
     if (includeHistory && jobHistory && page==='jobs') await openHistory('reload');
     if (!initial && includeHistory && page==='agents') await directorySession?.refresh();
@@ -240,6 +241,7 @@ function markStale(){
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
+  syncEndpoints();
   receipts.sync();
   memberRoster.stale();
   syncFirstAgent();

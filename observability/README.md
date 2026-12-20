@@ -28,7 +28,7 @@ Grafana 密码文件仅控制初始化，后续改密请通过 Grafana 管理界
 
 ### 值班视图与告警
 
-[Prometheus 配置](prometheus.yml)每 15 秒采集和评估一次[告警规则](clawpool.rules.yml)。Grafana 首页的 41 张面板展示 33 条规则的告警状态、设备与队列、定时派单、Worker 版本与心跳、审批、快照、结果回传、用量完整度和部门月预算。在 Grafana 的 Explore 选择 ClawPool 数据源，输入 `ALERTS{alertname=~"ClawPool.*"}` 查看详情。`pending` 表示条件尚未持续到触发时长，`firing` 表示已触发。Grafana 读不到数据时，请先排查采集状态，不能仅凭触发数为零判定系统正常。
+[Prometheus 配置](prometheus.yml)每 15 秒采集和评估一次[告警规则](clawpool.rules.yml)。Grafana 首页的 41 张面板展示 37 条规则的告警状态、设备与队列、定时派单、Worker 版本与心跳、审批、快照、结果回传、用量完整度和部门月预算。在 Grafana 的 Explore 选择 ClawPool 数据源，输入 `ALERTS{alertname=~"ClawPool.*"}` 查看详情。`pending` 表示条件尚未持续到触发时长，`firing` 表示已触发。Grafana 读不到数据时，请先排查采集状态，不能仅凭触发数为零判定系统正常。
 
 **默认只提供本机看板和 Prometheus 告警状态。** 外部通知需要企业的 Alertmanager 和已获准的值班通知渠道。按 [Prometheus 的 Alertmanager 配置](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#alertmanager_config)向 `prometheus.yml` 增加 `alerting.alertmanagers`，设置可达的目标、企业认证和 TLS。按 `alertname`、`instance`、`kind` 分组，配置 `critical` 和 `warning` 的接收人。上线前在测试环境演练触发、送达和恢复。监控主机自身停机须由独立的外部监测发现。
 
@@ -58,6 +58,9 @@ Grafana 密码文件仅控制初始化，后续改密请通过 Grafana 管理界
 | `BudgetExceeded` | 有部门达到或超过当月预算上限，在下一次规则评估时触发 | 核对用量和部门预算，联系负责人决定是否调整。调度器继续派单 |
 | `BudgetIncomplete` | 连续 10 分钟有部门缺少核算预算所需的数据 | 在月报和执行轨迹中核对缺少的单价、用量或回传，检查补传队列 |
 | `AppApproval`、`OperationApproval` | 应用等待超过 5 分钟，或发现待审批的运维请求 | 分别在应用接入和运维审批中核对调用方、目标和有效期 |
+| `TLSCertificateRenewal` | 原生 HTTPS 证书仍有效，剩余时间大于 7 天且不超过 30 天 | 安排续签及更新窗口 |
+| `TLSCertificateUrgent` | 证书仍有效，剩余时间不超过 7 天 | 立即续签，确认入口已加载新证书 |
+| `TLSCertificateExpired`、`TLSCertificateNotYetValid` | 控制端时间达到或晚于到期时刻，或早于生效时刻 | 核对控制端时间和证书有效期，必要时更换证书 |
 | `SnapshotFailed`、`SnapshotOverdue` | 最近一次快照失败，或启用后缺失、超过两个配置周期、时间戳超前且持续 5 分钟 | 核实磁盘、目录权限、时间同步和最近可恢复备份。失败期间抑制重复的过期告警 |
 | `BlueprintDrift`、`BlueprintUnavailable` | 关联目标的配置或技能偏差持续 5 分钟，或无法应用持续 10 分钟 | 在「岗位方案」对比偏差，核对智能体、技能、设备和有效权限后再决定是否修复 |
 | `SnapshotDisabled` | 内置定时快照关闭 30 分钟 | 确认是否采用受控外部备份和恢复演练。仅在确有替代方案时按环境调整规则 |
@@ -72,6 +75,15 @@ Grafana 密码文件仅控制初始化，后续改密请通过 Grafana 管理界
 - 可用槽位计入节点及岗位并发上限，排除离线、暂停、维护、未就绪设备。具体任务还受技能、授权、绑定和桌面锁限制。有空位也可能排队。
 - 任务状态统计覆盖完整数据库。失败数是仍处于该状态的历史记录数。最长等待从**本次**进入队列算起，审批、重试前的等待另计。待核查流程可能包含同一条待核查任务，不能把这两个数相加。采样间隔内完成的短请求可能不进入指标，审计以控制台为准。
 - 快照成功时间来自调度器事件，灾备恢复后必须重新产生成功记录。告警只核查内置任务记录，不能发现备份文件后续被删除或异地副本失效，仍需独立校验和定期恢复演练。
+
+### 核对原生 HTTPS 证书
+
+在 Grafana 的 Explore 查询 `clawpool_tls_certificate_remaining_seconds{job="clawpool"} / 86400`，按 `instance` 和 `kind` 查看各入口剩余天数。负数表示已过期。每次采集以控制端时钟为准，按秒判断，避免天数取整导致误判。同一实例的同一个入口每次评估最多触发一条证书告警。30 天提醒为 `warning`，其余三种为 `critical`。
+
+- `kind` 仅有 `worker`（执行机）、`app`（第三方应用）、`mobile`（手机管理）。多个入口共用一张证书时分别报告，指标中没有监听地址、文件名、指纹或密钥。
+- `clawpool_tls_certificate_not_before_timestamp_seconds` 和 `clawpool_tls_certificate_not_after_timestamp_seconds` 分别为当前加载的叶证书生效和到期时间，单位为 Unix 秒。`clawpool_tls_certificate_valid` 从生效时刻起为 1，到期时刻起为 0，尚未生效时也为 0。客户端对主机名、信任链和设备时间的检查仍须单独完成。
+- 未启用的入口、演示环境和外部代理终止的 TLS 没有对应样本。请在代理侧独立监测证书。控制端启动时会拒绝有效期外的证书。若启动失败，请结合 `ScrapeFailed` 和启动日志排查。
+- 更换磁盘上的证书后，按部署流程重启控制端，再检查新到期时间和告警恢复情况，并从对应客户端完成[证书核验](../docs/access.md#证书核验)。仅替换文件不会改变正在服务的证书。
 
 ### 排查 Worker 心跳被拒
 

@@ -61,6 +61,7 @@ function dutyPanel(){
       action('snapshotInfo','','检查备份'),backup.lastFailed||backup.overdue);
   }
   if(isAdmin()){
+    certificateNotice(add);
     const soon=pool.apps.filter(a=>appStatus(a)==='active'&&a.expiresAt-pool.now<=3*86400000);
     if(soon.length){
       const first=soon.sort((a,b)=>a.expiresAt-b.expiresAt)[0];

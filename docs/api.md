@@ -339,6 +339,21 @@ JS
 
 `agent` 和 `prompt` 必填。可选字段包括 `skill`（需实际启用且可用）、`desktop`（同一台机器标记为 true 的任务互斥）、`pin`（固定节点）、`tag`（能力标签）、`priority`（0 至 9）、`timeoutSec`（30 至 3600，默认 300）、`maxAttempts`（1 至 3）。员工仅可选择获授权的智能体或岗位，按本人部门限制设备，不可指定设备或标签。员工任务使用默认资源与重试设置。可用 `knowledge` 数组引用至多 3 份可读知识资料，拼入的内容也计入正文长度。管理员和运维员可设置上述路由和资源条件。如任务允许重复执行，可在 maxAttempts 大于 1 时显式设置 `safeToReplay:true` 允许在失联或结果不明时自动重新排队。默认关闭。标识符及请求号为 1 到 64 个英文字母、数字、短横线或下划线，首位必须为字母或数字。正文最多 16000 个 UTF-16 码元。常规任务状态为 queued、running、succeeded、failed、review 或 cancelled。轮询间隔建议至少 2 秒。
 
+## 原生入口证书状态
+
+`GET /api/state` 对管理员返回 `tlsCertificates` 数组。只含当前进程启动时载入的原生 HTTPS 服务器证书。未启用或演示时返回空数组。其他角色没有该字段。即使域名或端口相同，也应按入口种类读取，不要推断外部代理或受管设备的信任状态。
+
+| 字段 | 含义 |
+| --- | --- |
+| `kind` | `WORKER`、`APP` 或 `MOBILE` |
+| `validFrom`、`validTo` | Unix 毫秒，含起始、不含结束 |
+| `status` | 以 `now` 比较。生效前为 `notYetValid`，到期为 `expired`。剩余时间不超过 7 天为 `critical`，超过 7 天且不超过 30 天为 `warning`，其余为 `ok` |
+| `scope` | `direct` 表示发布源与原生监听地址一致，`separate` 表示地址不同或经通配监听另行发布，`unpublished` 表示通配监听未提供访问地址 |
+| `nameMatches` | 直连时按 [Node.js X509Certificate](https://nodejs.org/api/crypto.html#x509checkipip) 比较 IP 或主机名与证书备用名称，其他情况为 `null`。有效期与名称匹配独立判断 |
+| `sharedWith` | 本进程内共用相同服务器证书的其他入口种类数组。无共用时为空 |
+
+该接口不读取替换后的磁盘文件，不探测外部服务。更换后重启并核验各入口。参见[手机与应用入口](access.md#证书核验)。
+
 ## 个人账号换发与停用
 
 这些接口仅供正式环境的管理入口使用，不接受查询参数。管理员可管理其他员工、运维员和只读用户，只有主管理员可管理个人管理员。不能操作当前账号或主管理员。请使用账号 ID 的原始大小写。
@@ -913,7 +928,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.39`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.40`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -930,7 +945,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.39"
+  "version": "1.0.0-rc.40"
 }
 ```
 
@@ -1185,6 +1200,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.39"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.40"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

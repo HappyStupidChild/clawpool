@@ -44,6 +44,10 @@ tests:
       - {eval_time: 30m, alertname: ClawPoolNoCapacity, exp_alerts: []}
       - {eval_time: 30m, alertname: ClawPoolQueueDelay, exp_alerts: []}
       - {eval_time: 30m, alertname: ClawPoolMetricsMissing, exp_alerts: []}
+      - {eval_time: 30m, alertname: ClawPoolTLSCertificateRenewal, exp_alerts: []}
+      - {eval_time: 30m, alertname: ClawPoolTLSCertificateUrgent, exp_alerts: []}
+      - {eval_time: 30m, alertname: ClawPoolTLSCertificateExpired, exp_alerts: []}
+      - {eval_time: 30m, alertname: ClawPoolTLSCertificateNotYetValid, exp_alerts: []}
       - eval_time: 30m
         alertname: ClawPoolSnapshotDisabled
         exp_alerts:
@@ -680,3 +684,46 @@ tests:
           - exp_labels: {job: clawpool, instance: a, state: repeating, severity: warning}
             exp_annotations: {summary: 有 Worker 的心跳持续被拒，请在「节点管理 → 接入诊断」核对原因和本机进程}
       - {eval_time: 1m, alertname: ClawPoolWorkerHeartbeatRejected, exp_alerts: []}
+
+  - name: Native TLS windows are exclusive at 30 days, 7 days and expiry, and clear on renewal
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_tls_certificate_remaining_seconds{job="clawpool",instance="a",kind="worker"}', values: '2592000 604800.001 2592000.001'}
+      - {series: 'clawpool_tls_certificate_valid{job="clawpool",instance="a",kind="worker"}', values: '1 1 1'}
+      - {series: 'clawpool_tls_certificate_remaining_seconds{job="clawpool",instance="a",kind="app"}', values: '604800 0.001 5184000'}
+      - {series: 'clawpool_tls_certificate_valid{job="clawpool",instance="a",kind="app"}', values: '1 1 1'}
+      - {series: 'clawpool_tls_certificate_remaining_seconds{job="clawpool",instance="a",kind="mobile"}', values: '0 -0.001 5184000'}
+      - {series: 'clawpool_tls_certificate_valid{job="clawpool",instance="a",kind="mobile"}', values: '0 0 1'}
+      - {series: 'clawpool_tls_certificate_remaining_seconds{job="clawpool",instance="b",kind="worker"}', values: '604801 604800 5184000'}
+      - {series: 'clawpool_tls_certificate_valid{job="clawpool",instance="b",kind="worker"}', values: '0 0 1'}
+      - {series: 'clawpool_tls_certificate_remaining_seconds{job="other",instance="a",kind="worker"}', values: '0 1 604801'}
+      - {series: 'clawpool_tls_certificate_valid{job="other",instance="a",kind="worker"}', values: '0 0 1'}
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: ClawPoolTLSCertificateRenewal
+        exp_alerts: &tls_renewal
+          - exp_labels: {job: clawpool, instance: a, kind: worker, severity: warning}
+            exp_annotations: {summary: worker 入口的 HTTPS 证书将在 30 天内到期，请安排续签}
+      - eval_time: 0s
+        alertname: ClawPoolTLSCertificateUrgent
+        exp_alerts: &tls_urgent
+          - exp_labels: {job: clawpool, instance: a, kind: app, severity: critical}
+            exp_annotations: {summary: app 入口的 HTTPS 证书将在 7 天内到期，请立即续签并验证生效}
+      - eval_time: 0s
+        alertname: ClawPoolTLSCertificateExpired
+        exp_alerts: &tls_expired
+          - exp_labels: {job: clawpool, instance: a, kind: mobile, severity: critical}
+            exp_annotations: {summary: mobile 入口的 HTTPS 证书已过期，请立即核对控制端时钟并更换证书}
+      - eval_time: 0s
+        alertname: ClawPoolTLSCertificateNotYetValid
+        exp_alerts: &tls_future
+          - exp_labels: {job: clawpool, instance: b, kind: worker, severity: critical}
+            exp_annotations: {summary: worker 入口的 HTTPS 证书尚未生效，请核对控制端时钟和证书生效时间}
+      - {eval_time: 15s, alertname: ClawPoolTLSCertificateRenewal, exp_alerts: *tls_renewal}
+      - {eval_time: 15s, alertname: ClawPoolTLSCertificateUrgent, exp_alerts: *tls_urgent}
+      - {eval_time: 15s, alertname: ClawPoolTLSCertificateExpired, exp_alerts: *tls_expired}
+      - {eval_time: 15s, alertname: ClawPoolTLSCertificateNotYetValid, exp_alerts: *tls_future}
+      - {eval_time: 30s, alertname: ClawPoolTLSCertificateRenewal, exp_alerts: []}
+      - {eval_time: 30s, alertname: ClawPoolTLSCertificateUrgent, exp_alerts: []}
+      - {eval_time: 30s, alertname: ClawPoolTLSCertificateExpired, exp_alerts: []}
+      - {eval_time: 30s, alertname: ClawPoolTLSCertificateNotYetValid, exp_alerts: []}

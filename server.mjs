@@ -36,6 +36,7 @@ async function start(){
   const workerUrl=process.env.WORKER_URL||(workerOrigin&&!['0.0.0.0','[::]','[::ffff:0:0]'].includes(workerOrigin.hostname)
     ?workerOrigin.origin:undefined);
   const {server,pool} = createPoolServer({file:DB_PATH, workers, integration, integrations,
+    tlsCertificates:plan.map(entry=>entry.certificate),
     appUrl,workerUrl,mobileUrl,admin:ADMIN_TOKEN,metrics:METRICS_TOKEN});
   const dedicated=[];
   let stopSnapshots,stopping=false;

@@ -1,0 +1,33 @@
+/* Address cards share the same scroll surface as other control-panel dialogs. */
+#endpointList { grid-template-columns:minmax(0,1fr); }
+#endpointList .epAddress { gap:5px; }
+#endpointList .epAddress .simple,
+#endpointList summary,.duty [data-action=endpoints] { min-height:44px; }
+#endpointList .tools { flex-wrap:wrap; }
+#endpointList [data-copy-status]:empty { display:none; }
+#epSummary { font-weight:600; line-height:1.65; color:#465977; font-size:13px; }
+#epSummary.epOffline { border-radius:10px; background:#fff4de; color:#874209; padding:10px 13px; }
+#endpointList [data-ep-status] { margin-top:4px; }
+#endpointList .epCertLine { display:flex; flex-wrap:wrap; gap:5px 9px; align-items:center; color:#3b4e6e;
+  font-size:13px; font-variant-numeric:tabular-nums; }
+#endpointList .epBadge { display:inline-flex; padding:3px 9px; border-radius:8px;
+  background:#e4f6f0; color:#12644b; font-size:12px; font-weight:650; }
+#endpointList .epBadge.warning { background:#fff1d7; color:#855006; }
+#endpointList .epBadge:is(.critical,.expired,.notYetValid) { color:#a42540; background:#ffebee; }
+#endpointList .epAddress .epMismatch { color:#aa2841; font-weight:600; }
+#endpointList summary { cursor:pointer; color:#2452b8; line-height:1.6; padding:11px 0; font-weight:600; font-size:14px; }
+#epScan { margin-top:4px; border-top:1px solid var(--rule); }
+#epScan .epScanBody { display:grid; grid-template-columns:172px 1fr; gap:14px; align-items:center;
+  padding:12px; border-radius:12px; background:#f0f5ff; font-size:14px; }
+#epCode { min-width:0; color:#874209; }
+#epCode canvas { display:block; width:100%; max-width:192px; height:auto; image-rendering:pixelated;
+  margin:auto; border-radius:6px; }
+#endpointList details ol { margin:0; padding-left:20px; font-size:13px; color:#445b78; line-height:1.8; overflow-wrap:anywhere; }
+#endpointList details li+li { margin-top:7px; }
+@media (max-width:480px) {
+  #epScan .epScanBody { grid-template-columns:minmax(0,1fr); gap:10px; text-align:center; }
+  #endpointList .epAddress { padding:7px 11px 10px; }
+  #endpointList .epAddress .tools { gap:0 5px; }
+  #endpointList .epAddress strong { font-size:13px; }
+  #endpointList .epAddress .simple { font-size:13px; padding-inline:1px; }
+}

@@ -101,6 +101,11 @@ try {
     assert.ok(statSync(join(worker,f)).mode&0o100);
     execFileSync('zsh',['-n',join(worker,f)],{env});
   }
+  run(control,'ops/lan.mjs',['192.168.1.50']);
+  const offline=JSON.parse(run(control,'ops/lan-status.mjs',['--json']));
+  assert.equal(offline.status,'ok');
+  assert.deepEqual(offline.entries,[{kind:'WORKER',port:9443,url:'https://192.168.1.50:9443'}]);
+  assert.ok(Object.values(offline.checks).every(v=>v===true));
   const probe=createServer();
   probe.listen(0,'127.0.0.1');await once(probe,'listening');
   env.PORT=String(probe.address().port);
@@ -173,7 +178,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','roster.js','roster.css','drafts.js','drafts.css','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);

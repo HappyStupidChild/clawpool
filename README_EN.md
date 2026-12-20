@@ -18,7 +18,15 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.39) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.40) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Open the mobile console
+
+Enable the native HTTPS management listener on a trusted LAN or VPN. In the administrator console, open **节点管理 → 接入地址 → 扫码打开手机控制台**. The QR code is generated locally with the [MIT-licensed Nayuki encoder](web/qrcode.js). It contains only the mobile HTTPS origin. Check the address and certificate on the managed phone, then sign in with a personal token. The screenshots use example addresses.
+
+The dashboard flags certificate expiry at 30 and 7 days and identifies other listeners using the same certificate. It reports the server certificate loaded at startup. Run `node ops/lan-status.mjs --json` separately on the controller to inspect the generated LAN files. Check proxy certificates independently. Coordinate rotation and restart with the operators.
+
+[Phone view](docs/images/certificates-mobile.png) · [Desktop view](docs/images/certificates.png) · [Mobile setup](docs/access.md#扫码打开手机控制台) · [Rotation](docs/lan.md#人工轮换)
 
 ## Start on a phone and finish on a computer
 

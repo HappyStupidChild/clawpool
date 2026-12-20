@@ -33,14 +33,17 @@ function current(dir){
   return inspectFile(dir,'access.env',true);
 }
 
-function inspect(dir) {
+function inspect(dir,nativeOnly=false) {
   const folder=lstatSync(dir);
   requireValue(folder.isDirectory()&&folder.uid===process.getuid()&&!(folder.mode&0o077),'请确认 ops/lan 是本人持有的私有目录，权限 700');
-  const listener=parseEnv(inspectFile(dir,'listener.env',true));
+  const source=inspectFile(dir,'listener.env',true);
+  const listener=parseEnv(source);
   const ip=listener.WORKER_BIND;
+  const expected={WORKER_BIND:ip,WORKER_PORT:'9443',WORKER_CERT:'ops/lan/server.crt',
+    WORKER_KEY:'ops/lan/server.key',WORKER_URL:'https://'+ip+':9443'};
   requireValue(isIPv4(ip)&&/^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip)&&
-    listener.WORKER_PORT==='9443'&&listener.WORKER_URL==='https://'+ip+':9443'&&
-    listener.WORKER_CERT==='ops/lan/server.crt'&&listener.WORKER_KEY==='ops/lan/server.key',
+    Object.entries(expected).every(([k,v])=>listener[k]===v)&&
+    (!nativeOnly||source===Object.entries(expected).map(([k,v])=>k+'='+v+'\n').join('')),
     '未识别到原生局域网配置。请按 docs/access.md 手动配置');
   const previous=current(dir);
   const mode=previous===null?0:[0,1,2,3].find(n=>contents(ip,n)===previous);
@@ -48,13 +51,56 @@ function inspect(dir) {
   return {ip,mode,previous};
 }
 
+// OpenSSL and macOS LibreSSL can emit different unencrypted key envelopes.
+const nativeKey=/^-----BEGIN ((?:RSA )?PRIVATE KEY)-----\r?\n[A-Za-z0-9+/=\r\n]+-----END \1-----\r?\n?$/;
+function inspectPair(dir,ip,nativeOnly=false) {
+  const issues=[];
+  function read(name,secret=false) {
+    try {
+      const data=inspectFile(dir,name,secret);
+      if(secret) {
+        if(nativeOnly) requireValue(nativeKey.test(data),'私钥格式不符');
+        return createPrivateKey(data);
+      }
+      const cert=new X509Certificate(data);
+      // A distributable native root must contain one certificate and nothing else.
+      if(nativeOnly) requireValue(data.replaceAll('\r\n','\n').trim()===cert.toString().trim()&&
+        cert.validFromDate<cert.validToDate,'证书格式或有效期不符');
+      return cert;
+    } catch(error) {
+      if(!nativeOnly) throw error;
+      issues.push('请核对 ops/lan/'+name+' 的文件类型、归属、权限和内容');
+      return null;
+    }
+  }
+  const root=read('root.crt'),leaf=read('server.crt'),key=read('server.key',true);
+  const checks={
+    rootSelfSigned:root&&root.ca&&root.verify(root.publicKey)&&(!nativeOnly||root.checkIssued(root)),
+    serverSigned:leaf&&root&&!leaf.ca&&leaf.verify(root.publicKey)&&(!nativeOnly||leaf.checkIssued(root)),
+    ipMatch:leaf&&leaf.checkIP(ip)===ip,
+    keyMatch:leaf&&key&&leaf.checkPrivateKey(key)
+  };
+  if(nativeOnly) checks.serverAuth=leaf&&!leaf.ca&&!!leaf.keyUsage?.includes('1.3.6.1.5.5.7.3.1');
+  return {root,leaf,checks,issues};
+}
+
+// Read the generated files only. Return timestamps and checks, never PEM, env or raw errors.
+export function readNativeLan(dir=directory) {
+  const dates=cert=>cert&&{validFrom:cert.validFromDate.getTime(),validTo:cert.validToDate.getTime()};
+  try {
+    const {ip,mode}=inspect(dir,true);
+    const {root,leaf,checks,issues}=inspectPair(dir,ip,true);
+    return {ip,mode,root:dates(root),server:dates(leaf),checks,issues,fingerprint:root?.fingerprint256};
+  } catch(error) {
+    return {issues:[error instanceof ConfigError?error.message:
+      '无法读取原生配置，请核对 ops/lan 的初始化状态、文件和权限，参见 docs/lan.md']};
+  }
+}
+
 function verify(dir,ip) {
-  const root=new X509Certificate(inspectFile(dir,'root.crt'));
-  const leaf=new X509Certificate(inspectFile(dir,'server.crt'));
-  const key=createPrivateKey(inspectFile(dir,'server.key',true));
+  const {root,leaf,checks}=inspectPair(dir,ip);
   const now=Date.now();
-  requireValue(root.ca&&root.verify(root.publicKey)&&!leaf.ca&&leaf.checkIP(ip)===ip&&
-    leaf.verify(root.publicKey)&&leaf.checkPrivateKey(key)&&
+  requireValue(Object.values(checks).every(Boolean)&&
     [root,leaf].every(c=>Date.parse(c.validFrom)<=now&&now<Date.parse(c.validTo)),
     '证书已过期或与原地址、根证书、私钥不匹配，请按局域网指南核对');
   return {fingerprint:root.fingerprint256,expires:leaf.validTo};

@@ -46,7 +46,7 @@ function parse(text) {
     if(line.startsWith('#')) continue;
     const [k,v]=line.split(' ');
     assert.match(k,/^clawpool_[a-z_][a-z0-9_]*(?:\{(?:status|state|kind|node)="[a-zA-Z0-9_-]+"\})?$/);
-    assert.ok(Number.isFinite(+v) && +v>=0,line);
+    assert.ok(Number.isFinite(+v) && (+v>=0 || k.startsWith('clawpool_tls_certificate_remaining_seconds{')),line);
     assert.ok(!Object.hasOwn(values,k),k);
     values[k]=+v;
   }
@@ -747,6 +747,49 @@ test('missing late storage is distinct from an empty rolling window',t=>{
   assert.equal(parse(metrics(pool))('late_reports_24h'),0);
 });
 
+test('native TLS telemetry reports only fixed listener kinds, suppressing demo and absent listeners',t=>{
+  const {pool}=fixture(t);
+  const validFrom=pool.clock(),validTo=validFrom+86400_000;
+  const leaf={kind:'WORKER',validFrom,validTo,path:'privatePath',host:'privateHost',fingerprint:'privateFingerprint'};
+  assert.doesNotMatch(pool.metrics(),/tls_certificate/);
+  for(const certificates of [[],[null,{...leaf,kind:'private"\nlabel'},{...leaf,validTo:NaN},{...leaf,kind:'MOBILE',validFrom:validTo}]]){
+    pool.tlsCertificates=certificates;
+    assert.doesNotMatch(pool.metrics(),/tls_certificate|private/);
+  }
+  pool.tlsCertificates=[leaf,{...leaf,kind:'privateHost'},leaf];
+  const raw=pool.metrics(),get=parse(raw);
+  assert.equal(raw.match(/^clawpool_tls_certificate_/gm).length,4);
+  assert.equal(get('tls_certificate_valid','kind="worker"'),1);
+  assert.equal(get('tls_certificate_valid','kind="app"'),undefined);
+  pool.demo=true;
+  assert.doesNotMatch(pool.metrics(),/tls_certificate|private/);
+});
+
+test('native TLS gauges use the controller clock, exact window boundaries and signed seconds',t=>{
+  const {pool,advance}=fixture(t);
+  const now=pool.clock(),day=86400_000;
+  pool.tlsCertificates=[
+    {kind:'WORKER',validFrom:now,validTo:now+30*day},
+    {kind:'APP',validFrom:now+1,validTo:now+7*day},
+    {kind:'MOBILE',validFrom:now-day,validTo:now}
+  ];
+  function sample(kind){
+    const get=parse(pool.metrics());
+    return ['not_before_timestamp_seconds','not_after_timestamp_seconds','remaining_seconds','valid']
+      .map(metric=>get('tls_certificate_'+metric,'kind="'+kind+'"'));
+  }
+  assert.deepEqual(sample('worker'),[now/1000,(now+30*day)/1000,2592000,1]);
+  assert.deepEqual(sample('app'),[(now+1)/1000,(now+7*day)/1000,604800,0]);
+  assert.deepEqual(sample('mobile'),[(now-day)/1000,now/1000,0,0]);
+  advance(1);
+  assert.deepEqual(sample('app').slice(2),[604799.999,1]);
+  assert.deepEqual(sample('mobile').slice(2),[-0.001,0]);
+  advance(23*day-1);
+  assert.deepEqual(sample('worker').slice(2),[604800,1]);
+  advance(7*day);
+  assert.deepEqual(sample('worker').slice(2),[0,0]);
+});
+
 test('snapshot status uses the latest restore boundary, event order, configured interval and controller clock',t=>{
   const {pool,advance}=fixture(t);
   assert.deepEqual(snapshotHealth(pool),{enabled:false,intervalSeconds:null,lastSuccess:null,lastFailed:false,overdue:false});
@@ -827,6 +870,7 @@ test('authenticated metrics report separate app, operation and workflow queues w
 
 test('provisioned dashboard and alert rules only refer to exported metrics, with unique panel positions',t=>{
   const {pool}=fixture(t);
+  pool.tlsCertificates=[{kind:'APP',validFrom:pool.clock(),validTo:pool.clock()+86400_000}];
   pool.workerConnections=new WorkerConnections();
   prepareDeliveries(pool);
   new Schedules(pool,new Access(pool));
@@ -852,7 +896,9 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
     for(const name of expr.match(/\bclawpool_[a-z_][a-z0-9_]*/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
   }
   const alertNames=Array.from(rules.matchAll(/- alert: (\w+)/g),m=>m[1]);
-  assert.ok(alertNames.length>=33);
+  assert.ok(alertNames.length>=37);
+  for(const suffix of ['Renewal','Urgent','Expired','NotYetValid'])
+    assert.ok(alertNames.includes('ClawPoolTLSCertificate'+suffix));
   assert.ok(panels.length>=41);
   assert.ok(alertNames.includes('ClawPoolWorkerHeartbeatRejected'));
   for(const state of heartbeatStates)

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID,X509Certificate} from 'node:crypto';
 import {once} from 'node:events';
 import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:net';
@@ -92,11 +92,12 @@ async function reservePorts(n){
 }
 
 test('real process binds three isolated HTTPS listeners on loopback, uses authentication and shuts down all sockets', {timeout:15000},async t=>{
-  const {settings,root,read,env}=fixture(t);
+  const {settings,root,read,path,env}=fixture(t);
   const [PORT,MOBILE_PORT,APP_PORT,WORKER_PORT]=await reservePorts(4);
+  const APP_URL='https://apps.example.invalid';
   const admin=token(),worker=token();
   const child=spawn(process.execPath,[join(project,'server.mjs')],{
-    cwd:root,env:{...env,...settings('APP'),...settings('MOBILE'),...settings('WORKER'),
+    cwd:root,env:{...env,...settings('APP'),...settings('MOBILE'),...settings('WORKER'),APP_URL,
       PORT,MOBILE_PORT,APP_PORT,WORKER_PORT,DB_PATH:join(root,'state.db'),ADMIN_TOKEN:admin,WORKER_TOKENS:JSON.stringify({mini:worker})}
   });
   let logs='';
@@ -150,11 +151,34 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
       assert.equal((await call(port,'/'+file,{key:admin})).status,404);
   }
   assert.equal((await call(MOBILE_PORT,'/api/state',{key:worker})).status,401);
-  const state=await call(MOBILE_PORT,'/api/state',{key:admin});
-  assert.equal(state.status,200);
-  assert.equal(JSON.parse(state.raw).appUrl,'https://127.0.0.1:'+APP_PORT);
-  assert.equal(JSON.parse(state.raw).mobileUrl,'https://127.0.0.1:'+MOBILE_PORT);
-  assert.equal(JSON.parse(state.raw).workerUrl,'https://127.0.0.1:'+WORKER_PORT);
+  const leaf=new X509Certificate(read('server.crt'));
+  const kinds=['APP','MOBILE','WORKER'];
+  const checkListeners=async()=>{
+    const {status,raw}=await call(MOBILE_PORT,'/api/state',{key:admin});
+    assert.equal(status,200);
+    assert.ok(!raw.includes(root)&&!/-----BEGIN|server\.crt|server\.key|root\.crt/.test(raw));
+    const normalized=raw.toUpperCase().replaceAll(':','');
+    for(const fingerprint of [leaf.fingerprint,leaf.fingerprint256,leaf.fingerprint512])
+      assert.ok(!normalized.includes(fingerprint.replaceAll(':','')));
+    const state=JSON.parse(raw);
+    assert.equal(state.appUrl,APP_URL);
+    assert.equal(state.mobileUrl,'https://127.0.0.1:'+MOBILE_PORT);
+    assert.equal(state.workerUrl,'https://127.0.0.1:'+WORKER_PORT);
+    assert.ok(Array.isArray(state.tlsCertificates));
+    assert.deepEqual(state.tlsCertificates.map(row=>row.kind).sort(),kinds);
+    for(const row of state.tlsCertificates){
+      const proxy=row.kind==='APP';
+      assert.deepEqual({...row,sharedWith:row.sharedWith.toSorted()},{
+        kind:row.kind,validFrom:Date.parse(leaf.validFrom),validTo:Date.parse(leaf.validTo),
+        status:'ok',scope:proxy?'separate':'direct',nameMatches:proxy?null:false,
+        sharedWith:kinds.filter(kind=>kind!==row.kind)
+      });
+    }
+  };
+  await checkListeners();
+  // A different certificate on disk must not change the certificate reported by the running listeners.
+  copyFileSync(path('root.crt'),path('server.crt'));
+  await checkListeners();
   assert.equal((await call(MOBILE_PORT,'/api/templates',{key:admin})).status,200);
   assert.equal((await call(MOBILE_PORT,'/api/templates',{key:admin,body:{name:'日报',prompt:'简单概括'}})).status,201);
   assert.equal((await call(MOBILE_PORT,'/api/jobs/receipt',{key:admin})).status,400);
@@ -167,8 +191,14 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const created=await call(MOBILE_PORT,'/api/users',{key:admin,body:member,origin:'https://127.0.0.1:'+MOBILE_PORT});
   assert.equal(created.status,201);
   const viewer=JSON.parse(created.raw).token;
-  const restricted=JSON.parse((await call(MOBILE_PORT,'/api/state',{key:viewer})).raw);
-  for(const key of ['appUrl','mobileUrl','workerUrl'])assert.ok(!Object.hasOwn(restricted,key));
+  const operator=await call(MOBILE_PORT,'/api/users',{key:admin,body:{id:'ops',role:'operator'}});
+  assert.equal(operator.status,201);
+  for(const key of [viewer,JSON.parse(operator.raw).token]){
+    const restricted=await call(MOBILE_PORT,'/api/state',{key});
+    assert.equal(restricted.status,200);
+    const state=JSON.parse(restricted.raw);
+    for(const field of ['appUrl','mobileUrl','workerUrl','tlsCertificates'])assert.ok(!Object.hasOwn(state,field));
+  }
   assert.equal((await call(MOBILE_PORT,previewPath,{key:viewer,body:selected})).status,403);
   assert.equal((await call(MOBILE_PORT,'/api/users',{key:viewer,body:{}})).status,403);
   const staff={id:'mobile-writer',role:'employee',department:'内容',agents:['main']};
@@ -225,6 +255,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   assert.equal((await call(MOBILE_PORT,scopePath,{key:admin,body:save})).status,200);
   const self=await call(MOBILE_PORT,'/api/state',{key:employeeToken});
   assert.deepEqual(JSON.parse(self.raw).user.roles,['reports']);
+  assert.ok(!Object.hasOwn(JSON.parse(self.raw),'tlsCertificates'));
   const pathToMember='/api/users/mobile-writer/';
   const info=pathToMember+'lifecycle',rotate=pathToMember+'rotate',revoke=pathToMember+'revoke';
   const current=await call(MOBILE_PORT,info,{key:admin});
