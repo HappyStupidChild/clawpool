@@ -1,7 +1,7 @@
 'use strict';
 
 // The detail contains the assembled instruction, including quoted material.
-// Only the controller can recover the original text and the ordered file IDs.
+// Only the controller can recover the original text and ordered references.
 let reuseRead=null,reuseDraft=null;
 const reusePinPlaceholder='__reselect__';
 const reuseId=value=>typeof value==='string'&&executionId(value);
@@ -68,7 +68,9 @@ function validateReuse(d,source){
     !reuseId(d.agent)||typeof d.byRole!=='boolean'||typeof d.targetAllowed!=='boolean'||
     typeof d.prompt!=='string'||!d.prompt.trim()||d.prompt.length>16000||d.prompt.includes('\0')||!d.prompt.isWellFormed()||
     !Array.isArray(d.knowledge)||!reuseCount(d.missing)||d.knowledge.length+d.missing>3||
-    !d.knowledge.every(f=>reuseId(f.id)&&typeof f.name==='string'&&typeof f.department==='string'))return false;
+    !d.knowledge.every(f=>reuseId(f.id)&&typeof f.name==='string'&&typeof f.department==='string'&&
+      ((!Object.hasOwn(f,'start')&&!Object.hasOwn(f,'end'))||
+        libHasRange(f)&&d.knowledge.filter(other=>other.id===f.id).length===1)))return false;
   if(role()==='employee')return !['pin','tag','skill','desktop','pinAvailable','priority','timeoutSec'].some(k=>Object.hasOwn(d,k));
   return d.targetAllowed&&typeof d.desktop==='boolean'&&typeof d.pinAvailable==='boolean'&&
     (d.pin===''||reuseId(d.pin))&&(d.tag===''||reuseId(d.tag))&&typeof d.skill==='string'&&

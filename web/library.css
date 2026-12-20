@@ -64,8 +64,10 @@
 .libToggle:disabled { color:#637394; background:#f4f7fb; border-color:#dfe7f4; cursor:not-allowed; }
 .libSnippet {
   grid-row:2; grid-column:1/-1; margin-left:46px; border-radius:8px; padding:9px 12px;
+  display:flex; align-items:center; gap:8px 15px;
   background:#f4f7fc; color:#425c7f; font-size:13px; line-height:1.7; white-space:pre-wrap;
 }
+.libPassage { flex:none; margin-left:auto; border-color:#cedcf7; color:#234fae; padding:5px 10px; }
 .libSnippet b { color:#146758; margin-right:10px; font-size:12px; font-weight:600; }
 [data-match=name] .libSnippet b { color:#2d56a0; }
 [data-match=outside] .libSnippet { background:#fff7e8; }
@@ -86,6 +88,10 @@
 .libRecent+.libRecent { border-top:1px solid var(--lib-line); }
 .libRecent label { flex:1; min-height:38px; cursor:pointer; }
 .libRecent small,.pickItem small { display:block; margin-top:2px; }
+#knowledgePicker .libRange,#pickDialog .libRange,#libReference .libRange { color:#1c56b9; font-weight:550; }
+#libReference .libRange { margin-top:6px; }
+.libRecentActions { display:flex; align-items:center; gap:3px; }
+.libDefault { border:0; color:#445d83; padding:5px; white-space:nowrap; }
 .libRecent .libPreview,.pickActions .libPreview { border:0; padding:5px; }
 #pickDialog {
   width:min(94vw,865px); max-width:100%; height:min(90dvh,850px); max-height:94dvh;
@@ -162,7 +168,8 @@
   .libActions { border-top:1px solid var(--lib-line); margin-top:2px; padding-top:3px; gap:5px 12px; justify-content:flex-start; }
   .libActions [data-action=deleteFile] { margin-left:auto; }
   .libInfo,.libSnippet { margin-left:0; }
-  .libSnippet { padding:8px; }
+  .libSnippet { padding:8px; flex-wrap:wrap; gap:4px; }
+  .libSnippet:has(.libPassage)>div { width:100%; }
   .libPager { margin-block:12px; }
   #pickDialog { width:100%; height:94dvh; }
   #pickDialog .dialogHead,#pickBody,#pickFooter { padding:8px 13px; }
@@ -176,6 +183,7 @@
   .pickActions { grid-column:2; justify-content:flex-end; }
   .pickActions button { min-width:39px; }
   .libSelectTop { gap:5px; }
+  .libRecentActions { flex-direction:column; }
   .libRecent .libPreview { padding-inline:3px; }
   #libReference { width:100%; }
 }
@@ -187,6 +195,8 @@
   .libActions .libPreview { padding-inline:5px; }
   #pickFooter button { padding-inline:9px; }
   .pickActions { gap:3px; }
+  .pickItem[data-start] .pickActions { grid-column:1/-1; }
+  .pickItem[data-start] .pickActions button { padding-inline:4px; }
 }
 @media(max-height:430px){
   #pickDialog { height:96dvh; max-height:96dvh; }

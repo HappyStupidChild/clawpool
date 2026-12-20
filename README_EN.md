@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.34) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.35) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Find a Mac, an agent or an older job
 
@@ -65,6 +65,12 @@ The [mobile console](docs/access.md) runs in a browser. After LAN initialization
 | 9443 | Each Mac running a Worker | Enrollment, heartbeats, assignments and results |
 
 The first two listeners are opt-in. An administrator publishes a capability for selected Macs and agents, adds approval and usage limits, and issues one application token per caller. Keep that credential in the calling service. Use [the first job walkthrough](docs/apps.md), [MCP and CLI instructions](docs/mcp.md) or [OpenClaw, Dify, n8n, Coze and Python examples](docs/platforms.md). Agents process free-form input, so enforce actual tool and data permissions in the execution environment.
+
+## Quote a specific line from a long document
+
+In the [local library demo](http://127.0.0.1:4311/#files), select **知识正文** and search for `缺货天数`. The inspection log has three matches beyond the default excerpt. Choose **选取片段**, jump to match 3 and select **仅本行**. Check the highlighted store entry and tap **用于新任务**. Nothing runs until you submit the form.
+
+Choose a single line or a window of 400, 1,200 or 3,600 UTF-16 units. The form retains the file ID and selected range. The controller checks access and reconstructs the exact text from the original document on submission. Each file supports one selection per job. See the [mobile example](docs/images/passage-mobile.png) and [API guide](docs/api.md#按关键词选取片段).
 
 ## Check the text an agent will receive
 

@@ -43,7 +43,7 @@ try{
       signal:AbortSignal.timeout(20000),redirect:'error'});
     assert.equal(r.status,200);
     const data=await r.text();
-    if(body){
+    if(body&&path==='files/search'){
       pages++;
       biggest=Math.max(biggest,Buffer.byteLength(data));
       assert.ok(Buffer.byteLength(data)<32768);
@@ -86,6 +86,16 @@ try{
     const preview=await call(token,'files/'+file.id+'/reference');
     assert.ok(preview.truncated&&!preview.text.includes(query.q));
     assert.equal(preview.units,preview.text.length);
+    const route='files/'+file.id+'/passage';
+    const selected=await call(token,route,{q:query.q,span:400});
+    assert.equal(selected.match.total,1);
+    assert.equal(selected.text.slice(selected.match.offset,selected.match.offset+selected.match.length),query.q);
+    assert.equal(selected.end,selected.length);
+    assert.ok(selected.start>500000);
+    const {start,end}=selected;
+    assert.deepEqual(await call(token,route,{start,end}),{...selected,match:null});
+    const estimate=await call(token,'jobs/knowledge',{knowledge:[{id:file.id,start,end}]});
+    assert.equal(estimate.units,selected.units);
   }
   await Promise.all(users.map(inspect));
   const all=rows.filter(r=>r.contains),seen=[];
@@ -98,6 +108,7 @@ try{
   assert.equal(writes(),before);
   console.log('PASS 3840 files, 6 department scopes, '+pages+' library pages, '+all.length+
     ' exact hits, '+biggest+' peak response bytes, no writes, '+Math.round(performance.now()-start)+' ms');
+  console.log('PASS 6 departments independently retrieved tail matches, exact ranges and matching budgets after concurrent scans');
   console.log('PASS compact mobile knowledge metadata '+bytes(recent.files)+' bytes vs '+bytes(previous.files)+' for legacy state');
 }finally{
   if(server.listening)await new Promise(done=>server.close(done));

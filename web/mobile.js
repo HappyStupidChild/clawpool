@@ -59,6 +59,11 @@
   }
   document.addEventListener('visibilitychange',resume);
   window.addEventListener('pageshow',event=>{if(event.persisted)resume();});
-  window.addEventListener('offline',markStale);
+  window.addEventListener('offline',()=>{
+    // Only a poll started after this outage can confirm reconnection.
+    // A delayed response must not reopen data that markStale just cleared.
+    if(pool)version++;
+    markStale();
+  });
   window.addEventListener('online',resume);
 })();

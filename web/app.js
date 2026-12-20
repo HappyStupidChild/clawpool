@@ -153,7 +153,8 @@ async function refresh(includeHistory = true) {
     const data = await request('state');
     if (ticket !== version) return;
     const initial = !pool;
-    if(!initial && (pool.user?.id!==data.user?.id || pool.user?.role!==data.user?.role)){
+    if(!initial && (pool.user?.id!==data.user?.id || pool.user?.role!==data.user?.role ||
+      pool.user?.department!==data.user?.department)){
       signOut('登录身份或权限已改变，请重新登录。');
       return;
     }
@@ -505,7 +506,7 @@ async function showDetail(explicit=false) {
   if (!$('#detail').open) $('#detail').showModal();
 }
 
-function compose(knowledgeId = '', targetAgent = '', employeeTarget, draft) {
+function compose(knowledge = '', targetAgent = '', employeeTarget, draft) {
   if(submitting){toast('正在同步提交结果，请稍后再新建任务');return false;}
   if(!receipts.mayCompose())return false;
   resetReuse();
@@ -540,7 +541,7 @@ function compose(knowledgeId = '', targetAgent = '', employeeTarget, draft) {
     if (!targetAgent && offered.length && !offered.includes(form.elements.agent.value)) form.elements.agent.value=offered[0];
   }
   if(draft)fillReuse(draft);
-  displayKnowledge(knowledgeId,draft?.knowledge);
+  displayKnowledge(knowledge,draft?.knowledge);
   availability();
   $('#composer').showModal();
   return true;
@@ -597,7 +598,7 @@ form.addEventListener('submit', async event => {
       return;
     }
   }
-  const knowledge = new FormData(form).getAll('knowledge');
+  const knowledge = selectedKnowledge();
   if (knowledge.length) job.knowledge = knowledge;
   if (!checkKnowledgeBudget()) return;
   attachReuse(job);

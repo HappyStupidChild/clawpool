@@ -28,18 +28,42 @@ function libValid(data,query,identity){
   return limit===20&&offset===query.offset&&libCount(total)&&[usage.used,usage.limit,usage.count].every(libCount)&&
     usage.limit>0&&Array.isArray(items)&&items.length===Math.min(limit,Math.max(0,total-offset))&&
     items.every(f=>libVisible(f,identity)&&libCount(f.size)&&typeof f.type==='string'&&
-      !Object.hasOwn(f,'data')&&!Object.hasOwn(f,'plain')&&['knowledge','file'].includes(f.kind)&&
+      !Object.hasOwn(f,'data')&&!Object.hasOwn(f,'plain')&&!Object.hasOwn(f,'start')&&!Object.hasOwn(f,'end')&&
+      ['knowledge','file'].includes(f.kind)&&
       (!query.mine||f.owner===identity.owner)&&(!query.kind||f.kind===query.kind)&&
       (query.mode==='content'?typeof f.snippet==='string'&&Object.hasOwn(libMatches,f.match)&&
         libLower(f.snippet).includes(q):!Object.hasOwn(f,'snippet')&&!Object.hasOwn(f,'match')&&
         [f.name,f.department,f.id,f.owner].some(v=>libLower(v).includes(q))))&&
     new Set(items.map(f=>f.id)).size===items.length;
 }
-// Never transfer a search snippet to the composer, the draft or its receipt.
-function libMetadata({id,name,department,owner,createdAt,match}){
-  return {id,name,department,owner,createdAt,...(match==='outside'?{match}:{})};
+// The editor keeps only metadata. No query or citation text belongs in a draft.
+function libHasRange({start,end}){
+  return libCount(start)&&libCount(end)&&start<end&&end-start<=4000&&end<=512*1024;
+}
+function libMetadata({id,name,department,owner,createdAt,match,start,end}){
+  return {id,name,department,owner,createdAt,...(match==='outside'?{match}:{}),
+    ...(libHasRange({start,end})?{start,end}:{})};
+}
+function libReference({id,start,end}){
+  return libHasRange({start,end})?{id,start,end}:id;
+}
+function selectedKnowledge(){
+  return knowledgeSession?.chosen().map(libReference)??[];
+}
+function libDefault({start,end,...file}){
+  return file;
+}
+function libRangeData(f){
+  return libHasRange(f)?` data-start="${f.start}" data-end="${f.end}"`:'';
+}
+function libRange(f){
+  return `<small class="libRange" title="按 UTF-16 代码单元计算">指定片段 · 第 ${f.start+1}–${f.end} 位</small>`;
+}
+function libDefaultButton(f){
+  return libHasRange(f)?'<button type="button" class="libDefault">改回默认</button>':'';
 }
 function libCaution(f){
+  if(libHasRange(f))return libRange(f);
   return f.match==='outside'?'<small class="libOutside">命中在引用范围外</small>':'';
 }
 function libKey(f){
@@ -58,7 +82,7 @@ function libQuery(prefix){
     <label class="tick"><input id="${prefix}Mine" type="checkbox">我的上传</label>
     <button type="submit" class="primary" id="${prefix}Submit">查询</button>
     <button type="button" class="simple" id="${prefix}Clear">重置</button>
-    <small class="libHelp" hidden id="${prefix}Help">按知识正文和文件名检索。命中在引用范围外的文字不会随任务发送。</small>
+    <small class="libHelp" hidden id="${prefix}Help">按知识正文和文件名检索。长文默认只引用开头，可在正文命中处选择其他片段。</small>
   </form>`;
 }
 function libUsage({used,limit,count}){
@@ -86,7 +110,7 @@ function libRow(f,q,pick){
     <div class="libInfo"><span>${esc(f.department||'未分配部门')} · ${esc(f.owner)}</span>
       <small>${esc(date(f.createdAt))}</small>
     </div>
-    ${f.match?`<div class="libSnippet"><b>${libMatches[f.match]}</b>${libHighlight(f.snippet,q)}</div>`:''}
+    ${f.match?`<div class="libSnippet"><div><b>${libMatches[f.match]}</b>${libHighlight(f.snippet,q)}</div>${f.match==='name'?'':'<button type="button" class="libPassage">选取片段</button>'}</div>`:''}
     <div class="libActions">${doc?libPreviewButton:''}${buttons}</div>
   </article>`;
 }
@@ -117,6 +141,7 @@ function librarySearch(root,pick=false){
   const current=()=>attached()&&libOnline();
   const find=id=>snapshot?.items.find(f=>f.id===id);
   function notice(message,error=false){
+    if(passageSession?.root===root)closePassage();
     snapshot=null;
     if(usage&&error)usage.replaceChildren();
     results.innerHTML=error?`<div class="libNotice" role="alert" id="${prefix}Error"><span>${esc(message)}</span>
@@ -240,6 +265,10 @@ function librarySearch(root,pick=false){
     if(b.id===prefix+'Next')return void read(offset+snapshot.limit,true);
     const row=find(b.closest('.libRow')?.dataset.id);
     if(row&&b.classList.contains('libPreview'))openReference(row,()=>current()&&find(row.id)===row);
+    if(row&&b.classList.contains('libPassage')&&['excerpt','outside'].includes(row.match)){
+      const picker=pick?pickSession:null;
+      openPassage(root,libMetadata(row),q.value.trim(),()=>current()&&find(row.id)===row,picker);
+    }
     if(row&&pick&&b.classList.contains('libToggle'))pickSession?.toggle(row);
   };
   if(libOnline())void read(0);
@@ -266,12 +295,19 @@ function renderLibrary(){
 }
 
 function closeReference(){
+  closePassage();
   const dialog=referenceSession;
   referenceSession=null;
   if(!dialog)return;
   dialog.close();
   dialog.replaceChildren();
   dialog.remove();
+}
+function libReferenceValid(data,file,identity){
+  return libVisible(data,identity)&&data.id===file.id&&data.name===file.name&&data.department===file.department&&
+    (file.owner===undefined||file.owner===data.owner)&&(file.createdAt===undefined||file.createdAt===data.createdAt)&&
+    typeof data.truncated==='boolean'&&typeof data.text==='string'&&data.text.length===data.units&&
+    data.units>0&&data.units<=16000&&data.text.isWellFormed();
 }
 function openReference(file,active){
   if(!active()||!libOnline()||!libId(file.id))return;
@@ -289,17 +325,17 @@ function openReference(file,active){
     if(!live())return;
     body.innerHTML='<p role="status">正在核对引用内容…</p>';
     try{
-      const data=await request('files/'+encodeURIComponent(file.id)+'/reference');
+      const path='files/'+encodeURIComponent(file.id),exact=libHasRange(file);
+      const data=exact?await request(path+'/passage',{start:file.start,end:file.end}):await request(path+'/reference');
       if(!live())return;
-      if(!libVisible(data,identity)||data.id!==file.id||data.name!==file.name||data.department!==file.department||
-        (file.owner!==undefined&&file.owner!==data.owner)||(file.createdAt!==undefined&&file.createdAt!==data.createdAt)||
-        typeof data.truncated!=='boolean'||typeof data.text!=='string'||data.text.length!==data.units||
-        !data.units||data.units>16000)throw Error();
+      if(!libReferenceValid(data,file,identity)||(exact?
+        !passageValid(data)||data.start!==file.start||data.end!==file.end||data.match!==null:
+        data.start!==undefined||data.end!==undefined))throw Error();
       body.innerHTML=`<div class="libRefMeta"><strong>${esc(data.name)}</strong>
         <small>${esc(data.department||'未分配部门')} · ${esc(data.owner)} · ${esc(date(data.createdAt))}</small>
         <small>资料 ID&nbsp; ${esc(data.id)}</small></div>
         <p class="libRefNote">以下内容将附在任务指令后，占用 ${libNumber(data.units)} 个字符，包含来源和分隔符。</p>
-        ${data.truncated?`<p class="libCaution">仅引用开头的节选。${file.match==='outside'?'命中在引用范围外，关键词所在段落不会随任务发送。':''}</p>`:''}
+        ${exact?libRange(file):data.truncated?`<p class="libCaution">仅引用开头的节选。${file.match==='outside'?'命中在引用范围外，关键词所在段落不会随任务发送。':''}</p>`:''}
         <pre id="libText" tabindex="0" aria-label="将发送的引用文字"></pre>`;
       body.querySelector('pre').textContent=data.text;
     }catch(error){
@@ -346,10 +382,10 @@ function openPicker(){
   document.body.append(dialog);
   dialog.showModal();
   const selected=original.chosen();
-  const initial=selected.map(f=>f.id).join(',');
+  const initial=JSON.stringify(selected.map(libReference));
   const get=id=>dialog.querySelector('#pick'+id);
   const list=get('Selected'),apply=get('Apply');
-  const session=pickSession={dispose,sync,toggle};
+  const session=pickSession={dispose,sync,toggle,selection,usePassage};
   const search=librarySearch(dialog,true);
   const live=()=>pickSession===session&&search.current()&&original.active();
   function dispose(){
@@ -371,11 +407,12 @@ function openPicker(){
     apply.disabled=selected.length>3;
     list.innerHTML=`<p role="status">${selected.length>3?'请移除多余资料，最多引用 3 份。':selected.length?
       '按以下顺序随任务发送，应用后生效。':'最多选择 3 份。可跨页选择，调整顺序后再应用。'}</p>`+
-      selected.map((f,i)=>`<div class="pickItem" data-id="${esc(f.id)}">
+      selected.map((f,i)=>`<div class="pickItem" data-id="${esc(f.id)}"${libRangeData(f)}>
         <b>${i+1}</b><div><strong>${esc(f.name)}</strong>
           <small>${esc(f.department||'未分配部门')} · ${esc(f.id.slice(0,8))}</small>${libCaution(f)}</div>
         <div class="pickActions">
           ${libPreviewButton}
+          ${libDefaultButton(f)}
           <button type="button" class="pickUp" aria-label="上移" ${i===0?'disabled':''}>${icon('next')}</button>
           <button type="button" class="pickDown" aria-label="下移" ${i===selected.length-1?'disabled':''}>${icon('next')}</button>
           <button type="button" class="pickRemove" aria-label="移除">${icon('x')}</button>
@@ -390,6 +427,20 @@ function openPicker(){
     else if(selected.length<3)selected.push(libMetadata(file));
     render();
   }
+  function selection(id){
+    if(selected.some(f=>f.id===id))return 'replace';
+    return selected.length<3?'add':'full';
+  }
+  function usePassage(file){
+    if(!live()||!libHasRange(file)||selection(file.id)==='full')return;
+    const i=selected.findIndex(f=>f.id===file.id);
+    const target=i<0?selected.length:i;
+    selected[target]=libMetadata(file);
+    render();
+    const item=list.querySelectorAll('.pickItem')[target];
+    item.querySelector('.libPreview').focus({preventScroll:true});
+    item.scrollIntoView({block:'nearest'});
+  }
   list.onclick=e=>{
     const button=e.target.closest('button');
     if(!button||button.disabled||!live())return;
@@ -397,6 +448,12 @@ function openPicker(){
     const i=selected.findIndex(f=>f.id===id);
     if(i<0)return;
     if(button.classList.contains('libPreview'))return openReference(selected[i],live);
+    if(button.classList.contains('libDefault')){
+      selected[i]=libDefault(selected[i]);
+      render();
+      list.querySelectorAll('.pickItem')[i].querySelector('.libPreview').focus({preventScroll:true});
+      return;
+    }
     const remove=button.classList.contains('pickRemove');
     const target=remove?Math.min(i,selected.length-2):i+(button.classList.contains('pickUp')?-1:1);
     const [item]=selected.splice(i,1);
@@ -410,7 +467,7 @@ function openPicker(){
   dialog.onclose=()=>{if(pickSession===session)closePicker();};
   apply.onclick=()=>{
     if(!live()||selected.length>3)return;
-    const changed=initial!==selected.map(f=>f.id).join(',');
+    const changed=initial!==JSON.stringify(selected.map(libReference));
     const docs=selected.slice();
     closePicker();
     if(!changed)return;
@@ -430,13 +487,14 @@ function clearKnowledge(){
   picker.replaceChildren();
   picker.hidden=true;
 }
-function displayKnowledge(id,references=[]){
+function displayKnowledge(knowledge='',references=[]){
   clearKnowledge();
   const recent=pool.files.filter(f=>f.kind==='knowledge').slice(0,12);
   const docs=new Map();
   for(const ref of references)docs.set(ref.id,libMetadata(ref));
+  const id=typeof knowledge==='string'?knowledge:knowledge.id;
   const fromLibrary=id&&librarySession?.find(id);
-  if(fromLibrary?.kind==='knowledge')docs.set(id,libMetadata(fromLibrary));
+  if(fromLibrary?.kind==='knowledge')docs.set(id,libMetadata(typeof knowledge==='string'?fromLibrary:knowledge));
   const checked=new Set(docs.keys());
   if(id)checked.add(id);
   // Map updates do not change insertion order. This keeps applied references
@@ -448,11 +506,11 @@ function displayKnowledge(id,references=[]){
       <button type="button" id="libPick">${icon('searchIcon')}从全库选材</button></div>
     ${docs.size?`<details ${checked.size?'open':''}>
       <summary>已选和最近 12 份知识资料</summary>
-      <p>最多引用 3 份。长资料只发送开头节选，提交前请核对智能体的访问范围。</p>
-      <div class="picks">${[...docs.values()].map(f=>`<div class="libRecent" data-id="${esc(f.id)}">
+      <p>最多引用 3 份。长文默认发送开头节选，可从全库检索正文并指定片段。请核对智能体的访问范围。</p>
+      <div class="picks">${[...docs.values()].map(f=>`<div class="libRecent" data-id="${esc(f.id)}"${libRangeData(f)}>
         <label class="tick"><input type="checkbox" name="knowledge" value="${esc(f.id)}" ${checked.has(f.id)?'checked':''}>
           <span>${esc(f.name)}<small>${esc(f.department||'未分配部门')} · ${esc(f.id.slice(0,8))}</small>${libCaution(f)}</span>
-        </label>${libPreviewButton}</div>`).join('')}</div>
+        </label><div class="libRecentActions">${libPreviewButton}${libDefaultButton(f)}</div></div>`).join('')}</div>
     </details>`:''}`;
   const identity=libIdentity();
   const session=knowledgeSession={active,chosen};
@@ -470,7 +528,22 @@ function displayKnowledge(id,references=[]){
     const button=e.target.closest('button');
     if(!button||!active())return;
     if(button.id==='libPick')return openPicker();
-    if(button.classList.contains('libPreview'))openReference(docs.get(button.closest('.libRecent').dataset.id),active);
+    const row=button.closest('.libRecent');
+    if(!row)return;
+    const file=docs.get(row.dataset.id);
+    if(button.classList.contains('libPreview'))return openReference(file,active);
+    if(button.classList.contains('libDefault')){
+      docs.set(file.id,libDefault(file));
+      delete row.dataset.start;
+      delete row.dataset.end;
+      row.querySelector('.libRange').outerHTML=libCaution(docs.get(file.id));
+      button.remove();
+      row.querySelector('.libPreview').focus({preventScroll:true});
+      if(row.querySelector('input').checked){
+        form.dispatchEvent(new Event('input',{bubbles:true}));
+        syncKnowledgeBudget();
+      }
+    }
   };
   count();
   syncKnowledgeBudget();

@@ -1,0 +1,81 @@
+#passageDialog {
+  --ps-gap:22px; --ps-line:#e0e8f4; --ps-muted:#536987;
+  width:min(94vw,768px); max-height:94dvh; overflow:hidden;
+  padding:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+#passageDialog[open] { display:flex; flex-direction:column; }
+#passageDialog :is(div,strong,small,span,form,button) { min-width:0; }
+#passageDialog .dialogHead,#psFooter {
+  flex:none; margin:0; padding:13px var(--ps-gap);
+}
+#passageDialog .dialogHead { position:static; border-bottom:1px solid var(--ps-line); }
+#passageDialog small { display:block; color:var(--ps-muted); font-size:12px; }
+#passageDialog button { font-size:13px; white-space:nowrap; }
+#passageDialog button:disabled { cursor:not-allowed; }
+#psBody { padding:17px var(--ps-gap); overflow:auto; overscroll-behavior:contain; }
+.psSource,.psTools,#psJumpForm,.psTools label,.psMeta,#psFooter,#psNotice {
+  display:flex; align-items:center; gap:10px;
+}
+.psSource small { margin-top:2px; }
+.psDoc {
+  flex:none; display:grid; place-items:center; color:#2658c8;
+  width:39px; height:42px; background:#eaf1ff; border-radius:10px;
+}
+.psDoc .icon { width:21px; height:21px; }
+.psTools,.psMeta,#psNotice { flex-wrap:wrap; justify-content:space-between; }
+.psTools { margin:16px 0 19px; gap:9px 14px; }
+.psTools label { white-space:nowrap; color:#3c5274; }
+#psSpan { width:auto; color:var(--ink); }
+#psJumpForm { gap:8px; }
+#psJumpForm button { padding:7px 9px; min-height:38px; gap:3px; color:#2754ad; }
+#psJumpForm .icon { width:15px; height:15px; }
+#psJumpForm #psPrev .icon { transform:rotate(180deg); }
+#psJumpForm #psJump { color:var(--blue); padding-inline:5px; }
+#psIndex { width:76px; text-align:center; padding:8px 3px; color:#1743a0; font-weight:600; }
+#psIndex::-webkit-inner-spin-button,#psIndex::-webkit-outer-spin-button { appearance:none; margin:0; }
+#psTotal { color:var(--ps-muted); font-size:13px; white-space:nowrap; }
+.psMeta { gap:3px 10px; font-size:13px; }
+#psText {
+  position:relative; overflow:auto; overscroll-behavior:contain; width:100%;
+  min-height:132px; max-height:min(42dvh,445px); margin:8px 0 0; padding:2px 18px 19px;
+  white-space:pre-wrap; tab-size:4; line-height:1.85; color:#263e60;
+  background:#f5f8fe; border:1px solid #d9e4f6; border-radius:11px;
+}
+#psText>span { display:block; line-height:7px; }
+#psText mark { background:#ffe296; color:#572500; border-radius:4px; padding:1px; font-weight:600; }
+#psTip { margin-top:9px; color:var(--ps-muted); font-size:12px; }
+#psTip.psFull { color:#99450d; }
+#psFooter { justify-content:flex-end; border-top:1px solid var(--ps-line); }
+#psFooter #psUnits { margin-right:auto; font-weight:600; color:#2452ac; font-size:13px; }
+#psNotice { margin-top:10px; padding:10px 13px; border-radius:9px; background:#fff4df; color:#814413; }
+@media(max-width:730px) {
+  #passageDialog { --ps-gap:16px; }
+  #psBody { padding-block:12px; }
+  .psTools { margin:12px 0 14px; }
+  #psJumpForm,.psTools label { width:100%; justify-content:space-between; }
+  #psJumpForm button { min-height:42px; }
+  #psSpan { padding-block:6px; }
+  #psText { max-height:35dvh; padding:0 13px 14px; line-height:1.75; }
+}
+@media(max-width:560px) {
+  #passageDialog { width:100%; }
+  #passageDialog .dialogHead { padding-block:7px; }
+  #psFooter { padding-block:10px max(12px,env(safe-area-inset-bottom)); gap:6px; }
+  #psFooter button { min-height:44px; padding:8px 12px; }
+  #psJumpForm button span { display:none; }
+  #psJumpForm button { min-width:42px; }
+  #psJumpForm .icon { width:18px; height:18px; }
+  #psJumpForm #psJump { min-width:36px; padding-inline:3px; }
+}
+@media(max-width:375px) {
+  #passageDialog { --ps-gap:12px; }
+  #psJumpForm { gap:3px; }
+  #psTotal { font-size:12px; }
+  #psIndex { width:66px; }
+  #psFooter button { padding-inline:8px; }
+  #psFooter #psUnits { font-size:12px; }
+}
+@media(max-height:490px) {
+  #passageDialog .dialogHead,#psFooter { padding-block:4px; }
+  #psText { max-height:55dvh; overscroll-behavior:auto; }
+}

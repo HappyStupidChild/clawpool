@@ -166,7 +166,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -649,11 +649,28 @@ console.log(JSON.stringify(output[first]));
   assert.equal((await api('jobs/'+copy.id+'/draft')).missing,1);
   assert.equal((await api('jobs',fork,'archive-fork')).duplicate,true);
   assert.deepEqual(await api('jobs/'+id+'/draft'),original);
+  const line='本月缺货天数为 2 天。🌱';
+  const historical=await api('files',{name:'archive.md',kind:'knowledge',data:
+    Buffer.from('缺货天数为 9 天。\r\n'+'旧记录'.repeat(1450)+'\r\n'+line+'\r\n结尾').toString('base64')});
+  const pathToExcerpt='files/'+historical.id+'/passage';
+  const chosen=await api(pathToExcerpt,{q:'缺货天数',index:2,span:'line'});
+  assert.equal(chosen.match.total,2);
+  assert.equal(chosen.text.split('\n').at(-1),line);
+  const {start:begin,end:stopAt}=chosen;
+  assert.deepEqual(await api(pathToExcerpt,{start:begin,end:stopAt}),{...chosen,match:null});
+  const point={id:historical.id,start:begin,end:stopAt};
+  const sampled={...fork,knowledge:[point]};
+  const follow=await api('jobs',sampled,'archive-passage');
+  assert.equal((await api('jobs/'+follow.id)).prompt,sampled.prompt+chosen.text);
+  await api('jobs/'+follow.id+'/cancel',{expectedAttempt:0});
+  assert.deepEqual((await api('jobs/'+follow.id+'/draft')).knowledge,[{...point,name:'archive.md',department:''}]);
+  await api('files/'+historical.id+'/delete',{});
+  assert.equal((await api('jobs',sampled,'archive-passage')).duplicate,true);
   const files=readdirSync(join(control,'data/snapshots')).filter(x=>x.endsWith('.cps'));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, personal draft reuse and document accounting, file library search and exact citation preview, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, private job and original request lookups, employee and published grant coverage before and after simulated removal, month ledger, per-application history after grant removal and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, per-Mac and per-agent execution history and load trends, personal task progress and employee queue diagnostics across scope withdrawal and rotation, application approval inbox, durable decisions, in-place grant changes, CLI batch receipts before and after grant removal, exact history and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, personal draft reuse and document accounting, file library search and exact citation preview, keyword occurrences and selected lines, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, private job and original request lookups, employee and published grant coverage before and after simulated removal, month ledger, per-application history after grant removal and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, per-Mac and per-agent execution history and load trends, personal task progress and employee queue diagnostics across scope withdrawal and rotation, application approval inbox, durable decisions, in-place grant changes, CLI batch receipts before and after grant removal, exact history and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

@@ -253,7 +253,8 @@
 | POST /api/workflows/history、/api/workflows/receipt | 管理员、运维员 | 只读查询工作流历史或本人启动回执 |
 | GET /api/workflows/:id | 管理员、运维员 | 查看全部步骤的派单条件、任务 ID 和实际领取者 |
 | POST /api/files/search | 管理员、运维员、员工 | [分页检索资料库](#分页检索资料库)，按文件信息或知识正文查询 |
-| GET /api/files/:id/reference | 同上 | 读取本次派单将引用的准确文本 |
+| GET /api/files/:id/reference | 同上 | 读取默认引用的准确文本 |
+| POST /api/files/:id/passage | 同上 | [按关键词选取片段](#按关键词选取片段)，或用起止位置核对指定引用 |
 | GET /api/knowledge?q=关键词 | 同上 | 兼容旧客户端，最多 40 条。新客户端请使用 POST 检索 |
 | GET /api/files/:id、POST /api/files | 有资料权限的用户 | 下载和上传文件 |
 | POST /api/files/:id/delete | 管理员或上传者 | 删除资料 |
@@ -658,16 +659,41 @@ JS
 
 - 每项返回 `id、name、department、owner、kind、size、type、createdAt`。文件信息检索不传正文。正文检索另外返回 `snippet` 和 `match`。`name` 表示只匹配文件名，`excerpt` 表示完整关键词出现在本次可引用正文，`outside` 表示匹配在节选之外或跨越截断边界。正文优先于同名匹配。
 - `GET /api/files/{id}/reference` 按当前权限读取单份知识资料。返回 `id、name、department、owner、createdAt、units、truncated、text`。`text` 包含前置换行、资料说明、文件名和实际引用内容，超长时包含节选提示。`units` 与该段文本的 UTF-16 长度一致。共享文件、已删除或无权读取的资料返回 404。
-- 派单时只将所选 ID 按顺序放入 `knowledge`。将预览文本粘进 `prompt` 会导致重复引用。提交之前可以[核对多份资料占用](#复用个人任务和核对引用长度)。提交时重新验证权限并读取资料。
+- 派单时将所选 ID 或[指定片段](#按关键词选取片段)按顺序放入 `knowledge`。将预览文本粘进 `prompt` 会导致重复引用。提交之前可以[核对多份资料占用](#复用个人任务和核对引用长度)。提交时重新验证权限并读取资料。
 - `GET /api/state` 带请求头 `X-ClawPool-Files: recent-knowledge` 时，`files` 仅包含最新 12 份可读知识资料的元数据。未指定该值的旧客户端仍收到最多 500 份文件元数据。完整检索不受这两项上限影响。
+
+## 按关键词选取片段
+
+`POST /api/files/{id}/passage` 仅供有权读取这份知识资料的个人账号使用。员工限本部门。该请求不会创建任务或触发模型。禁止 URL 查询参数，以下两种 JSON 请求体任选其一。
+
+**按关键词定位**　例如在门店巡检记录中查看第 3 处匹配所在行。
+
+```json
+{"q":"缺货天数","index":3,"span":"line"}
+```
+
+- `q` 必填，与资料库正文检索使用相同的字面匹配规则，只查正文。按从头到尾互不重叠的顺序计数。`index` 从 1 开始，默认 1。未匹配或序号超出总数时返回 422。
+- `span` 可以是数字 400、1200、3600，默认 1200。控制端围绕匹配位置截取文字，接近首尾时会移动范围。`"line"` 取该行，排除行尾 CR、LF 或 CRLF。超长行以匹配位置为中心在该行内最多取 4,000 个 UTF-16 单位。自动选取时避免切开代理对和 CRLF。
+- 响应包含 `id、name、department、owner、createdAt、start、end、length、text、units、truncated、match`。`length` 是解码后原文的 UTF-16 长度，`start` 从 0 计且包含，`end` 不包含。原换行保留。`text` 是实际附在任务指令后的完整引用，含资料名与从 1 起算的范围说明。`units` 等于 `text.length`。`truncated` 表示这份引用只覆盖部分原文。
+- `match.index` 与 `match.total` 是当前序号和命中总数。高亮使用 `text.slice(match.offset, match.offset + match.length)`。这里的偏移量相对于返回的 `text`，而 `start`、`end` 相对于资料原文。
+
+**按范围复核**　将上一次返回的 `start` 和 `end` 原样传回同一接口，例如 `{"start":4500,"end":4535}`。响应的 `match` 为 `null`。范围须在原文内，长度为 1 至 4,000 个 UTF-16 单位，不能截断代理对或只含空白。非法范围或混用两种请求返回 400，资料删除、共享文件或不可见时返回 404。
+
+**提交与重发**　以下请求体可以直接用于 `POST /api/jobs/knowledge`。提交 `POST /api/jobs` 时使用相同的 `knowledge` 数组，另填派单目标与任务指令。示例编号与位置请按真实响应替换。
+
+```json
+{"knowledge":["brief",{"id":"inspection","start":4500,"end":4535}]}
+```
+
+普通字符串 ID 沿用默认引用。片段对象只接受 `id、start、end`，同一文件不能同时指定片段和默认引用，也不能指定多段。合计仍限三项。控制端按当前权限从原文件提取片段。检索词、预览正文和高亮位置都无需发送。用同一请求号重发时，引用顺序或范围变化会返回 409，调整对象内字段顺序不影响回执。
 
 ## 复用个人任务和核对引用长度
 
 以下接口使用控制端个人身份，供管理员、运维员和员工调用。应用令牌不具备这些权限。获取草稿和计算引用长度均为只读操作，两个接口均拒绝 URL 查询参数。
 
 - `GET /api/jobs/{id}` 在可复用时带 `reusable: true`。旧任务无法可靠分离指令时返回 `reuseUnavailable: "legacy"`。从原单创建的任务可带 `copiedFrom`，值为原任务 ID。
-- `GET /api/jobs/{id}/draft` 只允许本人读取已成功、失败或取消的手工任务。返回 `id、updatedAt、attempts、agent、byRole、targetAllowed、prompt、knowledge、missing`。`prompt` 是原始指令，`knowledge` 是按原顺序仍有权读取的 `{id,name,department}` 列表。失效资料只计入 `missing`。管理员和运维员另有 `pin、pinAvailable、tag、skill、desktop、priority、timeoutSec`。原目标不再授权或设备不可用时提示用户重选。应用任务、自动化来源、验收试单、恢复前的记录和已人工处置的不确定任务不可复用。来源不可见返回 404，旧指令无法还原返回 409。
-- `POST /api/jobs/knowledge` 仅接受 `{"knowledge":["资料编号"]}`，数组允许 0 到 3 项。响应含 `limit`、`units` 和按请求顺序排列的 `items`，每项含 `id、units、truncated`。`units` 包括引用说明、文件名、正文和节选标记的 UTF-16 长度。资料超过 4,000 个单位时正文只取前 3,980 个单位，修正截断的代理对并加提示。实际提交的 `prompt.length + units` 不能超过 16,000。控制台在本地计算去除首尾空白后的指令长度，该请求只发送资料编号。
+- `GET /api/jobs/{id}/draft` 只允许本人读取已成功、失败或取消的手工任务。返回 `id、updatedAt、attempts、agent、byRole、targetAllowed、prompt、knowledge、missing`。`prompt` 是原始指令，`knowledge` 是按原顺序仍有权读取的 `{id,name,department}` 列表。指定片段另有 `start、end`，复用时保留两项。失效资料只计入 `missing`。管理员和运维员另有 `pin、pinAvailable、tag、skill、desktop、priority、timeoutSec`。原目标不再授权或设备不可用时提示用户重选。应用任务、自动化来源、验收试单、恢复前的记录和已人工处置的不确定任务不可复用。来源不可见返回 404，旧指令无法还原返回 409。
+- `POST /api/jobs/knowledge` 仅接受 `knowledge` 数组，允许 0 到 3 项，支持资料编号或片段对象。响应含 `limit`、`units` 和按请求顺序排列的 `items`，每项含 `id、units、truncated`，片段对象另有 `start、end`。`units` 包括引用说明、文件名、正文和节选标记的 UTF-16 长度。默认引用资料超过 4,000 个单位时正文只取前 3,980 个单位，修正截断的代理对并加提示。实际提交的 `prompt.length + units` 不能超过 16,000。控制台在本地计算去除首尾空白后的指令长度，该请求只发送资料编号和可选范围。
 - `POST /api/jobs` 仍可直接新建。复用时填入完整的新内容，并在 `copyOf` 原样传回草稿的 `id、updatedAt、attempts` 三项。仅当 `missing` 大于 0，且用户已确认时提交相同数值的 `acknowledgeMissing`。所有引用都按本次 `knowledge` 读取。控制端再次核对原单状态、版本、缺失数量、目标权限和引用。来源变化时重新获取草稿，勿静默重试。
 
 例如，某员工有权使用 `brief` 岗位，原资料有一份失效。核对后，使用新的 `Idempotency-Key` 和下列请求体提交。示例中的编号、时间和执行次数要替换为真实响应。
@@ -828,7 +854,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.34`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.35`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -845,7 +871,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.34"
+  "version": "1.0.0-rc.35"
 }
 ```
 
@@ -1100,6 +1126,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.34"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.35"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

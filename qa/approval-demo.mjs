@@ -563,7 +563,8 @@ async function exerciseLibrary(base){
       return route.abort();
     }
     if(r.method()!=='GET'){
-      if(r.method()!=='POST'||u.search||!['/api/files/search','/api/jobs/knowledge'].includes(u.pathname)){
+      const focused=/^\/api\/files\/[\w-]+\/passage$/.test(u.pathname);
+      if(r.method()!=='POST'||u.search||(!focused&&!['/api/files/search','/api/jobs/knowledge'].includes(u.pathname))){
         errors.push('unexpected write');
         return route.abort();
       }
@@ -589,6 +590,28 @@ async function exerciseLibrary(base){
     assert.equal(quote.includes('[仅引用开头内容]'),!found);
     await p.tap('#libRefClose');
   }
+  await p.tap(log+' .libPassage');
+  await p.waitForSelector('#psText mark');
+  await p.fill('#psIndex','3');
+  await p.tap('#psJump');
+  await p.waitForFunction(()=>document.querySelector('#psText')?.textContent.includes('南园店本周缺货天数')&&
+    document.querySelector('#psIndex')?.value==='3'&&document.querySelector('#psApply:enabled'));
+  await p.selectOption('#psSpan','line');
+  const record='南园店本周缺货天数为 1 天，建议周五前补充 15 件。';
+  await p.waitForFunction(s=>document.querySelector('#psText')?.textContent.endsWith(s)&&
+    !document.querySelector('#psText').textContent.includes('星桥店'),record);
+  assert.equal(await p.textContent('#psText mark'),term);
+  const meter=p.waitForResponse(r=>r.url()===base+'/api/jobs/knowledge');
+  await p.tap('#psApply');
+  const preview=await (await meter).json();
+  assert.equal(preview.items.length,1);
+  const [item]=preview.items;
+  assert.equal(item.end-item.start,record.length);
+  const data=posts.at(-1).body;
+  assert.deepEqual(data,{knowledge:[{id:await p.getAttribute(log,'data-id'),start:item.start,end:item.end}]});
+  await p.tap('#composer .dialogHead button');
+  await p.waitForSelector('#composer',{state:'hidden'});
+  console.log('PASS 320px demo third occurrence in a long inspection log, only the chosen line sent to the composer');
   await p.tap(csv+' [data-action=cite]');
   await p.fill('#jobForm [name=prompt]','核对周报');
   await p.tap('#libPick');
@@ -606,7 +629,8 @@ async function exerciseLibrary(base){
   await p.waitForSelector('#knowledgeBudget [data-count="'+(units+4)+'"]');
   assert.equal(await p.inputValue('#jobForm [name=prompt]'),'核对周报');
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
-  assert.equal(posts.filter(r=>r.body.q===term).length,1);
+  assert.equal(posts.filter(r=>r.path==='/api/files/search'&&r.body.q===term).length,1);
+  assert.ok(posts.filter(r=>r.path.endsWith('/passage')).some(r=>r.body.index===3&&r.body.span==='line'));
   assert.deepEqual(errors,[]);
   await p.close();
   console.log('PASS 320px demo keyword inside and outside quotes, exact preview, scoped CSV and two ordered references without dispatch');

@@ -108,7 +108,7 @@ async function exercise(mobile){
   p.setDefaultTimeout(8500);
   const paths=path=>base+'/api/'+path,search='files/search',ref=d=>'files/'+d.id+'/reference';
   const errors=[],writes=[],references=[],queries=[],estimates=[];
-  let delay=null,permit='',user,interrupt='',download='';
+  let delay=null,permit='',user,interrupt='',download='',offline=false;
   const privateText=s=>[term,rare,outside,secret,...tokens].some(t=>s.includes(t)||s.includes(encodeURIComponent(t)));
   p.on('pageerror',e=>errors.push(e.message));
   p.on('framenavigated',frame=>{if(privateText(frame.url()))errors.push('Private text in navigation');});
@@ -118,6 +118,7 @@ async function exercise(mobile){
     if(!url.startsWith(base+'/')||privateText(url))return deny('External request or private URL');
     if(!url.startsWith(paths('')))return route.continue();
     const path=url.slice(paths('').length);
+    if(path==='state'&&offline)return route.abort();
     if(path==='state'&&req.headers()['x-clawpool-files']!=='recent-knowledge')errors.push('Expected only recent knowledge');
     if(path.startsWith('knowledge')||path.startsWith(search+'?'))return deny('URL search');
     if(req.method()==='POST'){
@@ -411,10 +412,31 @@ async function exercise(mobile){
   await hold(ref(oldest),()=>click(oldPreview),()=>click('#libRefClose'));
   await hidden('#libReference');
   assert.ok(!(await read('body')).includes(oldest.reference));
-  await hold(ref(oldest),()=>click(oldPreview),()=>event('offline'));
+  await hold(ref(oldest),()=>click(oldPreview),async()=>{
+    offline=true;
+    await ready();
+    await event('offline');
+  });
   await wait('#warning');await hidden('#libReference');await hidden('#libRows .libRow');
   assert.equal(await p.inputValue('#libQ'),'');
+  await ready();offline=false;
   await event('online');await hidden('#warning');await wait(row(named));await ready();
+  // A state response that began before an outage cannot confirm reconnection
+  // or repopulate the now-hidden library.
+  await filter(rare,[twin,oldest]);
+  const beforeDisconnect=queries.length;
+  await hold('state',()=>p.evaluate(()=>{void refresh();}),async()=>{
+    offline=true;
+    await event('offline');
+    await wait('#warning');
+  });
+  await ready();
+  assert.ok(await p.isVisible('#warning'),'Stale state cannot clear the offline banner');
+  assert.equal(queries.length,beforeDisconnect,'Do not search again on a pre-outage response');
+  await hidden('#libRows .libRow');
+  offline=false;
+  await event('online');await hidden('#warning');await wait(row(named));await ready();
+  console.log('PASS late state response ignored after offline, fresh library on reconnect');
   await filter(rare,[twin,oldest]);
   await hold(ref(oldest),()=>click(oldPreview),()=>visibility(false));
   await hidden('#libReference');await hidden('#libRows .libRow');

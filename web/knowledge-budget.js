@@ -1,6 +1,6 @@
 'use strict';
 
-// Only send IDs when a reference changes. Counting the author's instruction
+// Only send IDs and optional ranges. Counting the author's instruction
 // locally keeps drafts out of network requests until the actual submission.
 const knowledgeCounter=(()=>{
   const composer=document.getElementById('composer');
@@ -16,7 +16,6 @@ const knowledgeCounter=(()=>{
   document.getElementById('knowledgePicker').after(box);
   const meter=box.querySelector('progress'),info=box.querySelector('[data-info]');
   const amount=box.querySelector('[data-count]'),note=box.querySelector('p'),retry=box.querySelector('button');
-  const selected=()=>[...editor.querySelectorAll('[name=knowledge]:checked')].map(e=>e.value);
   const number=n=>n.toLocaleString('zh-CN');
   const limit=16000;
   const formError=document.getElementById('formError');
@@ -51,7 +50,7 @@ const knowledgeCounter=(()=>{
   }
 
   async function sync(){
-    const ids=selected(),token=activeToken,owner=pool?.user.id;
+    const ids=selectedKnowledge(),token=activeToken,owner=pool?.user.id;
     const entry=current={ids,units:0,clipped:0,pending:false,error:'',retry:false};
     if(ids.length>3)entry.error='最多引用 3 份知识资料。';
     else entry.pending=!!ids.length;
@@ -65,11 +64,12 @@ const knowledgeCounter=(()=>{
       const r=await request('jobs/knowledge',{knowledge:ids});
       if(!live())return;
       if(r.limit!==limit||!Array.isArray(r.items)||r.items.length!==ids.length||
-        r.items.some((item,i)=>item.id!==ids[i]||!Number.isSafeInteger(item.units)||item.units<1||
+        r.items.some((item,i)=>item.id!==(ids[i].id??ids[i])||item.start!==ids[i].start||item.end!==ids[i].end||
+          !Number.isSafeInteger(item.units)||item.units<1||
           item.units>limit||typeof item.truncated!=='boolean')||
         r.units!==r.items.reduce((sum,item)=>sum+item.units,0))throw Error();
       entry.units=r.units;
-      entry.clipped=r.items.filter(item=>item.truncated).length;
+      entry.clipped=r.items.filter(item=>item.truncated&&item.start===undefined).length;
     }catch(error){
       if(!live())return;
       entry.invalid=[400,403,404].includes(error.status);
@@ -80,9 +80,9 @@ const knowledgeCounter=(()=>{
     draw();
   }
   function check(){
-    const ids=selected();
+    const ids=selectedKnowledge();
     if(ids.length>3)return reject('最多引用 3 份知识资料。');
-    if(!current||current.ids.join(',')!==ids.join(','))return true;
+    if(!current||JSON.stringify(current.ids)!==JSON.stringify(ids))return true;
     draw();
     // The controller independently checks the real documents at submission,
     // including when the estimate is still pending or the network was slow.
