@@ -97,7 +97,7 @@ const memberRoster=(()=>{
             <div id="roSummary"></div>
             <div id="roFields">
               <label>${icon('searchIcon')}<input id="roSearch" type="search" aria-label="搜索本机智能体 ID、岗位、模型或技能"
-                placeholder="搜 ID、岗位、模型或技能" maxlength="100" autocomplete="off" autocorrect="off"
+                placeholder="搜 ID、岗位、模型或技能" maxlength="192" autocomplete="off" autocorrect="off"
                 spellcheck="false" autocapitalize="none" enterkeyhint="search"></label>
               <div><select id="roFilter" aria-label="筛选本机智能体">${choices}</select>
                 <button type="button" id="roReset" class="simple">重置</button></div>

@@ -233,11 +233,11 @@ function renderDirectory(){
   async function load(filters,scroll=false){
     if(!visible())return;
     const {view,role,skill,q}=filters;
-    if([q,role,skill].some(invalidHistoryInput)||role&&!portalId.test(role)||
+    if(invalidSearchText(q,192)||[role,skill].some(invalidHistoryInput)||role&&!portalId.test(role)||
       skill&&(!/^[a-zA-Z0-9][\w.-]{0,99}$/.test(skill)||skill.includes('..'))){
       dirty=true;
       showFilters(true);
-      error('请核对搜索词（最多 120 字）、岗位 ID 和技能名。精确筛选区分大小写，请勿输入令牌。',false);
+      error('请核对搜索词（最多 192 字）、岗位 ID 和技能名。精确筛选区分大小写，请勿输入令牌。',false);
       return;
     }
     current=filters;

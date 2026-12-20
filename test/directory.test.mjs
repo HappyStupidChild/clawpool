@@ -371,7 +371,7 @@ test('invalid filters and non-directory input are rejected, while absent targets
   await beat('a');
   for(const body of [null,[],{view:'agent'},{view:null},{page:null},{page:'1'},{page:0},{page:-1},{page:1.2},
     {page:1000001},{node:null},{node:'a/b'},{node:'A'.repeat(65)},{role:3},{role:'two roles'},{role:'_name'},
-    {q:1},{q:'word\nline'},{q:'x'.repeat(121)},{q:'\ud800'},{department:true},{department:' sales'},
+    {q:1},{q:'word\nline'},{q:'x'.repeat(193)},{q:'\ud800'},{department:true},{department:' sales'},
     {group:'sales '},{group:'x'.repeat(65)},{group:'a\0b'},{skill:null},{skill:'bad..name'},{skill:'path/to'},
     {skill:'w'.repeat(101)},{desktop:1},{desktop:'true'},{status:'single'},{status:null},
     {view:'roles',status:'busy'},{view:'roles',status:'ready'},{view:'roles',status:'unavailable'},
@@ -418,4 +418,15 @@ test('per-device member availability honors other members, role visibility and p
   assert.equal((await read())[2].dispatch.freeSlots,1);
   await finish('mini',first);
   assert.deepEqual((await read()).map(a=>a.dispatch),initial.map(a=>a.dispatch));
+});
+
+test('complete 192-character model IDs distinguish otherwise identical directory rows',async t=>{
+  const {beat,list}=await fixture(t);
+  const model='m'.repeat(64)+'/'+'a'.repeat(126);
+  for(const id of ['a','b'])await beat(id,[agent('writer',[],{model:model+id})]);
+  const out=await list({q:model+'b'});
+  assert.equal(out.total,1);
+  assert.equal(out.items[0].node,'b');
+  assert.equal(out.items[0].model,model+'b');
+  assert.equal((await list({q:model})).total,2);
 });

@@ -222,6 +222,7 @@ async function refresh(includeHistory = true) {
 
 function markStale(){
   if(!pool) return;
+  resetReadiness();
   personalDrafts.suspend();
   resetJobResolution();
   resetReuse();

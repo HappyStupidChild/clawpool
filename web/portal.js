@@ -161,8 +161,9 @@ function jobStatusChanged(){
 
 const requestLookupEnabled=()=>isAdmin()&&!!$('#requestLookup')?.checked;
 const invalidRequestLookup=value=>requestLookupEnabled()&&!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(value.trim());
-const invalidHistoryInput=value=>(!!activeToken&&value.includes(activeToken)) || value.length>120 || /[\x00-\x1f\x7f]/.test(value) ||
+const invalidSearchText=(value,max)=>(!!activeToken&&value.includes(activeToken)) || value.length>max || /[\x00-\x1f\x7f]/.test(value) ||
   /\b(?:bearer\s+\S+|cp_[a-z0-9_-]{43})/i.test(value);
+const invalidHistoryInput=value=>invalidSearchText(value,120);
 const invalidJobSearch=value=>requestLookupEnabled()?
   (!!activeToken&&value.includes(activeToken))||/cp_[a-zA-Z0-9_-]{43}|[\x00-\x1f\x7f]/.test(value):
   invalidHistoryInput(value);

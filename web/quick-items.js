@@ -38,6 +38,7 @@ function quickFeatures(){
   }
   if(staff){
     add('readiness','nodes','投产检查','检查版本、回传和标准试单','check','验收 部署 试单',()=>openReadiness());
+    add('trialCoverage','nodes','试单覆盖','按 Mac 核对智能体试单和未纳入原因','check','补测 试单结果 未匹配 排除 联调',()=>openReadiness([],'',true));
     add('late','nodes','补传结果','核对超时后收到的执行结果','clock','逾期 租约 证据',()=>openLateList());
     add('blueprints','nodes','岗位方案','对照多台 Mac 的岗位配置','people','批量 智能体 偏差 角色',()=>openBlueprints());
     add('ledger','usage','用量月报','按部门、设备或模型核对用量','usage','账单 成本 费用 token 导出 应用月报 能力月报 执行明细',()=>openLedger());

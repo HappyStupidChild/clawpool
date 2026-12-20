@@ -41,7 +41,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.38':'a8b0f15bd18f5e4b10701842748632c50baaecde',
   'rc.39':'9c4c02aeafea93655a47049cbf3065fbeea73c95',
   'rc.40':'68d8922c2e390c7a72c549ccee4b86bd3e4a459a',
-  'rc.41':'92c95d2c650d40d2d8254e23a2e9e2b66dc68f3f'};
+  'rc.41':'92c95d2c650d40d2d8254e23a2e9e2b66dc68f3f',
+  'rc.42':'97fa81bdc089fe040bc5d8281b1c61e58cfbbf89'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -434,7 +435,9 @@ async function upgrade(label,previous){
       {id:'mini',state:'static'},{id:'fresh-mac',state:'new'},...(outbox?[{id:'pending-mac',state:'registered'}]:[])]);
     const guard={ids,revision:(await current.api('invitations/preview',{ids})).revision,confirm:true};
     await current.api('invitations',{...guard,replace:false},admin,409);
-    const preflight=await current.api('readiness?requireTrials=1');
+    const preflight=await current.api('readiness?requireTrials=1&trialDetails=1');
+    const roster=preflight.nodes.find(n=>n.id==='mini').coverage;
+    assert.deepEqual(roster.map(a=>[a.id,a.state,a.at]),[['writer','missing',null]]);
     assert.equal(preflight.automaticPass,false);
     assert.equal(preflight.nodes[0].workerVersion,null);
     assert.ok(preflight.nodes[0].issues.some(s=>s.includes('Worker')));

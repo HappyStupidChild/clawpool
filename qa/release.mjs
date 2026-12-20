@@ -203,7 +203,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(notifications.length,0);
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['trial-coverage.js','trial-coverage.css','node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -503,7 +503,8 @@ console.log(JSON.stringify(output[first]));
   const fresh=(await api(path)).targets.find(t=>t.agent===agent);
   const last=await api(path+'/apply',{targets:[{node,agent,version:fresh.version}]});
   await waitFor(async()=>(await api('state')).nodes.some(n=>n.id==='verified' && n.delivery?.pending===0));
-  const before=await api('readiness?requireTrials=1&requireBlueprints=1');
+  const before=await api('readiness?requireTrials=1&requireBlueprints=1&trialDetails=1');
+  assert.deepEqual(before.nodes[0].coverage.filter(r=>r.eligible).map(r=>r.state),['missing','missing']);
   assert.equal(before.nodes[0].agentsPassed,0);
   assert.equal(before.automaticPass,false);
   assert.equal(before.nodes[0].trialReady,true);
@@ -514,6 +515,12 @@ console.log(JSON.stringify(output[first]));
   assert.equal((await api('trials')).items.length,1);
   await waitFor(async()=>(await api('trials/'+check.id)).items.every(t=>t.matched===true));
   await waitFor(async()=>(await api('readiness?requireTrials=1&requireBlueprints=1')).automaticPass===true);
+  const recent=await api('readiness?requireTrials=1&trialDetails=1');
+  assert.deepEqual(recent.nodes[0].coverage.filter(r=>r.eligible).map(r=>r.state),['passed','passed']);
+  assert.ok(recent.nodes[0].agents.every(a=>proof.targets.find(t=>t.agent===a.id)?.version!==a.version));
+  assert.equal((await api('trials',proof,'verify-rc')).duplicate,true);
+  assert.equal((await api('trials')).items.length,1);
+  console.log('PASS archived coverage, two distinct members certified, changed versions, one exact batch');
   const acceptance=JSON.parse(run(control,'--env-file=ops/server.env',['ops/acceptance.mjs','--url',url,'--all-agents','--require-blueprints','--require-attempts','--require-outbox','--require-trials','--require-version','--json']));
   await api(path+'/undo',{changeId:last.changeId});
   assert.equal(acceptance.nodes[0].agentsPassed,2);

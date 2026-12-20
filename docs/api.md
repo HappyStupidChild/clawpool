@@ -487,7 +487,7 @@ JS
 | 字段 | 语义 |
 | --- | --- |
 | `view`、`page` | `agents` 或 `roles`。页码为 1 至 1000000 的整数，每页 25 条。超出末页返回空列表 |
-| `q` | 最多 120 个字符，忽略大小写的子串。智能体视图查设备 ID 和名称、部门、资源池、Agent ID、模型、岗位和已上报技能名。岗位视图只查岗位名 |
+| `q` | 最多 192 个字符，忽略大小写的子串。智能体视图查设备 ID 和名称、部门、资源池、Agent ID、模型、岗位和已上报技能名。岗位视图只查岗位名 |
 | `node`、`role`、`skill` | 设备 ID、岗位 ID、可用技能名，区分大小写并精确匹配。空字符串不限。技能名搜索可命中停用项，`skill` 条件只保留有可用证据的成员 |
 | `department`、`group` | 部门、资源池精确匹配。空字符串不限，`null` 仅匹配未分配 |
 | `desktop` | 布尔值，默认 `false`。为 `true` 时每台设备只能提供一个独占桌面，已被独占的设备没有桌面空位 |
@@ -944,9 +944,24 @@ JS
 | `agent`、`allAgents` | 全部有效 Agent | 填 `agent` 检查每台特定 Agent，不与 `allAgents=1` 同用。只设 `allAgents=0` 表示每台至少一个 |
 | `requireVersion`、`requireOutbox`、`requireAttempts` | `1` | 分别要求 Worker 与调度器同版本、已上报健康且空的本地队列、成功执行轨迹 |
 | `requireTrials` | `0` | 仅接受当前配置下最新标准试单成功且回复匹配，自动要求轨迹 |
+| `trialDetails` | `0` | 设为 `1` 后，按同一份设备和成员筛选条件返回试单覆盖明细，并让目标校验值包含本次观察到的最新试单 |
 | `requireBlueprints`、`requirePowerStatus` | `0` | 分别启用全群岗位方案检查、目标设备电源状态上报检查。电源检查仅管理员可用 |
 
 布尔参数仅支持 `1` 和 `0`。返回 `automaticPass,checkedAt,demo,controllerVersion,nodes,blockers,warnings,manual` 及本次检查条件、快照和全群待核查汇总。节点的 `issues` 仅列本机问题。`trialReady` 表示当前是否能尝试派发，不能替代验收结论。`agents[]` 返回 `id,latestSuccess,version`，其中 `latestSuccess` 为匹配当前规则的 ISO 时间或 null。`version` 为目标校验值，仅供提交时核对，用途不同于 Worker 的软件版本号。网页导出会去掉校验值并替换节点和 Agent ID。演示环境始终无法通过正式检查。
+
+#### 试单覆盖明细
+
+例如 `GET /api/readiness?trialDetails=1&nodes=mini-01,mini-02&agent=writer&hours=24`。`nodes[].coverage` 按设备内的智能体 ID 去重，未收到清单时返回空数组。只读查询不会取消超时试单。范围由 `nodes` 和 `agent` 限定，`requireTrials` 决定验收条件，覆盖明细始终按标准试单计算。
+
+| 字段 | 类型和含义 |
+| --- | --- |
+| `id,model,roles` | 智能体 ID、成员模型或默认模型、岗位 ID 数组。未上报模型时为空串 |
+| `eligible` | 是否进入有效成员集合，等价于出现在同一节点的 `agents[]`。被排除的成员也能看到最近状态，不计入有效分母 |
+| `availability,reason,action` | `ready`、`busy`、`unavailable`，附当前派单原因和处理提示。排除原因优先于整机不可用原因 |
+| `state` | `missing` 无记录、`expired` 匹配超出窗口、`changed` 配置变化或恢复后旧证明失效、`queued` 排队、`running` 执行中、`review` 待核查、`failed` 失败、`cancelled` 取消、`mismatch` 回复不符、`passed` 当前匹配 |
+| `at` | 最新试单状态的 ISO 时间，无记录为 null。批次序号确定先后，即使两条记录时间相同 |
+
+明细不含试单所属人、批次号、任务 ID、提示词或结果。网页从明细中选择 `eligible` 为真且设备 `trialReady` 的成员，排除 `queued`、`running` 和 `review`。发送时使用同一读取结果中 `agents[].version`，不要跨报告复用。推荐客户端采用 `trialDetails=1`。未带明细的旧版报告保留原目标校验方式，无法识别预览后已结束的另一批试单。
 
 ### 发送与查回执
 
@@ -961,13 +976,13 @@ JS
    }
    ```
 
-2. 每批 1 至 10 对，不能重复或附加任意指令。所有目标均通过校验后才会原子建单。按本人和请求号去重。首次 HTTP 201，同号同参数同顺序返回 HTTP 200 和 `duplicate:true`。目标已变、存在同目标在途试单或同号不同参数返回 409。每次新建按目标写入审计。
+2. 每批 1 至 10 对，不能重复或附加任意指令。所有目标均通过校验后才会原子建单。按本人和请求号去重。首次 HTTP 201，同号同参数同顺序返回 HTTP 200 和 `duplicate:true`。目标已变、明细预览后最新试单变化、存在同目标在途试单、最近试单待核查或同号不同参数返回 409。每次新建按目标写入审计。
 3. 断网时先 `GET /api/trials/:id`，`id` 为原请求号。404 也可能是原请求尚未完成。请勿用新编号自动补发。`GET /api/trials` 从新到旧每页最多 20 批，下一页使用 `?before=<nextBefore>`，游标为空时结束。只提供本人批次，批次 ID 不跨用户共享。
 4. 批次格式为 `{id,createdAt,items:[{node,agent,jobId,status,matched}]}`。`createdAt` 为毫秒，只有 `succeeded` 的 `matched` 是布尔值，严格比较去除首尾空白的文本与 `CLAWPOOL_OK`。其他状态为 null。普通任务详情仍按原权限提供结果。每项固定设备及 Agent，任务超时设为 120 秒，排队满 10 分钟仍未领取则取消，不重派。配置变化会使原证明失效。结果不明确时须核查外部业务。
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.42`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.43`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -984,7 +999,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.42"
+  "version": "1.0.0-rc.43"
 }
 ```
 
@@ -1239,6 +1254,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.42"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.43"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

@@ -18,7 +18,13 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.42) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.43) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Check each agent across Macs
+
+Open **节点管理 → 投产检查 → 试单覆盖** or search for **试单覆盖** as an administrator or operator. Each Mac has its own trial record for an agent ID. Check which agents were excluded and why, then filter by role, model or trial state. You can select up to ten targets across pages. Sending requires confirmation and may incur model charges. Rechecking a batch uses the Macs from its receipt and highlights its targets alongside the other eligible agents.
+
+[Field guide](docs/acceptance.md#跨设备核对试单覆盖) · [Phone](docs/images/trial-coverage-mobile.png) · [Desktop](docs/images/trial-coverage.png) · [API](docs/api.md#试单覆盖明细)
 
 ## Optional mobile notifications
 

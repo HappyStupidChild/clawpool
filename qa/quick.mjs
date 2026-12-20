@@ -221,7 +221,11 @@ async function exercise(mobile){
   await checkModes(['local','job','request']);
   await wait(row('feature','enroll'));
   await fit('suggestions');
-  await fill('brief');
+  await fill('试单覆盖');
+  await jump(row('feature','trialCoverage'),'nodes','#tcView');
+  assert.equal(await p.isDisabled('#rdReview'),true);
+  await click('#rdClose');await hidden('#readinessDialog');
+  await open();await fill('brief');
   await wait(row('node',nodes[1]));
   await wait(row('app',appId));
   await wait(row('agent','brief',nodes[2]));
@@ -380,6 +384,7 @@ async function exercise(mobile){
   await delay(()=>switchAccount(operator));await fresh();
   await open();await checkModes(['local','job']);
   await fill('brief');await wait(row('agent','brief',nodes[2]));await hidden('[data-quick-kind="app"]');
+  await fill('补测');await wait(row('feature','trialCoverage'));
   await fill('授权覆盖');await hidden(row('feature','coverage'));
   await fill('Dify');await hidden(row('feature','guide'));
   await click(mode('job'));await fill(target);
@@ -388,11 +393,13 @@ async function exercise(mobile){
   await switchAccount(viewer);
   await open();await checkModes([]);
   await fill('brief');await wait(row('node',nodes[1]));await wait(row('agent','brief',nodes[2]));
+  await fill('试单覆盖');await hidden(row('feature','trialCoverage'));
   await hidden('[data-quick-kind="app"]');await fill('接入设备');await hidden(row('feature','enroll'));
   await close();
   await switchAccount(employee);
   for(const byRole of [true,false]){
     await open();await checkModes(['local','job']);
+    await fill('试单覆盖');await hidden(row('feature','trialCoverage'));
     await fill('brief');
     assert.equal(await p.locator('#quickRows :is([data-quick-kind="node"],[data-quick-kind="agent"],[data-quick-kind="app"])').count(),0);
     await fill(target);

@@ -43,8 +43,8 @@ function readinessExport(r,options){
   };
 }
 
-function openReadiness(nodes=[],member=''){
-  if(!pool || page!=='nodes' || !canOperate() || readinessSession?.dialog.open)return;
+function openReadiness(nodes=[],member='',showCoverage=false){
+  if(!pool || page!=='nodes' || !canOperate() || readinessSession?.dialog.open || document.hidden || !$('#warning').hidden)return;
   resetReadiness();
   const dialog=document.createElement('dialog');
   dialog.id='readinessDialog';
@@ -61,15 +61,19 @@ function openReadiness(nodes=[],member=''){
     <div class="rdBody" tabindex="0" role="region" aria-labelledby="rdTitle"></div>
     <div class="rdFoot"></div>`;
   document.body.append(dialog);
-  const owner=pool.user.id,admin=isAdmin(),key='clawpoolTrial.'+owner;
+  const owner=pool.user.id,admin=isAdmin(),key='clawpoolTrial.'+owner,token=activeToken;
+  const events=new AbortController();
   const get=s=>dialog.querySelector(s);
   const body=get('.rdBody'),foot=get('.rdFoot'),error=get('#rdError');
   const btn=(name,label,style='',disabled=false)=>`<button type="button" id="rd${name}" class="${style}" ${disabled?'disabled':''}>${label}</button>`;
   const on=(name,fn)=>{const b=get('#rd'+name);if(b)b.onclick=fn;};
   const session=readinessSession={dialog,release};
-  const active=()=>readinessSession===session && dialog.open && pool && pool.user.id===owner && canOperate() && admin===isAdmin();
+  const active=()=>readinessSession===session && dialog.open && pool && pool.user.id===owner && canOperate() &&
+    admin===isAdmin() && token===activeToken && token===sessionStorage.getItem(tokenKey) &&
+    !document.hidden && $('#warning').hidden && page==='nodes';
   const valid=ticket=>active() && generation===ticket;
   let generation=0,timer,download,writing=false,report=null,index=0,query='',issuesOnly=false;
+  let coverage=null,verifiedBatch=null;
   let options={hours:24,allAgents:true,agent:'',requireAttempts:true,requireOutbox:true,
     requireVersion:true,requirePowerStatus:false,requireBlueprints:false,requireTrials:false};
   if(member)Object.assign(options,{agent:member,allAgents:false,requireTrials:true});
@@ -82,15 +86,21 @@ function openReadiness(nodes=[],member=''){
     ...(admin?{requirePowerStatus:'电源与 FileVault 状态已上报'}:{})
   };
   const formatTime=t=>t?esc(date(t)):'未发现';
-  const scope=nodes.length?`已选 ${nodes.length} 台`:'全部节点';
+  const scope=()=>nodes.length?`已选 ${nodes.length} 台`:'全部节点';
   function release(){
     generation++;
+    events.abort();
     clearTimeout(timer);
     if(download)URL.revokeObjectURL(download);
     selectedTargets.clear();
-    report=null;
+    report=coverage=verifiedBatch=null;
     dialog.replaceChildren();
   }
+  // A hidden or disconnected confirmation must never send on resume. An
+  // outstanding POST retains its request key for the read-only receipt flow.
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)resetReadiness();},{signal:events.signal});
+  window.addEventListener('pagehide',resetReadiness,{signal:events.signal});
+  window.addEventListener('offline',resetReadiness,{signal:events.signal});
   dialog.oncancel=e=>{if(writing)e.preventDefault();};
   dialog.onclose=()=>{if(readinessSession===session)resetReadiness();};
   on('Close',()=>{if(!writing)resetReadiness();});
@@ -106,17 +116,19 @@ function openReadiness(nodes=[],member=''){
     get('#rdTitle').focus({preventScroll:true});
     on('Report',()=>loadReport(options));
     on('Trials',()=>historyView());
+    on('Coverage',()=>loadReport(options,true));
     return ++generation;
   }
   function fail(message){
     error.textContent=message;
     error.focus({preventScroll:true});
   }
-  const tabs=trials=>`<div class="rdRow rdTabs">
+  const tabs=(trials,details=false)=>`<div class="rdRow rdTabs">
     <div class="rdSwitch">
-      <button type="button" id="rdReport" aria-pressed="${!trials}">检查报告</button>
+      <button type="button" id="rdReport" aria-pressed="${!trials&&!details}">检查报告</button>
       <button type="button" id="rdTrials" aria-pressed="${trials}">我的试单</button>
-    </div>${btn('Refresh',icon('refresh')+'刷新')}</div>`;
+      <button type="button" id="rdCoverage" aria-pressed="${details}">试单覆盖</button>
+    </div><button type="button" id="rdRefresh" aria-label="刷新">${icon('refresh')}<span>刷新</span></button></div>`;
   const timeLabel=()=>options.requireTrials?'试单匹配':options.requireAttempts?'成功轨迹':'成功记录';
   const ruleLabel=()=>options.agent?'智能体 '+esc(options.agent):options.allAgents?'全部有效智能体':'每台任一智能体';
   const notes=(title,items)=>items.length?`<div class="rdNote"><strong>${title}</strong><ul>${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'';
@@ -125,7 +137,7 @@ function openReadiness(nodes=[],member=''){
     const mode=options.agent?'one':options.allAgents?'all':'any';
     screen('检查条件',`
       <form id="rdSettings" autocomplete="off">
-        <div class="rdBox"><strong>${scope}</strong><p>${nodes.length?esc(nodes.join('、')):'检查本次读取时的全部设备。可先在节点管理中勾选部分设备。'}</p></div>
+        <div class="rdBox"><strong>${scope()}</strong><p>${nodes.length?esc(nodes.join('、')):'检查本次读取时的全部设备。可先在节点管理中勾选部分设备。'}</p></div>
         <div class="pair">
           <label>回溯时长（小时）<input type="number" name="hours" required min="1" max="8760" value="${options.hours}"></label>
           <label>每台检查对象<select name="mode">${optionsForMode()}</select></label>
@@ -154,38 +166,45 @@ function openReadiness(nodes=[],member=''){
       if(f.agent.required && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(agent))return fail('请填写有效的智能体 ID。');
       const next={...options,hours:Number(f.hours.value),allAgents:f.mode.value==='all',agent,requireTrials:f.requireTrials.checked};
       for(const k of Object.keys(settingLabels))next[k]=f[k].checked;
+      if(next.agent||!next.allAgents)verifiedBatch=null;
       loadReport(next);
     };
   }
-  async function loadReport(next){
+  async function loadReport(next,details=false){
     if(!active() || writing)return;
     const ticket=screen('投产检查','<p class="rdEmpty" role="status">正在读取控制端状态…</p>',btn('Trials','我的试单'));
-    const params=new URLSearchParams();
+    const params=new URLSearchParams({trialDetails:'1'});
     if(nodes.length)params.set('nodes',nodes.join(','));
     for(const [k,v] of Object.entries(next)){
       if(v==='' || (k==='requirePowerStatus' && !admin))continue;
       params.set(k,typeof v==='boolean'?Number(v):v);
     }
-    let data;
+    let data,snapshot;
     try {
       data=await request('readiness?'+params);
       if(!valid(ticket))return;
-      if(!Array.isArray(data?.nodes) || !Array.isArray(data?.manual))throw Error();
+      if(!Array.isArray(data?.nodes) || !Array.isArray(data?.manual) || data.hours!==next.hours ||
+        data.agent!==(next.agent||null) || data.requireTrials!==next.requireTrials || data.demo!==pool.demo ||
+        (nodes.length&&(data.nodes.length!==nodes.length||data.nodes.some(n=>!nodes.includes(n.id)))))throw Error();
+      snapshot=trialCoverage(data,selectedTargets,details?coverage?.position:null);
     }catch(e){
       if(!valid(ticket))return;
       options=next;
-      report=null;
+      report=coverage=null;
+      selectedTargets.clear();
       screen('投产检查','',btn('Settings','检查条件')+btn('Trials','我的试单')+btn('Retry','重试读取','primary'));
       fail(e.status?e.message:'无法读取报告，请检查网络和调度器连接。');
       on('Settings',settings);
-      on('Retry',()=>loadReport(next));
+      on('Retry',()=>loadReport(next,details));
       return;
     }
     options=next;
     selectedTargets.clear();
     index=0;query='';issuesOnly=false;
     report=data;
-    drawReport();
+    coverage=snapshot;
+    if(details)drawCoverage();
+    else drawReport();
   }
   function downloadReport(){
     if(!report || !active())return;
@@ -202,6 +221,62 @@ function openReadiness(nodes=[],member=''){
 
   const pendingNotice=()=>pending()?`<div class="rdRow rdWarn">
     <strong>上次发送尚未确认，请先查询回执。</strong>${btn('Receipt','查询回执')}</div>`:'';
+  const selectionBar=()=>`<span id="rdCount" role="status"></span><div class="tools">${btn('Clear','清空','simple')+btn('Review','核对试单'+icon('next'),'primary',true)}</div>`;
+  function updateCount(){
+    const count=selectedTargets.size;
+    get('#rdCount').textContent=`已选 ${count} / 10 项`;
+    get('#rdClear').hidden=!count;
+    get('#rdReview').disabled=!count || !!pending();
+  }
+  function choose(rows,checked){
+    if(!active()||pending()||writing||rows.some(row=>!row?.selectable))return;
+    error.textContent='';
+    const fresh=rows.filter(row=>!selectedTargets.has(row.key));
+    if(checked&&selectedTargets.size+fresh.length>10)return fail('每批最多 10 项，请减少勾选或分批操作。');
+    for(const row of rows){
+      if(checked)selectedTargets.set(row.key,row.target);
+      else selectedTargets.delete(row.key);
+    }
+    updateCount();
+  }
+  function bindSelection(ticket,back,clear){
+    on('Review',()=>{
+      if(valid(ticket)&&selectedTargets.size&&!pending())confirmTrials(body.scrollTop,back);
+    });
+    on('Clear',()=>{
+      if(!valid(ticket))return;
+      error.textContent='';
+      selectedTargets.clear();
+      clear();
+      updateCount();
+    });
+    updateCount();
+  }
+  function batchNotice(){
+    if(!verifiedBatch)return '';
+    const rows=verifiedBatch.map(({node,agent})=>coverage.member(node,agent));
+    const outside=rows.filter(r=>!r?.agent.eligible).length;
+    const matched=rows.filter(r=>r?.group==='passed').length;
+    return `<details id="rdBatchScope" class="rdSummary" ${outside?'open':''}>
+      <summary>本批目标 · 当前匹配 ${matched}/${rows.length}${outside?' · 未纳入 '+outside:''}</summary>
+      <p>报告覆盖本批设备的全部有效成员。这里按本批目标逐项核对最新标准试单，含后来发送的试单。</p>
+      <ul>${verifiedBatch.map(({node,agent},i)=>{
+        const row=rows[i];
+        return `<li>${esc(node)} / ${esc(agent)} · ${!row?'不在当前清单中':!row.agent.eligible?'未纳入 · '+esc(row.agent.reason):row.label}</li>`;
+      }).join('')}</ul>
+    </details>`;
+  }
+  function drawCoverage(scroll=0){
+    const ticket=screen('试单覆盖',tabs(false,true)+pendingNotice()+batchNotice()+coverage.markup(),selectionBar());
+    const live=()=>valid(ticket);
+    const paint=coverage.bind({get,live,pending,choose,notice:s=>error.textContent=s,close:resetReadiness});
+    on('Refresh',()=>loadReport(options,true));
+    get('#rdCoverage').onclick=null;
+    on('Report',()=>{if(live())drawReport();});
+    on('Receipt',()=>readBatch(pending()));
+    bindSelection(ticket,drawCoverage,paint);
+    body.scrollTop=scroll;
+  }
   function drawReport(scroll=0){
     const r=report,b=r.blueprintSummary;
     const success=r.automaticPass && !r.demo;
@@ -211,9 +286,11 @@ function openReadiness(nodes=[],member=''){
     const ticket=screen('投产检查',tabs(false)+pendingNotice()+`
       <section class="rdHero">
         <div><h3 class="${success?'rdGreen':'rdAmber'}">${icon(success?'check':'events')}${success?'自动检查通过，仍需人工验收':'自动检查未通过'}</h3>
-          <p>${scope} · 近 ${r.hours} 小时 · ${ruleLabel()}</p></div>
+          <p>${scope()} · 近 ${r.hours} 小时 · ${ruleLabel()}</p></div>
         <div class="rdStats">${counters.map(([value,label])=>`<div><b>${value}</b><span>${label}</span></div>`).join('')}</div>
       </section>
+      ${batchNotice()}
+      <button type="button" id="rdShowCoverage">${coverage.info}${icon('next')}</button>
       <div class="rdRow rdControls">
         <label class="tick"><input type="checkbox" id="rdQuick" ${options.requireTrials?'checked':''}>仅查标准试单</label>
         <div class="tools">${btn('Settings',icon('controls')+'检查条件')+btn('Export','导出脱敏 JSON')}</div>
@@ -234,25 +311,18 @@ function openReadiness(nodes=[],member=''){
       </div>
       <p class="rdHelp">${options.requireTrials?'只认可近期最新试单回复匹配的轨迹。':'成功记录不保证回复正确。'}勾选后可试单，每批最多 10 项。</p>
       <div id="rdNodes"></div>`,
-      `<span id="rdCount" role="status"></span><div class="tools">${btn('Clear','清空','simple')+btn('Review','核对试单'+icon('next'),'primary',true)}</div>`);
+      selectionBar());
+    get('#rdReport').onclick=null;
     on('Settings',settings);
     on('Export',downloadReport);
+    on('Coverage',()=>{if(valid(ticket))drawCoverage();});
+    on('ShowCoverage',()=>{if(valid(ticket))drawCoverage();});
     on('Receipt',()=>readBatch(pending()));
     on('Refresh',()=>loadReport(options));
     get('#rdQuick').onchange=e=>loadReport({...options,requireTrials:e.target.checked,requireAttempts:true});
-    on('Review',()=>{if(valid(ticket) && selectedTargets.size && !pending())confirmTrials(body.scrollTop);});
     const list=get('#rdNodes');
-    function updateCount(){
-      const count=selectedTargets.size;
-      get('#rdCount').textContent=`已选 ${count} / 10 项`;
-      get('#rdClear').hidden=!count;
-      get('#rdReview').disabled=!count || !!pending();
-    }
-    on('Clear',()=>{
-      error.textContent='';
-      selectedTargets.clear();
+    bindSelection(ticket,drawReport,()=>{
       for(const box of list.querySelectorAll('input'))box.checked=false;
-      updateCount();
     });
     const filter=()=>{
       query=get('#rdSearch').value;
@@ -300,28 +370,24 @@ function openReadiness(nodes=[],member=''){
         ${n.agents.length?`<div class="rdRow rdAgentHead"><span>有效智能体 · ${count}/${n.agents.length} 有记录</span><span>最近${timeLabel()}</span></div>`:''}
         ${[...n.agents].sort((a,b)=>Number(!!a.latestSuccess)-Number(!!b.latestSuccess)).map(a=>`<label class="rdAgent">
             <input type="checkbox" data-node="${esc(n.id)}" data-agent="${esc(a.id)}" aria-label="准备 ${esc(n.id)} 的 ${esc(a.id)} 试单"
-              ${selectedTargets.has(n.id+'/'+a.id)?'checked':''} ${!n.trialReady || pending()?'disabled':''}>
-            <b>${esc(a.id)}</b><span class="${a.latestSuccess?'rdGreen':'rdAmber'}">${a.latestSuccess?formatTime(a.latestSuccess):'暂无记录'}</span></label>`).join('')}
+              ${selectedTargets.has(n.id+'/'+a.id)?'checked':''} ${!coverage.member(n.id,a.id).selectable || pending()?'disabled':''}>
+            <b>${esc(a.id)}</b><span class="${a.latestSuccess?'rdGreen':'rdAmber'}">${a.latestSuccess?formatTime(a.latestSuccess):'暂无记录'}
+              <small data-trial="${coverage.member(n.id,a.id).group}">试单${coverage.member(n.id,a.id).label}</small></span></label>`).join('')}
       </details>`;
     }
     list.onchange=e=>{
       const input=e.target;
       if(!valid(ticket) || !input.matches('input[data-agent]'))return;
       const {node,agent}=input.dataset,id=node+'/'+agent;
-      error.textContent='';
-      if(!input.checked)selectedTargets.delete(id);
-      else if(selectedTargets.size>=10){input.checked=false;fail('每批最多 10 项，请分批操作。');}
-      else selectedTargets.set(id,{node,agent});
-      updateCount();
+      choose([coverage.member(node,agent)],input.checked);
+      input.checked=selectedTargets.has(id);
     };
-    showPage();updateCount();
+    showPage();
     body.scrollTop=scroll;
   }
-  function confirmTrials(scroll){
-    const targets=[...selectedTargets.values()].map(({node,agent})=>({
-      node,agent,version:report.nodes.find(n=>n.id===node)?.agents.find(a=>a.id===agent)?.version
-    }));
-    if(targets.some(t=>!/^[0-9a-f]{64}$/i.test(t.version)))return fail('未获得目标版本，请确认控制端已升级，再刷新报告。');
+  function confirmTrials(scroll,back){
+    const targets=[...selectedTargets.values()];
+    if(targets.some(t=>!coverage.member(t.node,t.agent)?.selectable))return fail('目标已变化，请刷新检查报告。');
     const ticket=screen('核对试单',`
       <div class="rdWarn"><strong>${report.demo?'模拟发送 · 不会调用真实模型':'将调用目标模型，可能产生费用'}</strong>
         <p>共 ${targets.length} 项。每个目标各执行一次，最长 120 秒，失败不重派，排队满 10 分钟自动取消。</p>
@@ -329,10 +395,14 @@ function openReadiness(nodes=[],member=''){
       <div class="rdBox"><strong>固定指令</strong><p>只回复 CLAWPOOL_OK，不要调用工具或修改任何数据。</p>
         <p>请提前限制工具权限。仅凭文字指令无法保证工具隔离。</p></div>
       <h3>本次目标</h3>
-      <ol class="rdTargets">${targets.map(t=>`<li>${esc(t.node)} / <strong>${esc(t.agent)}</strong></li>`).join('')}</ol>
+      <ol class="rdTargets">${targets.map(t=>{
+        const row=coverage.member(t.node,t.agent);
+        return `<li><span class="rdTargetId">${esc(t.node)} / <strong>${esc(t.agent)}</strong></span>
+          <p>模型 ${val(row.agent.model)} · 试单${row.label}${row.agent.availability==='busy'?' · 繁忙，可能排队':''}</p></li>`;
+      }).join('')}</ol>
       <label class="tick rdConsent"><input type="checkbox" id="rdConsent" autocomplete="off">${report.demo?'已核对目标，确认模拟发送':'已核对目标与权限，同意消耗模型额度并发送'}</label>`,
       btn('Back','返回修改')+btn('Send','确认发送 '+targets.length+' 项','primary',true));
-    on('Back',()=>{if(!writing)drawReport(scroll);});
+    on('Back',()=>{if(!writing&&valid(ticket))back(scroll);});
     const consent=get('#rdConsent');
     consent.onchange=()=>get('#rdSend').disabled=!consent.checked || writing;
     on('Send',async()=>{
@@ -353,7 +423,8 @@ function openReadiness(nodes=[],member=''){
       writing=false;
       get('#rdClose').disabled=false;
       selectedTargets.clear();
-      if(result?.id===id && result.items?.length===targets.length){
+      if(result?.id===id && Array.isArray(result.items) && result.items.length===targets.length &&
+        result.items.every((x,i)=>x?.node===targets[i].node && x.agent===targets[i].agent && typeof x.jobId==='string')){
         clearPending(id);
         cursors=[null];
         showBatch(result);
@@ -447,9 +518,14 @@ function openReadiness(nodes=[],member=''){
         <div class="rdRow"><strong>${esc(x.node)} / ${esc(x.agent)}</strong>${button('job',x.jobId,'任务详情','simple')}</div>
         <div class="rdRow" id="rdState${i}"></div>
       </section>`).join('')}
-      <p class="rdHelp">仅去除首尾空白后恰为 CLAWPOOL_OK 才算匹配。重新检查将按${scope}、${ruleLabel()}、近 ${options.hours} 小时核对最新试单，不会发送任务。</p>`,
+      <p class="rdHelp">仅去除首尾空白后恰为 CLAWPOOL_OK 才算匹配。复查将检查本批设备的全部有效成员，按近 ${options.hours} 小时的最新标准试单核对，同时标出本批目标。复查不会发送任务。</p>`,
       btn('Report','检查报告')+btn('Verify','复查标准试单','primary'));
-    on('Verify',()=>loadReport({...options,requireTrials:true,requireAttempts:true}));
+    on('Verify',()=>{
+      if(!valid(ticket))return;
+      verifiedBatch=batch.items.map(({node,agent})=>({node,agent}));
+      nodes=[...new Set(verifiedBatch.map(t=>t.node))];
+      loadReport({...options,agent:'',allAgents:true,requireTrials:true,requireAttempts:true});
+    });
     on('Trials',()=>historyView(cursors));
     on('Refresh',poll);
     let reading=false;
@@ -473,7 +549,8 @@ function openReadiness(nodes=[],member=''){
         const data=await request('trials/'+encodeURIComponent(batch.id));
         if(!valid(ticket))return;
         if(data?.id!==batch.id || data.items?.length!==batch.items.length ||
-          data.items.some((item,i)=>item.jobId!==batch.items[i].jobId))throw Error();
+          data.items.some((item,i)=>item.jobId!==batch.items[i].jobId || item.node!==batch.items[i].node ||
+            item.agent!==batch.items[i].agent))throw Error();
         error.textContent='';
         update(data);
       }catch{
@@ -487,5 +564,5 @@ function openReadiness(nodes=[],member=''){
 
   if(nodes.length>100){
     screen('投产检查','<p class="rdEmpty">最多可指定 100 台设备，请关闭后重新选择。清空选择可直接检查全部节点。</p>',btn('Trials','我的试单'));
-  }else loadReport(options);
+  }else loadReport(options,showCoverage);
 }

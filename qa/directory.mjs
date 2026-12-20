@@ -82,7 +82,7 @@ async function fixture(){
   const grow=()=>{
     const many=Array.from({length:129},(_,i)=>{
       const n=String(i).padStart(3,'0');
-      return {id:'batch-'+n+(i?'':'x'.repeat(55)),roles:['duty-'+n],model:'pool/'+(i?'standard':'model'.repeat(23)),
+      return {id:'batch-'+n+(i?'':'x'.repeat(55)),roles:['duty-'+n],model:i>1?'pool/standard':'p'.repeat(64)+'/'+'m'.repeat(126)+i,
         skills:[entry('team.'+n)]};
     });
     register(3,12,many,{department:'!临时组',group:'!'});
@@ -383,6 +383,9 @@ async function exercise(mobile){
   const all=await query('#adRefresh');
   assert.equal(all.total,134);assert.equal(all.unreportedNodes,0);
   assert.equal(all.summary.nodes,4);assert.equal(all.summary.freeSlots,15);
+  const byModel=await apply({q:many[1].model});
+  assert.equal(byModel.total,1);assert.equal(byModel.items[0].agent,many[1].id);
+  await reset();
   const bulk={department:'!临时组',group:'!'};
   const firstPage=await apply(bulk);
   assert.equal(firstPage.total,many.length);assert.equal(firstPage.summary.freeSlots,12);

@@ -17,6 +17,7 @@ const tmp=mkdtempSync(join(parent,'roster-'));
 process.env.TMPDIR=tmp;
 const key=()=>randomBytes(32).toString('base64url');
 const first='mini-01',second='mini-02',long='analyst-'+'x'.repeat(56);
+const modelPrefix='f'.repeat(64)+'/'+'x'.repeat(126);
 const all=['main','writer','research','summary','translate','audit','paused','outside','restricted',
   ...Array.from({length:38},(_,i)=>'member-'+String(i+1).padStart(2,'0')),long];
 const excluded=['paused','outside','restricted'];
@@ -44,7 +45,7 @@ async function fixture(){
     if(reverse)ids.reverse();
     const members=ids.map(id=>({
       id,isDefault:id==='main',
-      model:id===long?'fixture/analysis-v2':id==='writer'?model:'demo/assistant',
+      model:['member-01','member-02'].includes(id)?modelPrefix+id.at(-1):id===long?'fixture/analysis-v2':id==='writer'?model:'demo/assistant',
       skills:id==='audit'?null:id==='writer'?
         ['report.export','text.polish','docs.compare'].map(name=>({name,enabled:true,eligible:true})):
         id===long?[{name:'archive.scan',enabled:true,eligible:true}]:[]
@@ -287,6 +288,8 @@ async function exercise(mobile){
   await filter('untested',active);await filter('',all);
   await search('bRieF',['writer','research']);
   await search('EXport',['writer']);
+  await search(modelPrefix+'2',['member-02']);
+  assert.equal(await p.inputValue('#roSearch'),modelPrefix+'2');
   await search('Analysis-v2',[long]);
   await hidden('[data-action=agentTask]');await hidden('#roTrial');
   await search('archive.scan',[long]);
