@@ -433,6 +433,85 @@ async function exerciseQueue(base){
   await p.close();
 }
 
+// Trigger a single fixed retry exercise through the demo UI. On WebKit
+// discard the response after commit and recover by reading state only.
+async function exerciseExecutions(base){
+  const p=await browser.newPage({viewport:{width:320,height:675},isMobile:true,hasTouch:true});
+  const drop=process.argv.includes('--webkit');
+  p.setDefaultTimeout(12000);
+  const errors=[],writes=[],dialogs=[];
+  let id;
+  p.on('pageerror',e=>errors.push(e.message));
+  p.on('dialog',async dialog=>{
+    dialogs.push(dialog.message());
+    if(dialogs.length===2&&dialog.type()==='confirm'&&dialog.message().includes('自动重排'))await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await p.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(url.origin!==base||url.search){errors.push('Unexpected URL');return route.abort();}
+    if(req.method()==='GET')return route.continue();
+    if(req.method()==='POST'&&url.pathname==='/api/executions/history')return route.continue();
+    if(req.method()==='POST'&&url.pathname==='/api/executions/demo'&&!writes.length){
+      writes.push(req.postDataJSON());
+      const response=await route.fetch({maxRedirects:0});
+      const created=await response.json();
+      assert.equal(response.status(),200);
+      assert.equal(created.duplicate,false);
+      id=created.id;
+      if(drop)return route.abort();
+      return route.fulfill({response});
+    }
+    errors.push('Unexpected request');
+    return route.abort();
+  });
+  await p.goto(base+'/#executions');
+  await p.waitForSelector('#exSummary');
+  await p.tap('#exDemo');
+  assert.equal(dialogs.length,1);
+  assert.equal(writes.length,0);
+  await p.tap('#exDemo');
+  if(drop){
+    await p.waitForFunction(()=>document.querySelector('#exDemoNote')?.textContent.includes('未确认'));
+    await p.tap('#exDemo');
+  }
+  await p.waitForFunction(()=>document.querySelector('#exQ')?.value.length>0);
+  assert.ok(id);
+  assert.equal(await p.inputValue('#exQ'),id);
+  const get=async path=>{
+    const r=await fetch(base+'/api/'+path,{redirect:'error',signal:AbortSignal.timeout(4000)});
+    assert.equal(r.status,200);
+    return r.json();
+  };
+  const limit=Date.now()+30000;
+  let job;
+  do{
+    await delay(350);
+    job=await get('jobs/'+id);
+  }while(['queued','running'].includes(job.status)&&Date.now()<limit);
+  assert.deepEqual([job.status,job.byRole,job.agent,job.attempts],['succeeded',true,'brief',2]);
+  const {runs}=await get('jobs/'+id+'/attempts');
+  assert.deepEqual(runs.map(x=>[x.attempt,x.outcome,x.requeued]),[[2,'succeeded',false],[1,'failed',true]]);
+  assert.notEqual(runs[0].node,runs[1].node);
+  await p.tap('#exRefresh');
+  const row='.exRow[data-id="'+id+'"]';
+  await p.waitForSelector(row+'[data-outcome=succeeded][data-status=succeeded]');
+  await p.waitForSelector(row+'[data-outcome=failed][data-status=succeeded] .exLater');
+  assert.equal(await p.locator('.exRow').count(),2);
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
+  await p.reload();
+  await p.waitForSelector('#exSummary');
+  assert.match(await p.innerText('#exDemo'),/查看重试演练/);
+  await p.tap('#exDemo');
+  await p.waitForFunction(id=>document.querySelector('#exQ')?.value===id,id);
+  assert.deepEqual((await get('state')).executionDemo,{id});
+  assert.deepEqual(writes,[{confirm:true}]);
+  assert.equal(dialogs.length,2);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log('PASS 320px retry demo, confirmed once, one failed then one successful claim on different Macs, read-only revisit'+(drop?', recovered after response loss':''));
+}
+
 try{
   const base=await origin();
   browser=await launchPhone(tmp);
@@ -440,6 +519,7 @@ try{
   await exerciseFlow(base);
   await exerciseOperations(base);
   await exerciseQueue(base);
+  await exerciseExecutions(base);
   console.log('PASS 320px queue demo, draft only, explicit send, three simulated Macs missing a tag and guarded cancellation before dispatch');
   console.log('PASS 320px simulated operations, dismissed confirmation, one batch and three Worker receipts');
   console.log('PASS 320px two-step demo, two route-only previews, one explicit start and cross-Mac output handoff');

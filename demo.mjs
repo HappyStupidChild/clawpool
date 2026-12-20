@@ -37,11 +37,28 @@ function approvalDemo(pool,apps){
   pool.access.audit(master,'创建审批演练',id);
   return {id,count:jobs.length};
 }
-const { server, pool, fleet, budgets } = createPoolServer({demo:true,admin:token(),workers,accountingEnv,approvalDemo});
+// Only the first mock run of this specific job fails. Use the normal claim,
+// reporting and retry paths so the two assignees reflect actual availability.
+let failOnce='';
+function executionDemo(pool){
+  failOnce=pool.transaction(()=>{
+    const {id}=pool.create({agent:'brief',byRole:true,maxAttempts:2,prompt:'演练自动重试，整理一份模拟团队简报。'});
+    pool.access.audit(master,'演练自动重试',id);
+    return id;
+  });
+  return failOnce;
+}
+function failDemoAttempt(id){
+  if(id!==failOnce)return false;
+  failOnce='';
+  return true;
+}
+const { server, pool, fleet, budgets } = createPoolServer({demo:true,admin:token(),workers,accountingEnv,approvalDemo,executionDemo});
 server.listen(Number(process.env.PORT ?? 4311), '127.0.0.1');
 await once(server, 'listening');
 const url = 'http://127.0.0.1:' + server.address().port;
 const started = configs.map((n,i) => startWorker({...n, url, token:workers[n.id], mock:true,
+  mockFailure:failDemoAttempt,
   mockUsage:{provider:'demo',model:'assistant',input:1200+300*i,output:450+150*i},
   intervalMs:500, mockDelayMs:3500+1000*i}));
 // Seed only the in-memory demo after discovery so a role can be tried on one Mac.

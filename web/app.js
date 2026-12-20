@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', executions:'执行记录', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -48,6 +48,7 @@ function toast(text) {
 }
 
 function signOut(message = '') {
+  navigationPress=null;
   version++;
   activeToken=null;
   sessionStorage.removeItem(tokenKey);
@@ -119,6 +120,28 @@ async function request(path, body, requestId) {
   return result;
 }
 
+// A poll can replace a navigation button between pointerdown and click.
+// Continue to refresh data and permissions. If a read-only link is being
+// pressed, let the next poll paint the list instead of removing its target.
+let navigationPress=null;
+$('#content').addEventListener('pointerdown',event=>{
+  if(!event.isPrimary)return;
+  const control=event.target.closest('a[href^="#"],button:is([data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
+},true);
+window.addEventListener('pointerup',event=>{
+  // Touch browsers may dispatch a synthetic click just after pointerup.
+  if(navigationPress?.id===event.pointerId)navigationPress.until=performance.now()+400;
+},true);
+window.addEventListener('pointercancel',event=>{
+  if(navigationPress?.id===event.pointerId)navigationPress=null;
+},true);
+window.addEventListener('click',()=>{navigationPress=null;},true);
+window.addEventListener('blur',()=>{navigationPress=null;});
+function pressingNavigation(){
+  return navigationPress?.control.isConnected&&navigationPress.until>performance.now();
+}
+
 async function refresh(includeHistory = true) {
   const ticket = ++version;
   syncing = true;
@@ -145,7 +168,7 @@ async function refresh(includeHistory = true) {
     $('#syncText').textContent = '已同步 · ' + clock(pool.now);
     $('.sync').classList.remove('stale');
     if (initial) { route(); receipts.resume(); }
-    else render();
+    else if(includeHistory||!pressingNavigation())render();
     maintenanceSession?.state(ticket,true);
     if ($('#enroll').open) syncTickets();
     if ($('#composer').open) availability();
@@ -156,6 +179,7 @@ async function refresh(includeHistory = true) {
     if (!initial && includeHistory) await operationsSession?.refresh();
     if (!initial && queueSession) await queueSession.refresh(includeHistory);
     if (!initial && progressSession) await progressSession.refresh(includeHistory);
+    if (!initial && executionsSession) await executionsSession.refresh(includeHistory);
   } catch (error) {
     if (ticket !== version) return;
     if (pool) {
@@ -181,6 +205,7 @@ function markStale(){
   operationsSession?.offline();
   queueSession?.offline();
   progressSession?.offline();
+  executionsSession?.offline();
   stalePersonalDetail();
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
@@ -332,6 +357,7 @@ function render() {
     case 'files': html = filesPage(); break;
     case 'jobs': html = progressEntry() + queueEntry('Jobs') + jobQueueView(); break;
     case 'progress': return renderProgress();
+    case 'executions': return renderExecutions();
     case 'queue': return renderQueueAnalysis();
     case 'usage': html = reportTable(); break;
     case 'events': {

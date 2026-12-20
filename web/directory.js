@@ -84,6 +84,7 @@ function directoryAgent(row,{role,skill}){
     </div>
     <div class="adActions">
       <a data-ad="detail" href="${agentRoute({id:node},agent)}">详情</a>
+      ${executionLink('Directory',node,agent)}
       ${isAdmin()?'<button type="button" class="simple" data-ad="policy">并发与角色</button>':''}
       <button type="button" data-ad="compose" ${state==='unavailable'?'disabled':''}>派单</button>
     </div>
@@ -345,7 +346,7 @@ function renderDirectory(){
   }
   results.addEventListener('click',e=>{
     const control=e.target.closest('[data-ad]');
-    if(!control)return;
+    if(!control||control.dataset.ad==='executions')return;
     if(!visible()||!fresh()||dirty||submitting){
       e.preventDefault();
       if(visible()&&!fresh())expire();

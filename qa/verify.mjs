@@ -25,11 +25,13 @@ try{
   const args=process.argv.slice(2);
   if(args.length && (args.length!==1||args[0]!=='--release')) throw Error('用法 npm run verify [-- --release]');
   const revision=args.length?head():null;
+  // Validate the final archive test before starting the browser matrix.
+  if(revision)run(['--check','qa/release.mjs']);
   run(['--test']);
   run(['--test','checks/*.spec.mjs'],join(root,'connectors'));
-  for(const script of ['browser','node-console','portal','onboard','enroll-history','members','employee','account','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','late','readiness','schedules','ledger','budgets','preflight','maintenance','app-grants','approvals','directory','flows','operations','queue','receipts','progress','approval-demo','pricing','approval-load','directory-load','flows-load','operations-load','queue-load','receipts-load','progress-load','fleet-load','blueprint-load','employee-load','schedule-load','ledger-load'])run(['qa/'+script+'.mjs']);
+  for(const script of ['browser','node-console','portal','onboard','enroll-history','members','employee','account','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','late','readiness','schedules','ledger','budgets','preflight','maintenance','app-grants','approvals','directory','flows','operations','queue','receipts','progress','executions','approval-demo','pricing','approval-load','directory-load','flows-load','operations-load','queue-load','receipts-load','progress-load','executions-load','fleet-load','blueprint-load','employee-load','schedule-load','ledger-load'])run(['qa/'+script+'.mjs']);
   if(process.env.CLAWPOOL_TEST_WEBKIT==='1'){
-    for(const script of ['mobile','onboard','enroll-history','members','employee','account','schedules','ledger','budgets','preflight','maintenance','app-grants','approvals','directory','flows','operations','queue','receipts','progress','approval-demo','pricing'])run(['qa/'+script+'.mjs','--webkit']);
+    for(const script of ['mobile','onboard','enroll-history','members','employee','account','schedules','ledger','budgets','preflight','maintenance','app-grants','approvals','directory','flows','operations','queue','receipts','progress','executions','approval-demo','pricing'])run(['qa/'+script+'.mjs','--webkit']);
   }
   if(process.env.CADDY_PATH){
     run(['qa/apps-ingress.mjs',process.env.CADDY_PATH]);

@@ -308,8 +308,23 @@ async function exercise(mobile){
 
   // Search a prefix of a second app's ID. A matching manual prompt and
   // identically numbered requests from that app must never enter this scope.
+  // Change the application counters while a user is physically pressing
+  // the link. Replacing the DOM node here suppresses the native click.
+  if(!mobile){
+    const link=p.locator(appJobs).first();
+    await link.evaluate(e=>e.scrollIntoView({block:'center'}));
+    const box=await link.boundingBox();
+    await p.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await p.mouse.down();
+  }
   const more=bulk(),snapshot=marker();
-  const scoped=await jobQuery(appJobs,{appId});
+  if(!mobile){
+    const pressed=await p.locator(appJobs).first().elementHandle();
+    await p.evaluate(()=>refresh(false));
+    assert.ok(await pressed.evaluate(e=>e.isConnected),'a state poll removed the pressed navigation control');
+    await pressed.dispose();
+  }
+  const scoped=await jobQuery(mobile?appJobs:()=>p.mouse.up(),{appId});
   assert.ok(scoped.nextBefore);assert.equal(scoped.jobs.length,100);await wait('#jobAppScope');
   assert.ok((await text('#jobAppScope')).includes(appId));assert.equal(await p.inputValue('#search'),'');
   assert.ok(!scoped.jobs.some(j=>j.id===direct||j.id===otherJob));

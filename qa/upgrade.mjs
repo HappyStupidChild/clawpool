@@ -24,7 +24,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.21':'d090e2e4ddca5d8fccaea65f2d6106d294eabb8b',
   'rc.22':'6d847ef87a15ad695809856313b70eadb2194872',
   'rc.23':'8b0a970c76267f695a467727251870afdfb8f0a6',
-  'rc.24':'c346e659f36dd3f3d7c4ecdbcd9501ca5b956d8c'};
+  'rc.24':'c346e659f36dd3f3d7c4ecdbcd9501ca5b956d8c',
+  'rc.25':'8e4a550e11a44dd60a1a0df7084520e71c9f6fea'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -355,9 +356,27 @@ async function upgrade(label,previous){
     assert.deepEqual(allocations(current),originalAllocations);
     if(metered)assert.deepEqual(await current.api(pricePath),originalPrice);
     assert.deepEqual(state.attention.late,{total:0,latestAt:null});
+    const execPath='executions/history';
+    const execQuery={node:'mini',agent:'writer'};
+    const historyFor=(client,id,extra={})=>client.api(execPath,{...execQuery,q:id,...extra});
+    await current.api(execPath,execQuery,employeeToken,403);
+    const originalClaims=await current.api(execPath,execQuery,alice);
+    assert.equal(originalClaims.total,traced?4:0);
+    assert.equal(originalClaims.counts.jobs,traced?4:0);
+    if(traced){
+      const closed=originalClaims.items.find(x=>x.id===lost.id);
+      assert.ok(closed.resolvedAt>0);
+      assert.equal(closed.status,'cancelled');
+      assert.equal(closed.outcome,'uncertain');
+      assert.doesNotMatch(JSON.stringify(originalClaims),/fixture verified separately|prompt|output|lease/);
+    }
     // Preserve actual trace rows where available. Counters alone cannot reconstruct them.
     for(const [id,status] of [[legacy.id,'running'],[retained,'failed'],[revoked,'failed']]){
       const history=await current.trace(id);
+      const recorded=await historyFor(current,id);
+      assert.equal(recorded.total,traced?1:0);
+      assert.deepEqual(recorded.items.map(x=>[x.status,x.startedAt,x.endedAt,x.outcome,x.tokens]),
+        history.runs.map(x=>[status,x.startedAt,x.endedAt,x.outcome,x.tokens]));
       assert.deepEqual(history,{now:history.now,id,status,attempts:1,missing:traced?0:1,nextBefore:null,runs:previousRuns.get(id)??[]});
     }
     if(traced){
@@ -537,6 +556,11 @@ async function upgrade(label,previous){
     assert.deepEqual(history.runs.map(r=>[r.attempt,r.outcome,r.agent,r.requeued]),[
       [2,'succeeded','writer',false],[1,'uncertain','writer',true]
     ]);
+    const byMember=await historyFor(restart,fresh.id,{target:'role'});
+    assert.deepEqual(byMember.items.map(x=>[x.id,x.attempt,x.target,x.agent,x.outcome,x.later,x.requeued,x.status]),[
+      [fresh.id,2,'office','writer','succeeded',false,false,'succeeded'],
+      [fresh.id,1,'office','writer','uncertain',true,true,'succeeded']]);
+    assert.equal(byMember.counts.jobs,1);
     const beforeRestart=await restart.api(ledgerPath);
     await restart.stop();
     offset+=21000;
@@ -558,6 +582,8 @@ async function upgrade(label,previous){
     await verified.finish(recent,{ok:false,durable:true},409);
     assert.deepEqual((await verified.trace(retained)).runs,resumed.runs);
     assert.deepEqual((await verified.trace(fresh.id)).runs,history.runs);
+    assert.deepEqual((await historyFor(verified,fresh.id)).items,byMember.items);
+    assert.equal((await historyFor(verified,retained)).total,traced?2:1);
     const affected=await verified.api('nodes/impact',null,alice);
     assert.deepEqual(affected.items.map(n=>[n.id,n.counts.replayed]),[['mini',1]]);
     const succeeded=await verified.api('nodes/mini/impact?group=succeeded',null,alice);
@@ -576,6 +602,12 @@ async function upgrade(label,previous){
     assert.equal(recentHistory.status,'review');
     assert.equal(entry.outcome,'uncertain');
     assert.deepEqual(entry.late,{receivedAt:entry.late.receivedAt,outcome:'succeeded',tokens:5});
+    const evidence=await historyFor(verified,held.id,{filter:'late'});
+    assert.equal(evidence.total,1);
+    assert.equal(evidence.counts.review,1);
+    assert.equal(evidence.items[0].outcome,'uncertain');
+    assert.deepEqual(evidence.items[0].late,entry.late);
+    assert.doesNotMatch(JSON.stringify(evidence),/late fixture only|prompt|output|lease/);
     const late=await verified.api('jobs/late',null,alice);
     assert.deepEqual(late.items,[{id:held.id,attempt:1,node:'mini',agent:'writer',receivedAt:entry.late.receivedAt,
       outcome:'succeeded',status:'review'}]);
@@ -633,7 +665,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve scoped app receipts, read-only queue diagnostics, operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve per-agent execution history, scoped app receipts, read-only queue diagnostics, operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -723,6 +755,9 @@ async function upgrade(label,previous){
       assert.equal(archivedReview.decision,null);
       const interrupted=await incident.trace(legacy.id);
       assert.equal(interrupted.status,'review');
+      const restoredRows=await historyFor(incident,legacy.id,{filter:'review'});
+      assert.deepEqual(restoredRows.items.map(x=>[x.attempt,x.outcome,x.status,x.late]),
+        traced?[[1,'uncertain','review',null]]:[]);
       assert.equal(interrupted.missing,traced?0:1);
       if(traced){
         assert.deepEqual(interrupted.runs,[{...previousRuns.get(legacy.id)[0],endedAt:interrupted.runs[0].endedAt,outcome:'uncertain'}]);

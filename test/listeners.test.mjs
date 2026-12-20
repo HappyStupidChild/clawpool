@@ -171,6 +171,8 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const grant=await call(MOBILE_PORT,'/api/users',{key:admin,body:staff});
   assert.equal(grant.status,201);
   const employeeToken=JSON.parse(grant.raw).token;
+  const executionsURL='/api/executions/history';
+  assert.equal((await call(MOBILE_PORT,executionsURL,{key:employeeToken,body:{}})).status,403);
   const progressURL='/api/jobs/progress';
   const progress=async(key,port=MOBILE_PORT,origin)=>call(port,progressURL,{key,body:{},origin});
   for(const port of [WORKER_PORT,APP_PORT])assert.equal((await progress(employeeToken,port)).status,404);
@@ -257,7 +259,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal((await call(MOBILE_PORT,controlPath,{key,body:receiptBody})).status,status);
   assert.equal((await call(MOBILE_PORT,controlPath,{key:admin,body:receiptBody,origin:'https://outside.invalid'})).status,403);
   assert.equal((await call(APP_PORT,externalPath,{key:admin,body:receiptBody})).status,401);
-  for(const url of ['/progress.css','/progress.js','/receipts.css','/receipts.js']){
+  for(const url of ['/executions.css','/executions.js','/progress.css','/progress.js','/receipts.css','/receipts.js']){
     assert.equal((await call(MOBILE_PORT,url)).status,200);
     for(const port of [APP_PORT,WORKER_PORT])assert.equal((await call(port,url)).status,404);
   }
@@ -390,10 +392,25 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const live=await call(WORKER_PORT,'/api/worker/claim',{key:worker,body:{id:'mini',instance:'one',exclude:[]}});
   const job=JSON.parse(live.raw).job;
   assert.equal(job.id,jobId);
+  assert.equal((await call(MOBILE_PORT,'/api/executions/demo',{key:admin,body:{confirm:true}})).status,404);
+  assert.equal((await mobileRead('/api/state')).executionDemo,undefined);
+  const scopeRuns={key:admin,body:{q:jobId,node:'mini',agent:'main'}};
+  for(const port of [WORKER_PORT,APP_PORT])
+    assert.equal((await call(port,executionsURL,scopeRuns)).status,404);
+  for(const [key,status] of [[viewer,403],[appAuth,401],[worker,401]])
+    assert.equal((await call(MOBILE_PORT,executionsURL,{...scopeRuns,key})).status,status);
+  assert.equal((await call(MOBILE_PORT,executionsURL,{...scopeRuns,origin:'https://outside.invalid'})).status,403);
+  const executing=await call(MOBILE_PORT,executionsURL,scopeRuns);
+  assert.equal(executing.status,200);
+  assert.deepEqual(JSON.parse(executing.raw).items.map(row=>[row.id,row.attempt,row.outcome]),[[jobId,1,'running']]);
   const finish=()=>call(WORKER_PORT,'/api/worker/finish',{key:worker,body:{id:'mini',instance:'one',
     jobId,lease:job.lease,uncertain:true,output:'simulated lost reply',usage:{total:15}}});
   assert.equal((await finish()).status,200);
   assert.equal(JSON.parse((await finish()).raw).duplicate,true);
+  const afterFinish=await call(MOBILE_PORT,executionsURL,scopeRuns);
+  assert.equal(afterFinish.status,200);
+  assert.deepEqual(JSON.parse(afterFinish.raw).items.map(row=>[row.id,row.outcome,row.status,row.tokens]),[[jobId,'uncertain','review',15]]);
+  assert.doesNotMatch(afterFinish.raw+executing.raw,/simulated lost reply|test only|lease|prompt|output|fingerprint/);
   for(const url of ['/api/pricing','/api/ledger','/api/budgets','/api/budgets/history']){
     assert.equal((await call(MOBILE_PORT,url)).status,401);
     assert.equal((await call(MOBILE_PORT,url,{key:viewer})).status,403);

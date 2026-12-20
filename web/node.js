@@ -84,7 +84,7 @@ function deviceAgents(n,m) {
   const entries = (m.agents || []).map(a=>agentView(n,a));
   const selected = agentChoice()?entries.find(a=>a.id===agentChoice()):entries[0];
   const add = toolsFor(n,'agent.add','添加智能体');
-  if (!selected && agentChoice()) return `<section class="panel inset"><h2>未找到指定智能体</h2>
+  if (!selected && agentChoice()) return `<section class="panel inset"><h2>未找到指定智能体</h2>${executionLink('Agent',n.id,agentChoice())}
     <p>请核对 ${esc(n.id)} 最新上报的清单。<a href="#nodes/${encodeURIComponent(n.id)}/agents">查看本机全部智能体</a></p></section>`;
   if (!selected) return `<div class="panel inset"><div class="tools"><h2>本机智能体</h2>${add}</div>
     <p>未收到智能体清单，请先刷新设备信息。</p>${toolsFor(n,'probe','刷新设备信息')}</div>`;
@@ -107,6 +107,7 @@ function deviceAgents(n,m) {
     <div class="agentPanel">
       <section class="panel inset">
         <div class="tools"><h2>${esc(selected.label || selected.id)}</h2>
+          ${executionLink('Agent',n.id,main)}
           ${manager && ready ? button('agentTask',main,'派发任务','primary'):''}
         </div>
         ${profileDisplay(n,selected)}
@@ -117,7 +118,9 @@ function deviceAgents(n,m) {
         </div>
       </section>
       ${deviceSkills(n,selected)}
-      <section class="panel inset"><h2>本机近期任务</h2>${agentQueue(n,main)}</section>
+      <section class="panel inset"><h2>本机近期任务</h2>
+        ${manager?'<p class="exLocalNote">此处最多显示 10 条近期关联或指定记录。查看更早的领取和重试，请点击上方「执行记录」。</p>':''}
+        ${agentQueue(n,main)}</section>
     </div>
   </div>`;
 }

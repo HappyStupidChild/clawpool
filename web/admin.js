@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetExecutions();
   resetProgress();
   resetQueueAnalysis();
   resetDirectory();
@@ -59,7 +60,7 @@ function canOpen(view) {
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
   if (['users','apps'].includes(view)) return isAdmin();
-  if (view==='files' || view==='workflows' || view==='agents' || view==='queue') return canOperate();
+  if (view==='files' || view==='workflows' || view==='agents' || view==='queue' || view==='executions') return canOperate();
   return true;
 }
 
@@ -74,6 +75,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetExecutions();
   resetProgress();
   resetQueueAnalysis();
   resetOperations();
@@ -88,7 +90,7 @@ function setupRoute() {
   resetBlueprints();
   resetAudit();
   resetHistory();
-  const [name,id,tab] = location.hash.slice(1).split('/');
+  const [name,id,tab] = location.hash.slice(1).replace(/^executions\?.*/, 'executions').split('/');
   page = canOpen(name) ? name : role()==='employee' ? 'jobs' : 'overview';
   deviceId = page==='nodes' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id || '') ? id : '';
   deviceTab = Object.hasOwn(deviceTabs,tab) && (tab!=='commands' || canOperate()) && (tab!=='power' || isAdmin()) ? tab : 'summary';
@@ -99,7 +101,7 @@ function setupRoute() {
   $('#title').textContent = title;
   document.title = [deviceId,title,'ClawPool'].filter(Boolean).join(' · ');
   for (const link of document.querySelectorAll('nav a')) {
-    if (link.hash === '#' + page || (page==='progress'&&link.hash==='#jobs')) {
+    if (link.hash === '#' + page || (['progress','executions'].includes(page)&&link.hash==='#jobs')) {
       link.setAttribute('aria-current','page');
       link.scrollIntoView?.({block:'nearest',inline:'nearest'});
     } else link.removeAttribute('aria-current');
@@ -112,7 +114,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','executions'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
@@ -280,7 +282,7 @@ function nodeManagement() {
     </div>`:''}${nodeCards(filteredNodes())}`;
   const n = findNode(deviceId);
   const back = '<a href="#nodes" class="back">‹ 返回节点列表</a>';
-  if (!n) return back + empty('未找到设备，请检查节点 ID 或刷新列表。');
+  if (!n) return back + empty('未找到设备，请检查节点 ID 或刷新列表。'+executionLink('Node',deviceId));
   const m = n.machine || {};
   const operations = canOperate() ?
     `<div class="tools">${button('impact',n.id,'任务追踪')}${button('capacity',n.id,'并发上限')}
@@ -294,9 +296,11 @@ function nodeManagement() {
   const body = {
     summary:()=>deviceOverview(n,m),agents:()=>deviceAgents(n,m),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
     commands:()=>'<div id="opSlot"></div>',
-    jobs:()=>jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
+    jobs:()=>(canOperate()?'<p class="exLocalNote">以下为近期关联或指定本机的任务。核对每一次领取和换机记录，请查看上方「执行记录」。</p>':'')+
+      jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
   };
-  return `<div class="rdDeviceLink">${back}${canOperate()?button('readiness',n.id,icon('check')+'投产检查','readinessOpen'):''}</div><section class="panel machine">
+  return `<div class="rdDeviceLink">${back}${canOperate()?`<div class="exNodeLinks">
+    ${executionLink('Node',n.id)}${button('readiness',n.id,icon('check')+'投产检查','readinessOpen')}</div>`:''}</div><section class="panel machine">
     <div class="machineTitle">
       <svg class="machinePic ${nodeStatus(n)}" aria-hidden="true"><use href="#mini"/></svg>
       <div><div class="tools"><h2>${esc(n.name || n.id)}</h2>${pill(nodeStatus(n))}</div>
