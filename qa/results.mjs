@@ -156,8 +156,15 @@ function expectedRows(user,params){
     }
     return fields.some(field=>field.toLowerCase().includes(params.q.toLowerCase()));
   });
-  const starred=found.filter(r=>records.get(user).has(r.id));
-  return {counts:{all:found.length,starred:starred.length},items:params.starred?starred:found};
+  const saved=r=>records.get(user).has(r.id);
+  const warningCounts={any:0,empty:0,truncated:0,invalid:0,omitted:0};
+  for(const row of found){
+    if(!row.warning||params.starred&&!saved(row))continue;
+    warningCounts.any++;warningCounts[row.warning]++;
+  }
+  const matches=found.filter(r=>!params.warning||(params.warning==='any'?r.warning:r.warning===params.warning));
+  const starred=matches.filter(saved);
+  return {warningCounts,counts:{all:matches.length,starred:starred.length},items:params.starred?starred:matches};
 }
 async function openDevice(mobile){
   const p=await browser.newPage({viewport:mobile?phone:desktop,hasTouch:mobile,isMobile:mobile,
@@ -254,6 +261,7 @@ async function openDevice(mobile){
     assert.deepEqual(r.request().postDataJSON(),expected);
     const data=await r.json(),match=expectedRows(user,expected);
     assert.deepEqual(data.counts,match.counts);
+    assert.deepEqual(data.warningCounts,match.warningCounts);
     assert.equal(data.total,match.items.length);
     assert.equal(data.page,expected.page);assert.equal(data.pageSize,20);
     const wanted=match.items.slice((data.page-1)*20,data.page*20);
@@ -266,6 +274,14 @@ async function openDevice(mobile){
       return rows.length===items.length&&rows.every((el,i)=>el.dataset.id===items[i].id&&
         el.querySelector('.rsStar').getAttribute('aria-pressed')===String(items[i].starred));
     },data.items);
+    assert.equal(await text('#rsAttention b'),String(match.warningCounts.any));
+    assert.equal(await p.locator('#rsAttention').getAttribute('aria-pressed'),String(!!expected.warning));
+    assert.equal(await p.locator('#rsWarning').isVisible(),!!expected.warning);
+    if(expected.warning){
+      assert.equal(await p.inputValue('#rsWarning'),expected.warning);
+      assert.deepEqual(await p.locator('#rsWarning option').evaluateAll(options=>
+        Object.fromEntries(options.map(opt=>[opt.value,Number(opt.textContent.split(' · ').at(-1))]))),match.warningCounts);
+    }
     const shown=await text('#rsRows');
     assert.ok(safe(shown)&&!shown.includes(report)&&!shown.includes(privatePeer));
     if(user===mine||user===peer)assert.ok(!shown.includes(node)&&!shown.includes(actual));
@@ -298,8 +314,8 @@ async function openDevice(mobile){
     assert.deepEqual(writes.at(-1),{api:star(id),body:{starred}});
     if(inPreview)await wait('#rsPreview[open] .rsStar[aria-pressed="'+starred+'"]');
   }
-  async function screenshot(){
-    if(!process.argv.includes('--screenshots')||process.argv.includes('--webkit'))return;
+  async function screenshot(attention=false){
+    if(process.argv.includes('--webkit')||!process.argv.includes(attention?'--attention-screenshot':'--screenshots'))return;
     await p.evaluate(async()=>{
       await document.fonts.ready;document.activeElement?.blur();scrollTo(0,0);
       const preview=document.querySelector('#rsPreview[open]');
@@ -307,7 +323,7 @@ async function openDevice(mobile){
     });
     await p.mouse.move(1,1);await p.waitForTimeout(350);
     assert.ok(safe(await text('#rsPage')));
-    await p.screenshot({path:join(import.meta.dirname,'../docs/images/results'+(mobile?'-mobile':'')+'.png')});
+    await p.screenshot({path:join(import.meta.dirname,'../docs/images/results'+(attention?'-attention':'')+(mobile?'-mobile':'')+'.png')});
   }
 
   const inside='#rsPreview ',copy='[data-result-copy]',download='[data-result-download]';
@@ -379,6 +395,49 @@ async function openDevice(mobile){
       await p.setViewportSize(small);
     }
     assert.equal(initial.counts.starred,2);
+    if(mobile)await p.setViewportSize(phone);
+    const flagged=await query('#rsAttention',{warning:'any'});
+    assert.equal(flagged.total,4);
+    assert.equal(new URL(p.url()).hash,'#results/?warning=any');
+    await fit('warning filter');
+    if(mobile){
+      await screenshot(true);
+      await p.setViewportSize(small);await fit('320px warning filter');
+    }
+    const warn=(warning,patch={})=>query(()=>p.selectOption('#rsWarning',warning),{warning,...patch});
+    for(const warning of Object.keys(outputs)){
+      const list=await warn(warning);
+      assert.deepEqual(list.items.map(j=>j.id),[ids[warning]]);
+      await open(ids[warning]);await fit('warning detail '+warning);await close();
+    }
+    await warn('omitted');
+    const one={warning:'omitted'},saved={...one,starred:true};
+    assert.equal((await search('RESEARCH',one)).total,1);
+    await favorite(ids.omitted,true,{...one,q:'RESEARCH'});
+    await query(tab('starred'),{...saved,q:'RESEARCH'});
+    await favorite(ids.omitted,false,{...saved,q:'RESEARCH'});
+    assert.match(await text('#rsRows'),/没有需核对/);
+    await reset();
+    assert.equal(new URL(p.url()).hash,'#results');
+    await query(()=>go('results/?warning=empty'),{warning:'empty'});
+    await query('#rsAttention');
+    await query(()=>go('results/?warning=any'),{warning:'any'});
+    assert.equal((await source('schedule',{warning:'any'})).total,0);
+    await reset();
+    const n=queries.length;
+    await go('results/?warning=any&q=search-phrase');
+    await wait('#rsPage a[href="#results"]');
+    await p.evaluate(()=>renderResults());
+    assert.equal(new URL(p.url()).hash,'#results/');
+    assert.equal(queries.length,n);
+    await query('#rsPage a[href="#results"]');
+    corrupt={api:endpoint,change:json=>{json.warningCounts.any++;}};
+    await click('#rsAttention');await wait('#rsRetry');await hidden('.rsRow');
+    assert.equal(await text('#rsAttention b'),'');
+    corrupt={api:endpoint,change:json=>{json.items[0].outputWarning='';}};
+    await click('#rsRetry');await wait('#rsRetry');await hidden('.rsRow');
+    await query('#rsRetry',{warning:'any'});await reset();
+    console.log('PASS',mobile?'touch':'desktop','result warning counts, filtering by type, stars, direct links and invalid replies');
     const next=await query('#rsNext',{page:2});
     assert.equal(next.items.length,20);
     await query('#rsPrev');

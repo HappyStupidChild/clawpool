@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
@@ -169,6 +170,81 @@ test('ignore old unread, newly followed history and progress, merge finished and
   await tick();
   assert.equal(sent.length,2);
   assert.equal(read(user).revision,stable);
+});
+
+test('successful but incomplete results trigger one private attention notice in either enabled mode',async t=>{
+  const {p,issue,configure,enqueue,finish,queue,read,advance,tick,sent}=open(t);
+  const user=issue('Owner');
+  const outputs={
+    empty:' \n\t ',omitted:'内部文本\n[仅返回文本，附件未传输]',
+    invalid:'内部\0文本',truncated:'内部文本\n[结果过长，已截断]'
+  };
+  for(const mode of ['attention','finished']){
+    configure(user,mode);
+    for(const [warning,output] of Object.entries(outputs)){
+      advance(60_000);
+      const id=enqueue(user);
+      finish(id,{ok:true,output});
+      const current=followList(p,user).items.find(item=>item.id===id);
+      assert.equal(current.outputWarning,warning);
+      assert.equal(current.status,'succeeded');
+      assert.equal(current.resolved,false);
+      assert.equal(current.unread,true);
+      assert.deepEqual(queue().map(row=>({...row})),[
+        {owner:user.id,job:id,kind:'attention',at:p.clock(),due:p.clock()}
+      ]);
+      assert.deepEqual(read(user).last,{kind:'attention',status:'queued',at:p.clock()});
+      const count=sent.length;
+      await tick();await tick();
+      assert.equal(sent.length,count+1);
+      assert.deepEqual(sent.at(-1),[user.id,'attention']);
+      assert.deepEqual(read(user).last,{kind:'attention',status:'accepted',at:p.clock()});
+    }
+  }
+  // Output checks can't revive an acknowledged update or a removed grant.
+  configure(user,'attention');
+  advance(60_000);
+  const seen=enqueue(user);
+  finish(seen,{ok:true,output:outputs.empty});
+  const {revision}=followList(p,user).items.find(item=>item.id===seen);
+  changeFollows(p,user,{action:'seen',items:[{id:seen,revision}]});
+  assert.deepEqual(queue(),[]);
+  const moved=enqueue(user);
+  finish(moved,{ok:true,output:outputs.omitted});
+  p.sql('UPDATE grants SET department=? WHERE job=?').run('财务部',moved);
+  await tick();
+  assert.equal(sent.length,8);
+  assert.equal(followList(p,user).items.some(item=>item.id===moved),false);
+});
+
+test('notice trigger upgrade and warning backfill never reannounce historical results',async t=>{
+  const file=join(directory(t),'state.db'),bindings=new Map();
+  const old=open(null,{file,bindings});
+  let actor,id,before;
+  try{
+    actor=old.issue('Owner');
+    id=old.enqueue(actor);
+    old.finish(id,{ok:true,output:''});
+    old.configure(actor,'attention');
+    before=followList(old.p,actor,true);
+  }finally{await old.close();}
+  // Simulate an old controller without a JS warning classifier.
+  const db=new DatabaseSync(file);
+  try{
+    db.exec(`CREATE TRIGGER notice_transition AFTER UPDATE OF status ON jobs BEGIN
+      SELECT RAISE(ABORT,'stale trigger');
+    END;
+    UPDATE jobs SET output=' ' WHERE status='succeeded'`);
+  }finally{db.close();}
+  const next=open(t,{file,bindings});
+  assert.deepEqual(followList(next.p,actor,true),before);
+  assert.equal(followList(next.p,actor).items[0].outputWarning,'empty');
+  assert.deepEqual(next.queue(),[]);
+  await next.tick();
+  assert.deepEqual(next.sent,[]);
+  next.finish(next.enqueue(actor),{ok:true,output:''});
+  await next.tick();
+  assert.deepEqual(next.sent,[[actor.id,'attention']]);
 });
 
 test('only fresh unread terminal records survive acknowledgement, retry, resolution and grant checks',async t=>{

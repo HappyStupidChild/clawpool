@@ -66,7 +66,7 @@ function pgList(data,filter){
       <span>${label}</span><strong>${counts[key]}</strong></button>`).join('')}
     </div>
     <div class="pgBar pgCaption"><h2>进度明细 <small>${total} 条 · 最近更新优先</small></h2>
-      <small>上方计数涵盖全部状态。异常或排队超过 5 分钟的任务需关注。</small></div>
+      <small>上方计数涵盖全部状态。任务异常、结果需核对或排队超过 5 分钟时，查看「需关注」。</small></div>
     ${items.length?`<div class="panel">
       <div class="pgHead"><span>派单目标 / 任务 ID</span><span>来源 / 更新时间</span><span>进度</span><span>当前情况与建议</span><span>操作</span></div>
       ${items.map(pgRow).join('')}
@@ -199,7 +199,7 @@ function pgDetail(j){
     <div class="pgHero" data-attention="${p.attention}">
       <div class="pgBar"><strong>${j.byRole?'按岗位分配':'指定智能体'} · ${esc(j.agent)}</strong>${pgBadge(j)}</div>
       <h3>${esc(p.reason)}</h3>
-      <p>${p.code==='succeeded'?'执行结果见下方。':esc(p.action)}</p>
+      <p>${p.code==='succeeded'&&!p.attention?'执行结果见下方。':esc(p.action)}</p>
       <strong id="pgElapsed" hidden></strong>
       ${p.waitingUntil==null?'':`<small>排队截止 ${date(p.waitingUntil)}，超时未领取将自动取消。</small>`}
       ${p.resolvedAt==null?'':`<small>结案时间 ${date(p.resolvedAt)}</small>`}

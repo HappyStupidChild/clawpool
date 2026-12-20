@@ -12,6 +12,7 @@ const rsPersonalSources={manual:'手动派单',schedule:'定时派单'};
 const rsSources={...rsPersonalSources,app:'应用接入',workflow:'工作流',trial:'标准试单',integration:'外部集成',other:'其他'};
 const rsPeriods={'24h':'近 24 小时','7d':'近 7 天','30d':'近 30 天'};
 const rsWarnings={'':'',truncated:'内容已截断',omitted:'附件未传输',invalid:'字符已替换',empty:'无正文'};
+const rsWarningTypes={any:'全部类型',...Object.fromEntries(Object.entries(rsWarnings).filter(([key])=>key))};
 const rsStarIcon='<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 3 6.1 6.7 1-4.85 4.7 1.15 6.7-6-3.15L6 21l1.15-6.7-4.85-4.7 6.7-1Z"/></svg>';
 const rsNumber=n=>n.toLocaleString('zh-CN');
 const rsTarget=j=>`<span class="rsKind" data-role="${j.byRole}">${employeeLabel(j.byRole)}</span><strong>${esc(j.agent)}</strong>`;
@@ -32,7 +33,12 @@ function rsTemplate(personal){
           <button type="button" data-rs-tab="all" aria-pressed="true">${icon('jobs')}全部结果<b></b></button>
           <button type="button" data-rs-tab="starred" aria-pressed="false">${rsStarIcon}我的收藏<b></b></button>
         </div>
-        <small>${personal?'只列出你已成功完成的任务':'只列出成功任务'}，收藏仅自己可见。</small>
+        <div id="rsChecks">
+          <button type="button" id="rsAttention" aria-pressed="false" aria-controls="rsWarning">
+            ${icon('check')}需核对<b></b></button>
+          <select id="rsWarning" aria-label="需核对的原因" hidden>${options(rsWarningTypes)}</select>
+          <small>${personal?'仅自己的成功任务':'仅成功任务'}，收藏仅自己可见。</small>
+        </div>
       </div>
       <div class="rsSearch">
         <label>${icon('searchIcon')}<input id="rsQ" type="search" aria-label="搜索${hint}" placeholder="${hint}" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"></label>
@@ -65,10 +71,11 @@ function rsRow(j,personal){
 function rsList(data,scope,personal){
   const {total,page,pageSize,items}=data;
   const pages=Math.ceil(total/pageSize);
-  const blank=scope.q||scope.source||scope.period?'没有符合条件的结果，请调整筛选条件。':
+  const blank=scope.warning?'当前范围内没有需核对的结果。可关闭「需核对」或调整筛选条件。':
+    scope.q||scope.source||scope.period?'没有符合条件的结果，请调整筛选条件。':
     scope.starred?'还没有收藏。在全部结果中点星标，方便下次查看。':'暂无成功任务。前往 <a href="#jobs">'+(personal?'我的任务':'任务队列')+'</a> 查看进度。';
   return `<div class="rsBar" id="rsCaption"><h2>${scope.starred?'我的收藏':'任务结果'} <small role="status">共 ${rsNumber(total)} 条</small></h2>
-      <small>最近完成优先</small></div>
+      <small>${scope.warning&&total?'任务已成功，使用前请核对正文或附件。':'最近完成优先'}</small></div>
     <div id="rsRows" class="${items.length?'panel':''}">${items.length?`
       <div class="rsHead"><span>派单目标 / 任务 ID</span><span>来源</span>${personal?'':'<span>实际 Mac / 智能体</span>'}
         <span>完成时间</span><span>结果大小</span><span>收藏</span><span>操作</span></div>
@@ -103,6 +110,14 @@ function rsValidRow(j,personal){
     !Object.hasOwn(j,'prompt')&&rsAdminFields.every(key=>personal?!Object.hasOwn(j,key):
       j[key]===null||j[key]===''||id(j[key]));
 }
+function rsValidWarnings({warningCounts:counts,total,items},warning){
+  const types=Object.keys(rsWarningTypes);
+  if(!counts||!types.every(k=>rsCount(counts[k])))return false;
+  const kinds=types.filter(k=>k!=='any');
+  return kinds.reduce((n,k)=>n+counts[k],0)===counts.any&&
+    (warning?counts[warning]===total:counts.any<=total)&&
+    kinds.every(k=>items.filter(j=>j.outputWarning===k).length<=counts[k]);
+}
 function rsValidList(data,scope,personal){
   const {now,page,pageSize,total,counts,items}=data;
   const cutoff=now-({'24h':1,'7d':7,'30d':30}[scope.period]||0)*86400000;
@@ -111,9 +126,10 @@ function rsValidList(data,scope,personal){
     counts.starred<=counts.all&&total===counts[scope.starred?'starred':'all']&&
     Array.isArray(items)&&items.length===Math.max(0,Math.min(pageSize,total-(page-1)*pageSize))&&
     items.every(j=>rsValidRow(j,personal)&&!Object.hasOwn(j,'output')&&
+      (!scope.warning||(scope.warning==='any'?j.outputWarning:j.outputWarning===scope.warning))&&
       (!scope.starred||j.starred)&&(!scope.period||j.updatedAt>=cutoff)&&(!scope.source||scope.source===j.source)&&
       (!q||['id','agent',...rsAdminFields].some(key=>j[key]?.toLowerCase().includes(q))))&&
-    new Set(items.map(j=>j.id)).size===items.length;
+    new Set(items.map(j=>j.id)).size===items.length&&rsValidWarnings(data,scope.warning);
 }
 
 function renderResults(){
@@ -126,6 +142,14 @@ function renderResults(){
   root.innerHTML=rsTemplate(personal);
   views.delete(host);
   host.replaceChildren(root);
+  const prefix='#results/?warning=';
+  let warning=Object.keys(rsWarningTypes).find(k=>location.hash===prefix+k)||'';
+  if(!warning&&!['#results','#results/'].includes(location.hash)){
+    history.replaceState(null,'','#results/');
+    resultsSession={sync(){},refresh(){},offline(){},dispose:()=>root.remove()};
+    root.innerHTML=empty('结果筛选链接无效。<a href="#results">查看全部结果</a>');
+    return;
+  }
   const field=key=>root.querySelector('#rs'+key);
   const form=field('Form'),results=field('Results'),stamp=field('Stamp'),q=field('Q');
   const dialog=field('Preview'),body=field('Body');
@@ -176,7 +200,20 @@ function renderResults(){
     if(!ready()||dirty||write||(!explicit&&!resume))return;
     return read(number);
   }
+  function chooseWarning(value){
+    if(!live()||document.hidden||value&&!Object.hasOwn(rsWarningTypes,value))return;
+    warning=value;
+    history.replaceState(null,'',warning?prefix+warning:'#results');
+    return read(1);
+  }
   function tabs(){
+    const toggle=field('Attention'),select=field('Warning');
+    toggle.setAttribute('aria-pressed',String(!!warning));
+    toggle.querySelector('b').textContent=snapshot?rsNumber(snapshot.warningCounts.any):'';
+    select.hidden=!warning;
+    select.value=warning||'any';
+    for(const opt of select.options)
+      opt.textContent=rsWarningTypes[opt.value]+(snapshot?' · '+rsNumber(snapshot.warningCounts[opt.value]):'');
     for(const button of field('Tabs').children){
       const key=button.dataset.rsTab;
       button.setAttribute('aria-pressed',String((key==='starred')===starred));
@@ -220,7 +257,7 @@ function renderResults(){
     if(!$('#warning').hidden)return offline();
     number=target;
     dirty=resume=false;
-    const scope={page:number,q:q.value.trim(),period:field('Period').value,source:field('Source').value,starred};
+    const scope={page:number,q:q.value.trim(),period:field('Period').value,source:field('Source').value,starred,...(warning?{warning}:{})};
     if(!quiet)notice('正在读取结果列表…');
     try{
       const data=await request('jobs/results',scope);
@@ -304,6 +341,7 @@ function renderResults(){
       }
     }
   }
+  field('Warning').onchange=event=>chooseWarning(event.target.value);
   q.oninput=edit;
   field('Period').onchange=field('Source').onchange=()=>read(1);
   form.onsubmit=event=>{event.preventDefault();void read(1);};
@@ -317,7 +355,8 @@ function renderResults(){
     }
     switch(b.id){
       case 'rsRefresh':case 'rsRetry':return void read(dirty?1:number);
-      case 'rsClear':form.reset();starred=false;return void read(1);
+      case 'rsAttention':return void chooseWarning(warning?'':'any');
+      case 'rsClear':form.reset();starred=false;return void chooseWarning('');
       case 'rsPrev':return void read(number-1,{scroll:true});
       case 'rsNext':return void read(number+1,{scroll:true});
       case 'rsClose':return close();

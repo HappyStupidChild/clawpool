@@ -81,7 +81,14 @@ function expected(user,r,preview=false){
     ...(user.role==='employee'?{}:r.route),...(preview?{output:r.output}:{})};
 }
 function scan(user,filters,match){
-  const all=rows.filter(r=>mine(user,r)&&match(r));
+  const inScope=rows.filter(r=>mine(user,r)&&match(r));
+  const warningCounts={any:0,empty:0,invalid:0,omitted:0,truncated:0};
+  for(const {item:{id,outputWarning}} of inScope){
+    if(!outputWarning||filters.starred&&!stars.get(user.id).has(id))continue;
+    warningCounts.any++;warningCounts[outputWarning]++;
+  }
+  const all=inScope.filter(({item:{outputWarning}})=>!filters.warning||
+    (filters.warning==='any'?outputWarning:filters.warning===outputWarning));
   const saved=all.filter(r=>stars.get(user.id).has(r.item.id));
   const records=filters.starred?saved:all;
   const counts={all:all.length,starred:saved.length};
@@ -90,7 +97,7 @@ function scan(user,filters,match){
     const list=listResults(pool,user,{...filters,page});
     const items=records.slice((page-1)*20,page*20).map(r=>expected(user,r));
     const text=JSON.stringify(list);
-    assert.deepEqual(JSON.parse(text),{now,page,pageSize:20,total:records.length,counts,items});
+    assert.deepEqual(JSON.parse(text),{now,page,pageSize:20,total:records.length,counts,warningCounts,items});
     assert.doesNotMatch(text,/private-|requestId|prompt|"output"|owner|department/);
     largest=Math.max(largest,Buffer.byteLength(text));
     for(const r of list.items)seen.add(r.id);
@@ -138,6 +145,11 @@ try{
   pool.db.exec('PRAGMA query_only=ON');
   assert.equal(scan(master,{},any),rows.length);
   assert.equal(scan(master,{starred:true},any),0);
+  for(const warning of ['any','empty','truncated','omitted','invalid']){
+    scan(staff,{warning},any);
+    scan(staff,{warning,starred:true},any);
+    scan(alice,{warning},any);
+  }
   assert.equal(scan(staff,{starred:true},any),stars.get(staff.id).size);
   for(const user of employees){
     assert.equal(scan(user,{},any),523);
@@ -155,6 +167,8 @@ try{
     assert.throws(()=>listResults(pool,alice,{source}),{status:400});
   }
   scan(staff,{q:' diGEST '},r=>r.item.source==='app');
+  scan(staff,{q:'WRITER-',warning:'any'},r=>r.item.byRole);
+  scan(staff,{source:'manual',period:'7d',warning:'empty'},r=>r.item.source==='manual'&&r.item.updatedAt>=now-7*day);
   scan(staff,{q:'MAC-2',starred:true},r=>r.route.node.startsWith('Mac-2'));
   scan(staff,{q:'WrIter-1',period:'24h'},r=>r.route.assignedAgent==='Writer-1'&&r.item.updatedAt>=now-day);
   for(const q of ['MAC-2','WRITER-1',peer.item.id,prompt,answer])assert.equal(scan(alice,{q},()=>false),0);

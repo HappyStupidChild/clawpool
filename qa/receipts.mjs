@@ -61,7 +61,7 @@ async function fixture(){
     beat();
     const {job}=pool.claim(node);assert.equal(job?.id,id);
     now+=13000;
-    pool.finish({id:node,jobId:id,lease:job.lease,output,...(uncertain?{uncertain:true}:{ok:true})});
+    pool.finish({id:node,jobId:id,lease:job.lease,output:id===ids[waiting]?'   ':output,...(uncertain?{uncertain:true}:{ok:true})});
   };
   const ids={};
   ids[done]=await send(done);finish(ids[done]);
@@ -90,7 +90,7 @@ async function fixture(){
 
 async function exercise(mobile){
   const {base,admin,operator,viewer,employee,api,marker,ids,otherJob,foreign,direct,safe,bulk,progress,revoke}=await fixture();
-  const before=marker(),expected={requestIds};
+  const before=marker(),expected={requestIds,includeOutputWarnings:true};
   for(const token of [viewer,employee,operator]){
     await api(lookup,expected,token,403);
     await api('jobs?appId='+appId,undefined,token,403);
@@ -180,7 +180,7 @@ async function exercise(mobile){
   const lookupIds=async(ids,button='#arCheck',endpoint=lookup)=>{
     const n=posts.length;
     const [response]=await Promise.all([p.waitForResponse(r=>r.url()===base+'/api/'+endpoint),click(button)]);
-    assert.equal(response.status(),200);assert.deepEqual(response.request().postDataJSON(),{requestIds:ids});
+    assert.equal(response.status(),200);assert.deepEqual(response.request().postDataJSON(),{requestIds:ids,includeOutputWarnings:true});
     const data=await response.json();
     assert.ok(safe(JSON.stringify(data)));assert.equal(posts.length,n+1);
     assert.deepEqual(data.items.map(item=>item.requestId),ids);
@@ -242,7 +242,7 @@ async function exercise(mobile){
   const guideId=JSON.parse(await text('#mcpPayload')).requestId;
   assert.match(guideId,/^trial-[a-f0-9-]{36}$/);
   assert.equal(await text('#guideRequest'),guideId);
-  assert.deepEqual(JSON.parse(await text('#mcpReceipts')),{requestIds:[guideId]});
+  assert.deepEqual(JSON.parse(await text('#mcpReceipts')),{requestIds:[guideId],includeOutputWarnings:true});
   assert.ok((await text('#editor')).includes('clawpool_receipts'));
   await p.selectOption('#platformMode','http');await wait('#receiptUrl');
   assert.ok((await text('#receiptUrl')).endsWith('/api/v1/receipts'));
@@ -251,11 +251,11 @@ async function exercise(mobile){
   await p.selectOption('#guideCapability','digest');
   const sample=JSON.parse(await text('#sampleBody'));
   assert.equal(sample.capability,'digest');assert.notEqual(sample.requestId,guideId);
-  assert.deepEqual(JSON.parse(await text('#receiptBody')),{requestIds:[sample.requestId]});
+  assert.deepEqual(JSON.parse(await text('#receiptBody')),{requestIds:[sample.requestId],includeOutputWarnings:true});
   await p.selectOption('#platformMode','cli');
   await checkGuide('cli');
   assert.ok((await text('#submitCli')).includes('--capability digest --request-id '+sample.requestId));
-  assert.equal(await text('#receiptCli'),'node integrations/agent-cli.mjs receipts --request-id '+sample.requestId);
+  assert.equal(await text('#receiptCli'),'node integrations/agent-cli.mjs receipts --include-output-warnings --request-id '+sample.requestId);
   assert.equal(await text('#waitCli'),'node integrations/agent-cli.mjs wait --id JOB_ID --seconds 30');
   const resultCommand='node integrations/agent-cli.mjs result --id JOB_ID';
   assert.equal(await text('#resultCli'),resultCommand);
@@ -276,7 +276,7 @@ async function exercise(mobile){
   await p.selectOption('#platformMode','stdio');
   await checkGuide('stdio');
   assert.equal(JSON.parse(await text('#mcpPayload')).requestId,freshKey);
-  assert.deepEqual(JSON.parse(await text('#mcpReceipts')),{requestIds:[freshKey]});
+  assert.deepEqual(JSON.parse(await text('#mcpReceipts')),{requestIds:[freshKey],includeOutputWarnings:true});
   assert.deepEqual(marker(),before);
   await p.keyboard.press('Escape');await hidden('#editor');
   await p.waitForSelector('#resultCli',{state:'detached'});
@@ -320,6 +320,13 @@ async function exercise(mobile){
   progress();
   const updated=await lookupIds(requestIds,'#arRefresh');
   assert.equal(updated[4].status,'succeeded');
+  assert.equal(updated[0].outputWarning,'');
+  assert.equal(updated[4].outputWarning,'empty');
+  assert.equal(updated[4].needsReview,false);
+  assert.equal(await text(filter('review')+' strong'),'3');
+  await filtered('review',[review,waiting,resolved]);
+  assert.equal(await text('.arRow .resultHint'),'结果需核对');
+  await filtered('all',requestIds);
   const after=marker();
   await click(openTask(ids[done]));await wait('#detail');
   await delay('jobs/'+ids[done]+'/attempts',()=>click('#detail [data-action=attempts]'),clearOnHide);

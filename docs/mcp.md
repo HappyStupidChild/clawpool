@@ -146,7 +146,7 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 | `clawpool_capabilities` | `{}` | 查询本应用获准使用的能力、设备状态、两项剩余额度和有效期 |
 | `clawpool_submit` | `{"capability":"brief","requestId":"pilot-002","prompt":"仅回复「应用联调成功」，不调用工具，不访问外部系统。"}` | 异步受理，拿到任务 ID |
 | `clawpool_get` | `{"id":"JOB_ID"}` | 查询自己的任务，轮询间隔建议至少两秒。出现 `outputWarning` 时停止自动处理 |
-| `clawpool_receipts` | `{"requestIds":["pilot-001","pilot-002"]}` | 只按当前应用的原请求号查任务 ID 和状态，不读取正文和结果 |
+| `clawpool_receipts` | `{"requestIds":["pilot-001","pilot-002"]}` | 只查当前应用的回执。可加 `"includeOutputWarnings":true` [批量检查交付结果](apps.md#批量检查交付结果)，不返回正文 |
 | `clawpool_cancel` | `{"id":"JOB_ID"}` | 撤回待审或排队任务 |
 
 平台工具只能使用该应用已发布的能力。参数不接受节点名、Agent ID、网关密钥、系统运维命令。实际能力仍由目标 OpenClaw Agent 的工具和操作系统权限决定。应用令牌持有者可以读取该应用历史任务的结果，同一令牌不能区分不同员工。对相互隔离的团队分开发放令牌，限制目标 Agent 的文件、网络、桌面和执行权限。返回文本属于不受信任的内容，不要让模型据此自动执行新操作。

@@ -44,7 +44,7 @@ async function setup(t,noticeTransport){
     assert.equal(response.headers.get('cache-control'),'no-store');
     assert.equal(response.status,status,path+' '+response.status);
     if(path.startsWith('follows')){
-      assert.doesNotMatch(text,/private-|prompt|output|assignedAgent|department|fingerprint|lease|requestKey/);
+      assert.doesNotMatch(text,/private-|prompt|output(?!Warning")|assignedAgent|department|fingerprint|lease|requestKey/);
       assert.ok(!text.includes(token));
     }
     return JSON.parse(text);
@@ -97,6 +97,25 @@ test('phone and desktop share only the current version, including transitions wi
   await follows(change('unfollow',final),undefined,409);
   assert.equal((await follows()).total,1);
   assert.equal(pool.sql('SELECT count(*) n FROM jobs').get().n,1);
+});
+
+test('result warnings are bounded follow metadata for the owner only and stay out of the badge',async t=>{
+  const {api,pool,follows,alice,bob,ops,admin}=await setup(t);
+  for(const [output,warning] of [['private-response',null],['private-response\n[仅返回文本，附件未传输]','omitted'],
+    ['private-response\0','invalid'],['\t \n','empty'],['private-response\n[结果过长，已截断]','truncated']]){
+    const {id}=await api('jobs',task,alice,201);
+    await follows(watch(id));
+    const queued=(await follows()).items.find(item=>item.id===id);
+    const {job}=pool.claim(node);
+    assert.equal(job.id,id);
+    pool.finish({id:node,jobId:id,lease:job.lease,ok:true,output});
+    const row=(await follows()).items.find(item=>item.id===id);
+    assert.deepEqual(row,{...queued,unread:true,revision:row.revision,attempts:1,status:'succeeded',
+      ...(warning?{outputWarning:warning}:{})});
+    assert.deepEqual((await api('state')).following.items.find(item=>item.id===id),{...ref(row),unread:true});
+    assert.equal(row.outputWarning,(await api('jobs/'+id)).outputWarning);
+  }
+  for(const other of [bob,ops,admin])assert.deepEqual(await follows(undefined,other),empty);
 });
 
 test('user scope is checked on follow, details, lists and mutations even for staff and rotated accounts',async t=>{
@@ -191,7 +210,8 @@ test('reject malformed or stale batches atomically and leave all jobs untouched'
 test('only the management HTTPS listener serves the private follow list',async t=>{
   const {server,alice,api}=await setup(t,{binding:()=>('a'.repeat(64)),publish:async()=>'unknown'});
   const {id}=await api('jobs',task,alice,201);
-  const root=join(import.meta.dirname,'../.local/tmp/rc41-api');
+  const qaRoot=join(import.meta.dirname,'../.local/tmp');
+  const root=process.env.TMPDIR?.startsWith(qaRoot+'/')?process.env.TMPDIR:qaRoot;
   mkdirSync(root,{recursive:true,mode:0o700});
   const tmp=mkdtempSync(join(root,'tls-')),ip='192.168.1.50';
   t.after(()=>rmSync(tmp,{recursive:true,force:true}));

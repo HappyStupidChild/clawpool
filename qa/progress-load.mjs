@@ -26,7 +26,7 @@ try{
     assert.ok(r.ok,path+' '+r.status);
     const text=await r.text();
     if(path==='jobs/progress')
-      assert.doesNotMatch(text,/private-|prompt|output|lease|agentLimit|assignedAgent|department|fingerprint|requestKey|totalRuns|"runs"/);
+      assert.doesNotMatch(text,/private-|prompt|output(?!Warning)|lease|agentLimit|assignedAgent|department|fingerprint|requestKey|totalRuns|"runs"/);
     return JSON.parse(text);
   }
   const list=(body,actor)=>read('jobs/progress',body,actor);
@@ -58,7 +58,8 @@ try{
       const {job}=pool.claim(node);
       assert.equal(job.id,jobId);
       const outcome=['review','resolved'].includes(status)?{uncertain:true}:{ok:status==='succeeded'};
-      pool.finish({id:node,jobId,lease:job.lease,...outcome,output:'private-result'});
+      const output=status==='succeeded'?'private-result\n[仅返回文本，附件未传输]':'private-result';
+      pool.finish({id:node,jobId,lease:job.lease,...outcome,output});
       if(status==='resolved'){
         pool.resolve(jobId,{expectedAttempt:1,note:'private-operator-note'},master.id);
         rows.at(-1).status='cancelled';
@@ -81,7 +82,7 @@ try{
     }
     return {id:node,jobId:job.id,lease:job.lease};
   });
-  for(const r of rows)r.attention=['unavailable','review','resolved','failed'].includes(r.code)||
+  for(const r of rows)r.attention=r===rows[0]||['unavailable','review','resolved','failed'].includes(r.code)||
     (r.status==='queued'&&now-r.updatedAt>300000);
   const order=[...rows].sort((a,b)=>b.updatedAt-a.updatedAt||b.seq-a.seq);
   const countsFor=items=>{
@@ -109,6 +110,7 @@ try{
       const {id,agent,byRole,status,createdAt,updatedAt,progress:{code,attention,source}}=item;
       const {seq,...expected}=order[seen.size];
       assert.deepEqual({id,agent,byRole,status,createdAt,updatedAt,code,attention},expected);
+      assert.equal(item.outputWarning,id===rows[0].id?'omitted':undefined);
       assert.equal(source,'manual');
       seen.add(id);
     }
@@ -126,6 +128,9 @@ try{
   assert.deepEqual(filtered.counts,countsFor(roles));
   assert.equal(filtered.total,filtered.counts.attention);
   assert.deepEqual(filtered.items.map(r=>r.id),roles.filter(r=>r.attention).slice(0,20).map(r=>r.id));
+  const last=await list({target:'role',filter:'attention',page:Math.ceil(filtered.total/20)});
+  assert.equal(last.items.at(-1).id,rows[0].id);
+  assert.equal(last.items.at(-1).outputWarning,'omitted');
   assert.deepEqual((await list({filter:'review'})).items.map(r=>r.id),[rows[2].id]);
   const oldest=await read('jobs/'+rows[2].id);
   assert.equal(oldest.output,'');

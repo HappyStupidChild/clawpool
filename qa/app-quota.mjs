@@ -147,7 +147,7 @@ try{
     await p.screenshot({path:join(import.meta.dirname,'../docs/images/app-quota-mobile.png')});
   }
   await p.setViewportSize(small);await fit();
-  await mode('http');await fit();assert.deepEqual(JSON.parse(await text('#receiptBody')),{requestIds:[number]});
+  await mode('http');await fit();assert.deepEqual(JSON.parse(await text('#receiptBody')),{requestIds:[number],includeOutputWarnings:true});
   await mode('cli');await fit();assert.equal(await p.isVisible('#submitCli'),false);
   await mode('stdio');await fit();await hide('#mcpPayload');await wait('#mcpReceipts');
   now+=3000;beat();await sync();

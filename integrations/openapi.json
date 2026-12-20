@@ -247,6 +247,11 @@
                       "pilot-001",
                       "pilot-002"
                     ]
+                  },
+                  "includeOutputWarnings": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "为成功回执附带 outputWarning。要求附带时，遇到非空或缺失值请停止自动处理，交人工核实，不要重投。"
                   }
                 },
                 "additionalProperties": false
@@ -639,6 +644,11 @@
           "needsReview": {
             "type": "boolean",
             "description": "结果待核查或已经人工关闭，外部操作可能已发生。不要自动重投。"
+          },
+          "outputWarning": {
+            "type": "string",
+            "enum": ["", "empty", "truncated", "invalid", "omitted"],
+            "description": "仅 includeOutputWarnings 为 true 且状态为 succeeded 时返回。空字符串表示没有已知警告，使用正文前仍需查询任务详情。"
           }
         },
         "additionalProperties": false

@@ -10,7 +10,8 @@ import {master} from '../lib/access.mjs';
 import {changeFollows,followList} from '../lib/follows.mjs';
 import {launchPhone} from './phone-browser.mjs';
 
-const root=join(import.meta.dirname,'../.local/tmp/rc42-qa');
+const qaRoot=join(import.meta.dirname,'../.local/tmp');
+const root=process.env.TMPDIR?.startsWith(qaRoot+'/')?process.env.TMPDIR:qaRoot;
 mkdirSync(root,{recursive:true,mode:0o700});
 const tmp=mkdtempSync(join(root,'notices-'));
 process.env.TMPDIR=tmp;
@@ -328,12 +329,15 @@ async function exercise(){
   finish('门店巡检 · 正常项',{ok:true});
   await notices.tick();assert.equal(published.length,1);
   outcome='rejected';
-  finish('库存盘点 · 异常项',{uncertain:true});
+  finish('库存盘点 · 缺附件',{ok:true,output:secret[1]+'\n[仅返回文本，附件未传输]'});
   await notices.tick();await notices.tick();
   assert.deepEqual(published.at(-1),['retail','attention']);assert.equal(published.length,2);
   await p.setViewportSize(small);await phone.open();await phone.selected('attention');await phone.last('rejected');
+  assert.match(await p.innerText('#noticeModes'),/结果需核对/);
+  assert.match(await p.innerText('#noticeLast'),/异常提醒/);
+  assert.doesNotMatch(await p.innerText('#noticesDialog'),/附件未传输|库存盘点|不应显示/);
   await phone.fit();
-  console.log('PASS finished and attention rules, only a generic delivery, unread preserved, lost settings response, short landscape');
+  console.log('PASS finished and attention rules including omitted attachments, only a generic delivery, unread preserved, lost settings response, short landscape');
 
   // An explicit test, even in off mode, is separate from the user's rule.
   await phone.choose('off');await phone.write('#noticeSave');await phone.selected('off');

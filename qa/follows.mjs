@@ -9,7 +9,8 @@ import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
 import {launchPhone} from './phone-browser.mjs';
 
-const root=join(import.meta.dirname,'../.local/tmp/rc41-browser');
+const qaRoot=join(import.meta.dirname,'../.local/tmp');
+const root=process.env.TMPDIR?.startsWith(qaRoot+'/')?process.env.TMPDIR:qaRoot;
 mkdirSync(root,{recursive:true,mode:0o700});
 const tmp=mkdtempSync(join(root,'follows-'));
 process.env.TMPDIR=tmp;
@@ -224,7 +225,7 @@ async function exercise(){
   const cancelled=await seed('季度复盘会议提纲');
   pool.action(cancelled,'cancel');
   const done=await seed('门店巡检 · 本周摘要',true);
-  finish(claim(done),{ok:true});
+  finish(claim(done),{ok:true,output:output+'\n[仅返回文本，附件未传输]'});
   const running=await seed('客服反馈 · 重点问题',true);
   const active=claim(running);
   const queued=await seed('下周陈列调整计划',false,actor,owner,1000);
@@ -234,6 +235,8 @@ async function exercise(){
     await client.wait(unread(running));await client.wait(unread(queued,false));
     await client.wait('#followBadge');assert.equal(await client.p.textContent('#followBadge'),'5');
     assert.ok((await client.p.textContent(row(first))).includes(title));
+    assert.match(await client.p.textContent(row(done)+' .fwWarning'),/结果需核对 · 附件未传输/);
+    assert.equal(await client.p.locator(row(first)+' .fwWarning').count(),0);
     const cards=await client.p.textContent('#fwRows');
     assert.ok(![prompt,output,node].some(value=>cards.includes(value)));
     await client.fit('full list');await client.capture();
@@ -242,7 +245,11 @@ async function exercise(){
   await p.setViewportSize(small);await fit('320px full list');
   await click(tab('unread'));await expectRows([running,cancelled,done,review,first]);
   await click(tab('active'));await expectRows([queued,running]);
-  await click(tab('attention'));await expectRows([review]);
+  await click(tab('attention'));await expectRows([review,done]);await fit('320px attention');
+  assert.equal(await p.textContent(tab('attention')+' b'),'2');
+  await click(row(done)+' .fwOpen');await wait(toggle(done));
+  assert.match(await p.textContent('#detailBody .resultWarning'),/附件未传输/);
+  await close();await wait(unread(done));
   await click(tab('all'));await expectRows(initialIds);
   await p.fill('#fwQ',first);await expectRows([first]);
   await p.fill('#fwQ','BRIEF');await expectRows([running,done]);
@@ -252,6 +259,9 @@ async function exercise(){
   await wait(unread(first,false));await wait(unread(done,false));
   await desk.sync();await desk.wait(unread(done,false));await desk.wait(unread(first,false));
   assert.equal((await api(owner)).unread,3);
+  await click(tab('attention'));await expectRows([done]);await wait(unread(done,false));
+  await click(tab('all'));await expectRows([first,done]);
+  console.log('PASS 320px successful task with omitted attachment stays in attention after reading, no output in cards');
   await p.fill('#fwQ','');await expectRows(initialIds);
   const single=await desk.save(row(cancelled)+' .fwSeen','seen');
   assert.deepEqual(single.items.map(j=>j.id),[cancelled]);
@@ -313,6 +323,16 @@ async function exercise(){
   await click('#fwRefresh');await hidden('.fwRow');
   assert.ok(!(await p.textContent('#followingPage')).includes(prompt));
   await sync();await expectRows(initialIds);
+
+  for(const [id,warning] of [[done,'unknown'],[done,['empty']],[review,'truncated']]){
+    phone.next('GET',async route=>{
+      const response=await route.fetch({maxRedirects:0}),json=await response.json();
+      json.items.find(j=>j.id===id).outputWarning=warning;
+      return route.fulfill({response,json});
+    });
+    await click('#fwRefresh');await hidden('.fwRow');
+    await sync();await expectRows(initialIds);
+  }
 
   // The write is committed, but the network drops its response. Recover the
   // visible state by reading without replaying the acknowledgment.

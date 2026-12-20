@@ -18,7 +18,13 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.47) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.48) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Check results on a phone
+
+Open **结果中心 → 需核对** or search for **结果需核对**. [The mobile view](docs/images/results-attention-mobile.png) filters successful jobs with blank text, truncation, missing attachments or replaced characters. Employee progress, followed jobs and exception notifications flag the same cases. Verify the original before you run a job again.
+
+After upgrading the controller, HTTP and MCP clients can add `"includeOutputWarnings":true` to [batch receipt requests](docs/apps.md#批量检查交付结果). A successful receipt then includes `outputWarning`. Check that the field exists and is empty before fetching and validating the actual output. Older clients can keep their current requests. Allow time for the first startup to index existing successful results.
 
 ## See why a Mac cannot take another job
 

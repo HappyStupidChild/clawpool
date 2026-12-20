@@ -26,6 +26,8 @@ function quickFeatures(){
   screen('following','跨设备跟进个人任务状态','bell','任务关注 关注任务 状态变化 提醒 未读 新动态');
   screen('sent','找回自己提交的手动任务和任务编号','jobs','我的派单 个人标题 最近提交 发出 手动派单');
   screen('results','查找、收藏、复制和下载已完成的任务结果','file','执行结果 成果 产物 保存 收藏 下载 TXT');
+  add('resultAttention','results','结果需核对','筛选已完成但返回内容可能不完整的任务','file',
+    '结果异常 核对结果 缺失 附件 空白 未传输 无效字符 截断');
   screen('progress','查看我的任务进度和等待原因','clock','排队 个人 结果');
   screen('connections','排查心跳、离线和 Worker 版本','server','升级 连不上 报到 故障');
   screen('queue','查看任务为什么没有开始','clock','等待 堵塞 积压 排队原因');
@@ -139,7 +141,7 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    go('#'+entry.destination);
+    go('#'+entry.destination+(entry.id==='resultAttention'?'/?warning=any':''));
     return entry.open?.();
   }
   if(!portalId.test(id))return missing();

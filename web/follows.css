@@ -48,7 +48,11 @@ nav #followBadge { margin-left:1px; }
 .fwIdentity h3 { font-size:15px; line-height:1.5; align-items:flex-start; }
 .fwDot { flex:none; height:8px; width:8px; margin-top:.51em; border-radius:50%; background:#2b62dd; box-shadow:0 0 0 3px #dfebff; }
 .fwIdentity p { margin-top:5px; font-size:12px; color:#536782; }
-.fwStatus { grid-area:status; }
+.fwWarning {
+  padding:2px 7px; border-radius:6px;
+  background:#fff3da; color:#88460c; font-size:12px; font-weight:600; line-height:1.5;
+}
+.fwStatus { grid-area:status; display:flex; align-items:center; gap:4px 8px; flex-wrap:wrap; }
 .fwMeta { grid-area:meta; font-size:13px; color:#455a77; }
 .fwMeta code { display:block; margin-top:4px; font:12px/1.5 ui-monospace,Menlo,monospace; color:#586b87; user-select:all; }
 .fwActions { grid-area:actions; flex-wrap:wrap; justify-content:flex-end; gap:8px 14px; }
@@ -60,7 +64,7 @@ nav #followBadge { margin-left:1px; }
 @media(max-width:1080px) {
   .fwRow { grid-template-columns:minmax(0,1fr) auto;
     grid-template-areas:"identity status" "meta actions"; gap:12px; }
-  .fwStatus { text-align:right; align-self:start; }
+  .fwStatus { align-self:start; flex-direction:column; align-items:flex-end; }
 }
 @media(max-width:740px) {
   nav #followBadge { position:absolute; top:4px; left:calc(50% + 5px); min-width:18px; height:19px;
@@ -89,6 +93,10 @@ nav #followBadge { margin-left:1px; }
   #fwNotices { margin-left:auto; }
 }
 @media(max-width:365px) {
+  .fwIdentity p { text-wrap:balance; }
+  .fwWarning { text-align:center; }
+  .fwWarning span:first-child { display:none; }
+  .fwWarning span:last-child { display:block; }
   #fwRefresh { width:44px; }
   #fwRefresh span { display:none; }
   #followingPage .fwToolbar { gap:2px 6px; }

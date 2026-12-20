@@ -214,10 +214,11 @@ async function exercise(base){
   await wait('#arRows .arRow:nth-child(3)');
   assert.deepEqual(await p.locator('#arRows .arRow').evaluateAll(rows=>rows.map(row=>row.dataset.state)),
     ['succeeded','cancelled','pending']);
-  assert.deepEqual(receipts,[{requestIds:['demo-report','demo-translate','demo-layout']}]);
+  assert.deepEqual(receipts,[{requestIds:['demo-report','demo-translate','demo-layout'],includeOutputWarnings:true}]);
   assert.deepEqual(batch.items.map(r=>[r.id,r.status,r.needsReview]),
     [[report.id,'succeeded',false],[translate.id,'cancelled',false],[layout.id,'pending',false]]);
-  assert.doesNotMatch(JSON.stringify(batch),/prompt|output|模拟执行|仅供演练|mini-0/);
+  assert.deepEqual(batch.items.map(row=>row.outputWarning),['',undefined,undefined]);
+  assert.doesNotMatch(JSON.stringify(batch),/prompt|"output"|模拟执行|仅供演练|mini-0/);
   await fit('three scoped receipts');
   await tap('#arClose');
   assert.equal((await api('state')).apps[0].stats.today,3);

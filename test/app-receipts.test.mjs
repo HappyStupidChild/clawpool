@@ -376,3 +376,24 @@ test('strict batch validation rejects duplicated, mixed, overlong or token-like 
   for(const key of [marker,'B'+marker+'C'])await submit(token,input(key),400);
   assert.deepEqual(totals(),before);
 });
+
+test('opt-in receipt warnings are app-scoped and never imply execution review, even with a matching foreign ID',async t=>{
+  const {issue,api,submit,claim,finish,admin,pool}=await fixture(t);
+  const a=await issue(),b=await issue('Desk2');
+  const first=await submit(a.token,input('Report'));
+  await submit(b.token,input('Report'));
+  await finish(await claim(),{ok:true,output:'private-output\n[仅返回文本，附件未传输]'});
+  await finish(await claim(),{ok:true,output:'private-output'});
+  const body={requestIds:['Report','Missing'],includeOutputWarnings:true};
+  const batch=await api(endpoint,body,a.token);
+  assert.deepEqual(batch.items,[row(first,{status:'succeeded',outputWarning:'omitted'}),missing('Missing')]);
+  const other=await api(endpoint,body,b.token);
+  assert.equal(other.items[0].outputWarning,'');
+  assert.notEqual(other.items[0].id,first.id);
+  await readOnly(pool,async()=>{
+    assert.deepEqual(await api(route('Desk'),body,admin),batch);
+    assert.deepEqual(await api(route('Desk2'),body,admin),other);
+  });
+  for(const includeOutputWarnings of [null,'true',1,{},[]])
+    await api(endpoint,{...body,includeOutputWarnings},a.token,400);
+});

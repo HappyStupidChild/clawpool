@@ -134,7 +134,9 @@ function openAppReceipts(appId){
       if(!item.found)return Object.keys(item).length===2;
       if(!validId(item.id)||jobs.has(item.id))return false;
       jobs.add(item.id);
-      return Object.keys(item).length===8&&validId(item.capability)&&typeof item.status==='string'&&Object.hasOwn(states,item.status)&&
+      const success=item.status==='succeeded';
+      if(success?!['','empty','truncated','invalid','omitted'].includes(item.outputWarning):Object.hasOwn(item,'outputWarning'))return false;
+      return Object.keys(item).length===(success?9:8)&&validId(item.capability)&&typeof item.status==='string'&&Object.hasOwn(states,item.status)&&
         time(item.createdAt)&&time(item.updatedAt)&&typeof item.needsReview==='boolean'&&
         (item.status==='cancelled'||item.needsReview===(item.status==='review'));
     });
@@ -146,7 +148,7 @@ function openAppReceipts(appId){
       <div class="arNumber"><strong>${esc(requestId)}</strong>
         ${found?' <small>能力 · '+esc(capability)+'</small>':''}</div>
       <div class="arStatus">${found?pill(status):'<span class="arMissing">未查到</span>'}
-        ${resolved?'<small>已核查结案</small>':''}</div>
+        ${resolved?'<small>已核查结案</small>':''}${resultHint(item)}</div>
       ${found?`<div class="arTime"><span>更新　${esc(date(item.updatedAt))}</span>
         <small>提交　${esc(date(item.createdAt))}</small></div>
         ${action('job',id,'任务详情'+icon('next'))}`:
@@ -157,7 +159,7 @@ function openAppReceipts(appId){
     clearDetail();
     filter=key;
     const matches=items.filter(item=>key==='all'||key==='found'&&item.found||
-      key==='missing'&&!item.found||key==='review'&&item.needsReview);
+      key==='missing'&&!item.found||key==='review'&&(item.needsReview||item.outputWarning));
     for(const b of results.querySelectorAll('[data-ar-filter]'))
       b.setAttribute('aria-pressed',String(b.dataset.arFilter===key));
     field('Shown').textContent=matches.length+' 条';
@@ -167,7 +169,7 @@ function openAppReceipts(appId){
   }
   function show(){
     const found=items.filter(item=>item.found).length;
-    const reviews=items.filter(item=>item.needsReview).length;
+    const reviews=items.filter(item=>item.needsReview||item.outputWarning).length;
     const metric=(key,label,count)=>`<button type="button" data-ar-filter="${key}" aria-controls="arRows">
       <span>${label}</span><strong>${count}</strong></button>`;
     form.hidden=true;
@@ -176,7 +178,7 @@ function openAppReceipts(appId){
         ${metric('all','全部',items.length)}${metric('found','已查到',found)}
         ${metric('missing','未查到',items.length-found)}${metric('review','需核实',reviews)}
       </div>
-      <p class="arCaution">${icon('clock')}<span>未查到回执不能证明提交失败。请先核实原记录和实际执行结果，避免重复提交。</span></p>
+      <p class="arCaution">${icon('clock')}<span>「需核实」包括待核查、已核查结案和返回内容需核对的任务。未查到回执不能证明提交失败，请勿自动重投。</span></p>
       <div class="arCaption"><h3>核对明细 <span id="arShown" aria-live="polite"></span></h3>
         <small>按输入顺序 · 核对于 ${esc(clock(Date.now()))}</small></div>
       <div id="arRows"></div>
@@ -205,7 +207,7 @@ function openAppReceipts(appId){
       field('Refresh').textContent='正在核对…';
     }
     try{
-      const data=await request(appEndpoint(app.id,'receipts'),{requestIds:ids});
+      const data=await request(appEndpoint(app.id,'receipts'),{requestIds:ids,includeOutputWarnings:true});
       if(ticket!==generation||!active())return;
       if(!valid(data,ids))return failed('回执不完整或顺序异常，请重新核对。');
       items=data.items;

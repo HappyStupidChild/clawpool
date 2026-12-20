@@ -6,6 +6,10 @@
   color:#204bae; border:1px solid #c8dafd; border-radius:12px; background:#fff;
 }
 .epShortcuts [data-results]:hover { background:#f4f8ff; border-color:#799fec; }
+.table .resultHint,.stRow .resultHint,.arStatus .resultHint {
+  display:block; width:fit-content; max-width:100%; margin-top:5px; border-radius:6px;
+  padding:2px 7px; color:#88460c; background:#fff3da; font-size:12px; line-height:1.5; font-weight:600;
+}
 .resultText { min-width:0; margin:16px 0; }
 .resultBar,.resultBar>div { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .resultBar { justify-content:space-between; }

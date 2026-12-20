@@ -369,3 +369,34 @@ test('stdio uses only JSON-RPC frames, survives invalid/oversized input, support
   assert.deepEqual(data.find(x=>x.id===3).result.structuredContent,receipts);
   assert.ok(data.every(item=>item.result.resultType==='complete'));
 });
+
+test('warning-aware receipts fail closed on incompatible or malformed responses without exposing output',async t=>{
+  const body={...query,includeOutputWarnings:true};
+  const ok={...receipt,status:'succeeded'},missing=receipts.items[0];
+  let value;
+  const {client,calls,env}=await fixture(t,()=>value);
+  for(const bad of ['true',null,1,{},[]]){
+    await assert.rejects(client.receipts({...query,includeOutputWarnings:bad}));
+  }
+  assert.equal(calls.length,0);
+  for(const outputWarning of ['','empty','omitted','invalid','truncated']){
+    value={items:[missing,{...ok,outputWarning}]};
+    assert.deepEqual(await client.receipts(body),value);
+    assert.deepEqual((await dispatchMcp(receiptCall(body),client)).result.structuredContent,value);
+    assert.deepEqual(calls.at(-1).body,body);
+    await assert.rejects(client.receipts(query));
+  }
+  const args=['receipts','--include-output-warnings',...query.requestIds.flatMap(id=>['--request-id',id])];
+  const reply=await processRun(env,'agent-cli.mjs',args);
+  assert.equal(reply.code,4);
+  assert.deepEqual(JSON.parse(reply.stdout),value);
+  for(const second of [ok,{...ok,outputWarning:'secret'}, {...ok,outputWarning:null},
+    {...ok,outputWarning:'',output:'secret'},{...receipt,outputWarning:'empty'}]){
+    value={items:[missing,second]};
+    await assert.rejects(client.receipts(body),e=>!String(e).includes('secret'));
+    const res=await dispatchMcp(receiptCall(body),{receipts:()=>value});
+    assert.equal(res.result.isError,true);
+    assert.ok(!JSON.stringify(res).includes('secret'));
+  }
+  assert.ok(calls.every(c=>c.path==='/api/v1/receipts'));
+});

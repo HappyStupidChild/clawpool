@@ -140,12 +140,29 @@ node integrations/agent-cli.mjs receipts --request-id sales-pilot-001 --request-
 
 可只传一个请求号。HTTP 用 `POST /api/v1/receipts`，MCP 用 `clawpool_receipts`，两者都传 `{"requestIds":["sales-pilot-001","sales-pilot-002"]}`。每批最多 50 个，区分大小写，不得重复或包含令牌。返回顺序与输入一致。命中后核对 `capability`，再用任务 `id` 查询结果。查询本身成功时 CLI 退出码为 0，需逐条判断 `found`、`status` 和 `needsReview`。
 
+### 批量检查交付结果
+
+从 RC48 开始，HTTP 或 MCP 可用下列参数检查整批回执。每批最多 50 个原请求号，不返回任务正文、结果或附件。先升级控制端，再更新接入示例和应用包。
+
+```json
+{"requestIds":["sales-pilot-001","sales-pilot-002"],"includeOutputWarnings":true}
+```
+
+```sh
+node integrations/agent-cli.mjs receipts --include-output-warnings --request-id sales-pilot-001 --request-id sales-pilot-002
+python3 integrations/examples/clawpool.py receipts --include-output-warnings --request-id sales-pilot-001
+```
+
+- 开启后，只有查到的成功任务附带 `outputWarning`。空字符串表示没有已知警告，仍需按任务 ID 查询并验证实际输出。未开启时沿用原回执结构。
+- 若成功项有警告、缺字段或响应不符合约定，暂停该项并核对原任务。保持原请求号，避免重复派单。`needsReview` 表示执行结果待核查或已人工关闭，与交付内容是否完整分别判断。
+- 两个命令在批中存在非空警告时仍输出整批 JSON 并以 4 退出，格式错误以 1 退出。退出码 0 只表示查询成功且未发现所请求的输出警告。仍需逐项核对 `found`、`status`、`needsReview` 和能力。
+
 **管理员**　在电脑或手机进入「应用接入」，选中具体应用，点「核对回执」。粘贴请求号，用换行、空格或逗号分隔。查询后点「未查到」或「需核实」缩小范围。点「任务详情」才会加载指令和结果。离开页面或切到后台后需重新输入。已撤销的应用仍可由管理员核对历史。
 
 | 情况 | 操作 |
 | --- | --- |
 | 未查到 | 先核对原应用和大小写，等网络恢复后重新核对。原提交可能仍在传输，禁止根据未查到自动重发 |
-| 需核实 | 查任务详情和实际业务记录。已人工结案的取消项也可能已经产生外部影响 |
+| 需核实 | 包括结果需核对的成功任务。查任务详情和实际业务记录。已人工结案的取消项也可能已经产生外部影响 |
 | 同号出现在多个应用 | 从指定应用点「查看任务」，再勾选「精确查原请求号」。只核对本应用。切换应用前先清除范围 |
 
 **本机演练**　打开「应用接入 → 演练应用审批」，创建三条模拟请求。批准一条，拒绝一条，保留一条待审。关闭审批窗口，在演练应用点「核对回执 → 填入 3 个演练请求号 → 核对回执」。待模拟执行完成后点「重新核对」。查询不会再次提交任务。

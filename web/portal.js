@@ -855,6 +855,7 @@ function apiGuide(app){
       ${code('resultCli','用同一任务 ID 读取正文','node integrations/agent-cli.mjs result --id JOB_ID')}
       <p><code>result</code> 只查询一次。退出码 0 时才输出正文，1 表示命令或接口错误，2 表示仍在等待，3 表示未成功或待核查，4 表示结果有警告。请勿把敏感正文写入共享日志。</p>
     </div>
+    <p class="notice">批量查回执时，示例启用了 <code>includeOutputWarnings</code>。成功回执的 <code>outputWarning</code> 非空或缺失时，请暂停后续处理。空字符串表示没有已知警告，使用正文前仍要单独查询任务。</p>
     <p id="guideOutputRule" class="notice"><strong>先核对结果</strong>　只有状态为 <code>succeeded</code>、没有 <code>outputWarning</code> 且 <code>output</code> 是非空白文本时才可使用正文。遇到警告、成功但没有正文、响应异常或 <code>review</code>，请保留任务 ID，停止自动处理，交人工核查，勿自动重投。</p>
     <p>每项新任务使用唯一 requestId。提交结果不明时，先用原请求号核对，也可请管理员在「应用接入 → 核对回执」中查询。每次允许 1 至 50 个不同的请求号，区分大小写。未查到回执不能证明提交失败。遇到 found 为 false 或 needsReview 为 true，请联系管理员核实，切勿自动重发。</p>
     <p>查询间隔至少两秒。pending 时由管理员在「应用接入」审批。待审超过一小时、排队累计 24 小时会取消。</p></div>`);
@@ -922,9 +923,9 @@ function apiGuide(app){
       field.textContent=available?value:'';
       field.closest('.guideCode').hidden=!available;
     }
-    for(const id of ['#mcpReceipts','#receiptBody'])$(id).textContent=JSON.stringify({requestIds:[requestId]});
+    for(const id of ['#mcpReceipts','#receiptBody'])$(id).textContent=JSON.stringify({requestIds:[requestId],includeOutputWarnings:true});
     $('#capacityCli').textContent='node integrations/agent-cli.mjs capacity --capability '+cap.id;
-    $('#receiptCli').textContent='node integrations/agent-cli.mjs receipts --request-id '+requestId;
+    $('#receiptCli').textContent='node integrations/agent-cli.mjs receipts --include-output-warnings --request-id '+requestId;
     for(const label of body.querySelectorAll('[data-copy-status]'))label.textContent='';
   }
   choice.onchange=()=>sync();

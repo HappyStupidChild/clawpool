@@ -283,3 +283,19 @@ test('upgrades, transaction rollback and encrypted restore keep titles tied to t
     }finally{await close(after);}
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('a partial success remains completed in personal dispatch and history, with no output returned or viewer hint',async t=>{
+  const {p,api,post,sent,alice,bob,ops,viewer}=await fixture(t);
+  const {id}=await post(task);
+  const {job}=p.claim(node);
+  p.finish({id:node,jobId:id,lease:job.lease,ok:true,output:'private text\n[仅返回文本，附件未传输]'});
+  const read=async who=>(await api('state',undefined,who)).jobs;
+  for(const item of [(await sent()).items[0],(await read(alice))[0],(await read(ops))[0],
+    (await api('jobs?status=succeeded',undefined,alice)).jobs[0]]){
+    assert.equal(item.status,'succeeded');
+    assert.equal(item.outputWarning,'omitted');
+    assert.ok(!Object.hasOwn(item,'output'));
+  }
+  assert.deepEqual(await read(bob),[]);
+  assert.ok(!Object.hasOwn((await read(viewer))[0],'outputWarning'));
+});

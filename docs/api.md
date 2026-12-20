@@ -78,7 +78,7 @@
 
 ### 按原请求号核对回执
 
-提交时已生成原业务请求号 `requestId`，但调用方没收到任务 ID，或需要同步多项业务的状态时，用应用令牌向 `POST /api/v1/receipts` 发送以下形式的 JSON。请求体只接受 `requestIds`。每次 1 至 50 个唯一的原请求号，区分大小写，每个沿用提交格式。请求号不能包含匹配 `cp_[A-Za-z0-9_-]{43}` 的令牌特征。新提交也执行这条限制。持有历史任务 ID 时仍可按任务 ID 查询。不要在 URL 或请求体放凭据。
+提交时已生成原业务请求号 `requestId`，但调用方没收到任务 ID，或需要同步多项业务的状态时，用应用令牌向 `POST /api/v1/receipts` 发送以下形式的 JSON。请求体必填 `requestIds`，可选布尔值 `includeOutputWarnings`，默认为 false。每次 1 至 50 个唯一的原请求号，区分大小写，每个沿用提交格式。请求号不能包含匹配 `cp_[A-Za-z0-9_-]{43}` 的令牌特征。新提交也执行这条限制。持有历史任务 ID 时仍可按任务 ID 查询。不要在 URL 或请求体放凭据。
 
 ```json
 {"requestIds":["sales-001","sales-002"]}
@@ -95,6 +95,7 @@
 
 - 按输入顺序逐一返回。其他应用的同号任务不会出现在结果中。时间为 Unix 毫秒。没有指令、输出、设备名、令牌或审批人的信息。需要结果时，使用对应的 `id` 调用 `GET /api/v1/jobs/{id}`。
 - `found:false` 只代表当前应用未查到该号。提交可能仍在传输。先核对应用与请求号，稍后再查，切勿据此触发自动重发。命中时也应核对原单据与能力，不能凭请求号证明正文一致。
+- RC48 起可传 `{"requestIds":["sales-001","sales-002"],"includeOutputWarnings":true}`。命中且 `status="succeeded"` 时额外返回 `outputWarning`，值为 `""` 或[四类警告](#结果完整性)之一。空字符串仅表示未发现已知警告。非空、缺字段或格式异常时暂停处理并人工核对。其余状态及未命中项不含该字段。省略参数或传 false 保持原回执格式。旧版服务会拒绝新增参数，先升级控制端。
 - `needsReview:true` 包括 `review` 和核查后人工关闭的 `cancelled`。先核对业务系统的实际结果。其他状态也不能单独证明业务写入是否发生。
 - 查询不创建或重试任务，不消耗任务名额。外部查询仍计一次应用接口访问，遵循应用的限流、使用时间更新及过期清理。轮换令牌后，新令牌可以查同一应用的旧请求。已移除的能力仍保留历史回执。
 - **管理入口**中，管理员可向 `POST /api/apps/{app}/receipts` 发送相同请求体，核对相同结构的回执。必须使用精确应用 ID，可查过期或撤销应用的历史。此接口只读数据库中已保存的状态，不触发清理，临近到期时请刷新核对。应用不存在返回 404，角色权限不足返回 403。两个接口均不接受查询参数或多余字段。
@@ -775,13 +776,14 @@ JS
 
 | 请求 | 行为 |
 | --- | --- |
-| `POST /api/jobs/results` | 只读查询。JSON 可为空对象，允许 `page`、`q`、`source`、`period` 和 `starred` |
+| `POST /api/jobs/results` | 只读查询。JSON 可为空对象，允许 `page`、`q`、`source`、`period`、`starred` 和 `warning` |
 | `GET /api/jobs/{id}/result` | 只读预览，返回单条列表记录及 `output`，不含原始指令。不存在、未成功或非本人可见时均为 404 |
 | `POST /api/jobs/{id}/star` | 请求体只允许 `{"starred":true}` 或 `{"starred":false}`。返回 `{id,starred}`。明确设值，可重复操作。收藏按登录用户保存，不改变派单归属、执行时间或权限 |
 
 - `page` 为 1 至 1000000 的整数，默认 1。每页 20 条。`q` 最多 120 个 UTF-16 码元，去除首尾空白后按字面子串匹配任务 ID 和原始目标 ID，忽略 ASCII 大小写。运维员和管理员还可查实际 Mac、实际智能体、应用和能力 ID。搜索不匹配指令、结果正文或外部请求号。
 - `period` 为空或 `24h`、`7d`、`30d`。从控制端当前时刻回溯，完成时间恰好落在起点也计入。`source` 为空或 `manual`、`schedule`、`app`、`workflow`、`trial`、`integration`、`other`。员工只能指定前两类或空。`starred` 为布尔值，默认 false，设为 true 则只返回本人收藏。
-- 响应包含 `now,page,pageSize,total,counts,items`。`counts.all` 与 `counts.starred` 表示应用其余条件后的总数和个人收藏数。`total` 为当前筛选命中数。按 `updatedAt`、`id` 依次降序。翻页时有新任务完成，记录位置可能改变。
+- `warning` 默认空字符串，表示不限。`any` 表示只查需核对的成功结果，也可指定 `empty`、`truncated`、`invalid` 或 `omitted`。例如 `{"source":"manual","warning":"omitted","starred":true}` 查询本人收藏且附件未传输的手动派单。
+- 响应包含 `now,page,pageSize,total,counts,warningCounts,items`。`warningCounts` 给出 `any` 及四种类型在本人可见结果中的数量，保留收藏等其他条件，忽略 `warning` 自身。`counts.all` 与 `counts.starred` 表示应用其余条件后的总数和个人收藏数。`total` 为当前筛选命中数。按 `updatedAt`、`id` 依次降序。翻页时有新任务完成，记录位置可能改变。
 - 每条包含 `id,agent,byRole,source,createdAt,updatedAt,attempts,starred,bytes,outputWarning`。`bytes` 按实际回传文本的 UTF-8 字节计算，含警告后缀。没有警告时本页 `outputWarning` 为空字符串。管理员、运维员额外收到 `node,assignedAgent,appId,capability`。列表不包含执行正文。时间戳单位为毫秒。
 
 ## 结果完整性
@@ -834,7 +836,7 @@ JS
 
 - `GET /api/jobs/{id}` 的 `canFollow` 表示该来源和账号能否关注。名额在写入时核对。
 - `GET /api/state` 对有权限的用户返回 `following`，含 `now`、`limit`、`total`、`unread` 和 `items`。每项仅含 `id`、`revision`、`unread`。只读用户没有此字段。
-- `GET /api/follows` 返回同样的顶层结构。每项另含 `agent`、`byRole`、`title`、`status`、`attempts`、`createdAt`、`updatedAt`、`followedAt`、`resolved`、`source`。来源为 `manual` 或 `schedule`。无个人标题时为空串。时间为 Unix 毫秒。未读项优先，同组按任务更新时间倒序排列。清单不包含指令、结果、执行机或实际分配的智能体。
+- `GET /api/follows` 返回同样的顶层结构。每项另含 `agent`、`byRole`、`title`、`status`、`attempts`、`createdAt`、`updatedAt`、`followedAt`、`resolved`、`source`。有结果警告时附带 `outputWarning`，同样计入控制台「异常」。来源为 `manual` 或 `schedule`。无个人标题时为空串。时间为 Unix 毫秒。未读项优先，同组按任务更新时间倒序排列。清单不包含指令、结果、执行机或实际分配的智能体。
 - `POST /api/follows` 接受 JSON 请求体，最大 32 KiB。两种方法均拒绝 URL 查询参数。每次只能执行一种操作。
 
 | action | 其余必填字段 | 效果 |
@@ -880,7 +882,7 @@ JS
 | 字段 | 含义 |
 | --- | --- |
 | `available` | 当前账号是否已绑定渠道。演示环境恒为 false |
-| `mode` | `off` 关闭，`attention` 仅失败与待核查，`finished` 另含成功和取消 |
+| `mode` | `off` 关闭，`attention` 包括失败、待核查和有结果警告的成功任务，`finished` 另含正常完成和取消。历史结果不会因升级重新投递 |
 | `revision` | 64 位小写十六进制设置版本，与任务关注版本分开。未配置为 null |
 | `last` | null 或 `{kind,status,at}`。kind 为 `test`、`attention` 或 `finished`。status 为 `queued`、`sending`、`accepted`、`rejected`、`unknown`。at 为毫秒时间戳 |
 | `now`、`testAfter` | 服务端当前时间、下一次可申请测试的最早时间，均为毫秒时间戳。无冷却时 testAfter 可为 0 |
@@ -909,7 +911,7 @@ JS
 
 返回 `now`、`page`、`pageSize`、`total`、`counts`、`anchor` 和 `items`。`counts` 含 `all` 及每个状态在筛选状态前的数量，`total` 为筛选状态后的总数。`anchor` 为本账号可见的最新插入手动任务 ID，无记录时为空串。每次重新计算状态、授权和时间范围。按提交时间倒序，同毫秒按插入顺序倒序。
 
-`items` 每项仅含 `id`、`title`、`agent`、`byRole`、`status`、`createdAt`、`updatedAt`、`attempts`、`maxAttempts`、`resolved`。旧版无标题记录的 `title` 为空串。`byRole=true` 表示 `agent` 是请求的岗位。查看指令或结果时再按原权限请求 `GET /api/jobs/:id`。
+`items` 每项含 `id`、`title`、`agent`、`byRole`、`status`、`createdAt`、`updatedAt`、`attempts`、`maxAttempts`、`resolved`。成功但交付不完整时另含 `outputWarning`，状态和数量仍归入 `succeeded`。旧版无标题记录的 `title` 为空串。`byRole=true` 表示 `agent` 是请求的岗位。查看指令或结果时再按原权限请求 `GET /api/jobs/:id`。
 
 ## 个人任务进度
 
@@ -929,10 +931,10 @@ JS
 
 字符串条件传空字符串表示不限。返回 `{now,page,pageSize,total,counts,items}`。按 `updatedAt` 倒序，同一毫秒时后写入的任务优先。每页 20 条，翻页期间状态可能变化。`total` 含所有筛选，`counts` 只忽略 `filter`，包含 `all`、`attention` 和六种任务状态的计数。`attention` 与状态有交集，不能直接相加。
 
-每行有 `id,agent,byRole,status,attempts,createdAt,updatedAt,progress`。`agent` 是原目标 ID。列表不含指令、输出或设备信息。`progress` 提供以下字段。
+每行有 `id,agent,byRole,status,attempts,createdAt,updatedAt,progress`。`agent` 是原目标 ID。成功但有结果警告时，行内另含 `outputWarning`。列表不含指令、输出或设备信息。`progress` 提供以下字段。
 
 - `code` 在排队时为 `ready`、`busy`、`unavailable`、`authority` 或 `expired`，分别表示有空位、繁忙、没有可接单目标、原授权或重试条件变化、到达等待截止时间。检查沿用全队列的调度规则。其他任务取当前状态，人工关闭的记录为 `resolved`，此时外层 `status` 仍为 `cancelled`。
-- `source,reason,action` 表示派单来源、当前原因和处理建议。`attention` 标记本轮等待超过五分钟、无可用目标、授权变化、到期、失败、待核查及已核查结案。`needsReview` 只标记 `review` 与 `resolved`，提醒核实外部业务影响。
+- `source,reason,action` 表示派单来源、当前原因和处理建议。`attention` 标记本轮等待超过五分钟、无可用目标、授权变化、到期、失败、待核查、已核查结案及结果需核对。带结果警告的成功任务保持 `status=code=succeeded`。`needsReview` 只标记 `review` 与 `resolved`，提醒核实外部业务影响。
 - `now,waitingUntil,startedAt,endedAt,resolvedAt` 均为 Unix 毫秒。依次为查询时间、定时任务排队截止时间、最近一次实际尝试的开始和结束时间、人工结案时间。不存在或未记录的时间为 `null`，自动重排后仍可能有上次执行的记录。
 
 员工调用 `GET /api/jobs/:id` 仅能读取本人任务。详情的 `progress` 另含 `totalRuns` 和 `runs`。后者按尝试序号倒序，最多 10 条 `{attempt,startedAt,endedAt,outcome,requeued}`。`outcome` 可为 `running,succeeded,failed,uncertain`，`requeued` 表示该次结束时自动重排。旧库已有尝试次数可能多于时间记录数。本人指令仍可读取。**从 rc.25 开始，员工仅在 `succeeded` 时获得 `output`，其他状态返回空字符串。** 请按 `progress.code` 处理，勿解析错误原文或依赖内部 `retryBlocked`。个人详情不返回实际接单成员、设备身份、结案备注或原始执行错误。
@@ -1041,7 +1043,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.47`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.48`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1058,7 +1060,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.47"
+  "version": "1.0.0-rc.48"
 }
 ```
 
@@ -1167,7 +1169,7 @@ JS
 - `q` 可选，去除首尾空白后最多 120 个 UTF-16 码元。按字面子串查询任务 ID、智能体名称、指令开头 320 个字符，ASCII 字母不区分大小写。员工仅查自己的任务。管理侧还可匹配角色、指定节点、标签、技能、应用和能力 ID，以及实际分配的设备和智能体。执行结果不参与搜索。各参数仅允许一次。
 - 仅管理员可用 `GET /api/jobs?appId=sales-pilot` 按完整应用 ID 精确匹配，区分大小写。可与 `status`、`before`、`limit` 和一种搜索条件（`q` 或 `appRequestId`）组合。没有匹配时返回空列表。按应用查询仍只在指定原请求号时返回该号码。
 - 仅管理员能用 `GET /api/jobs?appRequestId=order-42` 精确匹配应用原请求号，区分大小写。可与 `limit`、`status`、`before` 组合，与 `q` 互斥。此查询和管理员的单条任务详情会返回 `appRequestId`。普通历史搜索不匹配此字段。跨应用可出现同号任务，核对 `appId` 后再查看审批记录。
-- `GET /api/state` 的任务列表最多 200 条。允许翻页的用户可见 `nextBefore`，仅管理员和运维员可见最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。员工仅在成功时取得输出，其他状态请查看[个人任务进度](#个人任务进度)。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。
+- `GET /api/state` 的任务列表最多 200 条。允许翻页的用户可见 `nextBefore`，仅管理员和运维员可见最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。任务队列和历史列表只为有结果警告的成功任务附带 `outputWarning`，只读用户不接收此字段。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。员工仅在成功时取得输出，其他状态请查看[个人任务进度](#个人任务进度)。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。
 - 必须先在执行设备和业务系统核对实际影响。管理员对仍为 `review` 的记录调用 `POST /api/jobs/:id/resolve`，例如 `{"expectedAttempt":1,"note":"已与业务方核对原单并登记处理情况"}`。`expectedAttempt` 使用刚核查的 `attempts`，说明为单行 4 至 160 个 UTF-16 码元。状态或尝试次数已变时返回 409。成功后仅将调度记录标为 `cancelled`，保留核查人、说明及时间，未撤销外部操作。
 
 ## 岗位方案与多人编辑
@@ -1313,6 +1315,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.47"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.48"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

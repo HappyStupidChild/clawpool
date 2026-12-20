@@ -23,6 +23,14 @@
   fill:#ffc451; color:#a76300;
 }
 #rsTabs button:hover { color:var(--blue); }
+#rsChecks { gap:8px; }
+#rsAttention { color:#81500d; border-color:#e6cb9b; padding:7px 11px; font-weight:600; }
+#rsAttention b { border-radius:6px; padding:1px 6px; background:#fff2d6; }
+#rsAttention b:empty,#rsAttention[aria-pressed=false] .icon,#rsWarning:not([hidden])+small { display:none; }
+#rsAttention:hover { background:#fff9ea; }
+#rsAttention[aria-pressed=true] { color:white; background:#874a07; border-color:#874a07; }
+#rsAttention[aria-pressed=true] b { color:#783b00; }
+#rsWarning { width:auto; padding:8px; }
 .rsSearch {
   display:grid; grid-template-columns:minmax(0,3fr) repeat(2,minmax(126px,1fr)) auto auto;
   align-items:center; gap:10px;
@@ -102,6 +110,11 @@
   #rsTabs { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
   #rsTabs button { padding-inline:3px; gap:5px; flex-wrap:wrap; }
   #rsTabs b:empty { display:none; }
+  #rsChecks { width:100%; justify-content:space-between; }
+  #rsAttention { padding-inline:8px; gap:4px; }
+  #rsWarning { flex:1 1 126px; max-width:240px; }
+  #rsChecks small { flex:1; text-align:right; }
+  #rsAttention,#rsWarning { min-height:44px; }
   .rsTop,.rsTop>div { gap:5px; }
   #rsRefresh { padding-inline:9px; }
   .rsSearch { gap:8px; }

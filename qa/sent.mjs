@@ -56,7 +56,7 @@ async function fixture(mobile){
     if(outcome)pool.finish({id:node,jobId:id,lease:job.lease,output,...outcome});
     return id;
   };
-  const old=run('月初重点门店巡检',{ok:true});
+  const old=run('月初重点门店巡检',{ok:true,output:'   '});
   now=clockBase-3600000;
   const failed=run('新品介绍 · 英文译稿',{ok:false},{agent:'translate'});
   now=clockBase-1800000;
@@ -234,10 +234,15 @@ async function exercise(mobile){
   };
 
   await p.goto(base+'/#jobs');await login(user);
+  await wait('[data-action="job"][data-id="'+old+'"]');
+  assert.equal(await p.locator('#content .resultHint').count(),1);
   const start=marker();
   const first=await query('#sentLink');
   assert.deepEqual(ids(first),initial);
   assert.deepEqual(first.counts,{all:7,running:1,queued:1,review:1,succeeded:2,failed:1,cancelled:1});
+  assert.equal(first.items.at(-1).outputWarning,'empty');
+  assert.equal(await text(row(old)+' .resultHint'),'结果需核对');
+  assert.equal(await p.locator(row(done)+' .resultHint').count(),0);
   assert.equal(first.anchor,queued);
   assert.ok(first.items[0].byRole&&first.items[0].agent==='brief');
   await fit('initial');await screenshot();

@@ -396,7 +396,7 @@ function jobTable(jobs) {
     <thead><tr><th>${role()==='viewer'?'任务 ID':'任务指令'}</th><th>状态</th><th>${employee?'派单目标':'智能体'}</th><th ${employee?'hidden':''}>执行节点</th><th>提交时间</th><th>操作</th></tr></thead>
     <tbody>${jobs.map(j => `
       <tr>
-        <td>${action('job', j.id, esc(role()==='viewer'?j.id:String(j.prompt || j.id).slice(0,160)))}${jobNote(j)}</td>
+        <td>${action('job', j.id, esc(role()==='viewer'?j.id:String(j.prompt || j.id).slice(0,160)))}${resultHint(j)}${jobNote(j)}</td>
         <td>${pill(j.status)}</td>
         <td title="${esc(j.byRole?'路由角色 '+j.agent:'指定智能体')}">${esc(agentLabel(j))}</td>
         <td ${employee?'hidden':''}>${employee?'':esc(nodeLabel(j))}</td>

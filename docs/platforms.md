@@ -75,7 +75,7 @@
 | --- | --- |
 | `GET /api/v1/capabilities` | 本应用获准调用的能力、可用性、审批要求、额度、到期时间与演示标记 |
 | `POST /api/v1/jobs` | 首次受理 HTTP 201，完全相同的重复请求 HTTP 200 并带 `duplicate: true`。从返回 JSON 保存 `id` |
-| `POST /api/v1/receipts` | 发送 `{"requestIds":["sales-20261219-001"]}`。按输入顺序核对 1 至 50 个原请求号，先检查 `found` 和 `needsReview`，再取 `id` |
+| `POST /api/v1/receipts` | 发送 `{"requestIds":["sales-20261219-001"]}`。按输入顺序核对 1 至 50 个原请求号，先检查 `found` 和 `needsReview`，再取 `id`。RC48 可加 `"includeOutputWarnings":true` [检查成功回执](apps.md#批量检查交付结果) |
 | `GET /api/v1/jobs/{id}` | 读取本应用任务的 `status`、`reason`、`output` 和可能存在的 `outputWarning`。时间戳为 Unix 毫秒 |
 | `POST /api/v1/jobs/{id}/cancel` | 用户确认后传空对象 `{}`，只取消待审或排队任务，不强制中断运行中的工作 |
 
@@ -196,7 +196,7 @@ mac_tools = ToolNode(tools)
 
 默认工具为 `submit_mac_task(prompt)` 和 `get_mac_task(job_id)`。上面两个可选开关分别添加 `check_mac_capacity()` 和 `check_mac_receipt()`。前者检查绑定能力，后者只查绑定业务的原号。两者都不需要模型传入参数。添加工具不会自动限制提交，请在可信后端用 `ready` 判断新业务是否继续。恢复旧请求时只走回执或原任务查询分支。
 
-Python 客户端批量查询用 `Client.from_env().receipts(["pilot-001","pilot-002"])`，读取返回的 `items` 数组。原请求号需区分大小写，不得重复或含令牌特征。
+Python 客户端批量查询用 `Client.from_env().receipts(["pilot-001","pilot-002"], include_output_warnings=True)`，读取返回的 `items` 数组。原请求号需区分大小写，不得重复或含令牌特征。
 
 在 [LangGraph 工作流](https://docs.langchain.com/oss/python/langgraph/workflows-agents) 中将工单 ID 和任务 ID 保存到持久化状态。恢复执行时用同一业务 ID 重新绑定工具。调用前由业务服务审核授权，查询和提交使用不同步骤，尤其不要把自动重试策略套在有副作用的业务动作上。
 

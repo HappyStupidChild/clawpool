@@ -58,7 +58,7 @@ async function fixture(t){
   };
   const claim=async(id=a)=>(await send(id,'claim')).job;
   const finish=(job,outcome={ok:true},id=a)=>send(id,'finish',{jobId:job.id,lease:job.lease,...outcome,
-    output:outcome.ok?result:'private-failure',usage:{total:1234}});
+    output:outcome.output??(outcome.ok?result:'private-failure'),usage:{total:1234}});
   const scope=async(agents,roles,revision=1)=>{
     const body={agents,roles,revision};
     const {confirmation}=await api('users/Lin/scope/preview',body);
@@ -136,6 +136,63 @@ test('only employees see their progress and never inherit another owner’s task
     assert.deepEqual(response.jobs.map(j=>j.id),[owned]);
     assert.ok(!Object.hasOwn(response.jobs[0],'progress'));
   }
+});
+
+test('partial deliveries need attention across pages without changing execution status, sharing content or triggering review',async t=>{
+  const {pool,join,submit,claim,finish,member,list,detail,plan,advance,schedules,beat}=await fixture(t);
+  await join();
+  const peer=await member('Lin2');
+  const complete=async(id,output)=>{
+    const job=await claim();
+    assert.equal(job.id,id);
+    await finish(job,{ok:true,output});
+  };
+  const foreign=await submit(direct,peer);
+  await complete(foreign,'');
+  const examples=[
+    ['empty',' \t\n',/未收到文字/,/执行记录/],
+    ['truncated','private-data\n[结果过长，已截断]',/截断/,/完整原文/],
+    ['invalid','private-data\0尾',/无效字符/,/原文/],
+    ['omitted','private-data\n[仅返回文本，附件未传输]',/附件未传输/,/原始附件/]
+  ];
+  const expected=[];
+  for(let i=0;i<21;i++){
+    const [warning,output,reason,action]=examples[i%examples.length];
+    const id=await submit();
+    await complete(id,output);
+    expected.unshift({id,warning,reason,action});
+  }
+  const good=await submit();
+  await complete(good,result);
+  await plan();advance(minute);schedules.tick();await beat();
+  const scheduled=await claim();
+  await finish(scheduled,{ok:true,output:''});
+  await readOnly(pool,async()=>{
+    const filter={source:'manual',filter:'attention'};
+    const first=await list(filter),second=await list({...filter,page:2});
+    assert.deepEqual(first.counts,{...counts,all:22,succeeded:22,attention:21});
+    assert.equal(second.total,21);
+    assert.deepEqual([...ids(first),...ids(second)],expected.map(r=>r.id));
+    assert.doesNotMatch(JSON.stringify([first,second]),internal);
+    for(const [i,j] of [...first.items,...second.items].entries()){
+      assert.equal(j.status,'succeeded');
+      assert.equal(j.outputWarning,expected[i].warning);
+      assert.ok(!('output' in j)&&!('prompt' in j));
+      progress(j.progress,'succeeded',{attention:true,startedAt:start,endedAt:start,now:start+minute});
+      assert.match(j.progress.reason,expected[i].reason);
+      assert.match(j.progress.action,expected[i].action);
+      const full=await detail(j.id);
+      assert.equal(full.outputWarning,j.outputWarning);
+      assert.deepEqual(full.progress,{...j.progress,runs:full.progress.runs,totalRuns:1});
+    }
+    const normal=(await list({q:good,filter:'succeeded'})).items[0];
+    assert.ok(!('outputWarning' in normal)&&!normal.progress.attention);
+    assert.equal((await list({filter:'review'})).total,0);
+    assert.deepEqual(ids(await list({filter:'attention',source:'schedule',target:'role'})),[scheduled.id]);
+    assert.deepEqual(ids(await list({filter:'attention'},peer)),[foreign]);
+    assert.equal((await list({q:foreign})).total,0);
+    await detail(foreign,undefined,404);
+  });
 });
 
 test('identical names for direct agents and roles respect department and active limits; queued attention starts strictly after five minutes',async t=>{

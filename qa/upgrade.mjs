@@ -46,7 +46,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.43':'83610a89ddd0ba77f8be40b3145bd8eda51c4b8c',
   'rc.44':'9a7dd02b68e96c518f4c69dc317a37b167834f61',
   'rc.45':'e772682d2cab00a37d3670c0fba29393b4844499',
-  'rc.46':'b8cb3d72bc6f8265625cdf16191f04a611f7a095'};
+  'rc.46':'b8cb3d72bc6f8265625cdf16191f04a611f7a095',
+  'rc.47':'7950f75b6e57857827a2abf4589d2046b5e4e992'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -305,10 +306,23 @@ async function upgrade(label,previous){
     const hasFollows=Number(label.split('.')[1])>=41;
     if(hasFollows)await pilot.api('follows',{action:'follow',id:archiveJob.id});
     const before=(await pilot.api('audit')).length;
+    // A historical success with an embedded NUL must still be discoverable
+    // without rewriting the raw payload or requiring a fresh Worker report.
+    const warningId=randomUUID();
+    pilot.pool.db.prepare(`INSERT INTO jobs(id,agent,status,createdAt,updatedAt,output)
+      VALUES(?,'legacy','succeeded',1,1,'body'||char(0)||'tail')`).run(warningId);
+    const checkWarning=async client=>{
+      const report=await client.api('jobs/results',{q:warningId,warning:'invalid'});
+      assert.equal(report.total,1);
+      assert.equal(report.warningCounts.invalid,1);
+      assert.equal(report.items[0].outputWarning,'invalid');
+      assert.equal(client.pool.db.prepare('SELECT hex(output) raw FROM jobs WHERE id=?').get(warningId).raw,'626F6479007461696C');
+    };
     const backup=await snapshot(pilot.pool.db,credentials);
     await pilot.stop();
 
     const current=await connect(createPoolServer);
+    await checkWarning(current);
     const verifyPreferences=async client=>{
       assert.deepEqual((await client.api('follows')).items.map(x=>[x.id,x.unread]),hasFollows?[[archiveJob.id,false]]:[]);
       const settings=await client.api('follows/notifications');
@@ -625,6 +639,7 @@ async function upgrade(label,previous){
     await current.api('jobs/'+titled.id+'/cancel',{expectedAttempt:0});
     await current.stop();
     const restart=await connect(createPoolServer);
+    await checkWarning(restart);
     assert.equal((await restart.api(guideList,guideQuery)).items[0].description,'整理周报');
     await verifyPreferences(restart);
     await checkLegacySent(restart);
@@ -873,6 +888,7 @@ async function upgrade(label,previous){
       offset=0; // Original invitations would still be valid if recovery missed them.
       const restored=await restore(backup,join(tmp,'restored-'+name),credentials);
       const incident=await connect(createPoolServer,restored.output);
+      await checkWarning(incident);
       assert.equal((await incident.api(guideList,guideQuery)).total,0);
       assert.equal((await incident.api('follows')).total,0);
       assert.equal((await incident.api('follows/notifications')).mode,'off');

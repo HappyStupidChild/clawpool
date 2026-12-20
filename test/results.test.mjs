@@ -93,7 +93,8 @@ test('viewers, other employees and incomplete jobs cannot open or change a resul
   }
   assert.equal((await api('jobs/results',{},alice)).total,1);
   for(const body of [{page:0},{page:1.2},{page:1_000_001},{period:[]},{period:'constructor'},{source:'__proto__'},
-    {q:admin},{q:'cp_'+key()},{q:'\0'},{q:'a'.repeat(121)},{q:'\udfff'},{source:'unknown'},{starred:0},{owner:'alice'}])
+    {q:admin},{q:'cp_'+key()},{q:'\0'},{q:'a'.repeat(121)},{q:'\udfff'},{source:'unknown'},{starred:0},{owner:'alice'},
+    {warning:null},{warning:'false'},{warning:'constructor'},{warning:['invalid']},{warning:true}])
     await api('jobs/results',body,admin,400);
   for(const source of ['app','workflow','other','integration','trial'])await api('jobs/results',{source},alice,400);
   await api('jobs/results',undefined,alice,405);
@@ -104,6 +105,57 @@ test('viewers, other employees and incomplete jobs cannot open or change a resul
   await api(bookmark+'?yes',{starred:true},admin,400);
   for(const body of [{},{starred:1},{starred:'false'},{starred:true,owner:'bob'}])await api(bookmark,body,alice,400);
   assert.equal(pool.sql('SELECT count(*) n FROM result_stars').get().n,0);
+});
+
+test('warning filters cross page boundaries, respect ownership and combine with private stars and search',async t=>{
+  const {api,pool,job,advance,alice,bob,operator}=await fixture(t);
+  const search=(warning='',params={},user=alice)=>api('jobs/results',{warning,...params},user);
+  const none={any:0,empty:0,truncated:0,invalid:0,omitted:0};
+  const star=id=>api('jobs/'+id+'/star',{starred:true},alice);
+  const normal=job(),empty=job('alice',' \t'),peer=job('bob','');
+  await star(normal);await star(empty);
+  job('alice','','failed');
+  advance(day+1);
+  const flagged=[];
+  for(let i=0;i<20;i++){
+    advance(1);
+    flagged.unshift(job('alice',i%2?'x\0y':'x\n[结果过长，已截断]'));
+    job();
+  }
+  advance(1);
+  const omitted=job('alice','x\n[仅返回文本，附件未传输]');
+  await star(omitted);
+  const all={any:22,empty:1,truncated:10,invalid:10,omitted:1};
+  const recent=await search('any');
+  assert.deepEqual(recent.counts,{all:22,starred:2});
+  assert.deepEqual(recent.warningCounts,all);
+  assert.deepEqual(recent.items.map(j=>j.id),[omitted,...flagged.slice(0,19)]);
+  assert.deepEqual((await search('any',{page:2})).items.map(j=>j.id),[flagged.at(-1),empty]);
+  assert.deepEqual((await search('any',{page:3})).items,[]);
+  const complete=await search();
+  assert.deepEqual(complete.counts,{all:43,starred:3});
+  assert.deepEqual(complete.warningCounts,all);
+  const starred=await search('any',{starred:true});
+  assert.deepEqual(starred.items.map(j=>j.id),[omitted,empty]);
+  assert.deepEqual(starred.warningCounts,{...none,any:2,empty:1,omitted:1});
+  const selected=await search('omitted',{source:'manual',period:'24h',q:'Brief_A'});
+  assert.deepEqual(selected.items.map(j=>j.id),[omitted]);
+  assert.deepEqual(selected.warningCounts,{...all,any:21,empty:0});
+  assert.deepEqual(selected.counts,{all:1,starred:1});
+  for(const kind of Object.keys(none).slice(1)){
+    const list=await search(kind);
+    assert.equal(list.total,all[kind]);
+    assert.ok(list.items.every(j=>j.outputWarning===kind&&!Object.hasOwn(j,'output')));
+  }
+  assert.deepEqual((await search('empty',{q:peer})).warningCounts,none);
+  assert.deepEqual((await search('any',{q:node})).warningCounts,none);
+  assert.deepEqual((await search('any',{},bob)).warningCounts,{...none,any:1,empty:1});
+  const staff=await search('empty',{q:node},operator);
+  assert.deepEqual(staff.warningCounts,{...all,any:23,empty:2});
+  assert.equal(staff.total,2);
+  assert.equal(staff.counts.starred,0);
+  pool.sql('DELETE FROM grants WHERE job=?').run(empty);
+  assert.deepEqual((await search('any',{starred:true})).warningCounts,{...none,any:1,omitted:1});
 });
 
 test('restored outputs agree across previews, personal details and staff reads, even with embedded NUL',async t=>{

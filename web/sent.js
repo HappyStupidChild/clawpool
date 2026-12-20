@@ -62,11 +62,12 @@ function validSent(data,scope){
     counts.all!==stStatuses.reduce((sum,k)=>sum+counts[k],0)||total!==counts[scope.status||'all']||
     !(stId(anchor)||anchor===''&&!counts.all)||scope.anchor&&anchor!==scope.anchor||
     !Array.isArray(items)||items.length!==Math.min(pageSize,Math.max(0,total-(page-1)*pageSize)))return false;
-  const fields=['id','agent','title','byRole','status','createdAt','updatedAt','attempts','maxAttempts','resolved'];
+  const fields=['id','agent','title','byRole','status','createdAt','updatedAt','attempts','maxAttempts','resolved','outputWarning'];
   const fold=s=>s.replace(/[A-Z]/g,c=>c.toLowerCase()),q=fold(scope.q);
   return items.every((j,i)=>j&&Object.keys(j).every(k=>fields.includes(k))&&stId(j.id)&&stId(j.agent)&&
     typeof j.title==='string'&&j.title.length<=40&&j.title.isWellFormed()&&!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(j.title)&&
     typeof j.byRole==='boolean'&&typeof j.resolved==='boolean'&&stStatuses.includes(j.status)&&
+    (!Object.hasOwn(j,'outputWarning')||j.status==='succeeded'&&typeof j.outputWarning==='string'&&Object.hasOwn(resultWarnings,j.outputWarning))&&
     (!scope.status||j.status===scope.status)&&[j.createdAt,j.updatedAt,j.attempts,j.maxAttempts].every(stCount)&&
     (!i||items[i-1].createdAt>=j.createdAt)&&[j.id,j.agent,j.title].some(s=>fold(s).includes(q)))&&
     new Set(items.map(j=>j.id)).size===items.length;
@@ -76,7 +77,7 @@ function sentRow(j){
   const state=j.resolved?'<span class="pill cancelled"><span class="dot"></span>已核查结案</span>':pill(j.status);
   return `<article class="stRow" data-id="${esc(j.id)}" data-status="${j.status}">
     <div class="stIdentity"><strong>${esc(j.title)||target}</strong>
-      ${j.title?`<small>${target}</small>`:''}</div>
+      ${j.title?`<small>${target}</small>`:''}${resultHint(j)}</div>
     <div class="stWhen">${esc(date(j.createdAt))}<small>已执行 ${j.attempts} 次</small></div>
     <div class="stState">${state}</div>
     <div class="stNumber"><span class="stId">${esc(j.id)}</span>

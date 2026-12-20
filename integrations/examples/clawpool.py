@@ -225,13 +225,16 @@ class Client:
     def cancel(self, job_id):
         return self._job(self._request(self._path(job_id) + "/cancel", {}), job_id)
 
-    def receipts(self, request_ids):
+    def receipts(self, request_ids, *, include_output_warnings=False):
         """Read only the current app's metadata. Missing receipts never authorize a resubmission."""
-        if (not isinstance(request_ids, list) or not 1 <= len(request_ids) <= 50
+        if (type(include_output_warnings) is not bool or not isinstance(request_ids, list) or not 1 <= len(request_ids) <= 50
                 or not all(_receipt_id(i) for i in request_ids) or len(set(request_ids)) != len(request_ids)):
             raise ClawPoolError("请提供 1 至 50 个不同的原请求号，区分大小写，请勿包含令牌")
         ids = list(request_ids)
-        data = self._request("receipts", {"requestIds": ids})
+        body = {"requestIds": ids}
+        if include_output_warnings:
+            body["includeOutputWarnings"] = True
+        data = self._request("receipts", body)
         rows = data.get("items")
         error = "回执与请求不符，请核对原请求，勿自动重投"
         if set(data) != {"items"} or not isinstance(rows, list) or len(rows) != len(ids):
@@ -245,7 +248,12 @@ class Client:
                 if set(row) != {"requestId", "found"}:
                     raise ClawPoolError(error)
                 continue
-            if (set(row) != fields or not isinstance(row["id"], str) or not _JOB.fullmatch(row["id"])
+            expected = fields
+            if include_output_warnings and row.get("status") == "succeeded":
+                if row.get("outputWarning") not in ("", "empty", *_MARKERS.values()):
+                    raise ClawPoolError(error)
+                expected = fields | {"outputWarning"}
+            if (set(row) != expected or not isinstance(row["id"], str) or not _JOB.fullmatch(row["id"])
                     or row["id"] in jobs or not _receipt_id(row["capability"])
                     or any(type(row[k]) is not int or not 0 <= row[k] <= 2**53-1 for k in ("createdAt", "updatedAt"))
                     or not isinstance(row["status"], str) or row["status"] not in _ACTIVE | _TERMINAL
@@ -290,6 +298,7 @@ def main():
     lookup = actions.add_parser("receipts", allow_abbrev=False, help="按原请求号查询回执",
                                 description="未查到不代表未提交。缺失或需核查时请人工确认，勿自动重投。")
     lookup.add_argument("--request-id", action="append", default=[], help="重复传入 1 至 50 个不同请求号，区分大小写")
+    lookup.add_argument("--include-output-warnings", action="store_true", help="成功回执附带结果警告，有非空警告时退出码为 4")
     raw = actions.add_parser("result", allow_abbrev=False, help="只查询一次，成功且无警告时输出原文，不追加换行")
     raw.add_argument("--id", required=True, action="append")
     for name in ("get", "wait", "cancel"):
@@ -309,7 +318,7 @@ def main():
                 raise ClawPoolError("请只提供一个能力 ID")
             result = client.capacity(args.capability[0])
         elif args.action == "receipts":
-            result = client.receipts(args.request_id)
+            result = client.receipts(args.request_id, include_output_warnings=args.include_output_warnings)
         elif args.action == "wait":
             result = client.wait(args.id, args.seconds)
         elif args.action == "result":
@@ -336,7 +345,7 @@ def main():
         return 1
     # Escape unpaired surrogates from legacy controllers in JSON diagnostics.
     print(json.dumps(result, ensure_ascii="outputWarning" in result))
-    if "outputWarning" in result:
+    if "outputWarning" in result or args.action == "receipts" and any(row.get("outputWarning") for row in result["items"]):
         return 4
     # Distinguish an unfinished wait from a completed job and from a transport error.
     if args.action == "cancel" and result.get("status") == "cancelled":

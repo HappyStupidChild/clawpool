@@ -7,6 +7,11 @@ const resultWarnings={
   empty:'本次没有返回文字结果。请先核对执行记录，避免重复派单。'
 };
 
+function resultHint(job){
+  if(job.status!=='succeeded'||!job.outputWarning||!canOpen('results'))return '';
+  return '<small class="resultHint">结果需核对</small>';
+}
+
 function resultLink(){
   return canOpen('results')?'<a data-results href="#results">'+icon('file')+'结果中心'+icon('next')+'</a>':'';
 }

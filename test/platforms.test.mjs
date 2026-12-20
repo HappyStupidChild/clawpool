@@ -90,6 +90,7 @@ test('OpenAPI exposes only Bearer-scoped capability, create, read, receipt and c
   const query=lookup.requestBody.content['application/json'].schema;
   assert.deepEqual(query.required,['requestIds']);
   assert.equal(query.additionalProperties,false);
+  assert.equal(query.properties.includeOutputWarnings.type,'boolean');
   const ids=query.properties.requestIds;
   assert.deepEqual([ids.type,ids.minItems,ids.maxItems,ids.uniqueItems],['array',1,50,true]);
   assert.ok(new RegExp(ids.items.not.pattern).test('prefix'+exampleToken));
@@ -99,9 +100,11 @@ test('OpenAPI exposes only Bearer-scoped capability, create, read, receipt and c
   assert.deepEqual(Receipts.properties.items.items.oneOf.map(r=>r.$ref),['#/components/schemas/MissingReceipt','#/components/schemas/FoundReceipt']);
   for(const row of [MissingReceipt,FoundReceipt]){
     assert.equal(row.additionalProperties,false);
-    assert.deepEqual(row.required,Object.keys(row.properties));
+    assert.deepEqual(row.required,Object.keys(row.properties).filter(k=>k!=='outputWarning'));
     assert.deepEqual(row.properties.found.enum,[row===FoundReceipt]);
   }
+  assert.deepEqual(FoundReceipt.properties.outputWarning.enum,['','empty','truncated','invalid','omitted']);
+  assert.ok(!Object.hasOwn(MissingReceipt.properties,'outputWarning'));
   assert.deepEqual(MissingReceipt.required,['requestId','found']);
   assert.deepEqual(FoundReceipt.required,['requestId','found','id','capability','status','createdAt','updatedAt','needsReview']);
   for(const [,name] of JSON.stringify(schema).matchAll(/"#\/components\/schemas\/(\w+)"/g))
@@ -315,6 +318,15 @@ test('successful job warnings survive the real app HTTP, duplicate submission an
     assert.deepEqual(rpc.result.structuredContent,result);
     assert.deepEqual(JSON.parse(rpc.result.content[0].text),result);
   }
+  const requestIds=['intact','empty','absent','omitted','invalid','truncated'];
+  const plain=await request('/api/v1/receipts',{requestIds});
+  assert.ok(plain.items.every(r=>!Object.hasOwn(r,'outputWarning')));
+  const batch={requestIds,includeOutputWarnings:true};
+  const flagged=await request('/api/v1/receipts',batch);
+  assert.deepEqual(flagged.items,plain.items.map(r=>!r.found?r:{...r,outputWarning:r.requestId==='intact'?'':r.requestId}));
+  const rpc=await request('/mcp',{jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'clawpool_receipts',arguments:batch}});
+  assert.deepEqual(rpc.result.structuredContent,flagged);
+  assert.deepEqual(JSON.parse(rpc.result.content[0].text),flagged);
   assert.equal(pool.state().jobs.length,5);
 });
 
@@ -352,6 +364,10 @@ test('Python client on a loopback controller discovers, submits once, reads and 
   const item=({requestId,id,capability,status,createdAt,updatedAt})=>
     ({requestId,id,capability,status,createdAt,updatedAt,found:true,needsReview:false});
   assert.deepEqual(batch.items,[item(cancelled),{requestId:'PYTHON-002',found:false},item(await run(['get','--id',job.id]))]);
+  const warnings=['receipts','--include-output-warnings','--request-id','python-001','--request-id','python-002'];
+  assert.deepEqual((await run(warnings)).items,[{...batch.items[2],outputWarning:''},item(cancelled)]);
+  pool.sql('UPDATE jobs SET output=? WHERE id=?').run('secret body\n[仅返回文本，附件未传输]',job.id);
+  assert.deepEqual((await run(warnings,'',4)).items,[{...batch.items[2],outputWarning:'omitted'},item(cancelled)]);
   assert.equal(pool.state().jobs.length,2);
 });
 

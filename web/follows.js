@@ -13,7 +13,9 @@ function validFollowing(data,full=false){
   if(full)fields.push('source','status','resolved','byRole','title','agent','attempts','createdAt','updatedAt','followedAt');
   const ids=new Set();
   return data.items.every((j,i)=>{
-    if(!j||Object.keys(j).length!==fields.length||!fields.every(k=>Object.hasOwn(j,k))||
+    const warned=full&&j&&Object.hasOwn(j,'outputWarning');
+    if(warned&&(j.status!=='succeeded'||j.resolved||typeof j.outputWarning!=='string'||!Object.hasOwn(resultWarnings,j.outputWarning)))return false;
+    if(!j||Object.keys(j).length!==fields.length+(warned?1:0)||!fields.every(k=>Object.hasOwn(j,k))||
       !stId(j.id)||ids.has(j.id)||!fwToken(j.revision)||typeof j.unread!=='boolean'||j.unread!==(i<data.unread))return false;
     ids.add(j.id);
     return !full||(stStatuses.includes(j.status)&&['manual','schedule'].includes(j.source)&&
@@ -132,7 +134,7 @@ document.addEventListener('click',event=>{
 });
 
 const fwActive=j=>j.status==='queued'||j.status==='running';
-const fwAttention=j=>j.status==='review'||j.status==='failed';
+const fwAttention=j=>j.status==='review'||j.status==='failed'||!!j.outputWarning;
 const fwFilters={all:'全部',unread:'新动态',active:'进行中',attention:'异常'};
 function fwRow(j){
   const target=employeeLabel(j.byRole)+' · '+j.agent;
@@ -142,7 +144,9 @@ function fwRow(j){
       <h3>${j.unread?'<span class="fwDot" role="img" aria-label="新动态"></span>':''}${esc(j.title||target)}</h3>
       <p>${j.source==='manual'?'手动派单':'定时派单'}${j.title?' · '+esc(target):''} · 已执行 ${j.attempts} 次</p>
     </div>
-    <div class="fwStatus">${badge}</div>
+    <div class="fwStatus">${badge}
+      ${j.outputWarning?`<small class="fwWarning">结果需核对<span> · </span><span>${rsWarnings[j.outputWarning]}</span></small>`:''}
+    </div>
     <div class="fwMeta"><span>${esc(date(j.updatedAt))} 更新</span><code>${esc(j.id)}</code></div>
     <div class="fwActions">
       <button type="button" class="simple fwRemove">取消关注</button>
@@ -174,7 +178,7 @@ function renderFollowing(){
     </div>
     <p id="fwNotice" role="status" hidden></p>
     <div id="fwRows"></div>
-    <p class="fwHelp">关注仅自己可见，手机与电脑同步。状态变化后会显示新动态，查看详情不会自动标为已读。异常包括执行失败和待核查。</p>`;
+    <p class="fwHelp">关注仅自己可见，手机与电脑同步。状态变化后会显示新动态，查看详情不会自动标为已读。异常包括执行失败、待核查和结果需核对。</p>`;
   views.delete(host);
   host.replaceChildren(root);
   const el=name=>root.querySelector('#fw'+name);

@@ -22,6 +22,7 @@ const target='brief',department='市场部',longName='analyst-'+'a'.repeat(56);
 const node='private-worker',actual='private-agent',hostname='internal-machine';
 const failedText='private-worker-error',unknownText='private-uncertain',note='internal-review-note';
 const successful='本周重点关注门店到访、试用转化和客户回访。建议补充华东试点门店的对照数据。';
+const missingFile='本周门店到访量较上周增长 8%，各区域数据见附件。\n[仅返回文本，附件未传输]';
 const request='整理本周零售运营简报，提炼三条观察，并给出一项改进建议。';
 const otherText='仅同事可见的任务正文';
 const servers=[];
@@ -130,12 +131,19 @@ async function fixture(){
     const recent=await create(longName,false,'待取消的长名称任务');
     return {recent,history,ids:[recent,...records,history,review,scheduled,running,done,failed]};
   };
+  const warningJobs=async history=>{
+    const empty=await create('translate',false,'翻译客户来信。');
+    await finish(await claim(empty,'translate',[other,history]),{ok:true,output:''});
+    const omitted=await create(target,true,'汇总本周门店到访量，附上各区域对比表。');
+    await finish(await claim(omitted,actual,[other,history]),{ok:true,output:missingFile});
+    return {empty,omitted};
+  };
   const rotate=()=>pool.access.rotate('editor',master,{confirmId:'editor',version:1});
-  return {base,admin,mine,peer,staff,viewer,api,clean,first,other,schedule,waitingUntil,expire,bulk,marker,rotate};
+  return {base,admin,mine,peer,staff,viewer,api,clean,first,other,schedule,waitingUntil,expire,bulk,marker,rotate,warningJobs};
 }
 
 async function exercise(mobile){
-  const {base,admin,mine,peer,staff,viewer,api,clean,first,other,schedule,waitingUntil,expire,bulk,marker,rotate}=await fixture();
+  const {base,admin,mine,peer,staff,viewer,api,clean,first,other,schedule,waitingUntil,expire,bulk,marker,rotate,warningJobs}=await fixture();
   const [running,scheduled,done,review,failed]=first;
   const url=part=>base+'/api/'+part;
   for(const token of [admin,staff,viewer])await api(endpoint,{},token,403);
@@ -204,7 +212,7 @@ async function exercise(mobile){
       .filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+2).map(e=>[e.id||e.className||e.tagName,e.scrollWidth,e.clientWidth]));
     assert.deepEqual(issues,[],label+' overflow');
   };
-  const screenshot=async()=>{
+  const screenshot=async(attention=false)=>{
     if(!process.argv.includes('--screenshots'))return;
     await p.evaluate(()=>{
       document.activeElement?.blur();scrollTo(0,0);
@@ -214,7 +222,7 @@ async function exercise(mobile){
     await p.mouse.move(1,1);await p.waitForTimeout(450);
     assert.ok(clean(await p.innerText('body')));
     if(!mobile)assert.ok(await p.locator('.pgRow').last().evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight));
-    await p.screenshot({path:join(import.meta.dirname,'../docs/images/progress'+(mobile?'-mobile':'')+'.png')});
+    await p.screenshot({path:join(import.meta.dirname,'../docs/images/progress'+(attention?'-attention':'')+(mobile?'-mobile':'')+'.png')});
   };
   const response=async(part,trigger,status=200,match=()=>true)=>{
     const [reply]=await Promise.all([p.waitForResponse(r=>r.url()===url(part)&&match(r.request().postDataJSON())),
@@ -264,7 +272,7 @@ async function exercise(mobile){
     assert.ok(clean(JSON.stringify(j)));
     const {code,needsReview,totalRuns,runs}=j.progress;
     assert.equal(needsReview,code==='review'||code==='resolved');
-    assert.equal(j.output,j.status==='succeeded'?successful:'');
+    assert.equal(j.output,j.status!=='succeeded'||j.outputWarning==='empty'?'':j.outputWarning==='omitted'?missingFile:successful);
     assert.equal(runs.length,Math.min(10,totalRuns));
     for(const run of runs)assert.deepEqual(Object.keys(run).sort(),['attempt','endedAt','outcome','requeued','startedAt']);
     await wait('#pgDetail[data-id="'+id+'"][data-code="'+code+'"]');
@@ -275,8 +283,8 @@ async function exercise(mobile){
     assert.equal(await p.locator('#detail :is([data-action=attempts],[data-action=retry],[data-action=diagnose],[data-action=resolveJob])').count(),0);
     assert.equal(await p.locator('#detail [data-action=cancel]').count(),Number(j.status==='queued'));
     assert.equal(await p.locator('#detail [data-action=schedule]').count(),Number(j.progress.source==='schedule'));
-    assert.equal(await p.locator('#detail [data-scroll-key=pg-output]').count(),Number(j.status==='succeeded'));
-    if(j.status==='succeeded')assert.ok(body.includes(successful));
+    assert.equal(await p.locator('#detail [data-scroll-key=pg-output]').count(),Number(!!j.output));
+    if(j.output)assert.ok(body.includes(j.output));
     return j;
   };
   const attempts=async numbers=>{
@@ -414,8 +422,37 @@ async function exercise(mobile){
   assert.equal(cancelled.items[0].id,history.recent);
   assert.equal(cancelled.items[0].status,'cancelled');
   assert.deepEqual(writes,[[cancel,{expectedAttempt:0}]]);
-  const left=marker();
-  assert.deepEqual(left.filter(j=>j.id!==history.recent),after.filter(j=>j.id!==history.recent));
+  assert.deepEqual(marker().filter(j=>j.id!==history.recent),after.filter(j=>j.id!==history.recent));
+
+  // The Worker reported success but the deliverable still needs checking.
+  const warnings=await warningJobs(history.history),left=marker();
+  const attention=await query('#pgSummary [data-state=attention]',{filter:'attention'});
+  assert.deepEqual(ids(attention).slice(0,2),[warnings.omitted,warnings.empty]);
+  assert.equal(attention.counts.succeeded,3);
+  assert.equal(attention.counts.attention,5);
+  assert.ok(!(await text('#pgPage')).includes(missingFile));
+  await fit('flagged results');
+  for(const [warning,id] of Object.entries(warnings)){
+    const item=attention.items.find(j=>j.id===id);
+    assert.equal(item.status,'succeeded');assert.equal(item.progress.code,'succeeded');
+    assert.equal(item.outputWarning,warning);
+    assert.equal(item.progress.attention,true);assert.equal(item.progress.needsReview,false);
+    assert.equal(await text(row(id)+' .pgAdvice b'),'需关注');
+    assert.equal(await text(row(id)+' .pgAdvice strong'),item.progress.reason);
+    assert.equal(await text(row(id)+' .pgAdvice small'),item.progress.action);
+    if(mobile&&warning==='omitted')await p.setViewportSize(phone);
+    const detail=await show(id);
+    assert.equal(detail.outputWarning,warning);
+    assert.equal(await text('#pgDetail .pgHero[data-attention=true] h3'),item.progress.reason);
+    assert.equal(await text('#pgDetail .pgHero p'),item.progress.action);
+    assert.equal(await p.locator('#pgDetail .resultText').getAttribute('data-warning'),warning);
+    assert.equal(await p.locator('#pgDetail [data-result-copy]').count(),Number(warning!=='empty'));
+    if(warning!=='empty')assert.ok(await p.locator('#pgDetail .resultWarning').evaluate(e=>
+      e.nextElementSibling.getBoundingClientRect().top-e.getBoundingClientRect().bottom>=8));
+    await fit('flagged '+warning);
+    if(mobile&&warning==='omitted')await screenshot(true);
+    await close();
+  }
 
   // Hold successful HTTP responses until another identity is in the
   // foreground, then release them and inspect even the closed detail DOM.
@@ -452,7 +489,7 @@ async function exercise(mobile){
 try{
   browser=await launchPhone(tmp);
   await exercise(false);await exercise(true);
-  console.log('个人任务进度通过。桌面与 320px 手机、211 条全量分页、同名岗位与智能体、12 次尝试、定时过期、核查结案、失联与登录隔离。');
+  console.log('个人任务进度通过。桌面与 320px 手机、无正文和缺附件提醒、211 条全量分页、同名岗位与智能体、12 次尝试、定时过期、核查结案、失联与登录隔离。');
 }finally{
   await browser?.close();
   for(const server of servers){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

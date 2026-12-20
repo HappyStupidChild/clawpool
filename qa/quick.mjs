@@ -129,6 +129,9 @@ async function exercise(mobile){
     if(req.method()==='POST'&&address===url){
       reads.push(req.postDataJSON());
       if(fail){fail=false;return route.abort();}
+    }else if(req.method()==='POST'&&address===base+'/api/jobs/results'){
+      if(JSON.stringify(req.postDataJSON())!==JSON.stringify({page:1,q:'',period:'',source:'',starred:false,warning:'any'}))
+        errors.push('Unexpected results filter');
     }else if(req.method()!=='GET'){
       errors.push('Unexpected write '+new URL(address).pathname);return route.abort();
     }
@@ -225,6 +228,8 @@ async function exercise(mobile){
   await jump(row('feature','trialCoverage'),'nodes','#tcView');
   assert.equal(await p.isDisabled('#rdReview'),true);
   await click('#rdClose');await hidden('#readinessDialog');
+  await open();await fill('空白');
+  await jump(row('feature','resultAttention'),'results/?warning=any','#rsAttention');
   await open();await fill('brief');
   await wait(row('node',nodes[1]));
   await wait(row('app',appId));
@@ -394,9 +399,12 @@ async function exercise(mobile){
   await open();await checkModes([]);
   await fill('brief');await wait(row('node',nodes[1]));await wait(row('agent','brief',nodes[2]));
   await fill('试单覆盖');await hidden(row('feature','trialCoverage'));
+  await fill('核对结果');await hidden(row('feature','resultAttention'));
   await hidden('[data-quick-kind="app"]');await fill('接入设备');await hidden(row('feature','enroll'));
   await close();
   await switchAccount(employee);
+  await open();await fill('核对结果');
+  await jump(row('feature','resultAttention'),'results/?warning=any','#rsAttention');
   for(const byRole of [true,false]){
     await open();await checkModes(['local','job']);
     await fill('试单覆盖');await hidden(row('feature','trialCoverage'));
