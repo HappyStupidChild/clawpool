@@ -8,7 +8,7 @@ function resetSent(){
   sentSession=null;
 }
 function sentLink(){
-  return canOpen('sent')?'<a href="#sent" id="sentLink">'+icon('jobs')+'我的派单'+icon('next')+'</a>':'';
+  return canOpen('sent')?'<a href="#sent" id="sentLink">'+icon('jobs')+'我的派单'+icon('next')+'</a>'+followingLink():'';
 }
 
 async function copySentId(label,id,current){
@@ -37,7 +37,7 @@ function sentLayout(){
   filters.cancelled='已取消（含已结案）';
   return `<div class="stBar stTop">
       <a href="#jobs" id="stBack">${icon('next')}${role()==='employee'?'我的任务':'任务队列'}</a>
-      <div class="stTools"><small id="stStamp"></small>${stAction('Refresh',icon('refresh')+'查看最新')}</div>
+      <div class="stTools">${followingLink('stFollowing')}<small id="stStamp"></small>${stAction('Refresh',icon('refresh')+'查看最新')}</div>
     </div>
     <form id="stForm" class="panel" autocomplete="off">
       <div class="stIntro"><strong>${icon('jobs')}手动派单</strong>

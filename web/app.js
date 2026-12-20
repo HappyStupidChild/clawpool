@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', sent:'我的派单', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -49,6 +49,7 @@ function toast(text) {
 
 function signOut(message = '') {
   personalDrafts.reset();
+  resetFollowAccount();
   resetQuick();
   navigationPress=null;
   version++;
@@ -64,6 +65,7 @@ function signOut(message = '') {
   $('#pendingCount').textContent='';
   $('#pendingCount').hidden=true;
   $('#toast').textContent='';
+  $('#navJobsLabel').textContent='任务队列';
   $('#appCount').textContent='';
   $('#appCount').hidden=true;
   resetEmployeeComposer();
@@ -131,7 +133,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -183,6 +185,8 @@ async function refresh(includeHistory = true) {
     if ($('#composer').open) availability();
     syncEndpoints();
     if ($('#detail').open) showDetail(includeHistory);
+    syncFollowControls();
+    if(!initial&&followingSession)await followingSession.refresh(includeHistory);
     if (includeHistory && jobHistory && page==='jobs') await openHistory('reload');
     if (!initial && includeHistory && page==='agents') await directorySession?.refresh();
     if (!initial && includeHistory && page==='workflows') await flowSession?.refresh();
@@ -232,6 +236,7 @@ function markStale(){
   queueSession?.offline();
   progressSession?.offline();
   sentSession?.offline();
+  followingSession?.suspend(true);
   resultsSession?.offline();
   loadSession?.offline();
   executionsSession?.offline();
@@ -242,6 +247,7 @@ function markStale(){
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
   syncEndpoints();
+  syncFollowControls();
   receipts.sync();
   memberRoster.stale();
   syncFirstAgent();
@@ -404,6 +410,7 @@ function render() {
     case 'files': return renderLibrary();
     case 'jobs': html = progressEntry() + queueEntry('Jobs') + jobQueueView(); break;
     case 'sent': return renderSent();
+    case 'following': return renderFollowing();
     case 'results': return renderResults();
     case 'progress': return renderProgress();
     case 'load': return renderLoad();
@@ -475,7 +482,7 @@ async function showDetail(explicit=false) {
     target.reading=true;
     // Receipt lookups leave the list editable until the first read finishes.
     // A later poll must not reopen the detail after it has been dismissed.
-    const scoped=target.fromSent||target.fromQuick||target.fromResults||target.fromLedger;
+    const scoped=target.fromFollowing||target.fromSent||target.fromQuick||target.fromResults||target.fromLedger;
     const keepOpen=scoped||(target.fromReceipt&&$('#detail').open);
     const current=()=>selected===target&&target.read===read&&(!keepOpen||$('#detail').open)&&
       (!target.fromLedger||ledgerSession===target.fromLedger&&target.fromLedger.dialog.open);
@@ -511,7 +518,7 @@ async function showDetail(explicit=false) {
     button('workflow',j.workflowId,icon('flow')+'查看工作流'):'';
   const decision=isAdmin()&&j.appId&&j.status!=='pending'?
     `<button type="button" data-action="appDecision" data-id="${esc(j.id)}" data-app="${esc(j.appId)}">审批记录</button>`:'';
-  const html = '<div class="detailState">'+pill(j.status)+trace+schedule+workflow+decision+'</div>'+reuseDetail(j) + rows({
+  const html = '<div class="detailState">'+pill(j.status)+followToggle(j)+trace+schedule+workflow+decision+'</div>'+reuseDetail(j) + rows({
       ...(j.scheduleDueAt!=null?{'定时派单':date(j.scheduleDueAt)+'（本地时间）'}:{}),
       ...(workflow?{'工作流步骤':j.workflowStep+' / '+j.workflowTotal}:{}),
       '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability,...(isAdmin()&&j.appRequestId?{'原请求号':j.appRequestId}:{})}:{}),

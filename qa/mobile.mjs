@@ -197,7 +197,44 @@ try{
     for(const hash of pages)await view(hash);
     if(width<=740)assert.equal(await p.locator('#more').isVisible(),true);
   }
+  // The full admin navigation has three independent counters. Exercise
+  // breakpoints with both approval counts full and with only a follow badge.
+  await view('jobs');
+  for(const width of [320,390,740,741,768,840,841,921,950,960,1080,1081,1211,1280,1281,1321,1366,1481,1680]){
+    await p.setViewportSize({width,height:830});
+    await p.evaluate(()=>window.scrollTo(0,0));
+    await p.waitForTimeout(60);
+    const issues=await p.evaluate(()=>{
+      const nav=document.querySelector('nav'),problems=[];
+      const badges=['followBadge','appCount','pendingCount','moreCount'].map(id=>document.getElementById(id));
+      const original=badges.map(b=>[b.hidden,b.textContent]);
+      for(const count of [0,213,1000]){
+        for(const b of badges){
+          b.hidden=b.id!=='followBadge'&&!count;
+          b.textContent=b.id==='followBadge'?'30':String(count);
+        }
+        const bounds=nav.getBoundingClientRect();
+        for(const e of [nav,document.querySelector('#workspace'),document.querySelector('.topbar')]){
+          if(e.scrollWidth>e.clientWidth+1)problems.push([count,e.tagName,e.scrollWidth,e.clientWidth]);
+        }
+        const lines=new Map();
+        for(const a of nav.querySelectorAll('a,#more')){
+          const r=a.getBoundingClientRect();
+          if(!r.width)continue;
+          const top=Math.round(r.top);
+          lines.set(top,(lines.get(top)||0)+1);
+          if(r.width<43.99||r.height<43.99||r.left<bounds.left-1||r.right>bounds.right+1||
+            !a.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))problems.push([count,a.hash||a.id,r.width,r.height]);
+        }
+        if(lines.size>1&&[...lines.values()].some(n=>n<2))problems.push([count,'isolated link',...lines.values()]);
+      }
+      badges.forEach((b,i)=>{[b.hidden,b.textContent]=original[i];});
+      return problems;
+    });
+    if(issues.length)errors.push(['navigation counters',width,issues]);
+  }
   assert.deepEqual(errors,[]);
+  console.log('PASS 19 navigation widths with follow and approval counts, fully visible 44px touch targets');
   console.log('PASS 7 mobile/tablet sizes × 13 views, no horizontal page overflow or JS errors');
 }finally{
   await browser?.close();

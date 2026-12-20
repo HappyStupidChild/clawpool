@@ -30,6 +30,7 @@ let editor, editForm;
 function clearWorkspace() {
   resetJobResolution();
   nodeList.reset();
+  resetFollowing();
   resetSent();
   resetLibrary();
   resetReuse();
@@ -66,7 +67,7 @@ function clearWorkspace() {
 
 function canOpen(view) {
   if (!Object.hasOwn(titles,view)) return false;
-  if (view==='results'||view==='sent') return canOperate() || role()==='employee';
+  if (view==='results'||view==='sent'||view==='following') return canOperate() || role()==='employee';
   if (view==='progress') return role()==='employee';
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
@@ -82,11 +83,14 @@ function configureSession() {
   $('#pendingCount').textContent = pending;
   $('#appCount').hidden = !isAdmin() || !approvalCount();
   $('#appCount').textContent = isAdmin() ? approvalCount() || '' : '';
+  $('#navJobsLabel').textContent=role()==='employee'?'我的任务':'任务队列';
+  syncFollowBadge();
   $('#mode').title = [pool.user?.id,pool.user?.department].filter(Boolean).join(' · ');
 }
 
 function setupRoute() {
   resetJobResolution();
+  resetFollowing();
   resetSent();
   resetLibrary();
   resetReuse();
@@ -120,20 +124,20 @@ function setupRoute() {
   $('#title').textContent = title;
   document.title = [deviceId,title,'ClawPool'].filter(Boolean).join(' · ');
   for (const link of document.querySelectorAll('nav a')) {
-    if (link.hash === '#' + page || (page==='coverage' && link.hash==='#'+coverageOrigin) || (['connections','load'].includes(page) && link.hash==='#nodes') || (['progress','sent','results','executions'].includes(page)&&link.hash==='#jobs')) {
+    if (link.hash === '#' + page || (page==='coverage' && link.hash==='#'+coverageOrigin) || (['connections','load'].includes(page) && link.hash==='#nodes') || (['progress','sent','following','results','executions'].includes(page)&&link.hash==='#jobs')) {
       link.setAttribute('aria-current','page');
       link.scrollIntoView?.({block:'nearest',inline:'nearest'});
     } else link.removeAttribute('aria-current');
   }
   $('#addDevice').hidden = !isAdmin() || !['overview','nodes'].includes(page) || !!deviceId;
-  $('#create').hidden = role()==='viewer' || !['overview','nodes','jobs','sent'].includes(page);
+  $('#create').hidden = role()==='viewer' || !['overview','nodes','jobs','sent','following'].includes(page);
   const quick = {files:['上传资料',uploadEditor],workflows:['新建工作流',workflowEditor],
     apps:['接入应用',appEditor],users:[pool.demo?'查看派单目标':'添加用户',()=>userEditor()],commands:['发起运维',()=>commandEditor([])]}[page];
   $('#contextAction').hidden = !quick || (page==='commands' && !canOperate());
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','sent','results','executions','load','connections','coverage','files'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','sent','following','results','executions','load','connections','coverage','files'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜设备或智能体',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',

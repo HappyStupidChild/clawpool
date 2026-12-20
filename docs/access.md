@@ -56,6 +56,12 @@
 
 在手机上打开「新建任务」，输入指令，点「存草稿 → 确认保存」。在电脑登录同一台调度器的同一账号，从「新建任务 → 我的草稿」继续编辑。保存不产生任务。原设备保留的旧版本无法覆盖另一端的新内容。参见[换设备继续编辑草稿](https://github.com/HappyStupidChild/clawpool/blob/main/docs/dispatch.md#换设备继续编辑草稿)。
 
+## 手机关注任务
+
+提交后点回执的「关注任务」。让手机进入后台，回到电脑登录同一账号。在「我的任务」或「任务队列」点「我的关注 → 新动态」。手机恢复连接后会同步已读状态。每人最多关注 30 项自己的手动任务或单次定时运行。若只想清除部分提醒，先搜索标题或目标，再确认提示的数量。
+
+[手机画面](https://github.com/HappyStupidChild/clawpool/blob/main/docs/images/following-mobile.png) · [跨设备关注任务](https://github.com/HappyStupidChild/clawpool/blob/main/docs/dispatch.md#跨设备关注任务)
+
 ## 手机快速查找
 
 用个人账号登录手机管理地址。点顶部放大镜，在「功能与资源」输入「接入设备」、`MCP` 或岗位 ID，点结果进入相应页面。员工选中获授权的岗位后会预填新任务的目标，仍需填写指令并手动提交。

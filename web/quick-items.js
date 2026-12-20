@@ -21,6 +21,7 @@ function quickFeatures(){
     add('drafts','jobs','我的草稿','继续编辑账号下保存的普通任务','file','草稿箱 继续编辑 跨设备',()=>{if(compose())personalDrafts.open();});
     add('schedules','jobs','定时派单','查看或安排周期任务','clock','日报 周报 计划 定时任务 每日',()=>openSchedules());
   }
+  screen('following','跨设备跟进个人任务状态','bell','任务关注 关注任务 状态变化 提醒 未读 新动态');
   screen('sent','找回自己提交的手动任务和任务编号','jobs','我的派单 个人标题 最近提交 发出 手动派单');
   screen('results','查找、收藏、复制和下载已完成的任务结果','file','执行结果 成果 产物 保存 收藏 下载 TXT');
   screen('progress','查看我的任务进度和等待原因','clock','排队 个人 结果');

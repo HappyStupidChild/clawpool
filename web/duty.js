@@ -17,6 +17,7 @@ function dutyPanel(){
     <span class="dutyMark" aria-hidden="true">${icon(urgent?'events':'clock')}</span>
     <div><strong>${esc(label)}</strong><p>${esc(note)}</p></div>${control}</li>`);
   const link=(target,label)=>`<a href="#${target}">${label} ${icon('next')}</a>`;
+  if(pool.following?.unread)add(pool.following.unread+' 项关注任务有新动态','核对最新状态，查看完成结果或跟进异常',link('following','我的关注'));
   if(pool.counts.review)add(pool.counts.review+' 项任务结果待核查','先核对实际执行情况，避免重复操作',link('jobs/review','核查任务'),true);
   const unconfirmed=pool.workerConnections?.filter(row=>row.recoveredAt===null).length;
   if(unconfirmed)add(unconfirmed+' 台设备近期心跳被拒，恢复未确认','请核对被拒的 Worker。其他实例仍可能在线。',

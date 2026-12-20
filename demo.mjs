@@ -2,6 +2,7 @@ import { randomBytes,randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createPoolServer } from './lib/http.mjs';
 import { master } from './lib/access.mjs';
+import { changeFollows } from './lib/follows.mjs';
 import { check } from './lib/pool.mjs';
 import { startWorker } from './lib/worker.mjs';
 
@@ -100,7 +101,11 @@ for (const [agent,prompt,title] of [
   ['writer','整理产品周会纪要，提取负责人和截止日期','产品周会 · 行动清单'],
   ['main','把上周的售后问题按主题分类','售后反馈分类'],
   ['writer','根据周报草拟下周工作计划','运营周报 · 下周计划'],
-]) jobInputs.submit(master,{agent,prompt,title});
+]){
+  const {id}=jobInputs.submit(master,{agent,prompt,title});
+  // Follow the two writing tasks before the mock Workers can claim them.
+  if(agent==='writer')changeFollows(pool,master,{action:'follow',id});
+}
 console.log('ClawPool 本机演示 · 模拟节点、用量与单价，不调用模型 ·', url);
 async function stop() {
   await Promise.all(started.map(w=>w.stop()));

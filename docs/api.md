@@ -262,6 +262,8 @@
 | POST /api/executions/load | 管理员、运维员 | [负载分析](#负载分析)，比较设备和智能体的忙碌时间、并发峰值与趋势 |
 | POST /api/executions/history | 管理员、运维员 | [执行记录](#执行记录)，按实际 Mac 和智能体查询历次领取 |
 | POST /api/jobs/lookup | 管理员、运维员、员工 | [快速查找任务](#快速查找任务)，员工限本人，按原请求号仅限管理员 |
+| GET /api/follows | 管理员、运维员、员工 | [任务关注](#任务关注)，读取本人清单 |
+| POST /api/follows | 管理员、运维员、员工 | 关注、取消关注或按精确版本标记已读 |
 | POST /api/jobs/sent | 管理员、运维员、员工 | [我的派单](#我的派单)，仅读取本人手动派单的摘要 |
 | POST /api/jobs/progress | 员工 | [个人任务进度](#个人任务进度)，仅本人，按最近更新排序 |
 | POST /api/queue/analysis | 管理员、运维员 | [全队列诊断](#全队列诊断)，按状态与原因统计及分页 |
@@ -791,6 +793,25 @@ JS
 
 冲突返回 409，请重新核对版本和「我的派单」。读取不存在、已关闭或其他人的草稿返回 404。删除、提交、账号停用和灾备恢复会清除相应草稿内容，保留已用编号及归属、版本和时间，防止迟到写入重新创建。审计记录 `drafts/create`、`drafts/update`、`drafts/delete` 只记录动作和操作人，派单沿用 `jobs`。
 
+## 任务关注
+
+使用控制台个人凭据，只能关注本人提交的手动任务和单次定时运行，员工还需匹配当前部门。每人最多 30 项。排除应用、旧集成、试单、工作流及其他账号的任务。关注记录不会扩大任务访问权限。原生手机入口支持以下接口。只读用户无权访问。
+
+- `GET /api/jobs/{id}` 的 `canFollow` 表示该来源和账号能否关注。名额在写入时核对。
+- `GET /api/state` 对有权限的用户返回 `following`，含 `now`、`limit`、`total`、`unread` 和 `items`。每项仅含 `id`、`revision`、`unread`。只读用户没有此字段。
+- `GET /api/follows` 返回同样的顶层结构。每项另含 `agent`、`byRole`、`title`、`status`、`attempts`、`createdAt`、`updatedAt`、`followedAt`、`resolved`、`source`。来源为 `manual` 或 `schedule`。无个人标题时为空串。时间为 Unix 毫秒。未读项优先，同组按任务更新时间倒序排列。清单不包含指令、结果、执行机或实际分配的智能体。
+- `POST /api/follows` 接受 JSON 请求体，最大 32 KiB。两种方法均拒绝 URL 查询参数。每次只能执行一种操作。
+
+| action | 其余必填字段 | 效果 |
+| --- | --- | --- |
+| `follow` | `id` | 新关注从当前状态起算，重复关注保留已有未读状态 |
+| `seen` | `items` 含 1 至 30 项 | 标记指定版本已读，重复确认相同版本不会计入此次变更 |
+| `unfollow` | `items` 恰好一项 | 取消指定版本的关注，任务继续执行 |
+
+`items` 每项严格为 `{id,revision}`。使用最新清单返回的 64 位小写十六进制版本字符串。任务动态变化或重新关注会生成新版本。已读操作不改变版本。成功返回 `{ok:true,action,changed}`，其中 `changed` 为实际改变的条数。只读查询不会确认任何提醒。
+
+重复 ID、额外字段或格式错误返回 400。任务不属于本人或不符合来源要求返回 404。版本变化、原关注已移除或名额已满返回 409，整批回滚。响应丢失时先重新读取，不自动重放。常规重启与个人令牌换发保留记录。停用和灾备恢复会清除相应记录。
+
 ## 我的派单
 
 `POST /api/jobs` 可选填 `title`。标题为单行字符串，最多 40 个 UTF-16 代码单元，去除首尾空白，省略或全空白均按无标题处理。它单独存储在控制库中，随备份保存。调度指令、执行机任务、回执、通用任务详情和复用草稿均不含标题。相同 `Idempotency-Key` 对应的标题若改变，返回 409。先查询原回执，修改内容另建任务。
@@ -928,7 +949,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.40`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.41`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -945,7 +966,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.40"
+  "version": "1.0.0-rc.41"
 }
 ```
 
@@ -1200,6 +1221,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.40"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.41"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

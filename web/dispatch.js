@@ -142,6 +142,7 @@ function initializeReceipts(){
     bar.hidden=true;
     bar.classList.remove('confirmed');
     number.hidden=sent.hidden=inspect.hidden=true;
+    receiptFollowButton('');
     label.textContent='';
     $('#receiptState').textContent=$('#receiptHint').textContent='';
   }
@@ -150,6 +151,7 @@ function initializeReceipts(){
     const {id}=pending.receipt;
     if(!current(id))return reset();
     const offline=!$('#warning').hidden;
+    receiptFollowButton(id);
     inspect.disabled=offline;
     const recent=pool.jobs.find(j=>j.id===id);
     const status=recent&&Object.hasOwn(states,recent.status)?states[recent.status]:'';
@@ -167,7 +169,10 @@ function initializeReceipts(){
     $('#receiptState').textContent=confirmed?(item.recovered?'已找回任务':'任务已提交'):
       item.busy?'正在核对上次提交':'上次提交尚未确认';
     if(confirmed)sync();
-    else $('#receiptHint').textContent=note || '连接中断，请先查询回执，避免重复派单。';
+    else {
+      receiptFollowButton('');
+      $('#receiptHint').textContent=note || '连接中断，请先查询回执，避免重复派单。';
+    }
     inspect.hidden=!confirmed;
     lookup.hidden=confirmed;
     repeat.hidden=confirmed||!item.job||!!item.refusal;

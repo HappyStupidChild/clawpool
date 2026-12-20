@@ -1,0 +1,89 @@
+/* Personal updates, separate from approval and schedule counts. */
+#followBadge,.fwLink small,#sentPage .fwLink small {
+  display:inline-grid; place-items:center; min-width:18px; height:18px;
+  padding:0 5px; font-size:11px; border-radius:12px; background:#2855d5; color:white; font-weight:650;
+}
+nav #followBadge { margin-left:1px; }
+.fwLink,.fwBack,#followingPage button,.fwToolbar,.fwHeading,.fwHeading h2,.fwActions,.fwIdentity h3 {
+  display:flex; align-items:center; gap:8px;
+}
+.fwLink,.fwBack,#followingPage button,[data-follow-id] { font-size:13px; min-height:44px; justify-content:center; }
+.exQueueLinks #followingLink,#sentPage #stFollowing { min-height:44px; }
+.epShortcuts .fwLink {
+  flex:1 0 auto; padding:10px 14px; color:#204bae;
+  border:1px solid #c8dafd; border-radius:12px; background:#fff;
+}
+.fwLink .icon,[data-follow-id] .icon,#followingPage button .icon { width:16px; height:16px; flex:none; }
+[data-follow-id][aria-pressed=true] { background:#edf4ff; color:#244ca6; border-color:#c6d9ff; }
+#followingPage { min-width:0; overflow-wrap:anywhere; }
+.fwBack .icon { transform:rotate(180deg); }
+.fwToolbar,.fwHeading { flex-wrap:wrap; gap:8px 16px; }
+.fwToolbar { margin-bottom:12px; }
+.fwToolbar #fwStamp { margin-left:auto; font-size:12px; color:var(--muted); }
+.fwPanel { padding:18px 20px; }
+.fwHeading { justify-content:space-between; }
+.fwHeading h2 .icon { color:var(--blue); width:20px; height:20px; }
+.fwHeading label { position:relative; display:flex; align-items:center; min-width:0; width:min(360px,100%); }
+.fwHeading label .icon { position:absolute; left:12px; color:var(--muted); pointer-events:none; }
+.fwHeading input { min-width:0; width:100%; padding-left:38px; min-height:44px; }
+#fwQuota { color:var(--muted); font-size:13px; font-weight:500; }
+#fwTabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:16px; }
+#fwTabs button { min-width:0; color:#425779; gap:8px; padding:8px; }
+#fwTabs [aria-pressed=true] { background:#ebf2ff; border-color:#91aff6; color:#1641a3; }
+#fwTabs b { font-size:16px; font-weight:650; }
+#fwTabs [data-fw-filter=unread] b { color:#234fca; }
+.fwCaption { min-height:44px; margin:10px 2px 6px; justify-content:space-between; }
+#fwNotice { background:#e7f4f0; color:#176852; padding:12px 14px; border-radius:12px; margin-bottom:12px; }
+#fwNotice.fwError { background:#fff3dc; color:#864306; }
+#fwRows { display:grid; gap:10px; }
+.fwRow {
+  display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) auto;
+  grid-template-areas:"identity meta actions" "status meta actions";
+  gap:8px 16px; align-items:center; background:white; border:1px solid var(--rule);
+  border-radius:14px; padding:16px 20px;
+}
+.fwRow[data-unread=true] { background:linear-gradient(104deg,#f3f7ff,#fff 40%); border-color:#b8d0fe; }
+.fwIdentity { grid-area:identity; min-width:0; }
+.fwIdentity h3 { font-size:15px; line-height:1.5; align-items:flex-start; }
+.fwDot { flex:none; height:8px; width:8px; margin-top:.51em; border-radius:50%; background:#2b62dd; box-shadow:0 0 0 3px #dfebff; }
+.fwIdentity p { margin-top:5px; font-size:12px; color:#536782; }
+.fwStatus { grid-area:status; }
+.fwMeta { grid-area:meta; font-size:13px; color:#455a77; }
+.fwMeta code { display:block; margin-top:4px; font:12px/1.5 ui-monospace,Menlo,monospace; color:#586b87; user-select:all; }
+.fwActions { grid-area:actions; flex-wrap:wrap; justify-content:flex-end; gap:8px 14px; }
+#followingPage button.simple { padding:6px 0; }
+#followingPage .fwRemove { color:#52617a; }
+#followingPage .fwOpen { border-color:#c1d3fb; color:#1d49b5; }
+.fwHelp { margin:16px 2px 0; line-height:1.8; }
+@media(max-width:1080px) {
+  .fwRow { grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"identity status" "meta actions"; gap:12px; }
+  .fwStatus { text-align:right; align-self:start; }
+}
+@media(max-width:740px) {
+  nav #followBadge { position:absolute; top:4px; left:calc(50% + 5px); min-width:18px; height:19px;
+    padding-inline:4px; font-size:10px; border:2px solid #fff; }
+  #receiptBar.confirmed .receiptActions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #receiptBar.confirmed #inspectReceipt { grid-column:auto; }
+  #receiptBar.confirmed .receiptActions>* { min-width:0; padding:6px 2px; font-size:13px; min-height:44px; }
+  .fwHeading label { width:100%; }
+  .fwToolbar { gap:4px 10px; }
+  .fwToolbar #fwStamp { font-size:11px; }
+  #followingPage #fwRefresh { padding-inline:9px; }
+  .fwPanel { padding:14px; }
+  #fwTabs { gap:5px; margin-top:12px; }
+  #fwTabs button { flex-direction:column; gap:2px; font-size:12px; padding:6px 2px; }
+  .fwRow { grid-template-areas:"identity status" "meta meta" "actions actions"; padding:14px 14px 5px; gap:9px 8px; }
+  .fwIdentity h3 { font-size:14px; }
+  .fwMeta { font-size:12px; }
+  .fwMeta code { margin-top:2px; font-size:11px; }
+  .fwActions { border-top:1px solid var(--rule); padding-top:4px; gap:4px 12px; }
+  .fwActions .fwRemove { margin-right:auto; }
+  #followingPage .fwOpen { padding:6px 0 6px 2px; border:0; background:transparent; gap:4px; }
+  .fwCaption { margin:6px 0; }
+}
+@media(max-width:365px) {
+  #followingPage .fwToolbar { gap:2px 6px; }
+  #followingPage .fwActions button { font-size:12px; }
+  #receiptBar #receiptFollow { gap:4px; }
+}

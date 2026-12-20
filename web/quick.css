@@ -7,7 +7,7 @@
 #quickOpen span { display:none; }
 @media(min-width:1081px) {
   .topbar .foot { gap:8px; }
-  .topbar nav:has(#pendingCount:not([hidden]),#appCount:not([hidden])) .icon { display:none; }
+  .topbar nav:has(#pendingCount:not([hidden]),#appCount:not([hidden]),#followBadge:not([hidden])) .icon { display:none; }
 }
 @media(min-width:1081px) and (max-width:1210px) {
   .topbar { gap:11px; }
@@ -168,3 +168,33 @@
 #quickDialog.qkShort #quickRows { min-height:72px; }
 #quickDialog.qkShort #quickQ { min-height:38px; height:38px; }
 #quickDialog.qkShort button { min-height:36px; }
+
+/* Leave room for three independent badges. Keep the full administrator
+   navigation visible at tablet widths without horizontal scrolling. */
+@media(min-width:741px) {
+  .topbar nav { flex-wrap:wrap; row-gap:0; }
+  .topbar nav a { min-width:44px; min-height:44px; justify-content:center; }
+  .topbar nav a:focus-visible { outline-offset:-3px; }
+}
+@media(min-width:741px) and (max-width:840px) {
+  .topbar nav:has(a[href="#users"]:not([hidden])) {
+    display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:0 4px;
+  }
+  .topbar nav:has(a[href="#users"]:not([hidden])) a[aria-current]::after { inset:auto 15% 0; }
+}
+@media(min-width:841px) and (max-width:950px) {
+  .topbar nav { gap:0 4px; }
+  .topbar nav a { font-size:13px; }
+}
+@media(min-width:1081px) and (max-width:1280px) {
+  .topbar:has(a[href="#users"]:not([hidden])) {
+    display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px; padding-top:10px;
+  }
+  .topbar nav:has(a[href="#users"]:not([hidden])) {
+    grid-column:1/-1; grid-row:2; justify-content:space-between;
+  }
+  .topbar nav:has(a[href="#users"]:not([hidden])) a { font-size:14px; padding-block:9px; }
+}
+@media(min-width:1281px) and (max-width:1480px) {
+  .topbar nav:has(#pendingCount:not([hidden]),#appCount:not([hidden]),#followBadge:not([hidden])) { gap:0 7px; }
+}

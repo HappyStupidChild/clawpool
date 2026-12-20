@@ -56,6 +56,8 @@
   <link rel="stylesheet" href="/dispatch.css">
   <link rel="stylesheet" href="/sent.css">
   <script defer src="/sent.js"></script>
+  <link rel="stylesheet" href="/follows.css">
+  <script defer src="/follows.js"></script>
   <script defer src="/dispatch.js"></script>
   <link rel="stylesheet" href="/drafts.css">
   <script defer src="/drafts.js"></script>
@@ -138,6 +140,7 @@
       <rect x="4" y="4" width="16" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1" fill="none"/>
       <path d="M8 11h8M8 15h5"/>
     </symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M18.5 10a6.5 6.5 0 0 0-13 0C5.5 15 3 15 3 17.5h18C21 15 18.5 15 18.5 10ZM10 20a2.4 2.4 0 0 0 4 0M12 2v1.5"/></symbol>
     <symbol id="events" viewBox="0 0 24 24"><path d="M3 12h4l3-9 4 18 3-9h4"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></symbol>
     <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></symbol>
@@ -188,7 +191,7 @@
         <a href="#nodes"><svg class="icon"><use href="#server"/></svg>节点管理</a>
         <a href="#agents"><svg class="icon"><use href="#agentsIcon"/></svg>智能体目录</a>
         <a href="#commands"><svg class="icon"><use href="#controls"/></svg>运维审批<span id="pendingCount" hidden></span></a>
-        <a href="#jobs"><svg class="icon"><use href="#jobs"/></svg>任务队列</a>
+        <a href="#jobs"><svg class="icon"><use href="#jobs"/></svg><span id="navJobsLabel">任务队列</span><span id="followBadge" hidden></span></a>
         <a href="#queue"><svg class="icon"><use href="#clock"/></svg>排队诊断</a>
         <a href="#apps"><svg class="icon"><use href="#plug"/></svg>应用接入<span id="appCount" hidden></span></a>
         <a href="#workflows"><svg class="icon"><use href="#flow"/></svg>工作流</a>
@@ -238,6 +241,7 @@
           <button type="button" id="repeatRequest" hidden>原单重发</button>
           <button type="button" id="restoreDraft" hidden>取回指令</button>
           <button type="button" id="inspectReceipt" class="primary" hidden>查看本次任务</button>
+          <button type="button" id="receiptFollow" hidden>关注任务</button>
           <a href="#sent" id="receiptSent" hidden>我的派单</a>
           <button type="button" id="clearReceipt" class="simple">关闭提醒</button>
         </div>
