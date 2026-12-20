@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', queue:'排队诊断', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -149,12 +149,13 @@ async function refresh(includeHistory = true) {
     maintenanceSession?.state(ticket,true);
     if ($('#enroll').open) syncTickets();
     if ($('#composer').open) availability();
-    if ($('#detail').open) showDetail();
+    if ($('#detail').open) showDetail(includeHistory);
     if (includeHistory && jobHistory && page==='jobs') await openHistory('reload');
     if (!initial && includeHistory && page==='agents') await directorySession?.refresh();
     if (!initial && includeHistory && page==='workflows') await flowSession?.refresh();
     if (!initial && includeHistory) await operationsSession?.refresh();
     if (!initial && queueSession) await queueSession.refresh(includeHistory);
+    if (!initial && progressSession) await progressSession.refresh(includeHistory);
   } catch (error) {
     if (ticket !== version) return;
     if (pool) {
@@ -179,6 +180,8 @@ function markStale(){
   flowSession?.offline();
   operationsSession?.offline();
   queueSession?.offline();
+  progressSession?.offline();
+  stalePersonalDetail();
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
@@ -327,7 +330,8 @@ function render() {
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();
     case 'files': html = filesPage(); break;
-    case 'jobs': html = queueEntry('Jobs') + jobQueueView(); break;
+    case 'jobs': html = progressEntry() + queueEntry('Jobs') + jobQueueView(); break;
+    case 'progress': return renderProgress();
     case 'queue': return renderQueueAnalysis();
     case 'usage': html = reportTable(); break;
     case 'events': {
@@ -364,9 +368,10 @@ function update(element, html) {
   }
 }
 
-async function showDetail() {
+async function showDetail(explicit=false) {
   const target = selected;
   if (!target) return;
+  if (role()==='employee') return showPersonalDetail(target,explicit);
   const {id} = target;
   let data;
   if (role() === 'viewer') data = pool.jobs.find(j => j.id === id);
@@ -387,7 +392,6 @@ async function showDetail() {
     .map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join('') + '</dl>';
   $('#detailTitle').textContent = '任务详情';
   const j = data;
-  const employee=role()==='employee';
   const trace=canOperate()?button('attempts',j.id,icon('flow')+'执行轨迹'):'';
   const schedule=j.scheduleId?button('schedule',j.scheduleId,icon('clock')+'查看计划'):'';
   const workflow=canOperate()&&itemId.test(j.workflowId||'')?
@@ -399,11 +403,10 @@ async function showDetail() {
       ...(workflow?{'工作流步骤':j.workflowStep+' / '+j.workflowTotal}:{}),
       '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability,...(isAdmin()&&j.appRequestId?{'原请求号':j.appRequestId}:{})}:{}),
       ...(j.waitReason && ['pending','queued'].includes(j.status)?{'等待原因':j.waitReason}:{}),
-      ...(employee?{'派单方式':j.byRole?'按岗位分配':'指定智能体',[employeeLabel(j.byRole)]:j.agent}:{
       '派单方式': j.byRole?'按角色 '+j.agent:'指定智能体',
       '智能体': actualAgent(j) || (j.byRole ? (j.status==='queued'?'待分配':'—') : j.agent), '执行节点': nodeLabel(j),
       '节点要求': j.pin || '自动调度', '标签要求': j.tag || '不限', '优先级': j.priority,
-      '所需技能': j.skill || '不限', '独占桌面': j.desktop ? '是' : '否'}),
+      '所需技能': j.skill || '不限', '独占桌面': j.desktop ? '是' : '否',
       ...(j.retryBlocked && canOperate()?{'重试限制':j.retryBlocked}:{}),
       '执行次数': j.attempts + ' 次（自动尝试上限 ' + j.maxAttempts + '）', '超时限制': j.timeoutSec + ' 秒',
       '失联或结果不明': j.safeToReplay ? '剩余次数内重派' : '待核查', '提交时间': date(j.createdAt), '上次更新': date(j.updatedAt)
@@ -575,15 +578,25 @@ document.addEventListener('click', async event => {
   if (verb === 'retry' && !confirm('前一次执行可能已产生实际影响。请先核查结果，确定要重新执行吗？')) return;
   if (verb === 'cancel' && !confirm('确定取消这条排队中的任务吗？')) return;
   const path = ['cancel', 'retry'].includes(verb) ? 'jobs' : 'nodes';
+  const personalCancel=verb==='cancel'&&role()==='employee';
+  const account=activeToken,origin=selected;
   submitting = button.disabled = true;
   try {
     const changes=path==='jobs'&&button.dataset.attempt!==undefined?{expectedAttempt:Number(button.dataset.attempt)}:{};
     await request(`${path}/${encodeURIComponent(id)}/${verb}`, changes);
-    $('#detail').close();
+    if(personalCancel&&account!==activeToken)return;
+    if(!personalCancel||selected===origin)$('#detail').close();
     if (verb==='revoke') location.hash = 'nodes';
     toast({revoke:'已注销设备',retry: '已重新排队', cancel: '已取消任务', pause: '已暂停接单，已有任务继续执行', resume: '已恢复接单'}[verb]);
     await refresh();
   } catch (error) {
+    if(personalCancel){
+      if(account!==activeToken)return;
+      if(selected===origin)$('#detail').close();
+      toast('取消未确认，请核对最新任务状态。');
+      await refresh();
+      return;
+    }
     $('#detail').close();
     if (error.message) toast(error.message);
   } finally {
@@ -593,7 +606,7 @@ document.addEventListener('click', async event => {
 
 $('#detail').addEventListener('close', () => {
   if($('#detail').open)return;
-  if(selected?.fromReceipt){
+  if(selected?.fromReceipt||$('#pgDetail')||$('#pgDetailError')){
     views.delete($('#detailBody'));
     $('#detailBody').replaceChildren();
   }

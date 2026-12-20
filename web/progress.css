@@ -1,0 +1,157 @@
+/* Employee task snapshots and the shared personal task dialog. */
+#epProgress {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px 22px;
+  margin:0 0 14px; padding:13px 17px; border:1px solid #c8dafd; border-radius:12px;
+  color:#204bae; background:linear-gradient(105deg,#edf4ff,#f8fbff); overflow-wrap:anywhere;
+}
+#epProgress:hover { border-color:#799fec; background:#edf4ff; }
+#epProgress strong,#epProgress>span { display:flex; align-items:center; gap:8px; }
+#epProgress>span { flex-wrap:wrap; gap:3px 18px; color:#4d6386; font-size:13px; }
+#epProgress b { margin-left:3px; color:#204bae; }
+#epProgress [data-state=review] { color:#a93e50; }
+
+:is(#pgPage,#pgDetail,#pgDetailError) { min-width:0; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+:is(#pgPage,#pgDetail) :is(label,input,select,article,details,div,strong,small,span,b) { min-width:0; }
+:is(#pgPage,#pgDetail) .icon { width:16px; height:16px; }
+:is(#pgPage,#pgDetail) button { font-size:13px; }
+:is(#pgPage,#pgDetail) small { font-size:12px; color:#536b8d; }
+#pgPage button:disabled { cursor:not-allowed; }
+.pgBar,.pgBar>div,.pgIdentity>div,.pgNotice,.pgTarget>div,#pgForm>div {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px;
+}
+.pgBar,.pgIdentity>div,.pgNotice { justify-content:space-between; }
+#pgPage .pgBar { margin:0 0 12px; }
+#pgPage .back { margin:0; }
+#pgPage .back .icon { transform:rotate(180deg); }
+#pgStamp.pgStale { color:#9b560c; }
+#pgForm {
+  display:grid; grid-template-columns:minmax(220px,2.5fr) repeat(3,minmax(112px,1fr)) auto;
+  align-items:center; gap:12px; padding:14px 16px;
+}
+.pgSearchBox {
+  display:flex; padding-left:12px; align-items:center; gap:0; color:#586e90;
+  border:1px solid #d3ddec; border-radius:9px;
+}
+.pgSearchBox input { border:0; color:var(--ink); }
+.pgSearchBox:focus-within { outline:2px solid var(--blue); outline-offset:1px; }
+.pgSearchBox input:focus { outline:none; }
+#pgReset { min-width:46px; }
+#pgSearch { min-width:74px; }
+#pgResults { margin-top:14px; scroll-margin-top:84px; }
+#pgSummary {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:19px;
+}
+#pgSummary button {
+  justify-content:space-between; gap:8px; flex-wrap:wrap; padding:13px 17px; border-radius:12px;
+  background:var(--pg-tint); color:var(--pg-ink); border-color:transparent; font-weight:600; font-size:14px;
+}
+#pgSummary button[aria-pressed=true],#pgSummary button:hover { border-color:var(--pg-ink); }
+#pgSummary strong { font-size:25px; line-height:1.3; font-weight:650; }
+#pgSummary span { display:flex; gap:7px; align-items:center; }
+#pgSummary span::before { content:''; border-radius:50%; width:7px; height:7px; background:currentColor; flex:none; }
+#pgSummary [data-state=all] { --pg-ink:#2450bb; --pg-tint:#e8efff; }
+#pgSummary [data-state=attention] { --pg-ink:#af304d; --pg-tint:#ffedf1; }
+#pgSummary [data-state=queued] { --pg-ink:#92530a; --pg-tint:#fff2da; }
+#pgSummary [data-state=running] { --pg-ink:#086c5c; --pg-tint:#e2f7ee; }
+.pgCaption h2 { font-size:16px; }
+#pgPage .pgCaption h2 small { font-weight:500; font-size:13px; color:#2855ba; margin-left:5px; }
+.pgHead,.pgRow {
+  display:grid; grid-template-columns:1.5fr .85fr .85fr 2.25fr 84px; align-items:center;
+  gap:8px 16px; padding:13px 18px;
+}
+.pgHead { padding-block:11px; color:#536a89; background:#f9fbff; border-radius:14px 14px 0 0; font-size:12px; }
+.pgHead span:last-child { text-align:right; }
+.pgRow { border-top:1px solid #e6ecf5; font-size:13px; }
+.pgRow:last-child { border-radius:0 0 14px 14px; }
+.pgRow:hover { background:#fafcff; }
+.pgRow small { display:block; margin-top:4px; line-height:1.5; }
+.pgRow strong { font-weight:600; }
+.pgRow>button { justify-self:end; gap:3px; }
+.pgTarget>div { flex-wrap:nowrap; gap:6px; }
+.pgTarget strong { font-size:14px; }
+.pgTarget span,.pgAdvice b {
+  display:inline-block; padding:1px 6px; color:#355b95; background:#edf3ff; border-radius:5px;
+  font-weight:550; font-size:12px; flex:none;
+}
+.pgAdvice b { margin-right:6px; color:#a7304c; background:#ffedf1; }
+.pgState small { color:#556884; }
+#pgPage .pgPages { margin-top:14px; }
+.pgNotice { padding:15px; color:#91480c; }
+#pgDetailError { padding-inline:0; }
+
+#pgDetail { display:grid; gap:12px; }
+.pgHero { background:#eef5ff; border:1px solid #d8e5fe; border-radius:12px; padding:15px 16px; }
+.pgHero[data-attention=true] { background:#fff8ed; border-color:#f8dfbd; }
+#pgDetail[data-code=succeeded] .pgHero { background:#ecf9f5; border-color:#cfede3; }
+.pgHero .pgBar strong { color:#465f84; font-size:13px; font-weight:550; }
+.pgHero h3 { margin:9px 0 3px; font-size:17px; line-height:1.45; }
+.pgHero p { color:#3f5574; text-wrap:balance; }
+.pgHero small,#pgElapsed { display:block; margin-top:6px; }
+#pgElapsed { font-size:13px; }
+.pgActions>div { gap:15px; }
+.pgActions [data-action=cancel] { min-width:42px; }
+.pgIdentity { border-top:1px solid var(--rule); padding-top:7px; }
+#pgTaskId { display:block; user-select:all; font-size:13px; }
+#pgDetail #pgFeedback { color:#08745e; }
+.pgTimes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,134px),1fr)); gap:9px; font-size:13px; }
+.pgTimes small { display:block; margin-bottom:2px; }
+#pgAttempts { display:block; border:1px solid var(--rule); padding:0 13px; border-radius:10px; }
+#pgAttempts summary { padding:11px 0; color:#2e55ad; font-weight:550; }
+#pgAttempts[open]>*+* { margin:0; }
+#pgAttempts>small { display:block; margin-bottom:8px; }
+.pgAttempt { display:flex; align-items:center; justify-content:space-between; gap:4px 8px; flex-wrap:wrap; border-top:1px solid var(--rule); padding:10px 0; font-size:13px; }
+.pgAttempt small { flex-basis:100%; }
+#pgDetail pre { margin: -5px 0 0; color:#304769; font-size:14px; }
+
+@media(max-width:960px){
+  #pgForm { grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:9px; }
+  .pgSearchBox { grid-column:1/-1; }
+  .pgHead,.pgRow { grid-template-columns:1.35fr 1fr .94fr 1.7fr 78px; gap:6px 10px; padding-inline:13px; }
+}
+@media(max-width:740px){
+  #pgForm { padding:12px; gap:9px; }
+  #pgForm :is(select,button) { min-height:44px; }
+  #pgPage .back { min-height:42px; }
+  #pgSummary { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:14px; }
+  #pgSummary button { padding:10px 13px; gap:6px; font-size:13px; }
+  #pgSummary strong { font-size:22px; }
+  .pgHead { display:none; }
+  .pgRow {
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"target target" "state state" "advice advice" "meta open";
+    gap:9px; padding:14px 15px 10px;
+  }
+  .pgHead+.pgRow { border-top:0; }
+  .pgRow small { margin-top:2px; }
+  .pgTarget { grid-area:target; }
+  .pgState { grid-area:state; display:flex; flex-wrap:wrap; align-items:center; gap:5px 10px; }
+  .pgAdvice { grid-area:advice; padding:10px 12px; background:#f5f8fd; border-radius:8px; }
+  .pgMeta { grid-area:meta; font-size:12px; }
+  .pgRow>button { grid-area:open; min-height:44px; }
+  #pgDetail :is(button,summary) { min-height:44px; }
+}
+@media(max-width:560px){
+  #epProgress { grid-template-columns:minmax(0,1fr) auto; gap:5px; padding:12px 13px; }
+  #epProgress>span { gap:3px 12px; font-size:12px; }
+  #epProgress>.icon { grid-column:2; grid-row:1/3; }
+  #pgForm { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #pgForm>div { flex-wrap:nowrap; gap:4px; justify-content:space-between; }
+  #pgSearch { flex:1; min-width:0; padding-inline:6px; }
+  #pgDetail { gap:10px; }
+  .pgHero { padding:13px; }
+  .pgBar.pgActions { gap:4px; }
+  .pgActions button { padding-inline:8px; }
+  .pgActions>div { gap:6px; }
+  .pgTimes { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #pgStamp { font-size:11px; }
+  #pgRefresh { padding-inline:9px; }
+}
+@media(max-width:375px){
+  #pgForm { padding:9px; gap:7px; }
+  .pgActions>div { gap:3px; }
+  .pgActions button { padding-inline:5px; gap:4px; }
+  .pgTimes { font-size:12px; }
+  #pgSummary button { padding:9px 10px; }
+  #pgPage>.pgBar>div { justify-content:space-between; gap:5px; }
+  #pgRefresh .icon { display:none; }
+}

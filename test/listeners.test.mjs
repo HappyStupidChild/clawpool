@@ -171,6 +171,14 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const grant=await call(MOBILE_PORT,'/api/users',{key:admin,body:staff});
   assert.equal(grant.status,201);
   const employeeToken=JSON.parse(grant.raw).token;
+  const progressURL='/api/jobs/progress';
+  const progress=async(key,port=MOBILE_PORT,origin)=>call(port,progressURL,{key,body:{},origin});
+  for(const port of [WORKER_PORT,APP_PORT])assert.equal((await progress(employeeToken,port)).status,404);
+  for(const key of [admin,viewer])assert.equal((await progress(key)).status,403);
+  assert.equal((await progress(employeeToken,MOBILE_PORT,'https://external.invalid')).status,403);
+  const empty=await progress(employeeToken);
+  assert.equal(empty.status,200);
+  assert.equal(JSON.parse(empty.raw).total,0);
   const scopePath='/api/users/mobile-writer/scope';
   const next={agents:[],roles:['reports'],revision:1};
   const scopeCheck=await call(MOBILE_PORT,scopePath+'/preview',{key:admin,body:next});
@@ -202,9 +210,12 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const replacement=JSON.parse(rotated.raw).token;
   assert.equal((await call(MOBILE_PORT,'/api/state',{key:employeeToken})).status,401);
   assert.equal((await call(MOBILE_PORT,'/api/state',{key:replacement})).status,200);
+  assert.equal((await progress(employeeToken)).status,401);
+  assert.equal((await progress(replacement)).status,200);
   const {version,confirmation}=JSON.parse((await call(MOBILE_PORT,info,{key:admin})).raw);
   assert.equal((await call(MOBILE_PORT,revoke,{key:admin,body:{version,confirmation,confirmId:staff.id}})).status,200);
   assert.equal((await call(MOBILE_PORT,'/api/state',{key:replacement})).status,401);
+  assert.equal((await progress(replacement)).status,401);
   // Exercise the real TLS listeners with synthetic reports, including a lost response.
   const beat={id:'mini',instance:'one',mock:false,slots:2,cpu:10,memory:20,agents:['main'],tags:[],running:[],
     machine:{ready:true,gateway:true,checkedAt:Date.now(),fingerprint:'a'.repeat(64),agents:[{id:'main'}],skills:[]}};
@@ -246,7 +257,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal((await call(MOBILE_PORT,controlPath,{key,body:receiptBody})).status,status);
   assert.equal((await call(MOBILE_PORT,controlPath,{key:admin,body:receiptBody,origin:'https://outside.invalid'})).status,403);
   assert.equal((await call(APP_PORT,externalPath,{key:admin,body:receiptBody})).status,401);
-  for(const url of ['/receipts.css','/receipts.js']){
+  for(const url of ['/progress.css','/progress.js','/receipts.css','/receipts.js']){
     assert.equal((await call(MOBILE_PORT,url)).status,200);
     for(const port of [APP_PORT,WORKER_PORT])assert.equal((await call(port,url)).status,404);
   }

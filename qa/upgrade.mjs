@@ -23,7 +23,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.20':'075a880dd1db35ee7de138f67ef08452f1645939',
   'rc.21':'d090e2e4ddca5d8fccaea65f2d6106d294eabb8b',
   'rc.22':'6d847ef87a15ad695809856313b70eadb2194872',
-  'rc.23':'8b0a970c76267f695a467727251870afdfb8f0a6'};
+  'rc.23':'8b0a970c76267f695a467727251870afdfb8f0a6',
+  'rc.24':'c346e659f36dd3f3d7c4ecdbcd9501ca5b956d8c'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -230,6 +231,22 @@ async function upgrade(label,previous){
     const preBatchId=release>=22?previousBatch.batchId:null;
     if(release>=22)assert.ok(preBatchId);
     const prePath='commands/'+preUpgrade;
+    const progressPath='jobs/progress';
+    let previousPersonal;
+    if(release>=24){
+      previousPersonal=await pilot.api('jobs',{agent:'writer',prompt:'pre-upgrade employee request'},employeeToken,201);
+      await pilot.api('jobs/'+previousPersonal.id+'/cancel',{expectedAttempt:0},employeeToken);
+    }
+    const checkPersonal=async(client,key)=>{
+      const result=await client.api(progressPath,{},key);
+      assert.deepEqual(result.items.map(j=>[j.id,j.progress.code]),previousPersonal?[[previousPersonal.id,'cancelled']]:[]);
+      assert.equal(result.counts.attention,0);
+      if(previousPersonal){
+        const detail=await client.api('jobs/'+previousPersonal.id,null,key);
+        assert.equal(detail.output,'');
+        assert.deepEqual(detail.progress.runs,[]);
+      }
+    };
     const before=(await pilot.api('audit')).length;
     const backup=await snapshot(pilot.pool.db,credentials);
     await pilot.stop();
@@ -284,6 +301,7 @@ async function upgrade(label,previous){
     assert.equal(legacyUser.version,1);
     await current.api('users/bob/lifecycle',null,admin,404);
     assert.deepEqual((await current.api('state',null,employeeToken)).user,initial);
+    await checkPersonal(current,employeeToken);
     assert.deepEqual(state.users.find(u=>u.id==='author'),initial);
     await current.api('jobs',{agent:'writer',byRole:true,prompt:'unapproved'},employeeToken,403);
     assert.equal(state.nodes[0].freeSlots,0);
@@ -462,6 +480,8 @@ async function upgrade(label,previous){
     assert.equal((await restart.api(inbox)).total,0);
     await checkReceipts(restart,'cancelled');
     await restart.api('state',null,employeeToken,401);
+    await restart.api(progressPath,{},employeeToken,401);
+    await checkPersonal(restart,replacement.token);
     await restart.api(rotate,intent,admin,409);
     assert.equal((await restart.api(account)).version,2);
     assert.deepEqual((await restart.api('state',null,replacement.token)).user,{...initial,...scope,revision:scope.revision+1});
@@ -630,6 +650,7 @@ async function upgrade(label,previous){
       assert.deepEqual(await incident.api('invitations/batches'),olderBatches);
       await incident.api('state',null,employeeToken,401);
       await incident.api('state',null,replacement.token,401);
+      await incident.api(progressPath,{},replacement.token,401);
       await incident.api(rotate,intent,admin,404);
       await incident.api(editPath+'/preview',scope,admin,404);
       assert.deepEqual((await incident.api('state')).registeredNodes,['mini']);

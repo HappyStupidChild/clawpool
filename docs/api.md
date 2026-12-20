@@ -256,6 +256,7 @@
 | GET /api/files/:id、POST /api/files | 有资料权限的用户 | 下载和上传文件 |
 | POST /api/files/:id/delete | 管理员或上传者 | 删除资料 |
 | GET /api/audit/history | 管理员 | 按操作人、操作、目标与时间查询审计，支持游标翻页 |
+| POST /api/jobs/progress | 员工 | [个人任务进度](#个人任务进度)，仅本人，按最近更新排序 |
 | POST /api/queue/analysis | 管理员、运维员 | [全队列诊断](#全队列诊断)，按状态与原因统计及分页 |
 | GET /api/queue/:id/inspection | 管理员、运维员 | 查看指定排队任务授权范围内的设备、匹配智能体与空位 |
 | GET /api/queue | 管理员、运维员 | 查本轮等待超过 5 分钟的排队任务 |
@@ -299,7 +300,7 @@
 | POST /api/nodes/maintenance/confirm-pause | 管理员、运维员 | 重新核对影响范围后一次性暂停，按设备审计 |
 | POST /api/nodes/intake | 管理员、运维员 | 同一事务内批量暂停或恢复接单 |
 | POST /api/jobs | 管理员、运维员、授权员工 | 新建任务，返回 id |
-| GET /api/jobs/:id | 管理员、运维员、本人任务的员工 | 查询状态和文本输出 |
+| GET /api/jobs/:id | 管理员、运维员、本人任务的员工 | 查询状态和文本输出。员工获得[个人进度](#个人任务进度)，仅成功时返回输出 |
 | POST /api/jobs/:id/cancel | 管理员、运维员、本人任务的员工 | 取消排队任务，可提交 `expectedAttempt` |
 | POST /api/jobs/:id/retry | 管理员、运维员 | 重试符合条件的失败或待核查任务，可提交 `expectedAttempt` |
 | POST /api/jobs/:id/resolve | 管理员 | 记录核查说明，关闭待核查任务，不触发重试 |
@@ -519,6 +520,32 @@ JS
 
 撤回权限与排队取消、计划暂停和审计记录一起提交。已开始的任务仍可以回传，失去原授权时无法重试。重新授权不会自动恢复计划或重派已取消任务。保留原令牌、部门资料和本人历史。员工账号停用仍使用 `POST /api/users/:id/revoke`。
 
+## 个人任务进度
+
+员工在管理入口使用个人令牌调用 `POST /api/jobs/progress`。传空 JSON 对象 `{}` 可读第一页。无需提供员工 ID。请求体最大 32 KiB，拒绝 URL 参数、多余字段和含令牌的搜索内容。仅查询已有状态，不会派单、清理过期任务或触发重试。
+
+```json
+{"q":"brief","source":"manual","target":"role","filter":"attention","page":1}
+```
+
+| 可选字段 | 取值 |
+| --- | --- |
+| `q` | 任务 ID 或原派单目标的字面子串，忽略 ASCII 字母大小写，最多 120 个 UTF-16 码元。只匹配 ID 和目标。 |
+| `source` | `manual` 手动、`schedule` 定时 |
+| `target` | `agent` 指定智能体、`role` 按岗位 |
+| `filter` | `attention`、`queued`、`running`、`succeeded`、`failed`、`review`、`cancelled` |
+| `page` | 1 至 1000000 的整数，默认 1，超出结果页数返回空列表 |
+
+字符串条件传空字符串表示不限。返回 `{now,page,pageSize,total,counts,items}`。按 `updatedAt` 倒序，同一毫秒时后写入的任务优先。每页 20 条，翻页期间状态可能变化。`total` 含所有筛选，`counts` 只忽略 `filter`，包含 `all`、`attention` 和六种任务状态的计数。`attention` 与状态有交集，不能直接相加。
+
+每行有 `id,agent,byRole,status,attempts,createdAt,updatedAt,progress`。`agent` 是原目标 ID。列表不含指令、输出或设备信息。`progress` 提供以下字段。
+
+- `code` 在排队时为 `ready`、`busy`、`unavailable`、`authority` 或 `expired`，分别表示有空位、繁忙、没有可接单目标、原授权或重试条件变化、到达等待截止时间。检查沿用全队列的调度规则。其他任务取当前状态，人工关闭的记录为 `resolved`，此时外层 `status` 仍为 `cancelled`。
+- `source,reason,action` 表示派单来源、当前原因和处理建议。`attention` 标记本轮等待超过五分钟、无可用目标、授权变化、到期、失败、待核查及已核查结案。`needsReview` 只标记 `review` 与 `resolved`，提醒核实外部业务影响。
+- `now,waitingUntil,startedAt,endedAt,resolvedAt` 均为 Unix 毫秒。依次为查询时间、定时任务排队截止时间、最近一次实际尝试的开始和结束时间、人工结案时间。不存在或未记录的时间为 `null`，自动重排后仍可能有上次执行的记录。
+
+员工调用 `GET /api/jobs/:id` 仅能读取本人任务。详情的 `progress` 另含 `totalRuns` 和 `runs`。后者按尝试序号倒序，最多 10 条 `{attempt,startedAt,endedAt,outcome,requeued}`。`outcome` 可为 `running,succeeded,failed,uncertain`，`requeued` 表示该次结束时自动重排。旧库已有尝试次数可能多于时间记录数。本人指令仍可读取。**从 rc.25 开始，员工仅在 `succeeded` 时获得 `output`，其他状态返回空字符串。** 请按 `progress.code` 处理，勿解析错误原文或依赖内部 `retryBlocked`。个人详情不返回实际接单成员、设备身份、结案备注或原始执行错误。
+
 ## 全队列诊断
 
 管理员与运维员可从本机或手机管理入口查询。两个接口均为只读，不接受 URL 查询参数。它们不会清理到期任务、发起模型请求、占用执行位置或改变队列顺序。仅分析当前 `queued` 任务。待审批的应用请求请在[审批中心](apps.md#应用审批中心)查看。
@@ -607,7 +634,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.24`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.25`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -690,13 +717,13 @@ JS
 
 ## 任务历史和待核查结案
 
-- 查询失败或待核查任务时，`retryBlocked` 给出禁止重试的原因。原账户已停用、工作流已结束或步骤已变更、外部应用申请、标准试单、定时派单和恢复前的任务均不能直接重试。调用取消或重试时建议发送 `{"expectedAttempt":1}`，数值取刚核对的 `attempts`，不匹配会返回 409。旧客户端的空对象仍兼容，无法校验页面对应的执行次数。
+- 管理员、运维员查询失败或待核查任务时，`retryBlocked` 给出禁止重试的原因。原账户已停用、工作流已结束或步骤已变更、外部应用申请、标准试单、定时派单和恢复前的任务均不能直接重试。调用取消或重试时建议发送 `{"expectedAttempt":1}`，数值取刚核对的 `attempts`，不匹配会返回 409。旧客户端的空对象仍兼容，无法校验页面对应的执行次数。
 
 - 管理员、运维员和员工可用 `GET /api/jobs?status=review&limit=100` 获取 `{jobs,nextBefore}`。省略 `status` 查询全部，除常规状态外还可筛选应用待审的 `pending`。按创建时间从新到旧排序，`limit` 为 1 至 200，默认 100。下一页按原筛选条件增加 `before=<nextBefore>`，游标为 null 时结束。
 - `q` 可选，去除首尾空白后最多 120 个 UTF-16 码元。按字面子串查询任务 ID、智能体名称、指令开头 320 个字符，ASCII 字母不区分大小写。员工仅查自己的任务。管理侧还可匹配角色、指定节点、标签、技能、应用和能力 ID，以及实际分配的设备和智能体。执行结果不参与搜索。各参数仅允许一次。
 - 仅管理员可用 `GET /api/jobs?appId=sales-pilot` 按完整应用 ID 精确匹配，区分大小写。可与 `status`、`before`、`limit` 和一种搜索条件（`q` 或 `appRequestId`）组合。没有匹配时返回空列表。按应用查询仍只在指定原请求号时返回该号码。
 - 仅管理员能用 `GET /api/jobs?appRequestId=order-42` 精确匹配应用原请求号，区分大小写。可与 `limit`、`status`、`before` 组合，与 `q` 互斥。此查询和管理员的单条任务详情会返回 `appRequestId`。普通历史搜索不匹配此字段。跨应用可出现同号任务，核对 `appId` 后再查看审批记录。
-- `GET /api/state` 的任务列表最多 200 条。允许翻页的用户可见 `nextBefore`，仅管理员和运维员可见最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。
+- `GET /api/state` 的任务列表最多 200 条。允许翻页的用户可见 `nextBefore`，仅管理员和运维员可见最早一批 `reviewJobs`。历史列表的 `prompt` 只展示开头。使用 `GET /api/jobs/:id` 读取完整正文、尝试次数与结果。员工仅在成功时取得输出，其他状态请查看[个人任务进度](#个人任务进度)。管理侧按情况附加 `appId`、`capability`、`waitReason` 或 `resolution`。
 - 必须先在执行设备和业务系统核对实际影响。管理员对仍为 `review` 的记录调用 `POST /api/jobs/:id/resolve`，例如 `{"expectedAttempt":1,"note":"已与业务方核对原单并登记处理情况"}`。`expectedAttempt` 使用刚核查的 `attempts`，说明为单行 4 至 160 个 UTF-16 码元。状态或尝试次数已变时返回 409。成功后仅将调度记录标为 `cancelled`，保留核查人、说明及时间，未撤销外部操作。
 
 ## 岗位方案与多人编辑
@@ -824,6 +851,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.24"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.25"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。
