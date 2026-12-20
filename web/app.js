@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', executions:'执行记录', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -181,6 +181,7 @@ async function refresh(includeHistory = true) {
     if (!initial && queueSession) await queueSession.refresh(includeHistory);
     if (!initial && progressSession) await progressSession.refresh(includeHistory);
     if (!initial && coverageSession) await coverageSession.refresh(includeHistory);
+    if (!initial && loadSession) await loadSession.refresh(includeHistory);
     if (!initial && executionsSession) await executionsSession.refresh(includeHistory);
   } catch (error) {
     if (ticket !== version) return;
@@ -205,11 +206,13 @@ function markStale(){
   resetQuick();
   closeQuickDetail();
   ledgerSession?.offline?.();
+  appReceiptSession?.offline();
   directorySession?.offline();
   flowSession?.offline();
   operationsSession?.offline();
   queueSession?.offline();
   progressSession?.offline();
+  loadSession?.offline();
   executionsSession?.offline();
   connectionSession?.offline();
   coverageSession?.offline();
@@ -269,7 +272,7 @@ function overview() {
     ${dutyPanel()}
     ${onboarding()}
     ${alertStrip()}
-    <section class="panel block"><div class="sectionHead"><h2>节点负载</h2><a href="#nodes">全部节点 ${icon('next')}</a></div>
+    <section class="panel block"><div class="sectionHead"><h2>节点负载</h2><div class="exNodeLinks">${loadLink()}<a href="#nodes">全部节点 ${icon('next')}</a></div></div>
       ${nodeCards(nodes.slice(0,6))}</section>
     <section class="panel block"><div class="sectionHead"><h2>最近任务</h2><a href="#jobs">全部任务 ${icon('next')}</a></div>
       ${jobTable(jobs.slice(0,8))}</section>`;
@@ -368,6 +371,7 @@ function render() {
     case 'files': html = filesPage(); break;
     case 'jobs': html = progressEntry() + queueEntry('Jobs') + jobQueueView(); break;
     case 'progress': return renderProgress();
+    case 'load': return renderLoad();
     case 'executions': return renderExecutions();
     case 'queue': return renderQueueAnalysis();
     case 'usage': html = reportTable(); break;
@@ -405,6 +409,25 @@ function update(element, html) {
   }
 }
 
+// A task opened above another view can be dismissed before its read finishes.
+// Releasing the source also releases its detail, trajectory and late output.
+function openScopedDetail(id,origin){
+  const body=$('#detailBody');
+  views.delete(body);
+  body.innerHTML='<p role="status">正在读取任务详情…</p>';
+  $('#detailTitle').textContent='任务详情';
+  selected={type:'job',id,...origin};
+  $('#detail').showModal();
+  return showDetail(true);
+}
+function clearScopedDetail(){
+  resetAttempts();
+  selected=null;
+  $('#detail').close();
+  views.delete($('#detailBody'));
+  $('#detailBody').replaceChildren();
+}
+
 async function showDetail(explicit=false) {
   const target = selected;
   if (!target) return;
@@ -416,11 +439,15 @@ async function showDetail(explicit=false) {
     if(!explicit&&target.reading)return;
     const read=target.read=(target.read||0)+1;
     target.reading=true;
-    const current=()=>selected===target&&target.read===read&&(!target.fromQuick||$('#detail').open);
+    // Receipt lookups leave the list editable until the first read finishes.
+    // A later poll must not reopen the detail after it has been dismissed.
+    const keepOpen=target.fromQuick||target.fromLedger||(target.fromReceipt&&$('#detail').open);
+    const current=()=>selected===target&&target.read===read&&(!keepOpen||$('#detail').open)&&
+      (!target.fromLedger||ledgerSession===target.fromLedger&&target.fromLedger.dialog.open);
     try { data = await request('jobs/' + encodeURIComponent(id)); }
     catch (err) {
       if(current()){
-        if(target.fromQuick)closeQuickDetail();
+        if(target.fromQuick||target.fromLedger||target.fromReceipt)clearScopedDetail();
         if(err.message)toast(err.status?err.message:'无法读取任务详情，请检查网络后重试。');
       }
       return;
@@ -428,14 +455,12 @@ async function showDetail(explicit=false) {
       if(target.read===read)target.reading=false;
     }
     if(!current())return;
+    if((target.fromQuick||target.fromLedger||target.fromReceipt)&&data?.id!==id){
+      clearScopedDetail();
+      return toast('任务详情不匹配，请重新读取。');
+    }
   }
-  if(target.fromReceipt&&!appReceiptSession?.matches(data)){
-    selected=null;
-    $('#detail').close();
-    views.delete($('#detailBody'));
-    $('#detailBody').replaceChildren();
-    return;
-  }
+  if(target.fromReceipt&&!appReceiptSession?.matches(data))return clearScopedDetail();
   if (!data) return $('#detail').close();
   const rows = fields => '<dl>' + Object.entries(fields)
     .map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join('') + '</dl>';
@@ -659,7 +684,8 @@ document.addEventListener('click', async event => {
 
 $('#detail').addEventListener('close', () => {
   if($('#detail').open)return;
-  if(selected?.fromReceipt||selected?.fromQuick||$('#pgDetail')||$('#pgDetailError')){
+  if(selected?.fromReceipt||selected?.fromQuick||selected?.fromLedger)return clearScopedDetail();
+  if($('#pgDetail')||$('#pgDetailError')){
     views.delete($('#detailBody'));
     $('#detailBody').replaceChildren();
   }

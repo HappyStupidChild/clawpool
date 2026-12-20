@@ -248,10 +248,17 @@ test('direct and role routes share agent limits, physical concurrency and exactl
   assert.equal(third.id,free);
   const full=await submit(query);
   assert.equal((await detail(full)).cause,'capacity');
+  const occupants=(await detail(locked)).options[0].occupants;
+  assert.equal(occupants.length,3);
+  assert.deepEqual(occupants[0],{agent:second.agent,desktop:true,startedAt:start});
+  assert.deepEqual(occupants.slice(1).map(x=>x.agent).sort(),[first.agent,third.agent].sort());
   assert.equal((await detail(locked)).cause,'desktop');
+  const running=await api('executions/history',{node:'MacA',filter:'running'});
+  assert.deepEqual(running.items.filter(run=>run.desktop).map(run=>run.id),[second.id]);
   assert.equal(await claim(),null);
   assert.deepEqual((await list()).causes,{...causes,desktop:1,capacity:1});
   await finish('MacA',second);
+  assert.equal((await detail(locked)).options[0].occupants.some(run=>run.desktop),false);
   await policy('MacA','main',{limit:1});
   await policy('MacA','writer',{limit:1});
   const occupied=new Set([first.agent,third.agent]).size;

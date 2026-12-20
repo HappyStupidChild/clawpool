@@ -137,7 +137,8 @@ function executionRow(run,now){
     <div class="exActions">
       ${button('attempts',id,'执行轨迹','simple')}${button('job',id,'任务详情','simple')}
     </div>
-    ${requeued||later||late||run.resolvedAt!=null?`<div class="exMarks">
+    ${run.desktop||requeued||later||late||run.resolvedAt!=null?`<div class="exMarks">
+      ${run.desktop?'<span class="exDesktop">独占桌面</span>':''}
       ${requeued?'<span class="exRequeued">已自动重排</span>':''}
       ${later?'<span class="exLater">已有后续尝试</span>':''}
       ${late?`<span class="exLate">补传${executionOutcomes[late.outcome]} · ${time(late.receivedAt)}，原判定保留</span>`:''}

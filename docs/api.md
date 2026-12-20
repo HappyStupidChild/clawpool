@@ -256,6 +256,7 @@
 | GET /api/files/:id、POST /api/files | 有资料权限的用户 | 下载和上传文件 |
 | POST /api/files/:id/delete | 管理员或上传者 | 删除资料 |
 | GET /api/audit/history | 管理员 | 按操作人、操作、目标与时间查询审计，支持游标翻页 |
+| POST /api/executions/load | 管理员、运维员 | [负载分析](#负载分析)，比较设备和智能体的忙碌时间、并发峰值与趋势 |
 | POST /api/executions/history | 管理员、运维员 | [执行记录](#执行记录)，按实际 Mac 和智能体查询历次领取 |
 | POST /api/jobs/lookup | 管理员、运维员、员工 | [快速查找任务](#快速查找任务)，员工限本人，按原请求号仅限管理员 |
 | POST /api/jobs/progress | 员工 | [个人任务进度](#个人任务进度)，仅本人，按最近更新排序 |
@@ -553,6 +554,30 @@ JS
 
 撤回权限与排队取消、计划暂停和审计记录一起提交。已开始的任务仍可以回传，失去原授权时无法重试。重新授权不会自动恢复计划或重派已取消任务。保留原令牌、部门资料和本人历史。员工账号停用仍使用 `POST /api/users/:id/revoke`。
 
+## 负载分析
+
+在管理入口调用 `POST /api/executions/load`。管理员和运维员可读，员工和只读用户不可用。发送 JSON 对象，最大 32 KiB。拒绝 URL 参数、额外字段及含令牌的条件。发送 `{}` 按默认条件查看最近 24 小时。查询不会改变任务状态。
+
+```json
+{"view":"agents","period":"7d","node":"mini-03","sort":"peak","filter":"used","page":1}
+```
+
+| 条件 | 可选值 |
+| --- | --- |
+| `view` | `nodes` 按设备，默认。`agents` 按设备与智能体的组合 |
+| `period` | `24h`、`7d` 或 `30d`。分别返回 24、28、30 段 |
+| `node` | 精确设备 ID，区分大小写。空字符串或不传表示所有设备 |
+| `q` | 不区分大小写的字面子串，最多 120 个 UTF-16 码元。匹配设备 ID、当前名称，智能体视图也匹配智能体 ID |
+| `filter` | 默认 `all`。`used`、`unused` 表示当前名册有执行或无执行，`history` 为当前名册之外但时间窗内有记录 |
+| `sort` | 默认 `busy` 按忙碌时间降序，`least` 按忙碌时间升序，`peak`、`attempts` 分别按峰值和执行次数降序。同值按设备和智能体 ID 升序 |
+| `page` | 默认 1。正整数，最大 1000000。每页 20 行，超出尾页时为空 |
+
+响应时间戳为 Unix 毫秒。`from` 至 `now` 是相对当前时刻的滚动时间窗，返回 `period,view,page,pageSize,total`。`counts` 是应用关键词和设备筛选后的四个名册分组计数。`total`、`summary`、`series` 还应用 `filter`，覆盖所有匹配页。每次查询重新计算，翻页期间可能有新记录。
+
+- `summary` 返回不同设备数 `nodes` 和 `attempts,active,uncertain,busyMs,workMs,peak`，依次为有交集的执行次数、执行中、结果不确定、合并重叠的忙碌毫秒、逐次累计毫秒、同时在途峰值。顶部忙碌时长跨设备合并。
+- `items` 的每行含相同的六项执行指标，以及 `node,agent,name,registered,online,lastAt`。设备视图的 `agent` 为 `null`。`registered` 表示该身份在当前名册，`online` 只表示设备在线。`lastAt` 是有交集的最近一次原始领取时间，可早于 `from`，无记录为 `null`。
+- `series` 按时间从早到晚列出 `{from,until,peak,workMs,attempts}`。这里的 `attempts` 仅计该段新领取，恰在边界开始的计入后一段，等于查询时刻的归末段。早于窗口开始且仍在途的执行只产生相交时长。零时长领取计次，不增加峰值。计算口径见[负载分析指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#负载分析)。
+
 ## 执行记录
 
 使用管理员或运维员凭据在管理入口调用 `POST /api/executions/history`。只读查询，发送 `{}` 可查看全部有记录的尝试。接受 JSON 对象，最大 32 KiB。不接受 URL 参数、额外字段或包含令牌的条件。应用与 Worker 入口不提供此能力。
@@ -572,7 +597,7 @@ JS
 
 字符串条件省略或传空字符串表示不限。返回 `{now,page,pageSize,total,counts,items}`。每页 20 条，按 `startedAt`、任务 ID 和尝试序号依次降序排列。每次查询反映当时的状态，翻页期间可能有新领取。`total` 是所有条件下的尝试数。`counts` 只忽略 `filter`，其中 `all` 为全部尝试数，`jobs` 为不同任务数，其他键与 `filter` 取值一致。
 
-- 每行的 `id` 为任务 ID，`attempt` 为本次序号。`node,agent` 始终对应当次领取。`target` 为原派单目标 ID，`byRole` 区分岗位和直派。
+- 每行的 `id` 为任务 ID，`attempt` 为本次序号。`node,agent` 始终对应当次领取。`target` 为原派单目标 ID，`byRole` 区分岗位和直派。请求独占桌面时另含 `desktop: true`。
 - `startedAt,endedAt,outcome,tokens` 记录本次开始、结束、结果和原始 Token 用量。时间为 Unix 毫秒。运行中结束时间为 `null`。用量未知为 `null`，报告为零时保留 `0`。`late` 为空或补传摘要 `{receivedAt,outcome,tokens}`，不替换原结果。
 - `requeued` 为本次结束时是否自动重排。`later` 表示当前总尝试数大于本次序号，含手动重试。`status,attempts,resolvedAt` 是整单当前状态、总尝试数和人工结案时间，未结案时 `resolvedAt` 为 `null`。筛选 `review` 会返回当前状态为待核查的任务在范围内的所有尝试。标记可能重叠。
 - 仅查询已记录的领取。未领取的任务、旧库缺失的轨迹不会生成占位行。记录不含指令、输出、核查备注和补传原文。用 `GET /api/jobs/:id/attempts` 核对任务轨迹，用 `GET /api/jobs/:id` 查看当前详情。
@@ -676,6 +701,7 @@ JS
 
 - `summary` 含 `total,ready,busy,unavailable,freeSlots`。最后一项是这条任务按当前条件可使用的空闲位置，多个任务可能共享同一批位置。不能把所有任务的空位相加当成集群并发。
 - `options` 列出任务原有授权和指定范围内的设备、状态、原因、建议、占用与上限、可用位置、候选智能体和匹配的 `agents`。每个智能体可查看 `active,limit,freeSlots,availability,reason,action`。尚未登记的指定设备只显示标识和状态，不推测硬件信息。授权失效或到期的任务没有候选。
+- 单项诊断的每台设备另含 `occupants`，仅列该设备正在执行的 `{agent,startedAt,desktop}`。独占桌面者优先，`agent` 为实际领取者，旧记录缺失的智能体或开始时间为 `null`。即使占用者不属于所查目标岗位，也计入同机占用。不会返回占用任务的指令、结果或提交人。
 - 一个任务只计入一个主要原因。可用设备优先，其次是资源繁忙的设备。都不可用时，选择最接近满足条件的一项建议，详见每台设备的判断。`candidate` 只代表该机的当前候选，无派单承诺。复查时重新读取心跳、策略和占用。
 - 参数有误返回 400，超出查询体积限制返回 413。无权限的管理角色返回 403。应用与执行机入口不提供后台诊断。操作步骤见[排队诊断](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#排队诊断)。
 
@@ -725,7 +751,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.30`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.31`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -742,7 +768,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.30"
+  "version": "1.0.0-rc.31"
 }
 ```
 
@@ -997,6 +1023,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.30"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.31"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

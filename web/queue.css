@@ -226,3 +226,19 @@
   .qaIntro>div { margin:0; justify-content:space-between; }
   .qaHero,.qaOptions { margin-inline:10px; }
 }
+
+.qaHolders { margin:12px 0; padding:10px; border:1px solid #dfe7f5; border-radius:9px; font-size:13px; }
+.qaHolders ul { margin:7px 0; padding:0; max-height:200px; overflow:auto; list-style:none; }
+.qaHolders li { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; padding-block:5px; color:#455b7f; }
+.qaHolders li+li { border-top:1px solid #edf1f8; }
+.qaHolders li>strong { min-width:0; overflow-wrap:anywhere; color:var(--ink); }
+.qaHolders li>span:first-child { padding:3px 7px; border-radius:6px; background:#eef3fc; font-size:12px; }
+.qaHolders li>span.qaDesk { color:#8e5106; background:#fff2db; }
+.qaHolders li a { margin-left:auto; min-height:34px; }
+.qaHolders .icon { width:14px; height:14px; }
+.qaUtil a[data-load] { margin-left:auto; }
+@media(max-width:560px){
+  .qaUtil>span { flex:0 0 100%; }
+  .qaUtil a[data-load] { margin-left:0; }
+  .qaHolders li a { min-height:38px; }
+}

@@ -23,6 +23,7 @@ function quickFeatures(){
   screen('progress','查看我的任务进度和等待原因','clock','排队 个人 结果');
   screen('connections','排查心跳、离线和 Worker 版本','server','升级 连不上 报到 故障');
   screen('queue','查看任务为什么没有开始','clock','等待 堵塞 积压 排队原因');
+  screen('load','比较 Mac 和智能体的忙碌时长和并发峰值','usage','负载分析 利用率 闲置 资源 趋势 空闲 执行耗时');
   screen('executions','核对实际接单的设备和智能体','jobs','领取 历史 重试 补传');
   if(isAdmin()){
     add('approvals','apps','应用审批','核对外部平台提交的请求','check','待审批 审批中心 批准 拒绝',()=>openApprovals());
@@ -53,11 +54,7 @@ function quickFeatures(){
 }
 
 function closeQuickDetail(){
-  if(!selected?.fromQuick)return;
-  selected=null;
-  $('#detail').close();
-  views.delete($('#detailBody'));
-  $('#detailBody').replaceChildren();
+  if(selected?.fromQuick)clearScopedDetail();
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)closeQuickDetail();});
 window.addEventListener('pagehide',closeQuickDetail);
@@ -139,15 +136,7 @@ function quickVisit(item){
   if(kind==='target'&&role()==='employee'&&typeof byRole==='boolean'&&employeeAllowed(id,byRole))
     return compose('','',{agent:id,byRole});
   if(kind==='job'&&(canOperate()||role()==='employee')){
-    // Show a dismissible loading view even on slow networks. Closing the
-    // dialog invalidates its request before it can reopen over another page.
-    const body=$('#detailBody');
-    views.delete(body);
-    body.innerHTML='<p role="status">正在读取任务详情…</p>';
-    $('#detailTitle').textContent='任务详情';
-    selected={type:'job',id,fromQuick:true};
-    $('#detail').showModal();
-    return showDetail(true);
+    return openScopedDetail(id,{fromQuick:true});
   }
   if(kind==='node'&&canOpen('nodes')&&findNode(id))return go('#nodes/'+id);
   if(kind==='agent'&&canOpen('nodes')&&portalId.test(node)&&machineAgent(findNode(node),id))

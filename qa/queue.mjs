@@ -140,7 +140,10 @@ async function exercise(mobile){
     if(!clean(address+' '+(req.postData()||'')))errors.push('Unexpected private field');
     const endpoint=address.slice((base+'/api/').length);
     if(req.method()==='POST'&&address===url(analysis))reads.push(req.postDataJSON());
-    else if(req.method()!=='GET'){
+    else if(req.method()==='POST'&&address===url('executions/history')){
+      const {node,agent,filter}=req.postDataJSON();
+      assert.deepEqual([node,agent,filter],[nodes[1],'main','running']);
+    }else if(req.method()!=='GET'){
       errors.push('Unexpected write '+new URL(address).pathname);return route.abort();
     }else if(address.startsWith(url('queue/'))&&endpoint.endsWith('/inspection'))details.push(endpoint);
     if(fail&&fail===endpoint){fail='';return route.abort();}
@@ -335,7 +338,12 @@ async function exercise(mobile){
   assert.deepEqual(resultIds(desktopOnly),[locked]);
   const exclusive=await detail(locked);
   assert.equal(exclusive.summary.total,1);assert.equal(exclusive.options[0].id,nodes[1]);
-  assert.equal(exclusive.desktop,true);assert.equal(exclusive.cause,'desktop');await close();
+  assert.equal(exclusive.desktop,true);assert.equal(exclusive.cause,'desktop');
+  assert.deepEqual(exclusive.options[0].occupants,[{agent:'main',startedAt:exclusive.now,desktop:true}]);
+  assert.equal(await text('.qaHolders strong'),'main');
+  assert.equal(await text('.qaHolders .qaDesk'),'占用桌面');
+  assert.equal(await p.getAttribute('.qaUtil [data-load]','href'),'#load/'+nodes[1]);
+  await close();
   assert.deepEqual(resultIds(await search({pin:nodes[0],availability:'busy'})),[full]);
   assert.deepEqual(resultIds(await search({q:role.toUpperCase(),byRole:true})),[first,open]);
   assert.deepEqual(resultIds(await search({cause:'paused'})),[paused]);
@@ -382,6 +390,15 @@ async function exercise(mobile){
     await close();
   }
   await query('#qaReset');assert.deepEqual(marker(),queued);
+  // The holder has already fallen off the last 200 jobs. The link uses
+  // actual claims across all pages and must remain a read-only action.
+  await detail(locked);
+  const {body:live}=await response('executions/history','.qaHolders a');
+  assert.deepEqual(live.items.map(x=>[x.node,x.agent,x.desktop]),[[nodes[1],'main',true]]);
+  await hidden('#qaDialog');await wait('.exRow .exDesktop');
+  await fit('active desktop holder');
+  await query(()=>navigate('queue'));
+  assert.deepEqual(marker(),queued);
   const concurrent=await detail(lab);
   assert.equal(concurrent.options[0].agents.length,15);
   assert.equal(concurrent.summary.freeSlots,4);await close();

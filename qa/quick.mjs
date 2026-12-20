@@ -315,6 +315,12 @@ async function exercise(mobile){
   await detail(jobs[0].id,prompt);
   assert.equal(p.url(),address);
   await open();await click(mode('job'));await fill(jobs[0].id);
+  await lookup(jobs[0].id);await click(row('job',jobs[0].id));
+  await click('#detail [data-action=attempts]');await wait('#runsList .runsEmpty');
+  await event('pagehide');
+  assert.equal(await p.locator('#attemptsDialog,#detail[open]').count(),0);
+  assert.equal(await p.textContent('#detailBody'),'');
+  await open();await click(mode('job'));await fill(jobs[0].id);
   await lookup(jobs[0].id);
   await delay(async()=>{
     await wait('#detail[open]');await click('#detail .dialogHead button');await hidden('#detail');await open();

@@ -51,6 +51,8 @@ function openLedger(budget,scope){
   function release(){
     generation++;
     events.abort();
+    if(selected?.fromLedger===session)clearScopedDetail();
+    else resetAttempts();
     if(download)URL.revokeObjectURL(download);
     dialog.replaceChildren();
   }
@@ -262,6 +264,7 @@ function openLedger(budget,scope){
       <div class="lgExtra">
         <div class="lgJob">
           <span>任务 ID</span><code class="lgJobId">${esc(row.jobId)}</code>
+          <button type="button" class="lgTrace">${icon('flow')}本次轨迹</button>
           <button type="button" class="lgCopy simple">${icon('copy')}复制任务 ID</button>
         </div>
         <dl>${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
@@ -327,6 +330,14 @@ function openLedger(budget,scope){
     on('Prev',()=>readEntries(q,page-1));
     on('Next',()=>readEntries(q,page+1));
     for(const b of body.querySelectorAll('.lgCopy'))b.onclick=()=>copyId(b,current);
+    body.querySelectorAll('.lgTrace').forEach((button,i)=>{
+      const {jobId,attempt}=data.items[i];
+      button.onclick=()=>{
+        if(!valid(current)||document.hidden)return;
+        button.focus({preventScroll:true});
+        openAttempts(jobId,attempt,session);
+      };
+    });
   }
 
   async function read(q){

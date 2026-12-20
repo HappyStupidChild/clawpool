@@ -35,7 +35,7 @@ sensitive.push(operator,viewer,employee);
 const auditCount=()=>pool.sql("SELECT count(*) n FROM audits WHERE action='导出用量月报'").get().n;
 const mark=()=>pool.sql('SELECT id,status,attempts,updatedAt FROM jobs ORDER BY rowid').all();
 const history=[];
-let browser,base;
+let browser,base,retried;
 
 async function seed(){
   const heartbeat=()=>nodes.forEach((id,i)=>fleet.heartbeat({id,instance:id,mock:false,slots:2,agents:[agent],
@@ -59,9 +59,9 @@ async function seed(){
     assert.ok(r.ok,path+' '+r.status+' '+(result.error||''));
     return result;
   }
-  async function run(token,capability,i,kind='priced'){
+  async function run(token,capability,i,kind='priced',retry){
     now+=20000;heartbeat();
-    const {id}=token?await post('v1/jobs',{capability,prompt,requestId:prefix+capability.slice(0,16)+'-'+i},token):
+    const {id}=retry?{id:retry}:token?await post('v1/jobs',{capability,prompt,requestId:prefix+capability.slice(0,16)+'-'+i},token):
       pool.access.job(master,{agent,prompt});
     const node=nodes[i%2],worker=(path,data)=>post('worker/'+path,{id:node,instance:node,...data},workers[node]);
     const {job}=await worker('claim');
@@ -76,6 +76,11 @@ async function seed(){
   // One old entry, two apps with identical request numbers and capabilities,
   // a maximum-length application/capability pair, and an unrelated manual job.
   await run(primary,'brief',99);
+  // Force both the old execution and its matching timeline entry off page one.
+  for(let attempt=1;attempt<=22;attempt++){
+    if(retried)pool.action(retried,'retry',attempt-1);
+    retried=(await run(null,null,attempt,attempt<22?'failed':'priced',retried)).id;
+  }
   now=Date.parse('2027-03-18T05:30:00Z');
   for(let i=0;i<24;i++)history.unshift(await run(primary,'brief',i,i===23?'missing':i===7?'failed':'priced'));
   for(const [id,n] of [['translate',11],['review',6],['research',3]])
@@ -107,7 +112,11 @@ async function exercise(mobile){
       window.copiedIds.push(value);
     }}});
   });
-  const errors=[],exports=[],downloads=[];
+  const errors=[],exports=[],downloads=[],jobReads=[];
+  p.on('request',req=>{
+    const path=new URL(req.url()).pathname;
+    if(/^\/api\/jobs\/[^/]+$/.test(path))jobReads.push(path);
+  });
   let reads=0;
   p.on('pageerror',e=>errors.push(e.message));
   p.on('download',d=>downloads.push(d));
@@ -140,6 +149,25 @@ async function exercise(mobile){
     assert.deepEqual(bad,[],label+' overflow at '+p.viewportSize().width);
   };
   const pattern='**/api/ledger/entries?*';
+  async function delay(url,button,whilePending){
+    const started=Promise.withResolvers(),resume=Promise.withResolvers();
+    await p.route(url,async route=>{
+      const r=await route.fetch({maxRedirects:0});
+      started.resolve(r.ok());await resume.promise;
+      await route.fulfill({response:r});
+    },{times:1});
+    let late,timeout;
+    try{
+      await click(button);
+      assert.ok(await Promise.race([started.promise,new Promise((_,reject)=>{
+        timeout=setTimeout(()=>reject(Error('Failed to read delayed response')),8500);
+      })]));
+      await whilePending();
+      late=p.waitForResponse(url);
+    }finally{clearTimeout(timeout);resume.resolve();}
+    await (await late).finished();
+    await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  }
   async function rejectMismatchedPage(trigger,change){
     await p.route(pattern,async route=>{
       const raw=await route.fetch({maxRedirects:0}),json=await raw.json();
@@ -253,6 +281,23 @@ async function exercise(mobile){
   }
   await click(entry+' summary');await wait(entry+'[open] .lgJobId');
   await sizes('expanded priced entry');
+  const trace=expanded+' .lgTrace';
+  await click(trace);await wait('.runEntry.lateTarget[data-run="1"]');
+  assert.ok((await text('#attemptsDialog')).includes(history[20].id));
+  assert.ok(safe(await text('#attemptsDialog')));
+  assert.deepEqual(jobReads,[]);
+  const position=await p.locator('.lgBody').evaluate(el=>el.scrollTop);
+  await click('#runsClose');await hidden('#attemptsDialog');await wait(trace);
+  assert.equal(await p.locator('.lgBody').evaluate(el=>el.scrollTop),position);
+  assert.equal(await text(expanded+' .lgJobId'),history[20].id);
+  await click(trace);await wait('.runEntry.lateTarget');await click('#runsDetail');
+  await wait('#detail [data-action=attempts]');
+  assert.ok((await text('#detailBody')).includes(output));
+  assert.equal(jobReads[0],'/api/jobs/'+history[20].id);
+  await click('#detail .dialogHead button');await hidden('#detail');
+  await p.waitForFunction(()=>!document.querySelector('#detailBody').textContent);
+  assert.equal(await text(expanded+' .lgJobId'),history[20].id);
+  assert.equal(p.url(),start);
   await p.evaluate(()=>window.denyCopy=true);
   await click(expanded+' .lgCopy');
   await p.waitForFunction(()=>document.querySelector('#lgStatus').textContent.includes('手动复制'));
@@ -284,6 +329,20 @@ async function exercise(mobile){
   await wait('#openLedger');
   const all=await report('#openLedger');
   assert.equal(all.summary.reported,51);assert.equal(all.group,'department');
+  await report('#lgEarlier',{month:'2027-02'});
+  await entries('#lgEntries');
+  const older=await entries('#lgNext',{month:'2027-02',page:2});
+  assert.equal(older.items.find(item=>item.jobId===retried&&item.attempt===1).outcome,'failed');
+  await click(entry+'[data-job="'+retried+'"][data-attempt="1"] summary');
+  const n=jobReads.length;
+  await click(trace);await wait('.runEntry.failed.lateTarget[data-run="1"]');
+  assert.ok((await text('#attemptsDialog')).includes(retried));
+  assert.equal(await text('#runsPage'),'指定记录');
+  assert.equal(jobReads.length,n);
+  await click('#runsClose');await wait(trace);
+  assert.equal(await text(expanded+' .lgJobId'),retried);
+  await report('#lgBack');await report('#lgLater',{month});
+  console.log('PASS exact attempt across 22 runs, explicit detail only, original expanded row and page preserved');
   const byApp=await report(group('app'));
   assert.equal(byApp.total,4);
   const caps=await report(byKey(byApp,main),scope);
@@ -331,26 +390,12 @@ async function exercise(mobile){
 
   // Delay a real details response past logout and login as a new account.
   // The next user's report must survive, with no detail or file from the old one.
-  const started=Promise.withResolvers(),resume=Promise.withResolvers();
   const appRows=await report(group('capability'));
   await report(byKey(appRows,brief),{capability:brief});
-  await p.route(pattern,async route=>{
-    const r=await route.fetch({maxRedirects:0});
-    started.resolve(r.ok());await resume.promise;
-    await route.fulfill({response:r});
-  },{times:1});
-  let late,timeout;
-  try{
-    await click('#lgEntries');
-    assert.ok(await Promise.race([started.promise,new Promise((_,reject)=>{
-      timeout=setTimeout(()=>reject(Error('Failed to read delayed response')),8500);
-    })]));
+  await delay(pattern,'#lgEntries',async()=>{
     await p.evaluate(()=>signOut());await login(operator);await hidden('#ledgerDialog');
     await wait('#openLedger');await report('#openLedger');
-    late=p.waitForResponse(pattern);
-  }finally{clearTimeout(timeout);resume.resolve();}
-  await (await late).finished();
-  await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  });
   await wait('#lgReport');await hidden('#lgDetails');
   assert.equal(await p.locator('#lgCSV,#lgJSON,[data-lg-remove]').count(),0);
   assert.ok(!(await text('#ledgerDialog')).includes(history[0].id));
@@ -360,13 +405,27 @@ async function exercise(mobile){
   const items=await entries('#lgEntries',{app:other});
   assert.equal(items.total,5);assert.ok(items.items.every(r=>r.capability===other+'/brief'));
   await click(entry+' summary');await wait(entry+'[open] .lgJobId');
+  await click(trace);await wait('.runEntry.lateTarget');
+  assert.ok((await text('#attemptsDialog')).includes(items.items[0].jobId));
   await p.evaluate(()=>window.dispatchEvent(new Event('offline')));
-  await hidden('#ledgerDialog');
+  await hidden('#ledgerDialog');await hidden('#attemptsDialog');
   await p.evaluate(()=>window.dispatchEvent(new Event('online')));
   await hidden('#warning');
-  await report('#openLedger');await entries('#lgEntries');
+  await report('#openLedger');const latest=await entries('#lgEntries');
+  await click(entry+' summary');await click(trace);await wait('.runEntry.lateTarget');
+  await delay(base+'/api/jobs/'+latest.items[0].jobId,'#runsDetail',async()=>{
+    await wait('#detail[open]');
+    await p.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+    await report('#openLedger');
+  });
+  assert.equal(await p.locator('#attemptsDialog,#detail[open],#lgDetails').count(),0);
+  assert.equal(await p.textContent('#detailBody'),'');
+  await entries('#lgEntries');await click(entry+' summary');await click(trace);await wait('.runEntry.lateTarget');
+  await click('#runsDetail');await wait('#detail [data-action=attempts]');
+  await click('#detail [data-action=attempts]');await wait('#runsList .runEntry');
   await p.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
-  assert.equal(await p.locator('#ledgerDialog').count(),0);
+  assert.equal(await p.locator('#ledgerDialog,#attemptsDialog,#detail[open]').count(),0);
+  assert.equal(await p.textContent('#detailBody'),'');
   const count=reads;
   for(const token of [viewer,employee]){
     await click('#logout');await login(token);

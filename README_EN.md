@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.30) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.31) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Find a Mac, an agent or an older job
 
@@ -196,6 +196,12 @@ Administrators can also check an employee's current department and permissions, 
 Save a private instruction template, then select an authorized agent and review the inputs for each submission. A lost reply triggers a read-only receipt lookup. In the original tab, a user can explicitly resend the same request with the same key if the first one cannot be found. Reloading keeps the request ID only, so a reload supports lookup but disables resending.
 
 Employees can search their full job history by ID, agent or the first 320 characters of the instruction. Operators and administrators can also search routing and application metadata. Batch pause and resume apply to up to 50 Macs in one transaction and leave running jobs untouched. See the [dispatch guide](docs/dispatch.md).
+
+### Compare workloads across Macs and agents
+
+Open **节点管理 → 负载分析** on mobile or desktop as an administrator or operator. Compare the previous 24 hours, 7 days or 30 days. Select **无执行** for roster members without recorded work, then check connectivity and dispatch rules before changing capacity. Choose **查看成员** to compare agents on one Mac. Overlapping runs count once toward busy time. Cumulative duration counts each run separately. The percentage uses the full time window, including any downtime. [Read the metrics](./docs/operations.md#负载分析)
+
+**排队诊断 → 查看诊断** shows who holds the desktop and links to their running attempts. From a monthly usage entry choose **本次轨迹** to inspect that exact attempt, then close it to return to your page.
 
 ### Monthly usage and model rates
 

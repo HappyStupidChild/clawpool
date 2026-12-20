@@ -135,7 +135,25 @@ function queueAgent(a,n){
   </div>`;
 }
 
-function queueNode(n,first){
+function queueOccupants(n,now){
+  if(!n.occupants?.length)return '';
+  const rows=n.occupants.map(run=>{
+    const label=run.desktop?'占用桌面':'占用并发';
+    const elapsed=Number.isFinite(run.startedAt)&&run.startedAt<=now?queueWait(now,run.startedAt):'时长未知';
+    const title='<strong>'+esc(run.agent||'未记录智能体')+'</strong>';
+    const href=run.agent&&run.startedAt!=null&&validExecutionScope({node:n.id,agent:run.agent})?
+      executionHash({node:n.id,agent:run.agent,filter:'running'}):'';
+    return `<li>
+      <span class="${run.desktop?'qaDesk':''}">${label}</span>${title}
+      <span>${esc(elapsed)}</span>
+      ${href?`<a href="${esc(href)}" aria-label="查看 ${esc(run.agent)} 在 ${esc(n.id)} 的在途执行">执行记录 ${icon('next')}</a>`:''}
+    </li>`;
+  });
+  return `<div class="qaHolders"><b>同机执行中 · ${rows.length}</b>
+    <ul>${rows.join('')}</ul><small>按检查时的状态列出，打开记录时任务可能已结束。</small></div>`;
+}
+
+function queueNode(n,first,now){
   const agents=n.agents||[];
   return `<details class="qaOption" data-node="${esc(n.id)}" ${first?'open':''}>
     <summary>
@@ -146,8 +164,9 @@ function queueNode(n,first){
     </summary>
     <div class="qaContents">
       <div class="qaUtil"><span>${n.slots?'设备占用 '+n.active+' / '+n.slots+' · 空闲 '+n.freeSlots:'暂无有效容量'}</span>
-        ${findNode(n.id)&&n.cause!=='scope'?`<a href="#nodes/${encodeURIComponent(n.id)}">设备详情 ${icon('next')}</a>`:''}</div>
+        ${findNode(n.id)&&n.cause!=='scope'?`${loadLink(n.id)}<a href="#nodes/${encodeURIComponent(n.id)}">设备详情 ${icon('next')}</a>`:''}</div>
       ${n.action?`<p class="qaHelp">${esc(n.reason)} · ${esc(n.action)}</p>`:''}
+      ${queueOccupants(n,now)}
       ${agents.length?`<div class="qaAgents"></div>
         ${agents.length>1?'<small>同机智能体共享设备并发，空闲不能直接相加。</small>':''}`:''}
     </div>
@@ -356,7 +375,7 @@ function renderQueueAnalysis(){
       ${left?queueButton('Return','返回并刷新列表'):queueButton('Retry','重新检查')}
       ${status===409?button('job',jobId,'任务详情','primary'):''}</div>`;
   }
-  function showOptions(body,rows){
+  function showOptions(body,rows,now){
     const box=body.querySelector('#qaOptions'),more=body.querySelector('#qaMore');
     const search=body.querySelector('#qaMatch'),state=body.querySelector('#qaFilter');
     let filtered=[],shown=0;
@@ -364,7 +383,7 @@ function renderQueueAnalysis(){
       const end=Math.min(filtered.length,shown+12);
       while(shown<end){
         const n=filtered[shown];
-        box.insertAdjacentHTML('beforeend',queueNode(n,shown===0));
+        box.insertAdjacentHTML('beforeend',queueNode(n,shown===0,now));
         const detail=box.lastElementChild;
         const agents=detail.querySelector('.qaAgents');
         if(agents){
@@ -390,7 +409,7 @@ function renderQueueAnalysis(){
     function filter(){
       const q=search?.value.trim().toLowerCase();
       filtered=rows.filter(n=>(!state?.value||n.availability===state.value)&&
-        (!q||[n.id,n.name,...n.agents.map(a=>a.id)].some(v=>v?.toLowerCase().includes(q))));
+        (!q||[n.id,n.name,...n.agents.map(a=>a.id),...(n.occupants||[]).map(a=>a.agent)].some(v=>v?.toLowerCase().includes(q))));
       shown=0;
       box.innerHTML=filtered.length?'':`<p>${rows.length?'没有符合当前筛选的设备。':'当前没有可展示的候选设备。'}</p>`;
       append();
@@ -411,7 +430,7 @@ function renderQueueAnalysis(){
       if(!live()||ticket!==detailVersion||document.hidden)return;
       if(data.id!==id||!Array.isArray(data.options))throw Error();
       body.innerHTML=queueDetail(data);
-      showOptions(body,data.options);
+      showOptions(body,data.options,data.now);
       dialog.scrollTop=0;
     }catch(error){
       if(live()&&ticket===detailVersion)detailError(error.status?error.message:'未能读取候选设备，请检查网络。',error.status);

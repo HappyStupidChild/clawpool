@@ -291,7 +291,18 @@ async function exercise(mobile){
   const updated=await lookupIds(requestIds,'#arRefresh');
   assert.equal(updated[4].status,'succeeded');
   const after=marker();
-  await click(openTask(ids[done]));await wait('#detail');await clearOnHide();
+  await click(openTask(ids[done]));await wait('#detail');
+  await delay('jobs/'+ids[done]+'/attempts',()=>click('#detail [data-action=attempts]'),clearOnHide);
+  assert.equal(await p.locator('#attemptsDialog,#detail[open]').count(),0);
+  assert.equal(await p.textContent('#detailBody'),'');
+  await fill(done);await lookupIds([done]);
+  await click(openTask(ids[done]));await click('#detail [data-action=attempts]');await wait('#runsList .runEntry');
+  await p.evaluate(()=>window.dispatchEvent(new Event('offline')));
+  await hidden('#arResults');await wait('#arMessage');
+  assert.equal(await p.locator('#attemptsDialog,#detail[open]').count(),0);
+  assert.equal(await p.inputValue('#arInput'),done);
+  assert.equal(await p.textContent('#detailBody'),'');
+  await p.evaluate(()=>window.dispatchEvent(new Event('online')));await hidden('#warning');
   await fill(done);
   await delay(lookup,()=>click('#arCheck'),async()=>{
     await fill(missing);

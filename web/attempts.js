@@ -48,12 +48,12 @@ function attemptRow(run,now){
   </li>`;
 }
 
-function openAttempts(id,anchor=null){
+function openAttempts(id,anchor=null,ledger=null){
   if(!id || !pool || !canOperate()) return;
   resetAttempts();
   const dialog=document.createElement('dialog');
   attemptsDialog=dialog;
-  const fromDetail=$('#detail').open && selected?.id===id;
+  const fromDetail=$('#detail').open && selected?.id===id ? selected : null;
   dialog.id='attemptsDialog';
   dialog.setAttribute('aria-labelledby','attemptsTitle');
   dialog.innerHTML=`
@@ -89,7 +89,9 @@ function openAttempts(id,anchor=null){
   const body=get('.runsBody'),list=get('#runsList'),status=get('#runsStatus'),missing=get('#runsMissing');
   const problem=get('#runsProblem'),prev=get('#runsPrev'),next=get('#runsNext');
   const owner=pool.user?.id;
-  const active=()=>dialog.open && attemptsDialog===dialog && pool && pool.user?.id===owner && canOperate();
+  const active=()=>dialog.open && attemptsDialog===dialog && pool && pool.user?.id===owner && canOperate() &&
+    (!fromDetail || $('#detail').open && selected===fromDetail) &&
+    (!ledger || ledgerSession===ledger && ledger.dialog.open);
   list.onclick=e=>{
     const button=e.target.closest('[data-late-output]');
     if(button && active() && isAdmin() && list.getAttribute('aria-busy')!=='true')
@@ -99,10 +101,11 @@ function openAttempts(id,anchor=null){
   get('#runsDetail').onclick=()=>{
     if(!active())return;
     resetAttempts();
-    if(fromDetail && $('#detail').open && selected?.id===id){
+    if(fromDetail){
       $('#detail [data-action=attempts]')?.focus({preventScroll:true});
       return;
     }
+    if(ledger)return openScopedDetail(id,{fromLedger:ledger});
     selected={type:'job',id};
     showDetail();
   };
@@ -126,7 +129,7 @@ function openAttempts(id,anchor=null){
       if(!current())return;
       if(data.id!==id || !Array.isArray(data.runs))throw Error('执行记录与任务不匹配，请刷新后核对。');
       const {runs,attempts,now}=data;
-      // Find a specific late reply without walking a long history. The cursor
+      // Find a specific attempt without walking a long history. The cursor
       // is exclusive. Older pages can come back to this run and then to latest.
       if(locate && !before && data.nextBefore && anchor<data.nextBefore)
         return load([anchor+1],false,true);

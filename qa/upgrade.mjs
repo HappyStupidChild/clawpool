@@ -29,7 +29,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.26':'95cffd3775bb140ac47af75e1c65ba6741f52d1b',
   'rc.27':'a09631490dc95c739e135db21e8c3196040b0c59',
   'rc.28':'85b59b9d703b374e645f8bab7a15d107b93a9e5d',
-  'rc.29':'4d6ce179e18776331ddcd57e1d4f4a3534b1f944'};
+  'rc.29':'4d6ce179e18776331ddcd57e1d4f4a3534b1f944',
+  'rc.30':'91b91840ef8f4ab0b6c27ddc91ac2a31263248fd'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -393,6 +394,14 @@ async function upgrade(label,previous){
     const originalClaims=await current.api(execPath,execQuery,alice);
     assert.equal(originalClaims.total,traced?4:0);
     assert.equal(originalClaims.counts.jobs,traced?4:0);
+    const loadBody={node:'mini',view:'agents',q:'writer'};
+    await current.api('executions/load',loadBody,employeeToken,403);
+    const load=await current.api('executions/load',loadBody,alice);
+    assert.equal(load.summary.attempts,originalClaims.total);
+    assert.equal(load.summary.active,originalClaims.counts.running);
+    assert.equal(load.summary.uncertain,originalClaims.counts.uncertain);
+    assert.equal(load.summary.workMs,originalClaims.items.reduce((ms,a)=>ms+((a.endedAt??load.now)-a.startedAt),0));
+    assert.equal(load.series.reduce((ms,b)=>ms+b.workMs,0),load.summary.workMs);
     if(traced){
       const closed=originalClaims.items.find(x=>x.id===lost.id);
       assert.ok(closed.resolvedAt>0);

@@ -128,7 +128,8 @@ button.lgItem:focus-visible { outline-offset:-3px; }
 .lgEntry .lgExtra { padding:12px 15px 16px; margin:0; background:#f8faff; }
 .lgJob { display:flex; align-items:center; gap:9px; font-size:12px; color:#536383; }
 .lgJobId { color:var(--ink); font-size:13px; user-select:all; -webkit-user-select:all; }
-.lgJob .lgCopy { margin-left:auto; flex:none; }
+.lgJob .lgTrace { margin-left:auto; flex:none; color:#1a50c6; border-color:#c0d1fd; }
+.lgJob .lgCopy { flex:none; }
 .lgExtra dl,.lgBreakdown { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
 .lgExtra dl { margin:10px 0 15px; }
 .lgExtra dt,.lgBreakdown span { font-size:12px; color:#516582; }
@@ -186,8 +187,9 @@ button.lgItem:focus-visible { outline-offset:-3px; }
   .lgCharge { grid-column:3; grid-row:3; font-size:14px; }
   .lgEntry .lgExtra { padding:10px 12px 13px; }
   .lgExtra dl,.lgBreakdown { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
-  .lgJob { display:grid; grid-template-columns:1fr auto; gap:1px; }
-  .lgJobId { grid-column:1/-1; grid-row:2; }
+  .lgJob { display:grid; grid-template-columns:1fr 1.2fr; gap:3px 5px; }
+  .lgJob > span,.lgJobId { grid-column:1/-1; }
+  #ledgerDialog .lgJob button { margin:4px 0 0; padding:6px 3px; gap:4px; min-height:44px; }
   .lgBreakdown { padding:10px; }
   .lgTable { border:0; border-radius:0; }
   .lgColumns { display:none; }

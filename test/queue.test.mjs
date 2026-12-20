@@ -34,8 +34,8 @@ async function setup(t){
   }]},admin,201)).token;
   const op=await member('operator');
   const worker=(id,verb,args={})=>api('worker/'+verb,{id,instance:'test-'+id,...args},workers[id]);
-  const beat=(id,{writer=[report],tags=['docs'],gateway=true,checkedAt=now}={})=>worker(id,'heartbeat',{
-    agents:['main','writer'],tags,slots:8,cpu:3,memory:15,mock:false,running:[],
+  const beat=(id,{writer=[report],tags=['docs'],gateway=true,checkedAt=now,delivery}={})=>worker(id,'heartbeat',{
+    agents:['main','writer'],tags,delivery,slots:8,cpu:3,memory:15,mock:false,running:[],
     machine:{fingerprint:id.repeat(64),gateway,managed:true,ready:true,checkedAt,hostname:'private-host',
       skills:[report],agents:[{id:'main',skills:[report]},{id:'writer',skills:writer}]}
   });
@@ -317,4 +317,110 @@ test('diagnostics agree with the claim guard for a revoked retry left queued by 
   assert.equal((await api('jobs/'+id)).waitReason,blocked);
   assert.equal(await claim('a'),null);
   assert.equal((await api('jobs/'+id)).status,'review');
+});
+
+test('staff distinguish a registered Mac awaiting its first heartbeat from an unknown pin and a stale Worker',async t=>{
+  const {api,op,submit,beat,advance,member}=await setup(t);
+  const first=await submit({pin:'a'}),missing=await submit({pin:'unregistered'});
+  const any=await submit();
+  advance(300001);
+  const queue=(await api('queue',undefined,op)).jobs;
+  for(const [id,cause,reason] of [[first,'offline','已登记，等待首次心跳'],[missing,'scope','设备未登记']]){
+    const detail=await api('queue/'+id+'/inspection',undefined,op);
+    const report=await api(diagnostic(id),undefined,op);
+    assert.equal(detail.cause,cause);
+    assert.equal(report.reason,reason);
+    assert.equal(report.reason,detail.reason);
+    assert.equal(report.availability,'unavailable');
+    assert.deepEqual(ids(report.options),ids(detail.options));
+    assert.deepEqual(report.options[0],{id:report.pin,name:'',active:0,slots:0,candidate:null,availability:'unavailable',reason});
+    assert.equal(queue.find(j=>j.id===id).waitReason,reason);
+    assert.equal((await api('jobs/'+id,undefined,op)).waitReason,reason);
+    assert.equal((await api('state',undefined,op)).jobs.find(j=>j.id===id).waitReason,reason);
+  }
+  assert.deepEqual(ids((await api(diagnostic(any))).options),['a','b','c']);
+  await beat('a');
+  assert.equal((await api(diagnostic(first))).options[0].candidate,'main');
+  await api('nodes/a/settings',{department:'sales'});
+  const employee=await member('employee');
+  const restricted=await submit({},employee);
+  assert.deepEqual(ids((await api(diagnostic(restricted))).options),['a']);
+  assert.equal((await api('jobs/'+restricted,undefined,employee)).waitReason,undefined);
+  advance(21000);
+  assert.match((await api(diagnostic(first))).reason,/离线/);
+  assert.equal((await api(diagnostic(any))).options.find(n=>n.id==='b').reason,'已登记，等待首次心跳');
+});
+
+test('desktop ownership takes priority over full device or agent slots only for matching skilled hosts',async t=>{
+  const {api,op,beat,policy,claim,finish,submit}=await setup(t);
+  await beat('a');
+  await policy('a','writer',1);
+  await api('nodes/a/capacity',{limit:1},op);
+  await submit({pin:'a',agent:'writer',desktop:true});
+  const held=await claim();
+  const waiting=[];
+  for(const agent of ['writer','main']){
+    const id=await submit({pin:'a',agent,desktop:true});
+    waiting.push(id);
+    const report=await api(diagnostic(id),undefined,op);
+    const detail=await api('queue/'+id+'/inspection',undefined,op);
+    assert.equal(detail.cause,'desktop');
+    assert.equal(report.availability,'busy');
+    assert.equal(report.reason,detail.reason);
+    assert.equal(report.options[0].reason,detail.reason);
+    assert.equal(report.options[0].candidate,null);
+    assert.equal((await api('jobs/'+id,undefined,op)).waitReason,detail.reason);
+    assert.equal((await api('queue/analysis',{q:id},op)).items[0].reason,detail.reason);
+  }
+  assert.match((await api(diagnostic(await submit({pin:'a'})))).reason,/并发/);
+  assert.equal(await claim(),null);
+  await finish('a',held);
+  for(const id of waiting)assert.equal((await api(diagnostic(id))).availability,'ready');
+});
+
+test('a desktop lock on a Mac without the required skill cannot mask capacity on a qualified Mac',async t=>{
+  const {api,op,beat,claim,finish,submit}=await setup(t);
+  await beat('a');
+  await beat('b',{writer:[]});
+  await api('nodes/a/capacity',{limit:1},op);
+  await submit({pin:'a'});
+  const held=await claim('a');
+  const lock=await submit({pin:'b',desktop:true});
+  assert.equal((await claim('b')).id,lock);
+  const id=await submit({agent:'writer',desktop:true,skill:'report'});
+  const diagnosis=await api(diagnostic(id),undefined,op);
+  assert.match(diagnosis.reason,/并发/);
+  assert.match(diagnosis.options.find(n=>n.id==='b').reason,/技能/);
+  assert.equal((await api('queue/'+id+'/inspection')).cause,'capacity');
+  await finish('a',held);
+  assert.equal((await claim('a')).id,id);
+});
+
+test('a restored Mac must heartbeat before staff see its roster and external callers receive no registration detail',async t=>{
+  const {api,pool,op,beat,app}=await setup(t);
+  await beat('a');
+  await api('nodes/a/settings',{name:'private-legacy-mac'});
+  const token=await app({approval:false});
+  const {id}=await api('v1/jobs',{capability:'brief',requestId:'restore',prompt:task.prompt},token,201);
+  pool.db.exec(`UPDATE nodes SET lastSeen=0,paused=1;
+    UPDATE inventory SET fingerprint=NULL,instance=NULL,machine=NULL,remoteId=NULL;`);
+  const detail=await api(diagnostic(id),undefined,op);
+  assert.equal(detail.reason,'已登记，等待首次心跳');
+  assert.equal(detail.reason,(await api('queue/'+id+'/inspection',undefined,op)).reason);
+  assert.deepEqual(detail.options,[{id:'a',name:'',active:0,slots:0,candidate:null,availability:'unavailable',reason:detail.reason}]);
+  const receipt=await api('v1/jobs/'+id,undefined,token);
+  assert.match(receipt.reason,/离线/);
+  assert.doesNotMatch(JSON.stringify(receipt),/登记|首次心跳|private-|options|candidate|fingerprint/);
+});
+
+test('a registered Mac awaiting its first heartbeat cannot hide delivery trouble on an eligible Worker',async t=>{
+  const {api,op,beat,submit}=await setup(t);
+  await beat('a',{delivery:{pending:1,expired:0,oldestAt:start,fault:false,blocked:true}});
+  const id=await submit();
+  const detail=await api(diagnostic(id),undefined,op);
+  assert.match(detail.reason,/正在补传/);
+  assert.equal((await api('jobs/'+id,undefined,op)).waitReason,detail.reason);
+  assert.equal((await api('queue/'+id+'/inspection',undefined,op)).cause,'delivery');
+  await beat('b');
+  assert.equal((await api(diagnostic(id),undefined,op)).availability,'ready');
 });

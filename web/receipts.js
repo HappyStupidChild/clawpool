@@ -44,18 +44,16 @@ function openAppReceipts(appId){
   const field=name=>dialog.querySelector('#ar'+name);
   const form=field('Form'),input=field('Input'),check=field('Check'),results=field('Results'),note=field('Message');
   let items=[],filter='all',generation=0,pending=false;
-  const session=appReceiptSession={dispose,matches(job){
+  const session=appReceiptSession={dispose,offline(){
+    if(pending||!results.hidden)failed('连接已中断，请恢复网络后重新核对。');
+  },matches(job){
     return active()&&!pending&&job?.appId===app.id&&items.some(item=>
       item.found&&item.id===job.id&&item.requestId===job.appRequestId);
   }};
   const active=()=>appReceiptSession===session&&dialog.open&&!document.hidden&&page==='apps'&&
     pool?.user.id===owner&&isAdmin()&&appById(app.id);
   function clearDetail(){
-    if(!selected?.fromReceipt)return;
-    selected=null;
-    $('#detail').close();
-    views.delete($('#detailBody'));
-    $('#detailBody').replaceChildren();
+    if(selected?.fromReceipt)clearScopedDetail();
   }
   function clear(){
     generation++;
@@ -235,9 +233,6 @@ function openAppReceipts(appId){
   document.addEventListener('visibilitychange',()=>{if(document.hidden)hide();},listen);
   window.addEventListener('pagehide',hide,listen);
   window.addEventListener('storage',e=>{if(e.key===tokenKey||e.key===null)resetAppReceipts();},listen);
-  window.addEventListener('offline',()=>{
-    if(pending||!results.hidden)failed('连接已中断，请恢复网络后重新核对。');
-  },listen);
   update();
   dialog.showModal();
   field('Title').focus({preventScroll:true});

@@ -463,6 +463,13 @@ console.log(JSON.stringify(output[first]));
   const executions='executions/history',reviewed={node:'verified',agent:'main',filter:'review',q:uncertain.id};
   const beforeClose=await api(executions,reviewed);
   assert.deepEqual(beforeClose.items.map(x=>[x.id,x.status,x.outcome,x.attempt]),[[uncertain.id,'review','uncertain',1]]);
+  const load=await api('executions/load',{view:'agents',node:'verified',period:'24h'});
+  const memberLoad=load.items.find(row=>row.agent==='main');
+  assert.equal(memberLoad.uncertain,1);
+  assert.equal(memberLoad.registered,true);
+  assert.ok(memberLoad.attempts>=1 && memberLoad.workMs>=memberLoad.busyMs);
+  assert.equal(load.summary.workMs,load.series.reduce((n,b)=>n+b.workMs,0));
+  assert.doesNotMatch(JSON.stringify(load),/incomplete fixture|prompt|output|lease/);
   await api('jobs/'+uncertain.id+'/resolve',{expectedAttempt:1,note:'checked simulated output'});
   const afterClose=await api(executions,{...reviewed,filter:'uncertain'});
   assert.equal(afterClose.counts.review,0);
@@ -599,7 +606,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, private job and original request lookups, employee and published grant coverage before and after simulated removal, month ledger, per-application history after grant removal and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, per-Mac and per-agent execution history, personal task progress and employee queue diagnostics across scope withdrawal and rotation, application approval inbox, durable decisions, in-place grant changes, CLI batch receipts before and after grant removal, exact history and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, private job and original request lookups, employee and published grant coverage before and after simulated removal, month ledger, per-application history after grant removal and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, per-Mac and per-agent execution history and load trends, personal task progress and employee queue diagnostics across scope withdrawal and rotation, application approval inbox, durable decisions, in-place grant changes, CLI batch receipts before and after grant removal, exact history and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;
