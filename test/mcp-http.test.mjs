@@ -93,6 +93,10 @@ test('legacy initialize and stateless discovery expose the same five app tools a
   assert.deepEqual(second.result.tools,list.result.tools);
   const view=(await tool('capabilities',{},undefined,true)).structuredContent;
   assert.equal(view.capabilities[0].approval,true);
+  assert.deepEqual(view.quota.blockers,[]);
+  assert.equal(view.quota.dailyRemaining,view.limits.dailyLimit);
+  assert.equal(view.quota.activeRemaining,view.limits.maxActive);
+  assert.ok(view.quota.dailyResetAt>view.quota.checkedAt);
   assert.equal(view.capabilities[0].availability,'ready');
   assert.ok(!view.capabilities[0].nodes&&!view.capabilities[0].agent);
   assert.ok((await tool('submit',{...task,pin:'mini'})).isError);

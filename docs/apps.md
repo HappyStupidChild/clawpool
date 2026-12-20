@@ -54,16 +54,32 @@
 
 管理员可以在「节点管理 → 接入地址」复制外部 Agent 的应用根地址。在「应用接入 → 接入示例」选择要联调的具体能力，先核对说明和审批方式。切换远程 MCP、本机 stdio、HTTP 或命令行时，提交和核对回执的示例共用同一个请求号。在同一窗口切回原能力会恢复它的号码。
 
-**先保存请求号。** 示例窗口不会向外部平台提交任务。关闭后再次打开会生成新号。只有在开始新任务时才点「生成新请求号」。上次调用不确定时，使用保存的原号查询，避免重复执行。
+**先保存请求号。** 示例窗口只生成配置和命令，关闭后再次打开会生成新号。只有开始新任务时才点「生成新请求号」。同一能力的 MCP、HTTP 和命令行示例使用完全相同的验证指令。命令行用 `printf '%s'` 输入，换成自动追加换行的命令会改变正文。上次调用结果不确定时，用提交时保存的原号[核对回执](#批量核对回执)。
+
+应用详情和「接入示例」分别展示设备状态、今日剩余次数、未完成任务的可用名额及每日重置时间。已同步的应用若额度用完或额度数据异常，窗口会收起提交示例并停用「生成新请求号」，仍可复制回执查询。切到后台或断网后，先等授权重新同步。如果入口、授权或有效期变化，或令牌已轮换，窗口保留已生成的请求号，停止显示旧示例。请先保存原号，再返回应用详情重新核对。
 
 | 平台支持什么 | 怎样连接 |
 | --- | --- |
 | 远程 MCP，支持 Bearer 请求头 | 使用根地址加 `/mcp`，选择 Streamable HTTP。连接后先调用 `clawpool_capabilities` |
 | 本机 MCP stdio | 使用接入包中的 `integrations/mcp.mjs`，进程环境提供 `CLAWPOOL_URL` 与 `CLAWPOOL_APP_TOKEN` |
 | HTTP 工具、OpenAPI 插件 | 导入根地址加 `/api/v1/openapi.json` 或[离线描述文件](../integrations/openapi.json)。核对服务器地址，替换示例域名或相对地址 `/` |
-| 工作流、Python 服务、另一套 OpenClaw | 按[平台接入示例](platforms.md)配置 Dify、n8n、扣子、LangChain、LangGraph 或 OpenClaw |
+| 工作流、Python 服务、另一套 OpenClaw | 查看 [Dify](platforms.md#dify)、[n8n](platforms.md#n8n)、[扣子](platforms.md#扣子--coze-和-openapi)、[Python 和 LangChain](platforms.md#pythonlangchain-与-langgraph) 或 [OpenClaw](platforms.md#用另一套-openclaw-调用) 的接入示例 |
 
 `CLAWPOOL_URL` 填根地址，不附加 `/mcp`、`/api/v1` 或查询参数。`CLAWPOOL_APP_TOKEN` 填原始应用令牌。若平台要求手工配置 HTTP 请求头，填 `Authorization: Bearer <应用令牌>`，使用内置 Bearer 认证时避免重复前缀。仅给受控连接进程凭据，禁止把管理员令牌、Worker 令牌或 Mac 登录信息交给调用方。具体客户端配置和协议兼容性见 [MCP 与命令行](mcp.md)。
+
+## 提交新请求前检查额度
+
+一个应用的所有能力共用两项任务额度。假设应用有 `brief` 和 `translate` 两项能力，未完成任务上限为 1。第一笔 `brief` 还在等审批时，另一台 Mac 即使空闲，`translate` 也没有新任务名额。
+
+| 检查结果 | 如何处理 |
+| --- | --- |
+| 设备繁忙或暂不可用 | 等待空位，或请管理员检查设备、Gateway 和授权范围 |
+| 今日额度已用完 | 等下一个 UTC 零点。已提交后再撤回、拒绝或执行失败，都计入当日用量 |
+| 未完成任务已满 | 待审批、排队和执行中的任务共用上限。先核对已有任务，等待名额释放。跨过 UTC 零点仍未结束的任务继续占用名额 |
+| 额度待核对 | 暂停新提交，重新查询能力清单。若令牌将在重置前到期，请提前联系管理员 |
+| 需要找回已有请求 | 使用原应用的有效令牌查回执或任务 ID。两项任务额度都用完时仍可查询。令牌已失效时联系管理员核对 |
+
+调用方可通过 [Node 命令行](mcp.md#先查能力再试单)或 [Python 工具](platforms.md#pythonlangchain-与-langgraph)运行 `capacity --capability brief`。它只查询设备与额度，退出码 0 表示检查完成。脚本应读取布尔字段 `ready`，为 `false` 时向用户展示 `reason` 并停止新提交。查询不会预留名额，也不会创建任务。服务端会在提交时重新核对权限与额度，收到 HTTP 429 请核对请求频率及配额，不自动重发。[HTTP 与 MCP 返回字段](platforms.md#读取能力与额度)
 
 ## 第四步 · 跑通一笔试单
 
@@ -72,15 +88,16 @@
 ```sh
 export CLAWPOOL_URL=http://127.0.0.1:4311
 node integrations/agent-cli.mjs capabilities
+node integrations/agent-cli.mjs capacity --capability brief
 ```
 
-确认 `demo: true`，`brief` 的 `availability` 为 `ready`，`approval` 为 `true`，还有今日和未完成额度。`busy` 表示需要等待空位，`unavailable` 表示应检查设备、Gateway 或授权。可用性是查询时的快照，不预留位置。正式验收时使用新签发的正式应用令牌和对应根地址，确认 `demo: false`。真实调用可能产生费用。
+确认试单使用的应用、能力和请求号正确。按上表配置的演示应用，首次运行 `capacity` 应显示 `demo: true`、`approval: true` 和 `ready: true`。如果设备的 `availability` 是 `ready` 但检查结果是 `ready: false`，请先核对额度。正式验收时换成正式应用令牌和对应根地址，确认 `demo: false`。真实执行可能产生费用。
 
 ```sh
-printf '%s' '仅回复联调成功，不调用工具，不读写文件。' | node integrations/agent-cli.mjs submit --capability brief --request-id sales-pilot-001
+printf '%s' '仅回复「应用联调成功」，不调用工具，不访问外部系统。' | node integrations/agent-cli.mjs submit --capability brief --request-id sales-pilot-001
 ```
 
-1. 记录返回的 `id`，并与原始 `requestId`、正文和业务单据关联。首次应看到 `pending`。管理员进入[应用审批中心](#应用审批中心)，点「审核请求」逐项核对后批准或拒绝。未经批准，Worker 无法领取该任务。
+1. 记录返回的 `id`，并与原始 `requestId`、正文和业务单据关联。首次应看到 `pending`。按前述配置将未完成任务上限设为 1 时，此时再查一次 `capacity`，应看到 `activeRemaining: 0`，`blockers` 包含 `active`。用 `node integrations/agent-cli.mjs receipts --request-id sales-pilot-001` 确认能查到相同任务 ID。管理员进入[应用审批中心](#应用审批中心)，点「审核请求」逐项核对后批准或拒绝。未经批准，Worker 无法领取该任务。
 2. 把下面的 `JOB_ID` 替换为返回的 `id`，查询直到完成。演示结果为模拟文本。正式验收请同时在「任务队列」核对实际执行节点、智能体与文本结果。
 
 ```sh
@@ -137,7 +154,7 @@ node integrations/agent-cli.mjs receipts --request-id sales-pilot-001 --request-
 
 ## 应用审批中心
 
-**第一次使用**可先运行 `node demo.mjs`，在同一台电脑打开[应用接入](http://127.0.0.1:4311/#apps)，点「演练应用审批 → 创建 3 条模拟请求」。试着批准 `demo-report`，拒绝 `demo-translate`，再查看 `demo-layout` 的独占桌面要求。几秒后到「任务队列」核对审批人、任务状态和模拟执行结果。每次启动演示只创建一组，刷新不会重复创建。演示仅保存在本机内存，重启会清空。
+**第一次使用**可在控制端完整包或源码根目录运行 `node demo.mjs`，在同一台电脑打开[应用接入](http://127.0.0.1:4311/#apps)，点「演练应用审批 → 创建 3 条模拟请求」。试着批准 `demo-report`，拒绝 `demo-translate`，再查看 `demo-layout` 的独占桌面要求。几秒后到「任务队列」核对审批人、任务状态和模拟执行结果。每次启动演示只创建一组，刷新不会重复创建。演示仅保存在本机内存，重启会清空。
 
 **实际值班**时，用个人管理员账号登录[手机管理地址](access.md)或在调度器本机打开控制台。可在「应用接入 → 审批提醒」订阅[新的待审申请](https://github.com/HappyStupidChild/clawpool/blob/main/docs/notifications.md#管理员审批提醒)。手机通知不含指令或可执行链接，原有请求仍需进入列表核对。调用平台继续用原任务 ID 查状态。
 

@@ -1,5 +1,5 @@
 """Optional adapters. Use one instance per trusted business action, never a shared global tool."""
-from clawpool import Client, ClawPoolError, output_warning
+from clawpool import Client, ClawPoolError, capacity, output_warning
 
 
 def _view(job, *, submission=False):
@@ -15,7 +15,7 @@ def _view(job, *, submission=False):
     return result
 
 
-def bind_tools(capability, request_id, client=None, *, include_receipt=False):
+def bind_tools(capability, request_id, client=None, *, include_receipt=False, include_capacity=False):
     """Bind to a server-side business ID and one capability. Import LangChain only when requested."""
     from langchain.tools import tool
 
@@ -46,4 +46,11 @@ def bind_tools(capability, request_id, client=None, *, include_receipt=False):
             return row
 
         tools.append(check_mac_receipt)
+    if include_capacity:
+        @tool
+        def check_mac_capacity() -> dict:
+            """Check this capability before a new submission. Stop if ready is false. Never resubmit to find an existing job."""
+            return capacity(api.capabilities(), capability)
+
+        tools.append(check_mac_capacity)
     return tools

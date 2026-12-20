@@ -1,6 +1,6 @@
 // Scoped application API only. No session cookies, redirects, automatic resubmits or privileged routes.
 import {setTimeout as sleep} from 'node:timers/promises';
-import {clientError,validAppId,validSubmission,validReceiptQuery,receiptResult} from '../lib/mcp.mjs';
+import {clientError,validAppId,validSubmission,validReceiptQuery,receiptResult,submissionQuota} from '../lib/mcp.mjs';
 import {outputWarning} from '../lib/protocol.mjs';
 
 export class ClientFault extends Error {
@@ -16,14 +16,26 @@ function catalog(data) {
   const {capabilities,limits,expiresAt,demo}=data;
   valid(Array.isArray(capabilities) && obj(limits) && int(expiresAt) && typeof demo==='boolean');
   const {dailyLimit,maxActive,today,active}=limits;
-  valid([dailyLimit,maxActive,today,active].every(int));
+  valid([dailyLimit,maxActive,today,active].every(int)&&dailyLimit>0&&dailyLimit<=100000&&maxActive>0&&maxActive<=1000);
+  let quota;
+  if(Object.hasOwn(data,'quota')){
+    const q=data.quota;
+    valid(obj(q)&&int(q.checkedAt)&&q.checkedAt<expiresAt&&int(q.dailyResetAt));
+    quota=submissionQuota(limits,q.checkedAt);
+    valid(q.dailyResetAt===quota.dailyResetAt&&q.dailyRemaining===quota.dailyRemaining&&
+      q.activeRemaining===quota.activeRemaining&&Array.isArray(q.blockers)&&
+      q.blockers.length===quota.blockers.length&&q.blockers.every((v,i)=>v===quota.blockers[i]),
+      '配额与用量不一致，请重新查询能力清单');
+  }
+  const ids=new Set();
   return {capabilities:capabilities.map(c=>{
     valid(obj(c));
     const {id,description,availability,approval,desktop,timeoutSec}=c;
-    valid(validAppId(id)&&typeof description==='string'&&['ready','busy','unavailable'].includes(availability)&&
-      typeof approval==='boolean'&&typeof desktop==='boolean'&&int(timeoutSec));
+    valid(validAppId(id)&&!ids.has(id.toLowerCase())&&typeof description==='string'&&['ready','busy','unavailable'].includes(availability)&&
+      typeof approval==='boolean'&&typeof desktop==='boolean'&&(!desktop||approval)&&int(timeoutSec)&&timeoutSec>0);
+    ids.add(id.toLowerCase());
     return {id,description,availability,approval,desktop,timeoutSec};
-  }),limits:{dailyLimit,maxActive,today,active},expiresAt,demo};
+  }),limits:{dailyLimit,maxActive,today,active},...(quota?{quota}:{}),expiresAt,demo};
 }
 function job(data,expected) {
   const {id,capability,requestId,status,createdAt,updatedAt,reason,output,duplicate}=data;
@@ -94,6 +106,23 @@ export function appClient(env=process.env,signal) {
   }
   return {
     async capabilities(){ return catalog(await request('capabilities')); },
+    // This is a read-only check for a new business request. Never gate an
+    // existing receipt or an explicit same-ID recovery on the latest quota.
+    async capacity(capability){
+      valid(validAppId(capability),'请检查能力 ID');
+      const data=catalog(await request('capabilities'));
+      const cap=data.capabilities.find(item=>item.id===capability);
+      valid(cap,'请核对绑定的能力与应用授权');
+      const {availability,approval}=cap;
+      const {dailyRemaining,activeRemaining,blockers}=data.quota??submissionQuota(data.limits,0);
+      const reasons=[];
+      if(!dailyRemaining)reasons.push('今日额度已用完，UTC 零点重置');
+      if(!activeRemaining)reasons.push('未完成任务已达上限，请先核对待审批、排队和执行中的任务');
+      if(availability!=='ready')reasons.push('能力繁忙或暂不可用');
+      return {capability,availability,approval,demo:data.demo,expiresAt:data.expiresAt,
+        ready:!reasons.length,reason:reasons.join('。')||'本次检查通过，提交时将重新核对额度',
+        dailyRemaining,activeRemaining,blockers,...(data.quota?{checkedAt:data.quota.checkedAt,dailyResetAt:data.quota.dailyResetAt}:{})};
+    },
     async submit(args){
       valid(validSubmission(args),'请检查能力 ID、请求号和正文，正文须为 1 到 16000 个 UTF-16 码元');
       const {capability,requestId,prompt}=args;

@@ -297,7 +297,9 @@ test('limit reductions do not withdraw existing approvals, refund daily usage, o
   assert.deepEqual(proposed.impact,emptyImpact);
   assert.deepEqual(proposed.changes,[]);
   await apply(confirm(draft,proposed));
-  assert.deepEqual((await catalog(key)).limits,{maxActive:1,dailyLimit:1,today:2,active:2});
+  const reduced=await catalog(key);
+  assert.deepEqual(reduced.limits,{maxActive:1,dailyLimit:1,today:2,active:2});
+  assert.deepEqual([reduced.quota.dailyRemaining,reduced.quota.activeRemaining,reduced.quota.blockers],[0,0,['daily','active']]);
   assert.equal((await submit(key,input('work'),200)).id,queued.id);
   await api(approval(old.id),{});
   await tool(key,'submit',input('blocked'),{error:true});

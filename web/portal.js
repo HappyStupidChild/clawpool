@@ -2,7 +2,7 @@
 
 const appStatusNames={active:'有效',expired:'已过期',revoked:'已撤销'};
 const capStatusNames={ready:'可接单',busy:'繁忙',unavailable:'暂不可用'};
-const appStatus=app=>app.revokedAt?'revoked':app.expiresAt<=pool.now?'expired':'active';
+const appStatus=app=>app.revokedAt!=null?'revoked':app.expiresAt<=pool.now?'expired':'active';
 const appById=id=>pool.apps.find(a=>a.id===id);
 const appEndpoint=(id,action)=>endpoint('apps',id,action);
 const appCount=v=>Number.isFinite(v)?v.toLocaleString('zh-CN'):'—';
@@ -324,10 +324,56 @@ function approvalQueue(){
     </div>${button('appReview',j.id,'审核请求')}</div>`).join('')}</div></section>`;
 }
 
+// A capability's readiness describes Mac capacity only. Enforce neither a
+// reservation nor a prediction here. Older snapshots contain only counts.
+function appQuota(app){
+  const {dailyLimit,maxActive,stats={},quota}=app;
+  const valid=n=>Number.isSafeInteger(n)&&n>=0;
+  if(![stats.today,stats.active,dailyLimit,maxActive].every(valid)||!dailyLimit||!maxActive)return null;
+  const dailyRemaining=Math.max(0,dailyLimit-stats.today);
+  const activeRemaining=Math.max(0,maxActive-stats.active);
+  const blockers=[];
+  if(!dailyRemaining)blockers.push('daily');
+  if(!activeRemaining)blockers.push('active');
+  const checkedAt=quota===undefined?pool.now:quota?.checkedAt;
+  if(!valid(checkedAt)||checkedAt>=8640000000000000)return null;
+  const dailyResetAt=(Math.floor(checkedAt/86400000)+1)*86400000;
+  if(quota!==undefined&&(quota.dailyResetAt!==dailyResetAt||
+    quota.dailyRemaining!==dailyRemaining||quota.activeRemaining!==activeRemaining||
+    JSON.stringify(quota.blockers)!==JSON.stringify(blockers)))return null;
+  return {dailyRemaining,activeRemaining,dailyResetAt,blockers};
+}
+function quotaHeadline(q){
+  if(!q)return '额度待核对';
+  if(!q.blockers.length)return '新请求有额度';
+  return [!q.dailyRemaining&&'今日额度已用完',!q.activeRemaining&&'未完成任务已满'].filter(Boolean).join(' · ');
+}
+function quotaPanel(app,q){
+  const status=appStatus(app),active=status==='active',allowed=active&&q&&!q.blockers.length;
+  const headline=active?quotaHeadline(q):'令牌'+appStatusNames[status];
+  const reset=q&&new Date(q.dailyResetAt).toISOString().slice(0,10)+' 00:00 UTC';
+  const hints=[];
+  if(!active)hints.push('请在控制台核对已有回执。');
+  else if(!q)hints.push('请刷新后再核对额度，暂勿提交。');
+  else{
+    if(!q.dailyRemaining)hints.push('请等待每日额度重置。');
+    if(!q.activeRemaining)hints.push('待审批、排队和执行中的任务共用上限，需等待名额释放。');
+    if(!q.dailyRemaining&&app.expiresAt<=q.dailyResetAt)hints.push('当前令牌将在额度重置前或同时到期。');
+  }
+  return `<div class="aqPanel ${allowed?'':'aqWarn'}">
+    <strong>${headline}</strong>
+    ${active&&q?`<div class="aqNumbers"><span>今日剩余 <b>${appCount(q.dailyRemaining)}</b> 次</span>
+      <span>未完成名额剩余 <b>${appCount(q.activeRemaining)}</b> 个</span></div>
+      <small>每日重置　${esc(reset)}<br>本地时间　${esc(date(q.dailyResetAt))}</small>`:''}
+    <small>${status==='revoked'?'令牌撤销':'令牌到期'}（本地）　${esc(date(app.revokedAt??app.expiresAt))}</small>
+    ${hints.length?`<p>${hints.join('')}</p>`:''}
+  </div>`;
+}
+
 function grantPreview(cap,app){
   return `<article class="routeRow"><div><strong>${esc(cap.id)}</strong>
       <span class="pill ${({ready:'online',busy:'queued',unavailable:'offline'})[cap.availability]}">
-      <span class="dot"></span>${capStatusNames[cap.availability]||'待确认'}</span>
+      <span class="dot"></span>设备${capStatusNames[cap.availability]||'待确认'}</span>
     <p>${esc(cap.description)}</p></div>
     <div><strong>${esc((cap.byRole?'角色 ':'智能体 ')+cap.agent)}</strong>
       <p>${esc(cap.nodes.join('、'))}</p>
@@ -354,6 +400,7 @@ function appProfile(app){
         ${status==='revoked'?'':button('appRotate',app.id,'轮换令牌')+button('appRevoke',app.id,'撤销','danger')}
       </div>
     </div>
+    ${quotaPanel(app,appQuota(app))}
     <div class="grantMetrics">
       <div>今日提交（UTC）<strong>${appCount(stats.today)} / ${appCount(app.dailyLimit)}</strong><progress max="${app.dailyLimit}" value="${stats.today||0}"></progress></div>
       <div>未完成任务<strong>${appCount(stats.active)} / ${appCount(app.maxActive)}</strong></div>
@@ -363,13 +410,12 @@ function appProfile(app){
       <div>预估费用<strong>${cost}</strong></div>
     </div>
     <div class="appTimeline">
-      <span>${app.revokedAt?'撤销时间':'令牌到期'}　${date(app.revokedAt||app.expiresAt)}</span>
       <span>最近使用　${app.lastUsedAt?date(app.lastUsedAt):'暂无记录'}</span>
       ${Number.isInteger(app.revision)?`<span>授权版本 ${app.revision}　${action('appGrantHistory',app.id,'变更记录')}</span>`:''}
       ${action('approvals',app.id,'本应用待审批')}
       <div class="appRecords">${action('appJobs',app.id,'查看任务')}${action('appLedger',app.id,'应用月报')}${button('appReceipts',app.id,icon('check')+'核对回执')}</div>
     </div>
-    <div class="scopeTitle"><h3>授权能力 · ${app.capabilities.length}</h3><p>可用性取决于当前的节点、智能体及技能状态。</p></div>
+    <div class="scopeTitle"><h3>授权能力 · ${app.capabilities.length}</h3><p>设备状态按智能体和技能匹配。提交新请求还需有效令牌和可用额度。</p></div>
     ${app.capabilities.map(cap=>grantPreview(cap,app)).join('')}
     ${status!=='active'?'<p class="notice">当前令牌不可用。能力列表仅用于核对授权记录。</p>':''}
     <p class="appHint">修改授权后，原令牌持有者立即获得新权限。接入不同平台或团队时，请复制授权并单独签发令牌。</p>
@@ -391,10 +437,11 @@ function appsPage(){
   const selectedId=location.hash.split('/')[1];
   const selectedItem=rows.find(a=>a.id===selectedId)||rows[0];
   const cards=rows.map(a=>{
-    const state=appStatus(a);
+    const state=appStatus(a),q=appQuota(a);
     return `<a href="#apps/${encodeURIComponent(a.id)}" ${a.id===selectedItem.id?'aria-current="true"':''}>
-      <span>${esc(a.name)}</span><small>${appStatusNames[state]}</small>
-      <p>${esc(a.id)} · ${a.capabilities.length} 项能力</p></a>`;
+      <span>${esc(a.name)}</span><small>令牌${appStatusNames[state]}</small>
+      <p>${esc(a.id)} · ${a.capabilities.length} 项能力</p>
+      ${state==='active'?`<small class="aqFlag ${q&&!q.blockers.length?'':'aqWarn'}">${quotaHeadline(q)}</small>`:''}</a>`;
   }).join('');
   return intro+`<div class="appSplit">
     <section class="panel appList"><h2>已接入应用 <small>${rows.length}</small></h2>
@@ -715,8 +762,30 @@ async function resolveJob(id){
 }
 
 const pendingAppJob=id=>pool.appApprovals.find(j=>j.id===id) || (jobHistory?.jobs||pool.jobs).find(j=>j.id===id&&j.appId&&j.status==='pending');
+let apiGuideSession=null;
+function resetApiGuide(){
+  const session=apiGuideSession;
+  apiGuideSession=null;
+  session?.dispose();
+}
+function syncApiGuide(){
+  apiGuideSession?.sync();
+}
+
+function guideGrant(app){
+  // Availability, counters and recent use change while the dialog is open.
+  // Never move a sample to a different grant, even under the same public ID.
+  return JSON.stringify([app.revision,app.createdAt,app.expiresAt,app.maxActive,app.dailyLimit,
+    app.capabilities.map(({availability,...grant})=>grant)]);
+}
+
 function apiGuide(app){
-  const origin=apiOrigin();
+  if(!pool||!isAdmin()||document.hidden||activeToken!==sessionStorage.getItem(tokenKey))return;
+  if(!$('#warning').hidden)return toast('连接恢复后再查看接入示例。');
+  if(app&&appStatus(app)!=='active')return toast('令牌已过期或撤销，请刷新应用。');
+  resetApiGuide();
+  const origin=apiOrigin(),owner=pool.user.id,token=activeToken,route=location.hash;
+  const grant=app&&guideGrant(app);
   const code=(id,title,value)=>`<div class="guideCode"><div class="tools"><strong>${title}</strong>
     ${action('copyText',id,icon('copy')+'复制')}<span data-copy-status role="status"></span></div>
     <pre id="${id}">${esc(value)}</pre></div>`;
@@ -726,22 +795,24 @@ function apiGuide(app){
   const caps=app?.capabilities||[{id:'summarize'}];
   const scope=app?`<p>已选择 <strong>${esc(app.name)}</strong>。请用该应用签发的令牌，在平台的密钥管理器中配置 Bearer 认证。</p>`:
     '<p>先接入一个应用，单独分配一组能力和一个令牌。以下使用示例能力 summarize，请替换成实际的能力 ID。</p>';
-  info(app?'应用接入示例':'选择平台连接方式',`${scope}
-    <p class="notice">${pool.demo?'此示例仅用于本机演示，禁止提交机密资料或转发演示端口。':!pool.appUrl?
-      `未设置 APP_URL。以下 ${esc(origin)} 示例仅适合调度器本机直连，回环地址在手机上指向手机自身。跨机前请发布独立 HTTPS 应用入口并设置 APP_URL。`:
-      '请使用应用专用 HTTPS 入口。核实域名和证书，禁止把管理令牌或 Worker 凭据交给外部平台。'}</p>
+  info(app?'应用接入示例':'选择平台连接方式',`<div id="guideHold" role="alert" hidden></div>
+    <div id="guideBody">${scope}
     <div class="guideScope">
       <label>联调能力<select id="guideCapability" ${app?'':'disabled'}>${caps.map(c=>option(c.id,c.id)).join('')}</select></label>
       <label>接入方式<select id="platformMode">
       <option value="mcp">远程 MCP · Streamable HTTP</option><option value="stdio">本机 MCP · stdio</option>
       <option value="http">OpenAPI / HTTP 工作流</option><option value="cli">命令行联调</option></select></label>
     </div>
+    ${app?'<div id="guideQuota" role="status"></div>':''}
     <div class="guideTrial">
       <p id="guideSummary"></p>
       <div><strong>本次请求号</strong><button type="button" class="simple" id="guideRenew">生成新请求号</button></div>
       <code id="guideRequest" aria-live="polite"></code>
       <small>切换接入方式会沿用本次请求号。离开前请保存，未收到结果时用原号核对。此页只生成示例。</small>
     </div>
+    <p class="notice">${pool.demo?'此示例仅用于本机演示，禁止提交机密资料或转发演示端口。':!pool.appUrl?
+      `未设置 APP_URL。以下 ${esc(origin)} 示例仅适合调度器本机直连，回环地址在手机上指向手机自身。跨机前请发布独立 HTTPS 应用入口并设置 APP_URL。`:
+      '请使用应用专用 HTTPS 入口。核实域名和证书，禁止把管理令牌或 Worker 凭据交给外部平台。'}</p>
     <div data-mode="mcp">
       ${code('mcpUrl','MCP 服务地址',origin+'/mcp')}
       <p>在平台的远程 MCP 服务设置中添加以上地址，选择支持 Bearer 认证的连接。平台如只支持 OAuth，请改用 HTTP 工具或本机 stdio 适配器。</p>
@@ -753,7 +824,7 @@ function apiGuide(app){
       ${code('mcpRoot','环境变量 CLAWPOOL_URL',origin)}
     </div>
     <div data-mode="mcp stdio">
-      <p>连接后先调用 <code>clawpool_capabilities</code> 查询可用能力，核对 ID 和用途，再用 <code>clawpool_submit</code> 提交。</p>
+      <p>先调用 <code>clawpool_capabilities</code>，核对能力 ID 和用途。新请求请等待设备可接单且 <code>quota.blockers</code> 为空。<span data-guide-new>确认后用 <code>clawpool_submit</code> 提交。</span></p>
       ${code('mcpPayload','工具参数示例','')}
       <p>未收到任务 ID 时，调用 <code>clawpool_receipts</code>。下方已填入本次请求号。核对旧任务时，请替换成提交时的原号。</p>
       ${code('mcpReceipts','核对回执 · 工具参数','')}
@@ -771,9 +842,11 @@ function apiGuide(app){
       ${code('cancelUrl','POST · 取消待批或排队任务，正文为 {}',origin+'/api/v1/jobs/{id}/cancel')}
     </div>
     <div data-mode="cli" hidden>
-      <p>在接入包根目录，将令牌通过密钥管理工具注入环境变量 CLAWPOOL_APP_TOKEN。将验证指令保存为 UTF-8 文件 prompt.txt。</p>
+      <p>在接入包根目录，将令牌通过密钥管理工具注入环境变量 CLAWPOOL_APP_TOKEN。<span data-guide-new>示例使用兼容 POSIX 的终端，验证指令与其他接入方式相同。</span></p>
       ${code('cliRoot','环境变量 CLAWPOOL_URL',origin)}
       ${code('checkCli','先查询能力','node integrations/agent-cli.mjs capabilities')}
+      ${code('capacityCli','核对所选能力与额度','')}
+      <p>只读检查不会预留名额。请先核对 <code>ready</code> 和 <code>reason</code>。若尚未就绪，暂缓新请求。核对原回执无需等待额度恢复。</p>
       ${code('submitCli','确认后提交','')}
       ${code('receiptCli','用本次请求号核对回执','')}
       ${code('waitCli','替换 JOB_ID 后等待任务状态','node integrations/agent-cli.mjs wait --id JOB_ID --seconds 30')}
@@ -782,39 +855,100 @@ function apiGuide(app){
     </div>
     <p id="guideOutputRule" class="notice"><strong>先核对结果</strong>　只有状态为 <code>succeeded</code>、没有 <code>outputWarning</code> 且 <code>output</code> 是非空白文本时才可使用正文。遇到警告、成功但没有正文、响应异常或 <code>review</code>，请保留任务 ID，停止自动处理，交人工核查，勿自动重投。</p>
     <p>每项新任务使用唯一 requestId。提交结果不明时，先用原请求号核对，也可请管理员在「应用接入 → 核对回执」中查询。每次允许 1 至 50 个不同的请求号，区分大小写。未查到回执不能证明提交失败。遇到 found 为 false 或 needsReview 为 true，请联系管理员核实，切勿自动重发。</p>
-    <p>查询间隔至少两秒。pending 时由管理员在「应用接入」审批。待审超过一小时、排队累计 24 小时会取消。</p>`);
-  function showTrial(renew=false){
-    const cap=caps.find(c=>c.id===$('#guideCapability').value);
-    if(!cap)return;
-    if(renew||!trials.has(cap.id))trials.set(cap.id,'trial-'+crypto.randomUUID());
-    const requestId=trials.get(cap.id);
-    const input={capability:cap.id,requestId,prompt:'仅回复「应用联调成功」，不调用工具，不访问外部系统。'};
-    $('#guideRequest').textContent=requestId;
-    $('#guideSummary').textContent=app?[cap.approval?'逐次审批':'自动排队',capStatusNames[cap.availability]||'待确认',
-      cap.description].join(' · '):'示例能力，接入时请改为实际获准的能力 ID。';
-    for(const id of ['#mcpPayload','#sampleBody'])$(id).textContent=JSON.stringify(input,null,2);
-    for(const id of ['#mcpReceipts','#receiptBody'])$(id).textContent=JSON.stringify({requestIds:[requestId]});
-    $('#submitCli').textContent='node integrations/agent-cli.mjs submit --capability '+cap.id+' --request-id '+requestId+' < prompt.txt';
-    $('#receiptCli').textContent='node integrations/agent-cli.mjs receipts --request-id '+requestId;
-    for(const label of editForm.querySelectorAll('[data-copy-status]'))label.textContent='';
+    <p>查询间隔至少两秒。pending 时由管理员在「应用接入」审批。待审超过一小时、排队累计 24 小时会取消。</p></div>`);
+  const body=$('#guideBody'),hold=$('#guideHold'),choice=$('#guideCapability'),mode=$('#platformMode');
+  const renew=$('#guideRenew'),summary=$('#guideSummary'),key=$('#guideRequest');
+  const events=new AbortController(),options={signal:events.signal};
+  let invalid='',suspendedAt=null,previous='';
+  const session=apiGuideSession={sync,dispose(){
+    events.abort();
+    trials.clear();
+    if(!hold.isConnected)return;
+    $('#fields').replaceChildren();
+    if(editor.open)editor.close();
+  }};
+  function suspend(){
+    suspendedAt=version;
+    sync();
   }
-  $('#guideCapability').onchange=()=>showTrial();
-  $('#guideRenew').onclick=()=>showTrial(true);
-  showTrial();
-  $('#platformMode').onchange=e=>{
-    for(const panel of editForm.querySelectorAll('[data-mode]')) panel.hidden=!panel.dataset.mode.split(' ').includes(e.target.value);
+  function holdGuide(message){
+    // Remove obsolete examples from the document, including hidden modes
+    // and copy actions. Keep the original numbers for manual receipt checks.
+    body.remove();
+    const number=key.textContent;
+    const numbers=[...trials].map(([id,value])=>`<div><b>${esc(id)}</b><code${number===value?' id="guideRequest"':''}>${esc(value)}</code></div>`);
+    update(hold,`<strong>${esc(message)}</strong><p>暂勿提交。请保存原请求号，返回应用详情核对回执。</p>
+      ${app?`<p>应用 · ${esc(app.id)}</p>`:''}${numbers.join('')}`);
+    hold.hidden=false;
+    previous='';
+  }
+  function sync(newNumber=false){
+    if(session!==apiGuideSession)return;
+    if(!editor.open||!hold.isConnected||!pool||!isAdmin()||pool.user.id!==owner||route!==location.hash||
+      activeToken!==token||token!==sessionStorage.getItem(tokenKey))return resetApiGuide();
+    if(invalid)return;
+    if(document.hidden||!$('#warning').hidden||version===suspendedAt)return holdGuide('等待重新同步授权和额度');
+    const latest=app&&appById(app.id);
+    if(apiOrigin()!==origin)invalid='应用入口已变更，请核对后重新打开示例。';
+    else if(app&&!latest)invalid='当前应用不可用，请重新核对。';
+    else if(app&&appStatus(latest)!=='active')invalid='令牌'+appStatusNames[appStatus(latest)]+'，接入示例已停用。';
+    else if(app&&latest.tokenVersion!==app.tokenVersion)invalid='令牌已轮换，请核对后重新打开示例。';
+    else if(app&&guideGrant(latest)!==grant)invalid='应用授权或有效期已变化，请核对后重新打开示例。';
+    const cap=app?latest?.capabilities.find(c=>c.id===choice.value):caps[0];
+    if(!cap&&!invalid)invalid='能力已变化，请重新核对。';
+    if(invalid)return holdGuide(invalid);
+    hold.hidden=true;
+    hold.replaceChildren();
+    if(!body.isConnected)hold.after(body);
+    const q=app&&appQuota(latest),available=!app||!!q&&!q.blockers.length;
+    if(app)update($('#guideQuota'),quotaPanel(latest,q));
+    const note=app?['设备'+(capStatusNames[cap.availability]||'待确认'),cap.approval?'逐次审批':'自动排队',
+      cap.description].join(' · '):'示例能力，接入时请改为实际获准的能力 ID。';
+    if(summary.textContent!==note)summary.textContent=note;
+    if(newNumber&&available||!trials.has(cap.id))trials.set(cap.id,'trial-'+crypto.randomUUID());
+    const requestId=trials.get(cap.id),stamp=requestId+':'+available;
+    if(stamp===previous)return;
+    previous=stamp;
+    key.textContent=requestId;
+    renew.disabled=!available;
+    const prompt='仅回复「应用联调成功」，不调用工具，不访问外部系统。';
+    const input=JSON.stringify({capability:cap.id,requestId,prompt},null,2);
+    const cli="printf '%s' '"+prompt+"' | node integrations/agent-cli.mjs submit --capability "+cap.id+' --request-id '+requestId;
+    for(const el of body.querySelectorAll('[data-guide-new]'))el.hidden=!available;
+    for(const [id,value] of [['#mcpPayload',input],['#sampleBody',input],['#submitUrl',origin+'/api/v1/jobs'],['#submitCli',cli]]){
+      const field=$(id);
+      field.textContent=available?value:'';
+      field.closest('.guideCode').hidden=!available;
+    }
+    for(const id of ['#mcpReceipts','#receiptBody'])$(id).textContent=JSON.stringify({requestIds:[requestId]});
+    $('#capacityCli').textContent='node integrations/agent-cli.mjs capacity --capability '+cap.id;
+    $('#receiptCli').textContent='node integrations/agent-cli.mjs receipts --request-id '+requestId;
+    for(const label of body.querySelectorAll('[data-copy-status]'))label.textContent='';
+  }
+  choice.onchange=()=>sync();
+  renew.onclick=()=>sync(true);
+  mode.onchange=()=>{
+    for(const panel of body.querySelectorAll('[data-mode]'))panel.hidden=!panel.dataset.mode.split(' ').includes(mode.value);
   };
+  editor.addEventListener('close',()=>{if(!editor.open)resetApiGuide();},options);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();},options);
+  window.addEventListener('pagehide',suspend,options);
+  window.addEventListener('storage',e=>{if(e.key===tokenKey||e.key===null)resetApiGuide();},options);
+  sync();
 }
 
 async function copyGuide(control,id){
   if(!portalId.test(id)) return;
+  syncApiGuide();
   const field=document.getElementById(id);
-  if (!field || !editor.contains(field)||field.tagName!=='PRE') return;
-  const note=control.parentElement.querySelector('[data-copy-status]');
+  if (!field||!editor.open||!editor.contains(field)||!editor.contains(control)||field.tagName!=='PRE'||!field.textContent||field.closest('[hidden]'))return;
+  const note=control.parentElement.querySelector('[data-copy-status]'),value=field.textContent;
+  const current=()=>editor.open&&editor.contains(field)&&field.textContent===value&&!field.closest('[hidden]');
   try {
-    await navigator.clipboard.writeText(field.textContent);
-    note.textContent=id==='appSecret'?'已复制，请使用后清除剪贴板。':'已复制';
+    await navigator.clipboard.writeText(value);
+    if(current())note.textContent=id==='appSecret'?'已复制，请使用后清除剪贴板。':'已复制';
   } catch {
+    if(!current())return;
     const r=document.createRange();
     r.selectNodeContents(field);
     const selection=window.getSelection();

@@ -362,7 +362,7 @@ console.log(JSON.stringify(output[first]));
   const draft=await api(routePath,{agent:'office',byRole:true,skill:'copy.edit',nodes:['verified']});
   assert.equal(draft.scope.kind,'draft');
   assert.equal(draft.options[0].candidate,'editor');
-  const {token}=await api('apps',{id:'demo',name:'测试',capabilities:[{
+  const {token}=await api('apps',{id:'demo',name:'测试',maxActive:1,capabilities:[{
     id:'brief',agent:'office',byRole:true,skill:'copy.edit',nodes:['verified'],description:'summary',approval:true
   }]});
   assert.ok(token);
@@ -379,7 +379,11 @@ console.log(JSON.stringify(output[first]));
     r.after.eligible,r.approval,r.lost]),[['brief',0,'verified',published.summary.freeSlots,0,true,true]]);
   assert.equal(beforeSubmit.counts.lost,1);
   assert.ok(!JSON.stringify(beforeSubmit).includes(token));
-  const {capabilities}=cli(['capabilities']);
+  const {capabilities,quota}=cli(['capabilities']);
+  const capacity=()=>cli(['capacity','--capability','brief']);
+  assert.deepEqual(quota.blockers,[]);
+  assert.equal(quota.activeRemaining,1);
+  assert.equal(capacity().ready,true);
   assert.equal(capabilities[0].id,'brief');
   const submit=()=>cli(['submit','--capability','brief','--request-id','demo-001'],'operator approved fixture');
   const {token:approver}=await api('users',{id:'approver',role:'admin'});
@@ -390,6 +394,9 @@ console.log(JSON.stringify(output[first]));
   assert.equal(approvalMessages.length,0);
   const pending=submit();
   assert.equal(pending.status,'pending');
+  const occupied=capacity();
+  assert.deepEqual([occupied.ready,occupied.availability,occupied.activeRemaining,occupied.blockers],[false,'ready',0,['active']]);
+  console.log('PASS archived application capacity, ready equipment, pending approval blocks new requests');
   const recoverReceipt=async status=>{
     const requestIds=['absent','demo-001'];
     const report=cli(['receipts','--request-id','absent','--request-id','demo-001']);
@@ -484,6 +491,8 @@ console.log(JSON.stringify(output[first]));
   assert.deepEqual(refreshed.capabilities.map(c=>c.id),['digest']);
   assert.equal(refreshed.limits.today,1);
   assert.equal(refreshed.limits.dailyLimit,25);
+  assert.equal(refreshed.quota.dailyRemaining,24);
+  assert.deepEqual(refreshed.quota.blockers,[]);
   const afterGrant=await api(coveragePath,{kind:'application',owner:'demo'});
   assert.deepEqual(afterGrant.items.map(r=>[r.capability,r.limits.dailyLimit,r.limits.today,r.current.only]),
     [['digest',25,1,'verified']]);

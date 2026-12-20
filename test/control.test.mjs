@@ -101,6 +101,38 @@ test('management batches are atomic, require approval and drain jobs, never reis
   assert.ok(await claim('a'));
 });
 
+test('an old single-node resume cannot clear maintenance, including an unresolved operation on an upgraded database',async t=>{
+  const {pool,member,beat,call,advance,claim}=await setup(t);
+  const op=await member('oncall','operator');
+  await beat('a');await beat('b');
+  for(const id of ['a','b'])await call('nodes/'+id+'/pause',{},op);
+  const {ids}=await call('commands',{nodes:['a'],kind:'backup'});
+  const paused=async()=>assert.equal((await call('state')).nodes.find(n=>n.id==='a').paused,true);
+  const blocked=async()=>{
+    const {error}=await call('nodes/a/resume',{},op,409);
+    assert.match(error,/运维/);
+    await call('nodes/intake',{ids:['b','a'],paused:false},op,409);
+    await paused();
+    assert.equal((await call('state')).nodes.find(n=>n.id==='b').paused,true);
+    assert.equal((await call('audit/history?action=nodes/a/resume')).rows.length,0);
+  };
+  await blocked();
+  assert.equal((await beat('a')).command.id,ids[0]);
+  await blocked();
+  advance(16*60000);
+  await beat('a');await blocked();
+  const job=await call('jobs',{pin:'a',agent:'main',prompt:'resume only by hand'});
+  // Reproduce a prior release's persisted inconsistent flag.
+  pool.sql("UPDATE nodes SET paused=0 WHERE id='a'").run();
+  assert.equal(await claim('a'),null);
+  await call('commands/'+ids[0]+'/resolve',{expectedStatus:'review'});
+  await paused();
+  assert.equal(await claim('a'),null);
+  await call('nodes/a/resume',{},op);
+  assert.equal((await claim('a')).id,job.id);
+  assert.equal((await call('audit/history?action=nodes/a/resume')).rows.length,1);
+});
+
 test('department, file, job, credential and viewer permissions hold at the API even outside the dashboard',async t=>{
   const {call,beat,member,claim,advance}=await setup(t);
   const alice=await member('alice','employee','sales',['main']);

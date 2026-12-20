@@ -50,6 +50,7 @@ function toast(text) {
 function signOut(message = '') {
   resetTargetPicker();
   resetTargetGuides();
+  resetApiGuide();
   approvalNotices.close();
   personalDrafts.reset();
   resetFollowAccount();
@@ -189,6 +190,7 @@ async function refresh(includeHistory = true) {
     if ($('#enroll').open) syncTickets();
     if ($('#composer').open) availability();
     syncEndpoints();
+    syncApiGuide();
     if ($('#detail').open) showDetail(includeHistory);
     syncFollowControls();
     if(!initial&&followingSession)await followingSession.refresh(includeHistory);
@@ -256,6 +258,7 @@ function markStale(){
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
   syncEndpoints();
+  syncApiGuide();
   syncFollowControls();
   receipts.sync();
   memberRoster.stale();
@@ -272,6 +275,7 @@ function route() {
   if (!pool) return;
   resetTargetPicker();
   resetTargetGuides();
+  resetApiGuide();
   approvalNotices.close();
   resetQuick();
   closeQuickDetail();
@@ -735,14 +739,21 @@ document.addEventListener('click', async event => {
   try {
     const changes=path==='jobs'&&button.dataset.attempt!==undefined?{expectedAttempt:Number(button.dataset.attempt)}:{};
     await request(`${path}/${encodeURIComponent(id)}/${verb}`, changes);
-    if(personalCancel&&account!==activeToken)return;
+    if(account!==activeToken)return;
     if(!personalCancel||selected===origin)$('#detail').close();
     if (verb==='revoke') location.hash = 'nodes';
     toast({revoke:'已注销设备',retry: '已重新排队', cancel: '已取消任务', pause: '已暂停接单，已有任务继续执行', resume: '已恢复接单'}[verb]);
     await refresh();
   } catch (error) {
+    if(account!==activeToken)return;
+    if(verb==='resume'||verb==='pause'){
+      // The device can enter maintenance between rendering and tapping.
+      // Re-read the controller once, even when the response was lost.
+      await refresh(false);
+      if(account===activeToken)toast(error.status?error.message:'接单状态变更未确认，请核对设备和运维记录。');
+      return;
+    }
     if(personalCancel){
-      if(account!==activeToken)return;
       if(selected===origin)$('#detail').close();
       toast('取消未确认，请核对最新任务状态。');
       await refresh();
@@ -811,6 +822,6 @@ initializeRouting();
 initializeReuse();
 initializeLibrary();
 initializeQuick();
-window.addEventListener('hashchange',event=>{if(!personalDrafts.navigating(event))route();});
+window.addEventListener('hashchange',event=>{if(!scheduleSession?.navigating?.(event)&&!personalDrafts.navigating(event))route();});
 refresh();
 setInterval(() => { if (!document.hidden && pool && !syncing && !submitting) refresh(false); }, 3000);

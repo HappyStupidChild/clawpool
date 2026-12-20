@@ -234,3 +234,39 @@
   .jobPaging .tools { flex-wrap:wrap; }
   .jobPaging > span { overflow-wrap:anywhere; }
 }
+
+/* Application quota and device availability change independently. */
+.appList .aqFlag {
+  grid-column:1/-1; justify-self:start; background:#e4f6f1; color:#096454;
+  border-radius:7px; padding:2px 7px; margin-top:2px; font-weight:600;
+}
+.aqPanel,#guideHold {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:5px; padding:13px 16px;
+  font-size:14px; line-height:1.5; color:#125d57; background:#f1faf7;
+  border:1px solid #c7e8df; border-radius:12px; overflow-wrap:anywhere;
+}
+.appProfile .aqPanel { margin:0 23px 17px; }
+.aqPanel small,.aqPanel b { color:inherit; font-size:13px; }
+.aqNumbers { display:flex; flex-wrap:wrap; gap:3px 18px; margin-bottom:2px; }
+.aqNumbers b { font-size:16px; }
+.appList .aqWarn,.aqWarn,#guideHold { background:#fff6e9; border-color:#efd9b0; color:#814705; }
+.appProfile .aqPanel p,#editor :is(.aqPanel,#guideHold) p { font-size:13px; color:inherit; margin:0; }
+#guideBody { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; }
+#guideHold > div { display:grid; gap:4px; margin-top:8px; font-size:13px; }
+#guideHold code { color:#1b468e; user-select:all; }
+#guideBody :is(select,button) { min-height:44px; }
+#guideBody select { height:max(44px,2.75em); text-overflow:ellipsis; }
+#warning:not([hidden]) ~ #content .appProfile .aqPanel,
+#warning:not([hidden]) ~ #content .appList .aqFlag { display:none; }
+@media(max-width:740px) {
+  .appProfile .aqPanel { margin:0 15px 14px; }
+  #guideBody select { font-size:16px; }
+  #guideBody { gap:10px; }
+  .aqPanel,#guideHold { padding:11px 13px; }
+}
+@media(max-width:365px) {
+  .aqPanel { padding:10px; }
+  .aqNumbers { gap:2px 12px; }
+  .aqPanel small,.aqNumbers { font-size:12px; }
+  .aqNumbers b { font-size:14px; }
+}

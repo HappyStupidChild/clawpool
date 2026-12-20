@@ -58,7 +58,8 @@ function openSchedules(initialId=''){
   const body=get('.scBody'),foot=get('.scFoot'),error=get('#scError');
   const btn=(id,text,cls='',disabled=false)=>`<button type="button" id="sc${id}" class="${cls}" ${disabled?'disabled':''}>${text}</button>`;
   const on=(id,fn)=>{const b=get('#sc'+id);if(b)b.onclick=fn;};
-  const session=scheduleSession={dialog,dispose,readOne,syncCount};
+  const session=scheduleSession={dialog,dispose,readOne,syncCount,navigating};
+  let edited=null,exit=null;
   let sequence=0,writing=false,scope='mine',listPage=1,reviewOnly=false;
   const active=()=>scheduleSession===session && dialog.open && pool?.user.id===owner && role()===asRole;
   const valid=t=>active() && t===sequence;
@@ -81,7 +82,53 @@ function openSchedules(initialId=''){
     <p>工作日按周一至周五计算，不含法定节假日和调休规则。夏令时跳过的时刻当天不触发，重复时刻只取第一次。</p>
   </details>`;
   const refreshBtn=()=>btn('Refresh',icon('refresh')+'刷新');
+  // Retain the actual controls while asking, including incomplete or invalid
+  // values. Never cache plan fields in storage or browser history.
+  function dismissExit(){
+    if(!exit)return;
+    const prompt=exit;
+    exit=null;
+    if(prompt.open)prompt.close();
+    prompt.remove();
+  }
+  function leave(next){
+    if(!active()||writing||exit)return;
+    if(!edited?.())return next();
+    const prompt=exit=document.createElement('dialog');
+    prompt.id='scExit';
+    prompt.setAttribute('aria-labelledby','scExitTitle');
+    prompt.setAttribute('aria-describedby','scExitHint');
+    prompt.innerHTML=`<h2 id="scExitTitle">计划尚未启用</h2>
+      <p id="scExitHint">离开会丢失本次填写的内容。已有计划不受影响。</p>
+      <div><button type="button" id="scKeep" class="primary" autofocus>${get('#scConsent')?'继续核对':'继续填写'}</button>
+        ${btn('Discard','放弃更改')}</div>`;
+    document.body.append(prompt);
+    prompt.onclose=()=>{if(exit===prompt)dismissExit();};
+    prompt.querySelector('#scKeep').onclick=dismissExit;
+    prompt.querySelector('#scDiscard').onclick=()=>{
+      if(!active()||writing||exit!==prompt)return;
+      dismissExit();
+      next();
+    };
+    prompt.showModal();
+  }
+  function navigating(event){
+    if(!active()||writing||!edited?.())return false;
+    const destination=location.hash;
+    history.replaceState(history.state,'',event.oldURL);
+    leave(()=>{
+      resetSchedules();
+      location.hash=destination;
+    });
+    return true;
+  }
+  function beforeUnload(event){
+    if(active()&&!writing&&edited?.()){event.preventDefault();event.returnValue=true;}
+  }
   function dispose(){
+    dismissExit();
+    edited=null;
+    window.removeEventListener('beforeunload',beforeUnload);
     if(targetPicker&&dialog.contains(targetPicker.container))resetTargetPicker();
     sequence++;
     window.removeEventListener('online',reconnect);
@@ -89,6 +136,7 @@ function openSchedules(initialId=''){
   }
   function screen(title,caption,html,actions=''){
     if(targetPicker&&dialog.contains(targetPicker.container))resetTargetPicker();
+    edited=null;
     session.syncEmployee=null;
     error.textContent='';
     get('#scTitle').textContent=title;
@@ -98,7 +146,7 @@ function openSchedules(initialId=''){
     body.scrollTop=0;
     foot.innerHTML=actions;
     get('#scTitle').focus({preventScroll:true});
-    on('List',()=>showList());
+    on('List',()=>leave(()=>showList()));
     on('Receipt',()=>lookup());
     return ++sequence;
   }
@@ -117,10 +165,16 @@ function openSchedules(initialId=''){
     fail(err.status?err.message:'无法连接控制端，请检查网络后再试。');
     on('Retry',retry);
   }
-  dialog.oncancel=e=>{if(writing)e.preventDefault();};
+  dialog.oncancel=e=>{
+    if(writing||edited?.()){
+      e.preventDefault();
+      leave(resetSchedules);
+    }
+  };
   dialog.onclose=()=>{if(scheduleSession===session)resetSchedules();};
-  on('Close',()=>{if(!writing)resetSchedules();});
+  on('Close',()=>leave(resetSchedules));
   dialog.showModal();
+  window.addEventListener('beforeunload',beforeUnload);
   window.addEventListener('online',reconnect);
 
   function planCard(s){
@@ -317,7 +371,7 @@ function openSchedules(initialId=''){
             <label><span id="scAgentLabel">智能体</span><select name="agent" required></select></label>
           </div>`}
           <p id="scTargetNote"></p>
-          <label>任务指令<textarea name="prompt" rows="5" required maxlength="16000" placeholder="整理 {{date}} 的项目进展，列出风险和建议。">${esc(draft?.prompt)}</textarea></label>
+          <label>任务指令<textarea name="prompt" rows="5" required maxlength="16000" placeholder="整理 {{date}} 的项目进展，列出风险和建议。"></textarea></label>
           <div class="scRow scInsert">${btn('Date','插入 {{date}}','simple')}<p>替换为当地计划日期 YYYY-MM-DD</p></div>
         </section>
         <section class="scFields">
@@ -338,6 +392,7 @@ function openSchedules(initialId=''){
         </section>
       </form>`,btn('List','返回列表')+'<button type="submit" id="scPreview" class="primary" form="scForm">预览计划'+icon('next')+'</button>');
     const f=get('#scForm'),fields=f.elements;
+    fields.prompt.value=draft?.prompt||'';
     f.oninput=()=>{error.textContent='';};
     const dayBoxes=[...f.querySelectorAll('[name=days]')];
     const chosen=()=>dayBoxes.filter(x=>x.checked).map(x=>Number(x.value));
@@ -379,6 +434,11 @@ function openSchedules(initialId=''){
       fields.mode.onchange=()=>targetOptions();
       fields.pin.onchange=()=>{fields.pin.setCustomValidity('');targetOptions(fields.agent.value);};
     }
+    // Compare at exit instead of relying on input events. Browser autofill,
+    // weekday presets and the date-insertion button can update fields silently.
+    const snapshot=()=>JSON.stringify([...new FormData(f)]);
+    const original=snapshot();
+    edited=()=>!!draft||snapshot()!==original;
     function preset(mode){
       error.textContent='';
       for(const [key,id] of [['daily','Daily'],['work','Work'],['custom','Custom']])
@@ -469,16 +529,23 @@ function openSchedules(initialId=''){
         }
         return;
       }
-      if(valid(ticket))preview(input,slots,false,copied);
+      if(valid(ticket))preview(input,slots,false,copied,
+        {...input,name:fields.namedItem('name').value,prompt:fields.prompt.value});
     };
   }
-  function preview(s,slots,resume,copied=false){
+  function preview(s,slots,resume,copied=false,original=s){
     const remaining=s.limit-(s.used||0);
+    const unresolved=resume?s.runs.filter(run=>run.status==='review'):[];
     const ticket=screen(resume?'复核并恢复':'确认定时计划','仅在确认后启用 · 预览不会派单',`
       <div class="scReview">
         <section>${overviewCard(s)}
           ${employee?'<p id="scAccess" class="epHint" role="status"></p>':''}
           ${s.reason?`<p class="scWarning">${esc(s.reason)}</p>`:''}
+          ${unresolved.length?`<div id="scUnresolved" class="scWarning">
+            <strong>仍有 ${unresolved.length} 项任务结果不明，尚未结案</strong>
+            <p>最近一次 · ${time(unresolved[0].dueAt,s.zone)} · ${esc(unresolved[0].jobId)}</p>
+            <p>恢复只安排未来的派单。请先核对实际业务结果，旧任务仍需联系管理员另行核查。</p>
+          </div>`:''}
           <h3>计划指令</h3><pre class="scReviewPrompt">${esc(s.prompt)}</pre>
           ${s.prompt.includes('{{date}}')?'<p>每次派单时，{{date}} 替换为所选时区的计划日期。</p>':''}
         </section>
@@ -489,6 +556,7 @@ function openSchedules(initialId=''){
           <label class="tick scConsent"><input type="checkbox" id="scConsent" autocomplete="off">${pool.demo?'已核对时间和内容，确认用于模拟':'已核对指令、时间和权限，同意自动派单及相关费用'}</label>
         </section>
       </div>`,btn('Back',resume?'返回详情':'返回修改')+btn('Confirm',resume?'确认恢复':'确认启用','primary',true));
+    if(!resume)edited=()=>true;
     const consent=get('#scConsent');
     const permitted=()=>!employee||employeeAllowed(s.agent,s.byRole);
     if(employee){
@@ -502,17 +570,17 @@ function openSchedules(initialId=''){
       session.syncEmployee();
     }
     consent.onchange=()=>get('#scConfirm').disabled=!consent.checked||!permitted();
-    on('Back',()=>resume?detail(s):composeSchedule(s,copied));
+    on('Back',()=>resume?detail(s):composeSchedule(original,copied));
     on('Confirm',()=>{
       if(!valid(ticket) || !consent.checked || writing||!permitted())return;
       if(resume)mutate(s,'resume');
-      else create(s,slots[0],copied);
+      else create(s,slots[0],copied,original);
     });
   }
-  async function create(s,expectedNextAt,copied){
+  async function create(s,expectedNextAt,copied,original){
     if(!active() || writing || pending())return;
     if(s.pin && !registered().some(n=>n.id===s.pin)){
-      composeSchedule(s,copied);
+      composeSchedule(original,copied);
       return fail('原设备已移除，请重新选择设备范围。');
     }
     let id;
@@ -532,7 +600,7 @@ function openSchedules(initialId=''){
       writing=false;
       if([400,403,409,413,422,429].includes(e.status)){
         forget(id);
-        composeSchedule(s,copied);
+        composeSchedule(original,copied);
         fail(e.message);
         if(employee && [403,409].includes(e.status))refresh(false);
       }else lookup();

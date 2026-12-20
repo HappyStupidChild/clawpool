@@ -44,7 +44,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.41':'92c95d2c650d40d2d8254e23a2e9e2b66dc68f3f',
   'rc.42':'97fa81bdc089fe040bc5d8281b1c61e58cfbbf89',
   'rc.43':'83610a89ddd0ba77f8be40b3145bd8eda51c4b8c',
-  'rc.44':'9a7dd02b68e96c518f4c69dc317a37b167834f61'};
+  'rc.44':'9a7dd02b68e96c518f4c69dc317a37b167834f61',
+  'rc.45':'e772682d2cab00a37d3670c0fba29393b4844499'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -563,6 +564,12 @@ async function upgrade(label,previous){
     const grantBase='apps/briefs/grants/';
     const originalApp=state.apps.find(a=>a.id==='briefs');
     assert.equal(originalApp.revision,0);
+    assert.equal(originalApp.tokenVersion,1);
+    const upgradedCatalog=await current.api('v1/capabilities',null,app.token);
+    assert.deepEqual(upgradedCatalog.quota.blockers,[]);
+    assert.equal(upgradedCatalog.quota.activeRemaining,originalApp.maxActive-1);
+    assert.equal(upgradedCatalog.quota.dailyRemaining,originalApp.dailyLimit-1);
+    assert.equal(upgradedCatalog.tokenVersion,undefined);
     assert.equal((await current.api(grantBase+'history')).total,0);
     const grant={revision:0,dailyLimit:35,maxActive:3,capabilities:originalApp.capabilities.map(({availability,...c})=>c)};
     const adjust=await current.api(grantBase+'preview',grant);
@@ -640,7 +647,9 @@ async function upgrade(label,previous){
     await restart.api(grantBase+'apply',intentGrant,admin,409);
     const recoveredGrant=await restart.api(grantBase+'history?changeId='+intentGrant.changeId);
     assert.equal(recoveredGrant.items[0].revision,1);
-    assert.equal((await restart.api('v1/capabilities',null,app.token)).limits.dailyLimit,35);
+    const restartedCatalog=await restart.api('v1/capabilities',null,app.token);
+    assert.equal(restartedCatalog.limits.dailyLimit,35);
+    assert.deepEqual([restartedCatalog.quota.dailyRemaining,restartedCatalog.quota.activeRemaining],[34,2]);
     await checkReceipts(restart,'pending');
     const oldReceipt=await restart.api('v1/jobs',{prompt:'sample',requestId:'one',capability:'news'},app.token);
     assert.ok(oldReceipt.duplicate&&oldReceipt.id===pending.id&&oldReceipt.status==='pending');

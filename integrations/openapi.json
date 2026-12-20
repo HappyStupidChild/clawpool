@@ -21,7 +21,7 @@
       "get": {
         "operationId": "listCapabilities",
         "summary": "列出可调用的 Mac 能力",
-        "description": "获取该应用已授权的能力、当前可用性、审批要求和配额。",
+        "description": "获取授权能力、设备可用性、审批要求和应用共享额度。新请求先检查 quota.blockers 和目标 availability。额度用完仍可查原回执。",
         "responses": {
           "200": {
             "description": "当前应用的能力清单",
@@ -312,7 +312,7 @@
           },
           "availability": {
             "type": "string",
-            "description": "当前可调度情况。请以实际任务状态为准。",
+            "description": "当前设备可调度情况。ready 不代表应用仍有额度。请以实际任务状态为准。",
             "enum": [
               "ready",
               "busy",
@@ -340,6 +340,7 @@
         "required": [
           "capabilities",
           "limits",
+          "quota",
           "expiresAt",
           "demo"
         ],
@@ -348,6 +349,40 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Capability"
+            }
+          },
+          "quota": {
+            "type": "object",
+            "description": "应用内所有能力共享。仅供新业务提交前检查，不预留额度。任何限额都不影响查找原有回执。",
+            "required": ["checkedAt", "dailyResetAt", "dailyRemaining", "activeRemaining", "blockers"],
+            "properties": {
+              "checkedAt": {
+                "type": "integer",
+                "format": "int64",
+                "description": "本次检查的控制端时间，Unix 毫秒"
+              },
+              "dailyResetAt": {
+                "type": "integer",
+                "format": "int64",
+                "description": "下一个 UTC 零点的 Unix 毫秒时间，仅重置每日额度"
+              },
+              "dailyRemaining": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "当前 UTC 日剩余提交数"
+              },
+              "activeRemaining": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "未完成任务剩余名额，待审批、排队和执行中的任务都会占用"
+              },
+              "blockers": {
+                "type": "array",
+                "maxItems": 2,
+                "uniqueItems": true,
+                "description": "用尽的额度，按 daily、active 顺序列出。空数组表示两项都有余量。",
+                "items": {"type": "string", "enum": ["daily", "active"]}
+              }
             }
           },
           "limits": {

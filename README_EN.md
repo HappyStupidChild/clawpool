@@ -18,7 +18,15 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.45) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.46) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Check application quota before submitting
+
+A free Mac can still have requests waiting for approval. In **应用接入 → 接入示例**, check daily submissions, outstanding requests and device availability separately. A pending approval consumes one outstanding slot. Midnight UTC only resets daily submissions.
+
+With the application URL and token already configured, use `node integrations/agent-cli.mjs capacity --capability brief` or `python3 integrations/examples/clawpool.py capacity --capability brief`. Replace `brief` with an authorized capability. Read `ready` and `reason` from the JSON response. The check reserves no quota. For a missing acknowledgment, look up the original request ID even when new submissions are blocked.
+
+[Mobile console](docs/images/app-quota-mobile.png) · [n8n and Dify](docs/platforms.md#读取能力与额度) · [HTTP and MCP](docs/api.md#能力清单)
 
 ## Choose an agent or role on mobile
 

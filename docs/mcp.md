@@ -25,14 +25,35 @@
 ```sh
 export CLAWPOOL_URL=https://apps.example.com
 node integrations/agent-cli.mjs capabilities
+node integrations/agent-cli.mjs capacity --capability brief
 ```
 
-`capabilities` 列出本应用被允许的能力。`approval` 表示是否需要管理员批准，`desktop` 表示是否要求独占桌面，`availability` 有 `ready`、`busy`、`unavailable` 三种状态。结果是当前快照。`limits` 列出日限额、当前用量及活跃任务数，`expiresAt` 是令牌到期时间的 Unix 毫秒值。`demo:true` 表示处于模拟环境。
+`capabilities` 读取本应用的完整授权清单。远程或本机 MCP 客户端调用 `clawpool_capabilities`，参数为 `{}`，即可查到相同信息。`demo: true` 表示模拟环境。`expiresAt` 是令牌到期时间。`approval` 表示是否需要管理员批准，`desktop` 表示是否要求独占桌面。
 
-确认能力和使用授权后提交一项无副作用的任务。提示词只从标准输入读取，不接受 `--prompt` 参数。真实执行可能消耗模型额度。
+**设备空闲时，应用也可能没有提交名额。** 例如 `brief` 的 `availability` 为 `ready`，但应用还有一笔待审任务，`quota.activeRemaining` 已降为 0。此时应核对已有请求，等名额释放再提交新业务。
+
+| 检查项 | 如何判断 |
+| --- | --- |
+| 设备 | 目标能力的 `availability` 为 `ready` 时可继续核对额度，`busy` 或 `unavailable` 时先等待 |
+| 今日剩余 | `quota.dailyRemaining` 为 0 时，`blockers` 包含 `daily`。`dailyResetAt` 是下一个 UTC 零点 |
+| 未完成名额 | `quota.activeRemaining` 为 0 时，`blockers` 包含 `active`。待审批、排队和运行中的任务都占名额，每日重置不会清空这些任务 |
+| 检查时间 | `quota.checkedAt`、`quota.dailyResetAt` 和 `expiresAt` 均为 Unix 毫秒。两项额度在同一应用的所有能力间共享 |
+
+`capacity` 是 [Node 客户端](../integrations/agent-client.mjs)对指定能力的只读检查。它读取 `GET /api/v1/capabilities`，不创建任务或预留名额。旧控制端没有 `quota` 时会按 `limits` 计算剩余值，省略检查和重置时间。详见[清单示例和计算规则](platforms.md#读取能力与额度)。MCP 平台直接读取 `clawpool_capabilities` 的清单，无需添加新工具。
+
+脚本必须同时检查退出码和 JSON 的布尔值 `ready`。成功取到检查结果时退出码为 0，包括 `ready: false` 的情况。为 `false` 时显示 `reason` 并暂停新提交。目标未授权或清单异常时退出 1。在接入包根目录编写 Node.js 模块时也可以直接调用客户端。
+
+```js
+import { appClient } from './integrations/agent-client.mjs';
+
+const check = await appClient().capacity('brief');
+if (!check.ready) throw new Error(check.reason);
+```
+
+检查通过且业务方确认授权后，保存请求号与完整正文，再提交一项无副作用的任务。提示词只从标准输入读取，不接受 `--prompt` 参数。`printf '%s'` 保留原文且不追加换行。实际提交时服务端重新核对额度，真实执行可能消耗模型额度。
 
 ```sh
-printf '%s' '仅回复联调成功，不操作外部系统。' | node integrations/agent-cli.mjs submit --capability brief --request-id pilot-001
+printf '%s' '仅回复「应用联调成功」，不调用工具，不访问外部系统。' | node integrations/agent-cli.mjs submit --capability brief --request-id pilot-001
 ```
 
 提交返回 `id`。把下列 `JOB_ID` 换成该值。`pending` 表示等待管理员在「应用接入」中审核。`queued` 表示排队，参考 `reason` 判断等待原因。`running` 表示执行中。`succeeded` 后先核对 [结果警告](platforms.md#http-契约)。若出现 `outputWarning` 或正文为空，请停止自动处理，交由业务人员核实，勿重投。`failed`、`review` 或 `cancelled` 均需先核对情况，尤其不能在 `review` 时盲目重派。
@@ -47,7 +68,7 @@ node integrations/agent-cli.mjs result --id JOB_ID
 
 仅在需要撤回待审或排队中的任务时，使用 `node integrations/agent-cli.mjs cancel --id JOB_ID`。不能用此命令中止已在 Mac 上运行的工作。
 
-提交响应丢失时，凭原请求号找回任务 ID。可一次传入 1 至 50 个不重复的请求号。下面的命令只做查询。
+提交响应丢失时，直接使用原应用的有效令牌和原请求号找回任务 ID。**即使额度用尽或设备繁忙，也可以查回执或任务。** 无需通过 `capacity` 检查。每次可传入 1 至 50 个不重复的请求号。下面的命令只做查询。
 
 ```sh
 node integrations/agent-cli.mjs receipts --request-id pilot-001 --request-id pilot-002
@@ -112,9 +133,9 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 
 连接后先让 Agent 列出工具，再按顺序测试。示例对话如下。
 
-> 查看 ClawPool 里我能使用的 Mac 能力，先不要提交任务。若存在 brief，告诉我是否需要审批。
+> 只查看 ClawPool 里我能使用的 Mac 能力。若存在 brief，分别告诉我设备状态、是否需要审批、今日剩余和未完成名额。
 >
-> 确认后，用 brief 提交一项只回复“联调成功”的试单，业务请求号用 pilot-002。保存任务 ID，遇到审批等待就停下，把 ID 告诉我。
+> 我确认申请一次 brief 试单，业务请求号用 pilot-002，正文为“仅回复「应用联调成功」，不调用工具，不访问外部系统。”。请先重新查询，只有设备就绪且两项额度均有余量时才提交，否则告诉我原因。保存任务 ID，遇到审批等待就停下，把 ID 告诉我。
 >
 > 如果没有收到任务 ID，只用 pilot-002 核对回执。未查到时停下，别再次提交。
 >
@@ -122,8 +143,8 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 
 | 工具 | 参数 | 用途 |
 | --- | --- | --- |
-| `clawpool_capabilities` | `{}` | 查询本应用的能力、剩余额度和有效期 |
-| `clawpool_submit` | `{"capability":"brief","requestId":"pilot-002","prompt":"仅回复联调成功"}` | 异步受理，拿到任务 ID |
+| `clawpool_capabilities` | `{}` | 查询本应用获准使用的能力、设备状态、两项剩余额度和有效期 |
+| `clawpool_submit` | `{"capability":"brief","requestId":"pilot-002","prompt":"仅回复「应用联调成功」，不调用工具，不访问外部系统。"}` | 异步受理，拿到任务 ID |
 | `clawpool_get` | `{"id":"JOB_ID"}` | 查询自己的任务，轮询间隔建议至少两秒。出现 `outputWarning` 时停止自动处理 |
 | `clawpool_receipts` | `{"requestIds":["pilot-001","pilot-002"]}` | 只按当前应用的原请求号查任务 ID 和状态，不读取正文和结果 |
 | `clawpool_cancel` | `{"id":"JOB_ID"}` | 撤回待审或排队任务 |
@@ -136,4 +157,4 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 - 支持 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 的无状态请求与 `server/discover`，远程请求需带版本、客户端能力元数据及[对应请求头](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。兼容 [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、2025-06-18、2025-03-26 和 2024-11-05 的 `initialize` 流程。最早版本只用于本地 stdio。应用任务使用 ClawPool 的异步任务 ID，无需 MCP Tasks 扩展。
 - [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) 使用 UTF-8，每行一条 JSON-RPC 消息。每条消息最多 256 KiB，同时最多 16 个未完成 RPC。关闭客户端、终止连接或者发送 `notifications/cancelled` 只会停止本次通信。撤回已受理任务需明确调用 `clawpool_cancel`。
 - HTTP 401 时确认使用应用令牌、尚未轮换或过期。403 时核查调用来源和能力授权。404 时检查任务是否属于本应用和入口地址。406 时检查 Accept。409 时核查请求号和当前状态。429 时请看限额并降低调用频率。不要通过关闭 TLS 证书校验解决连接问题。
-- 已完成本机回环测试，使用官方 TypeScript SDK 的 1.32.3 客户端连接两种传输。实际平台权限、网络、证书、模型输出和真实业务副作用仍需逐平台验收。
+- 本机回环测试覆盖两种传输。示例配置用于现场联调，尚未在各厂商生产平台逐一验收。请在目标客户端核实凭据注入、网络、证书、清单解析、审批、原号查询和结果处理。

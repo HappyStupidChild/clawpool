@@ -34,10 +34,15 @@
     {"id":"brief","description":"根据用户提供的文本整理简报","availability":"ready","approval":true,"desktop":false,"timeoutSec":300}
   ],
   "limits":{"dailyLimit":100,"maxActive":5,"today":0,"active":0},
+  "quota":{"checkedAt":1798761600000,"dailyResetAt":1798848000000,"dailyRemaining":100,"activeRemaining":5,"blockers":[]},
   "expiresAt":1802592000000,
   "demo":false
 }
 ```
+
+能力清单里的 `quota` 适用于整个应用。`checkedAt` 是控制端的检查时间，`dailyResetAt` 是下一个 UTC 零点，均为 Unix 毫秒。`dailyRemaining` 和 `activeRemaining` 分别是今日可再提交的次数与未完成任务的空位数。下调上限后余量最少为零。`blockers` 按顺序列出已用尽的 `daily`、`active`，例如 `["active"]` 表示未完成名额已满。跨日只重置每日计数。
+
+新业务先核对 `quota.blockers` 为空，再检查具体能力的设备状态。旧版控制端没有 `quota` 时按 `limits` 计算两项余量。检查不预留额度，也不包含请求频率限制。旧业务仍可[核对回执](#按原请求号核对回执)。参见[各平台接入示例](platforms.md#读取能力与额度)。
 
 `ready`、`busy`、`unavailable` 分别表示可接单、繁忙、当前无符合条件的执行目标。提交接口不保证立即有空位，当前繁忙或不可用时仍可能受理。`approval` 表示是否逐次审批，`desktop` 表示独占桌面。`timeoutSec` 针对执行阶段。应用接口不披露管理端配置的节点、目标智能体或原始执行错误，返回的业务文本需自行做敏感信息审查。
 
@@ -156,7 +161,7 @@
 - `days` 为 1 至 365，默认 30。`dailyLimit` 为 1 至 100000，默认 100。`maxActive` 为 1 至 1000，默认 5。每个应用允许 1 至 32 项能力。
 - 每项至少提供 `id`、`description`、`nodes` 和 `agent`。`nodes` 为 1 至 256 台已登记且具有设备指纹的受管节点 ID，不可重复。`byRole` 默认 `false`，设为 `true` 时将 `agent` 作为角色匹配。可选 `tag` 限定设备标签，`skill` 要求智能体有已启用且可用的对应技能。`timeoutSec` 为 30 至 3600，默认 300。
 - `approval` 默认 `true`。`desktop` 默认 `false`，若为 `true` 则必须保留逐次审批。调度条件不能取代对实际执行端的安全限制。
-- `apps[]` 包含授权范围、可用性、时间及 `stats` 的使用量与费用估算，不返回明文令牌。轮换只替换令牌和有效期。调整授权与额度使用下方接口，首次修改前 `revision` 为 0。过期或撤销会取消待审与排队任务，运行中任务需另行跟踪。
+- `apps[]` 包含授权范围、可用性、时间及 `stats` 的使用量与费用估算，不返回明文令牌。`quota` 与同一时刻的能力清单口径一致。`tokenVersion` 仅供管理员识别令牌轮换，升级时已有应用从 1 起算。轮换会递增该值，即使新旧有效期相同也需重新核对。调整授权与额度使用下方接口，首次修改前 `revision` 为 0。过期或撤销会取消待审与排队任务，运行中任务需另行跟踪。
 
 ### 应用审批中心
 
@@ -321,7 +326,7 @@
 | POST /api/jobs/:id/cancel | 管理员、运维员、本人任务的员工 | 取消排队任务，可提交 `expectedAttempt` |
 | POST /api/jobs/:id/retry | 管理员、运维员 | 重试符合条件的失败或待核查任务，可提交 `expectedAttempt` |
 | POST /api/jobs/:id/resolve | 管理员 | 记录核查说明，关闭待核查任务，不触发重试 |
-| POST /api/nodes/:id/pause 或 /resume | 管理员、运维员 | 暂停或恢复接单，请求体为 {} |
+| POST /api/nodes/:id/pause 或 /resume | 管理员、运维员 | 暂停或恢复接单，请求体为 {}。运维排队、执行中或待核查时恢复返回 409。核查结案后需要另行恢复 |
 | POST /api/integration/jobs | 集成令牌 | 通过集成专属节点范围及 Agent 提交正文，必须指定 Idempotency-Key |
 | GET /api/integration/jobs/:id | 集成令牌 | 仅查询本集成入口创建的任务 |
 | POST /api/worker/heartbeat、/claim、/finish | 对应节点 | 仅供 Worker 使用 |
@@ -1036,7 +1041,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.45`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.46`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1053,7 +1058,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.45"
+  "version": "1.0.0-rc.46"
 }
 ```
 
@@ -1308,6 +1313,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.45"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.46"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

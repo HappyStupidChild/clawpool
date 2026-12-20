@@ -7,6 +7,7 @@ import {once} from 'node:events';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createPoolServer} from '../lib/http.mjs';
+import {appClient} from '../integrations/agent-client.mjs';
 
 const file=name=>fileURLToPath(new URL('../integrations/'+name,import.meta.url));
 const read=name=>JSON.parse(readFileSync(file(name),'utf8'));
@@ -14,7 +15,8 @@ const schema=read('openapi.json');
 const workflow=read('examples/n8n.json');
 const token=()=>randomBytes(32).toString('base64url');
 const exampleToken='cp_'+token();
-const tmp=file('../.local/tmp');
+const rootTmp=file('../.local/tmp');
+const tmp=process.env.TMPDIR?.startsWith(rootTmp+'/')?process.env.TMPDIR:rootTmp;
 const pythonEnv={PATH:process.env.PATH, HOME:tmp, TMPDIR:tmp,PYTHONDONTWRITEBYTECODE:'1'};
 const python=spawnSync('python3',['-I','-B','-c','import sys; assert sys.version_info >= (3,9)'],{env:pythonEnv});
 const pyOpts={skip:python.status===0?false:'Optional platform sample needs Python 3.9+'};
@@ -72,6 +74,12 @@ test('OpenAPI exposes only Bearer-scoped capability, create, read, receipt and c
     'get /api/v1/capabilities listCapabilities','get /api/v1/jobs/{id} getJob',
     'post /api/v1/jobs submitJob','post /api/v1/jobs/{id}/cancel cancelJob','post /api/v1/receipts lookupReceipts'
   ]);
+  const catalog=schema.components.schemas.Catalog;
+  assert.ok(catalog.required.includes('quota'));
+  const quota=catalog.properties.quota;
+  assert.deepEqual(quota.required,['checkedAt','dailyResetAt','dailyRemaining','activeRemaining','blockers']);
+  assert.deepEqual(quota.properties.blockers.items.enum,['daily','active']);
+  for(const field of ['checkedAt','dailyResetAt'])assert.equal(quota.properties[field].format,'int64');
   const submit=schema.paths['/api/v1/jobs'].post;
   assert.ok(submit.responses['201']);
   const body=submit.requestBody.content['application/json'].schema;
@@ -115,6 +123,9 @@ test('n8n manual template isolates credentials, gates submissions and bounds the
   }
   const posts=requests.filter(n=>n.parameters.method==='POST');
   assert.equal(posts.length,1);
+  assert.deepEqual(next('发现授权能力'),['检查额度和目标']);
+  assert.deepEqual(next('检查额度和目标'),['目标可接单']);
+  assert.equal(posts[0].parameters.jsonBody,"={{ $('业务输入').first().json }}");
   assert.deepEqual(next('目标可接单'),[posts[0].name,'未提交，检查能力清单']);
   assert.match(nodes.get('目标可接单').parameters.conditions.conditions[0].leftValue,/availability === 'ready'/);
   const poll=next('提交一次')[0];
@@ -124,6 +135,106 @@ test('n8n manual template isolates credentials, gates submissions and bounds the
   assert.deepEqual(next('查询原任务'),[poll]);
   assert.equal(nodes.get('等待 3 秒').parameters.amount,3);
   assert.ok(!JSON.stringify(workflow).includes('cp_'));
+});
+
+const trialInput={capability:'brief',requestId:'transaction-01',prompt:'原文🍏\n末尾不加换行'};
+function n8nCheck(catalog,input=trialInput){
+  const step=name=>workflow.nodes.find(n=>n.name===name);
+  const guard=step('检查额度和目标');
+  assert.equal(guard.type,'n8n-nodes-base.code');
+  assert.equal(guard.parameters.mode,'runOnceForEachItem');
+  // Execute the actual template's local code and IF condition with a synthetic upstream item.
+  const execute=new Function('$json','$',guard.parameters.jsCode);
+  const {json}=execute(catalog,name=>{
+    assert.equal(name,'业务输入');
+    return {first:()=>({json:input})};
+  });
+  const condition=step('目标可接单').parameters.conditions.conditions[0];
+  assert.equal(condition.operator.operation,'true');
+  const match=condition.leftValue.match(/^=\{\{ (.+) \}\}$/);
+  assert.ok(match);
+  const allowed=new Function('$json','return ('+match[1]+')')(json);
+  assert.equal(allowed,json.route==='submit');
+  assert.ok(!Object.hasOwn(json,'prompt')&&!Object.hasOwn(json,'body'));
+  return json;
+}
+
+const dailyResetAt=Date.parse('2027-04-01T00:00:00Z'),checkedAt=dailyResetAt-1;
+const capability={id:'brief',description:'门店简报',availability:'ready',approval:true,desktop:false,timeoutSec:300};
+const oldCatalog={capabilities:[capability],demo:false,expiresAt:dailyResetAt+60000,
+  limits:{maxActive:1,dailyLimit:2,today:1,active:0}};
+const quota={checkedAt,dailyResetAt,dailyRemaining:1,activeRemaining:1,blockers:[]};
+const catalog={...oldCatalog,quota};
+const priorActive={...oldCatalog,limits:{...oldCatalog.limits,active:1}};
+const priorDaily={...oldCatalog,limits:{...oldCatalog.limits,today:2}};
+const blocked={...catalog,limits:{...oldCatalog.limits,today:4,active:3},
+  quota:{...quota,dailyRemaining:0,activeRemaining:0,blockers:['daily','active']}};
+const gateCases=[
+  [oldCatalog,'submit','等待管理员审批'],[catalog,'submit','等待管理员审批'],
+  [{...catalog,capabilities:[{...capability,approval:false}]},'submit','查询任务进度'],
+  [priorActive,'stop','未完成任务已达上限'],[priorDaily,'stop','UTC 零点重置'],
+  [blocked,'stop','UTC 零点重置。未完成任务已达上限'],
+  [{...priorActive,quota:{...quota,activeRemaining:0,blockers:['active']}},'stop','待审批'],
+  [{...priorDaily,quota:{...quota,dailyRemaining:0,blockers:['daily']}},'stop','UTC 零点重置'],
+  [{...catalog,capabilities:[]},'stop','未授权'],
+  ...['busy','unavailable'].map(availability=>[
+    {...catalog,capabilities:[{...capability,availability}]},'stop','繁忙或暂不可用']),
+  ...[null,[],{}, {...oldCatalog,limits:null}, {...catalog,capabilities:[capability,capability]},
+    {...catalog,capabilities:[{...capability,approval:'false'}]},
+    {...catalog,capabilities:[{...capability,desktop:true,approval:false}]},
+    {...catalog,capabilities:[{...capability,availability:'other'}]},
+    {...catalog,demo:1},{...catalog,expiresAt:checkedAt},{...catalog,quota:null},
+    ...[{dailyLimit:0},{maxActive:0},{dailyLimit:100001},{maxActive:1001},{today:'1'},{today:1.5},{active:true},{active:-1},
+      {today:2**53}].map(patch=>({...oldCatalog,limits:{...oldCatalog.limits,...patch}})),
+    ...[{checkedAt:true},{dailyResetAt:dailyResetAt+1},{dailyRemaining:0},{activeRemaining:true},
+      {blockers:['daily']},{blockers:null}].map(patch=>({...catalog,quota:{...quota,...patch}})),
+    {...blocked,quota:{...blocked.quota,blockers:['active','daily']}}
+  ].map(data=>[data,'stop','异常'])
+];
+
+test('n8n gate checks real decision code, both quota snapshots and legacy limits before creating work',()=>{
+  for(const [data,route,hint] of gateCases){
+    const result=n8nCheck(data);
+    assert.equal(result.route,route,JSON.stringify(data));
+    assert.ok(result.reason.includes(hint),result.reason);
+  }
+  for(const prompt of [' ',null,'a\0','🍏'.repeat(8001)])
+    assert.equal(n8nCheck(catalog,{...trialInput,prompt}).route,'stop');
+});
+
+test('Dify and Python agree with n8n on legacy limits, new quotas and malformed snapshots',pyOpts,()=>{
+  const driver=String.raw`
+import sys, json
+sys.path.insert(0, sys.argv[1])
+import dify_submit, clawpool
+inp, cases = json.load(sys.stdin)
+client = object.__new__(clawpool.Client)
+for data, route, hint in cases:
+    out = dify_submit.main(json.dumps(data), inp["capability"], inp["requestId"], inp["prompt"])
+    assert out["route"] == route and hint in out["reason"], (out, hint)
+    if route == "submit":
+        assert json.loads(out["body"]) == inp
+    else:
+        assert out["body"] == ""
+    if not isinstance(data, dict):
+        continue
+    client._request = lambda path: data
+    try:
+        result = client.capabilities()
+        assert result == data, result
+        capacity = clawpool.capacity(result, "brief")
+        assert hint != "异常" and hint != "未授权", result
+        assert capacity["ready"] == (route == "submit")
+        if route == "stop":
+            assert hint in capacity["reason"]
+        assert ("checkedAt" in capacity) == ("quota" in data)
+    except clawpool.ClawPoolError:
+        assert hint in ("异常", "未授权"), data
+assert dify_submit.main("bad-json", "brief", "one", "text")["route"] == "stop"
+`;
+  const run=spawnSync('python3',['-I','-B','-X','utf8','-c',driver,file('examples')],{
+    input:JSON.stringify([trialInput,gateCases]),env:pythonEnv,encoding:'utf8'});
+  assert.equal(run.status,0,run.stderr);
 });
 
 test('n8n only returns intact output from the original submission and keeps pending IDs',()=>{
@@ -244,6 +355,86 @@ test('Python client on a loopback controller discovers, submits once, reads and 
   assert.equal(pool.state().jobs.length,2);
 });
 
+test('Python capacity reads old and new catalogs without writes, rejects uncertain quota data',pyOpts,async t=>{
+  let data=oldCatalog;
+  const hits=[];
+  const origin=await listen(t,createServer((req,res)=>{
+    hits.push(req.method+' '+req.url);
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(data));
+  }));
+  const args=['capacity','--capability','brief'];
+  for(const fields of [['capacity'],[...args,'--capability','other'],['capacity','--capability','bad.']])
+    await cli(origin,exampleToken,fields,'',1);
+  assert.deepEqual(hits,[]);
+  const read=(code=0)=>cli(origin,exampleToken,args,'',code);
+  const legacy=await read();
+  assert.deepEqual(Object.keys(legacy).sort(),[
+    'activeRemaining','approval','availability','blockers','capability','dailyRemaining','demo','expiresAt','ready','reason']);
+  assert.deepEqual([legacy.ready,legacy.availability,legacy.approval,legacy.activeRemaining,legacy.dailyRemaining,
+    legacy.demo,legacy.expiresAt,legacy.capability],[true,'ready',true,1,1,false,oldCatalog.expiresAt,'brief']);
+  assert.ok(!JSON.stringify(legacy).includes('门店简报'));
+  data=priorActive;
+  const active=await read();
+  assert.deepEqual([active.ready,active.blockers,active.activeRemaining],[false,['active'],0]);
+  data=catalog;
+  assert.deepEqual(await read(),{...legacy,...quota});
+  data=blocked;
+  const full=await read();
+  assert.deepEqual([full.ready,full.blockers,full.dailyRemaining,full.activeRemaining],[false,['daily','active'],0,0]);
+  assert.match(full.reason,/UTC.*未完成任务/);
+  for(const patch of [{capabilities:[]},{capabilities:[capability,capability]},{limits:null},
+    {quota:{...quota,activeRemaining:2}},{quota:null}]){
+    data={...catalog,...patch};
+    await read(1);
+  }
+  assert.deepEqual(hits,Array(9).fill('GET /api/v1/capabilities'));
+});
+
+test('a pending approval consumes app capacity on a ready Mac, with original receipts available at UTC rollover',pyOpts,async t=>{
+  let now=checkedAt;
+  const {server,pool,fleet}=createPoolServer({admin:token(),workers:{mini:token()},file:':memory:',clock:()=>now,
+    recoveryEnv:{},accountingEnv:{}});
+  const origin=await listen(t,server);
+  fleet.heartbeat({id:'mini',instance:'fixture',mock:false,agents:['writer'],tags:[],slots:2,cpu:5,memory:20,running:[],
+    machine:{fingerprint:'2'.repeat(64),ready:true,gateway:true,agents:[{id:'writer'}],checkedAt:now,skills:[]}});
+  const {token:key}=pool.apps.issue({id:'external',name:'Workflow',dailyLimit:1,maxActive:1,capabilities:[
+    {id:'brief',description:'Only reply',nodes:['mini'],agent:'writer',approval:true}
+  ]});
+  const client=appClient({CLAWPOOL_URL:origin,CLAWPOOL_APP_TOKEN:key});
+  const check=async()=>{
+    const result=await cli(origin,key,['capacity','--capability','brief']);
+    assert.deepEqual(result,await client.capacity('brief'));
+    return result;
+  };
+  const snapshot=()=>cli(origin,key,['capabilities']);
+  const submit=['submit','--capability','brief','--request-id',trialInput.requestId];
+  assert.equal((await check()).ready,true);
+  assert.equal(n8nCheck(await snapshot()).route,'submit');
+  assert.equal(pool.state().jobs.length,0);
+  const first=await cli(origin,key,submit,trialInput.prompt);
+  assert.equal(first.status,'pending');
+  assert.equal(pool.get(first.id).prompt,trialInput.prompt);
+  const catalog=await snapshot();
+  assert.equal(catalog.capabilities[0].availability,'ready');
+  assert.deepEqual(catalog.quota,{checkedAt,dailyResetAt,dailyRemaining:0,activeRemaining:0,blockers:['daily','active']});
+  assert.equal(n8nCheck(catalog).route,'stop');
+  assert.equal((await check()).ready,false);
+  const duplicate=await cli(origin,key,submit,trialInput.prompt);
+  assert.deepEqual(duplicate,{...first,duplicate:true});
+  assert.deepEqual(await client.submit(trialInput),duplicate);
+  assert.match(await cli(origin,key,submit,trialInput.prompt+'\n',1),/409/);
+  const receipt=await cli(origin,key,['receipts','--request-id',trialInput.requestId]);
+  assert.equal(receipt.items[0].id,first.id);
+  now=dailyResetAt;
+  const next=await check();
+  assert.deepEqual([next.ready,next.dailyRemaining,next.activeRemaining,next.blockers],[false,1,0,['active']]);
+  assert.equal((await cli(origin,key,['get','--id',first.id])).status,'pending');
+  assert.equal((await cli(origin,key,['cancel','--id',first.id])).status,'cancelled');
+  assert.equal((await check()).ready,true);
+  assert.equal(n8nCheck(await snapshot()).route,'submit');
+  assert.equal(pool.state().jobs.length,1);
+});
+
 test('Python validates receipt scope, size, state, order and redaction without automatic writes',pyOpts,async t=>{
   let reply;
   const hits=[];
@@ -298,6 +489,22 @@ for value in [dict(requestId="other",found=False),dict(requestId="one",found=Tru
     else:
         raise AssertionError("wrong receipt")
 assert client.calls == [["one"]] * 4
+tools = bind_tools("brief", "one", client, include_receipt=True, include_capacity=True)
+assert [tool.__name__ for tool in tools][-2:] == ["check_mac_receipt", "check_mac_capacity"]
+limits = dict(maxActive=1, dailyLimit=5, today=2, active=1)
+caps = [dict(id=name, description="PRIVATE", availability="ready", approval=True, desktop=False, timeoutSec=300)
+        for name in ("brief", "other")]
+catalog = dict(capabilities=caps, limits=limits, demo=True, expiresAt=12345)
+client.capabilities = lambda: catalog
+preflight = tools[-1]()
+assert not preflight["ready"] and preflight["blockers"] == ["active"] and preflight["demo"]
+assert "other" not in str(preflight) and "PRIVATE" not in str(preflight) and "checkedAt" not in preflight
+limits.update(active=0)
+catalog["quota"] = dict(dailyRemaining=3, activeRemaining=1, blockers=[], checkedAt=1, dailyResetAt=86400000)
+assert tools[-1]()["ready"] and tools[-1]()["checkedAt"] == 1
+client.row = dict(requestId="one",found=False)
+assert tools[-2]()["found"] is False
+assert client.calls == [["one"]] * 5
 client.get = lambda job_id: client.row
 client.submit = lambda *args: client.row
 job = dict(id="task", requestId="one", capability="brief", status="succeeded", reason="", output="🍏")
@@ -338,8 +545,9 @@ test('Dify Code transforms serialize user text, require ready grants and withhol
 import sys, json
 sys.path.insert(0, sys.argv[1])
 import dify_submit, dify_result
-record = dict(id='brief', availability='ready', approval=True)
-catalog = lambda: json.dumps(dict(capabilities=[record]))
+record = dict(id='brief', description='简报', availability='ready', approval=True, desktop=False, timeoutSec=300)
+limits = dict(dailyLimit=5, today=1, maxActive=2, active=0)
+catalog = lambda: json.dumps(dict(capabilities=[record], limits=limits, demo=True, expiresAt=1893456000000))
 prompt = '保留换行\n"capability": "other"'
 result = dify_submit.main(catalog(), 'brief', 'one', prompt)
 assert result['route']=='submit'
@@ -378,6 +586,8 @@ test('OpenClaw sample uses manual workspace skill and a read-first MCP connectio
   const skill=readFileSync(file('examples/openclaw/clawpool/SKILL.md'),'utf8');
   assert.match(skill,/^---\nname: clawpool\n/);
   assert.match(skill,/^user-invocable: true$/m);
+  for(const word of ['limits','quota','dailyRemaining','activeRemaining','blockers','UTC 零点','dailyResetAt','checkedAt'])
+    assert.ok(skill.includes(word));
   assert.match(skill,/^disable-model-invocation: true$/m);
   assert.doesNotMatch(skill,/command-dispatch|command-tool|cp_[A-Za-z0-9_-]{43}|CLAWPOOL_APP_TOKEN/);
   assert.equal(cfg.transport,'streamable-http');

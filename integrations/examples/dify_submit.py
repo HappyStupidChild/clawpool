@@ -3,6 +3,60 @@ import json
 import re
 
 
+# The Dify Code sandbox runs this snippet alone, without the Python client.
+def _number(value):
+    return type(value) is int and 0 <= value <= 2**53-1
+
+
+def _check(result, capability):
+    error = "能力或额度信息异常，请重新查询并核对授权"
+    if (not isinstance(result, dict) or type(result.get("demo")) is not bool
+            or not _number(result.get("expiresAt")) or not isinstance(result.get("capabilities"), list)):
+        return None, error
+    cap, seen = None, set()
+    for item in result["capabilities"]:
+        if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
+                or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", item["id"])
+                or item["id"].lower() in seen or not isinstance(item.get("description"), str)
+                or not _number(item.get("timeoutSec")) or item["timeoutSec"] < 1
+                or item.get("availability") not in ("ready", "busy", "unavailable")
+                or any(type(item.get(k)) is not bool for k in ("approval", "desktop"))
+                or item["desktop"] and not item["approval"]):
+            return None, error
+        seen.add(item["id"].lower())
+        if item["id"] == capability:
+            cap = item
+    limits = result.get("limits")
+    if (not isinstance(limits, dict)
+            or not all(_number(limits.get(k)) for k in ("dailyLimit", "maxActive", "today", "active"))
+            or not 1 <= limits["dailyLimit"] <= 100000 or not 1 <= limits["maxActive"] <= 1000):
+        return None, error
+    daily = max(0, limits["dailyLimit"] - limits["today"])
+    active = max(0, limits["maxActive"] - limits["active"])
+    if "quota" in result:
+        quota = result["quota"]
+        if not isinstance(quota, dict):
+            return None, error
+        blockers = [k for k, left in (("daily", daily), ("active", active)) if not left]
+        if (not all(_number(quota.get(k)) for k in
+                    ("checkedAt", "dailyResetAt", "dailyRemaining", "activeRemaining"))
+                or quota["checkedAt"] >= result["expiresAt"]
+                or quota["dailyResetAt"] != (quota["checkedAt"] // 86400000 + 1) * 86400000
+                or quota["dailyRemaining"] != daily or quota["activeRemaining"] != active
+                or quota.get("blockers") != blockers):
+            return None, error
+    if cap is None:
+        return None, "能力未授权"
+    reasons = []
+    if not daily:
+        reasons.append("今日额度已用完，UTC 零点重置")
+    if not active:
+        reasons.append("未完成任务已达上限，请先核对待审批、排队和执行中的任务")
+    if cap["availability"] != "ready":
+        reasons.append("能力繁忙或暂不可用")
+    return cap, "。".join(reasons)
+
+
 def main(catalog: str, capability: str, request_id: str, prompt: str) -> dict:
     fields = (capability, request_id)
     if (not all(isinstance(s, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", s) for s in fields)
@@ -10,12 +64,12 @@ def main(catalog: str, capability: str, request_id: str, prompt: str) -> dict:
         raise ValueError("无效的能力 ID 或请求号")
     if not prompt.strip() or "\x00" in prompt or len(prompt.encode("utf-16-le")) > 32000:
         raise ValueError("请检查任务正文")
-    result = json.loads(catalog)
-    cap = next((item for item in result["capabilities"] if item["id"] == capability), None)
-    if not cap:
-        return {"route": "stop", "reason": "能力未授权", "body": ""}
-    if cap["availability"] != "ready":
-        return {"route": "stop", "reason": "能力繁忙或暂不可用", "body": ""}
+    try:
+        cap, reason = _check(json.loads(catalog), capability)
+    except (TypeError, ValueError, RecursionError):
+        reason = "无法读取能力清单，请重新查询"
+    if reason:
+        return {"route": "stop", "reason": reason, "body": ""}
     body = {"capability": capability, "requestId": request_id, "prompt": prompt}
     reason = "提交后等待管理员审批" if cap["approval"] else "提交后查询任务进度"
     return {"route": "submit", "reason": reason, "body": json.dumps(body, ensure_ascii=False)}

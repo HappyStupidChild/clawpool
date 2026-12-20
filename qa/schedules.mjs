@@ -11,7 +11,7 @@ import {join} from 'node:path';
 
 const root=join(import.meta.dirname,'../.local/tmp');
 mkdirSync(root,{recursive:true,mode:0o700});
-const tmp=mkdtempSync(join(root,'schedules-'));
+const tmp=mkdtempSync(join(process.env.TMPDIR?.startsWith(root+'/')?process.env.TMPDIR:root,'schedules-'));
 process.env.TMPDIR=tmp;
 const key=()=>randomBytes(32).toString('base64url');
 const admin=key(),workers={'mini-01':key(),'mini-02':key()};
@@ -70,6 +70,10 @@ try{
   const text=s=>p.locator(s).first().innerText();
   const card=id=>'[data-schedule="'+id+'"]';
   const close=async()=>{await click('#scClose');await hidden('#schedulesDialog');};
+  const discardCopy=async()=>{
+    await click('#scClose');await wait('#scExit');
+    await click('#scDiscard');await hidden('#schedulesDialog');
+  };
   const login=async token=>{
     await p.fill('#login input',token);await click('#login button');await wait('#shell');
     await p.evaluate(()=>location.hash='jobs');await wait('nav a[aria-current][href="#jobs"]');
@@ -264,7 +268,7 @@ try{
   await click('#scBack');await wait('#scDraft');
   assert.equal(posts.length,2);
   assert.equal((await api('schedules',undefined,staff)).total,1);
-  await close();
+  await discardCopy();
   await switchUser(admin);
   await showList();await click('#scAll');await wait(card(employeePlan.id));
   await click(card(employeePlan.id));await wait('.scTag.archived');
@@ -363,7 +367,7 @@ try{
   assert.equal(await p.inputValue(fields('agent')),'');
   assert.match(await text('#scTargetNote'),/重新选择/);
   assert.equal(await p.evaluate(()=>document.querySelector('#scForm').checkValidity()),false);
-  await close();
+  await discardCopy();
   console.log('PASS copy closed own plans only, no implicit creation, invalid targets require reselection and unresolved work blocks copying');
 
   // Starting with the earlier operator's one outstanding review, generate
@@ -412,7 +416,7 @@ try{
   await click('#scPreview');await wait('#scConsent');
   assert.match(await text('.scReview'),/指定 mini-02/);
   assert.equal(posts.length,5);
-  await close();
+  await discardCopy();
   console.log('PASS filtered last-page recovery and explicit re-selection of removed devices without hiding offline registrations');
 
   await showList();

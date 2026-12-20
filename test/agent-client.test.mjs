@@ -25,7 +25,7 @@ const rpc=(id,method,params)=>({id,jsonrpc:'2.0',method,params});
 const init=version=>rpc('i','initialize',{protocolVersion:version,clientInfo:{name:'fixture',version:'1'},capabilities:{}});
 const meta={'io.modelcontextprotocol/protocolVersion':versions[0],'io.modelcontextprotocol/clientCapabilities':{}};
 
-async function fixture(t,lookup=()=>receipts,done=()=>({output:'brief'})) {
+async function fixture(t,lookup=()=>receipts,done=()=>({output:'brief'}),listing=()=>catalog) {
   const calls=[];
   const server=createServer(async(req,res)=>{
     if(req.headers.authorization!=='Bearer '+key) { res.writeHead(401).end(); return; }
@@ -36,7 +36,10 @@ async function fixture(t,lookup=()=>receipts,done=()=>({output:'brief'})) {
     calls.push({path:req.url,method:req.method,body});
     const send=(data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
     switch(req.url){
-      case '/api/v1/capabilities': return send({...catalog,private:'redact',capabilities:[{...catalog.capabilities[0],node:'private'}]});
+      case '/api/v1/capabilities': {
+        const data=listing();
+        return send({...data,private:'redact',capabilities:data.capabilities.map(c=>({...c,node:'private'}))});
+      }
       case '/api/v1/jobs': return send({...job,prompt:args.prompt,worker:'redact'},201);
       case '/api/v1/receipts': return send(lookup(body));
       case '/api/v1/jobs/job-1': return send(job);
@@ -106,6 +109,43 @@ test('app client enforces response ownership and projections, never follows redi
   }
   assert.ok(!calls.some(c=>c.path==='/untrusted'));
   assert.equal(calls.length,10);
+});
+
+test('capacity is a single read, supports old catalogs and reports blocked requests without submitting or revealing metadata',async t=>{
+  const checkedAt=Date.UTC(2026,4,4,23,59),expiresAt=checkedAt+10000;
+  const quota={checkedAt,dailyResetAt:Date.UTC(2026,4,5),activeRemaining:0,dailyRemaining:0,blockers:['daily','active']};
+  const limits={today:10,active:3,dailyLimit:10,maxActive:2};
+  const full={...catalog,expiresAt,limits,quota:{...quota,private:'redact'}};
+  let data=catalog;
+  const {calls,client,env}=await fixture(t,undefined,undefined,()=>data);
+  const legacy=await client.capacity('brief');
+  assert.equal(legacy.ready,true);
+  assert.equal(legacy.activeRemaining,2);
+  assert.ok(!Object.hasOwn(legacy,'checkedAt')&&!Object.hasOwn(legacy,'dailyResetAt'));
+  data=full;
+  const current=await client.capacity('brief');
+  assert.deepEqual(current,{...quota,expiresAt,demo:true,capability:'brief',approval:true,availability:'ready',
+    ready:false,reason:'今日额度已用完，UTC 零点重置。未完成任务已达上限，请先核对待审批、排队和执行中的任务'});
+  const result=await processRun(env,'agent-cli.mjs',['capacity','--capability','brief']);
+  assert.equal(result.code,0);
+  assert.deepEqual(JSON.parse(result.stdout),current);
+  assert.equal(calls.length,3);
+  const cap=catalog.capabilities[0];
+  for(const status of ['busy','unavailable']){
+    data={...catalog,capabilities:[{...cap,availability:status}]};
+    const check=await client.capacity('brief');
+    assert.deepEqual(check.blockers,[]);
+    assert.equal(check.ready,false);
+  }
+  await assert.rejects(client.capacity('unlisted'));
+  for(const patch of [{quota:null},{quota:{...quota,blockers:['active']}},{quota:{...quota,checkedAt:expiresAt}},
+    {quota:{...quota,dailyResetAt:checkedAt}},{quota:{...quota,dailyRemaining:1}},
+    {limits:{...limits,maxActive:0}},{capabilities:[cap,{...cap,id:'BRIEF'}]},
+    {capabilities:[{...cap,approval:false,desktop:true}]},{capabilities:[{...cap,timeoutSec:0}]}]){
+    data={...full,...patch};
+    await assert.rejects(client.capacity('brief'));
+  }
+  assert.ok(calls.every(c=>c.method==='GET'&&c.path==='/api/v1/capabilities'));
 });
 
 test('receipt queries validate exact fields, size, IDs and uniqueness before client or MCP I/O',async t=>{

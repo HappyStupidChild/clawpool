@@ -183,6 +183,34 @@ test('unfinished limits include pending, running and queued, while daily limits 
   assert.equal((await limits()).today,1);
 });
 
+test('ready equipment does not imply quota, and UTC midnight keeps a pending request active across capabilities',async t=>{
+  const {issue,submit,call,beat,advance,decide}=await fixture(t);
+  const key=await issue('sales',{maxActive:1,dailyLimit:1}),other=await issue('other');
+  const reset=Date.UTC(2026,0,2);
+  advance(day/2-1);
+  await beat();
+  const before=await call(catalog,undefined,key);
+  assert.deepEqual(before.quota,{checkedAt:reset-1,dailyResetAt:reset,dailyRemaining:1,activeRemaining:1,blockers:[]});
+  const first=input('one','guarded'),pending=await submit(key,first);
+  const full=await call(catalog,undefined,key);
+  assert.equal(full.capabilities[0].availability,'ready');
+  assert.deepEqual(full.quota,{checkedAt:reset-1,dailyResetAt:reset,dailyRemaining:0,activeRemaining:0,blockers:['daily','active']});
+  assert.deepEqual((await call('state')).apps.find(a=>a.id==='sales').quota,full.quota);
+  assert.deepEqual((await call(catalog,undefined,other)).quota.blockers,[]);
+  await submit(key,input('two'),429);
+  assert.equal((await submit(key,first,200)).id,pending.id);
+  assert.equal((await call('v1/receipts',{requestIds:['one']},key)).items[0].id,pending.id);
+  advance(1);
+  const after=await call(catalog,undefined,key);
+  assert.deepEqual(after.quota,{checkedAt:reset,dailyResetAt:reset+day,dailyRemaining:1,activeRemaining:0,blockers:['active']});
+  await submit(key,input('two'),429);
+  await decide(pending,'reject');
+  assert.deepEqual((await call(catalog,undefined,key)).quota.blockers,[]);
+  const fresh=await submit(key,input('two'));
+  await call(item(fresh)+'/cancel',{},key);
+  assert.deepEqual((await call(catalog,undefined,key)).quota.blockers,['daily']);
+});
+
 test('rotation preserves job identity and usage while revocation cancels only waiting jobs',async t=>{
   const {issue,submit,call,claim,finish,read}=await fixture(t);
   const old=await issue(),other=await issue('other');

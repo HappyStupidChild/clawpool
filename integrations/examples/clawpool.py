@@ -46,6 +46,63 @@ def _receipt_id(value):
     return isinstance(value, str) and _NAME.fullmatch(value) and not _TOKEN.search(value)
 
 
+def _count(value):
+    return type(value) is int and 0 <= value <= 2**53-1
+
+
+def _quota(catalog):
+    """Compute from limits on older controllers. Never invent a controller timestamp."""
+    limits = catalog.get("limits")
+    if (not isinstance(limits, dict)
+            or not all(_count(limits.get(k)) for k in ("dailyLimit", "maxActive", "today", "active"))
+            or not 1 <= limits["dailyLimit"] <= 100000 or not 1 <= limits["maxActive"] <= 1000):
+        raise ClawPoolError("能力清单的额度格式异常")
+    daily = max(0, limits["dailyLimit"] - limits["today"])
+    active = max(0, limits["maxActive"] - limits["active"])
+    blockers = [key for key, left in (("daily", daily), ("active", active)) if not left]
+    result = {"dailyRemaining": daily, "activeRemaining": active, "blockers": blockers}
+    if "quota" not in catalog:
+        return result
+    snapshot = catalog["quota"]
+    if not isinstance(snapshot, dict):
+        raise ClawPoolError("能力清单的额度快照格式异常")
+    checked = snapshot.get("checkedAt")
+    reset = snapshot.get("dailyResetAt")
+    if (not _count(checked) or not _count(reset) or reset != (checked // 86400000 + 1) * 86400000
+            or not _count(catalog.get("expiresAt")) or checked >= catalog["expiresAt"]
+            or not all(_count(snapshot.get(k)) for k in ("dailyRemaining", "activeRemaining"))
+            or any(snapshot.get(k) != v for k, v in result.items())):
+        raise ClawPoolError("能力清单的额度快照与用量不符，请重新查询")
+    return {**result, "checkedAt": checked, "dailyResetAt": reset}
+
+
+def capacity(catalog, capability):
+    """Read-only preflight for one new request. Existing jobs and receipts bypass this check."""
+    if not _receipt_id(capability):
+        raise ClawPoolError("请检查能力 ID")
+    if (not isinstance(catalog, dict) or not isinstance(catalog.get("capabilities"), list)
+            or type(catalog.get("demo")) is not bool or not _count(catalog.get("expiresAt"))):
+        raise ClawPoolError("能力清单格式异常")
+    matches = [c for c in catalog["capabilities"] if isinstance(c, dict) and c.get("id") == capability]
+    if len(matches) != 1:
+        raise ClawPoolError("请核对绑定的能力与应用授权")
+    cap = matches[0]
+    if cap.get("availability") not in ("ready", "busy", "unavailable") or type(cap.get("approval")) is not bool:
+        raise ClawPoolError("能力定义格式异常")
+    quota = _quota(catalog)
+    reasons = []
+    if "daily" in quota["blockers"]:
+        reasons.append("今日额度已用完，UTC 零点重置")
+    if "active" in quota["blockers"]:
+        reasons.append("未完成任务已达上限，请先核对待审批、排队和执行中的任务")
+    if cap["availability"] != "ready":
+        reasons.append("能力繁忙或暂不可用")
+    return {**quota, "demo": catalog["demo"], "expiresAt": catalog["expiresAt"],
+            "capability": capability, "availability": cap["availability"],
+            "approval": cap["approval"], "ready": not reasons,
+            "reason": "。".join(reasons) or "本次检查通过，提交时将重新核对额度"}
+
+
 class Client:
     def __init__(self, url, token):
         try:
@@ -118,21 +175,34 @@ class Client:
     def capabilities(self):
         data = self._request("capabilities")
         limit_keys = ("dailyLimit", "maxActive", "today", "active")
-        if (not isinstance(data.get("capabilities"), list) or not isinstance(data.get("limits"), dict)
-                or any(type(data["limits"].get(k)) is not int for k in limit_keys)
-                or type(data.get("demo")) is not bool or type(data.get("expiresAt")) is not int):
+        if (not isinstance(data.get("capabilities"), list)
+                or type(data.get("demo")) is not bool or not _count(data.get("expiresAt"))):
             raise ClawPoolError("能力清单格式异常")
+        quota = _quota(data)
         items = []
+        seen = set()
         for cap in data["capabilities"]:
             if (not isinstance(cap, dict) or not isinstance(cap.get("id"), str) or not _NAME.fullmatch(cap["id"])
-                    or not isinstance(cap.get("description"), str) or type(cap.get("timeoutSec")) is not int
+                    or cap["id"].lower() in seen or not isinstance(cap.get("description"), str)
+                    or not _count(cap.get("timeoutSec")) or cap["timeoutSec"] < 1
                     or any(type(cap.get(k)) is not bool for k in ("approval", "desktop"))
+                    or cap["desktop"] and not cap["approval"]
                     or cap.get("availability") not in ("ready", "busy", "unavailable")):
                 raise ClawPoolError("能力定义格式异常")
+            seen.add(cap["id"].lower())
             keys = ("id", "description", "availability", "approval", "desktop", "timeoutSec")
             items.append({k: cap[k] for k in keys})
-        return {"capabilities": items, "limits": {k: data["limits"][k] for k in limit_keys},
-                "demo": data["demo"], "expiresAt": data["expiresAt"]}
+        catalog = {"capabilities": items, "limits": {k: data["limits"][k] for k in limit_keys},
+                   "demo": data["demo"], "expiresAt": data["expiresAt"]}
+        if "quota" in data:
+            catalog["quota"] = quota
+        return catalog
+
+    def capacity(self, capability):
+        """Read the current catalog without submitting or reserving any work."""
+        if not _receipt_id(capability):
+            raise ClawPoolError("请检查能力 ID")
+        return capacity(self.capabilities(), capability)
 
     def submit(self, capability, prompt, request_id):
         if not isinstance(capability, str) or not _NAME.fullmatch(capability) or not _receipt_id(request_id):
@@ -211,6 +281,9 @@ def main():
     parser = _Parser(description="ClawPool 应用工具，凭据从进程环境读取")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("capabilities")
+    check = actions.add_parser("capacity", allow_abbrev=False, help="只读检查指定能力的新任务额度与设备状态",
+                               description="检查有效时返回 0，能否提交新任务请读取 ready。不会预留额度或提交任务。")
+    check.add_argument("--capability", action="append", default=[], help="唯一的能力 ID")
     create = actions.add_parser("submit", help="从标准输入读取任务正文")
     create.add_argument("--capability", required=True)
     create.add_argument("--request-id", required=True)
@@ -231,6 +304,10 @@ def main():
             result = client.submit(args.capability, sys.stdin.read(16001), args.request_id)
         elif args.action == "capabilities":
             result = client.capabilities()
+        elif args.action == "capacity":
+            if len(args.capability) != 1:
+                raise ClawPoolError("请只提供一个能力 ID")
+            result = client.capacity(args.capability[0])
         elif args.action == "receipts":
             result = client.receipts(args.request_id)
         elif args.action == "wait":

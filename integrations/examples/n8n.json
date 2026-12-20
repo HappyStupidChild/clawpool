@@ -8,7 +8,7 @@
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
-        -800,
+        -1030,
         0
       ]
     },
@@ -44,7 +44,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        -580,
+        -810,
         0
       ]
     },
@@ -72,7 +72,21 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.4,
       "position": [
-        -360,
+        -590,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Read only the catalog. The submit node still reads the original business fields.\nconst request = $('业务输入').first().json;\nconst stop = reason => ({json: {route: 'stop', reason}});\nconst invalid = () => stop('能力或额度信息异常，请重新查询并核对授权');\nconst obj = x => x !== null && typeof x === 'object' && !Array.isArray(x);\nconst count = x => Number.isSafeInteger(x) && x >= 0;\nconst validId = x => typeof x === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(x);\nif (!obj(request) || !validId(request.capability) || !validId(request.requestId) ||\n    typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > 16000 ||\n    /[\\0\\uD800-\\uDFFF]/u.test(request.prompt)) return stop('请核对业务输入');\nif (!obj($json) || typeof $json.demo !== 'boolean' || !count($json.expiresAt) ||\n    !Array.isArray($json.capabilities)) return invalid();\nconst seen = new Set();\nlet cap;\nfor (const item of $json.capabilities) {\n  if (!obj(item) || !validId(item.id) || seen.has(item.id.toLowerCase()) ||\n      typeof item.description !== 'string' || !count(item.timeoutSec) || item.timeoutSec < 1 ||\n      !['ready','busy','unavailable'].includes(item.availability) ||\n      typeof item.approval !== 'boolean' || typeof item.desktop !== 'boolean' ||\n      (item.desktop && !item.approval)) return invalid();\n  seen.add(item.id.toLowerCase());\n  if (item.id === request.capability) cap = item;\n}\nconst {limits, quota} = $json;\nif (!obj(limits) || !['dailyLimit','maxActive','today','active'].every(k => count(limits[k])) ||\n    limits.dailyLimit < 1 || limits.dailyLimit > 100000 ||\n    limits.maxActive < 1 || limits.maxActive > 1000) return invalid();\nconst daily = Math.max(0, limits.dailyLimit - limits.today);\nconst active = Math.max(0, limits.maxActive - limits.active);\nif ('quota' in $json) {\n  const blockers = [...(daily ? [] : ['daily']), ...(active ? [] : ['active'])];\n  if (!obj(quota) || !count(quota.checkedAt) || !count(quota.dailyResetAt) ||\n      quota.checkedAt >= $json.expiresAt ||\n      quota.dailyResetAt !== (Math.floor(quota.checkedAt / 86400000) + 1) * 86400000 ||\n      quota.dailyRemaining !== daily || quota.activeRemaining !== active ||\n      !Array.isArray(quota.blockers) || quota.blockers.length !== blockers.length ||\n      !blockers.every((k,i) => k === quota.blockers[i])) return invalid();\n}\nif (!cap) return stop('能力未授权');\nconst reasons = [];\nif (!daily) reasons.push('今日额度已用完，UTC 零点重置');\nif (!active) reasons.push('未完成任务已达上限，请先核对待审批、排队和执行中的任务');\nif (cap.availability !== 'ready') reasons.push('能力繁忙或暂不可用');\nif (reasons.length) return stop(reasons.join('。'));\nreturn {json: {route: 'submit', availability: cap.availability, reason: cap.approval ? '提交后等待管理员审批' : '提交后查询任务进度'}};"
+      },
+      "id": "f94cc87e-afbc-4028-a0a0-000000000012",
+      "name": "检查额度和目标",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -350,
         0
       ]
     },
@@ -88,7 +102,7 @@
           "conditions": [
             {
               "id": "f94cc87e-afbc-4028-a0a0-000000000104",
-              "leftValue": "={{ $json.capabilities.some(item => item.id === $('业务输入').first().json.capability && item.availability === 'ready') }}",
+              "leftValue": "={{ $json.route === 'submit' && $json.availability === 'ready' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -249,15 +263,15 @@
     {
       "parameters": {
         "width": 750,
-        "height": 320,
-        "content": "## ClawPool · 单笔异步任务\n1. 在三个 HTTP Request 节点中将 `https://apps.example.invalid` 改为相同的 HTTPS 应用入口。\n2. 给三个节点绑定同一个 Header Auth 凭据。名称为 `Authorization`，值在凭据库中设置，不要填写在节点正文。\n3. 修改「业务输入」中的能力 ID。每笔业务使用唯一请求号，遇到超时保留原号。\n4. `pending` 等待人工审批。仅「返回状态和任务 ID」中的 `succeeded` 可使用结果。`result_review` 需要人工核查，勿重投。超过 20 次轮询后请用原 ID 继续查询，不要另发任务。"
+        "height": 346,
+        "content": "## ClawPool · 单笔异步任务\n1. 在三个 HTTP Request 节点中将 `https://apps.example.invalid` 改为相同的 HTTPS 应用入口。\n2. 给三个节点绑定同一个 Header Auth 凭据。名称为 `Authorization`，值在凭据库中设置，不要填写在节点正文。\n3. 修改「业务输入」中的能力 ID。每笔业务使用唯一请求号，遇到超时保留原号。\n4. `pending` 等待人工审批。仅「返回状态和任务 ID」中的 `succeeded` 可使用结果。`result_review` 需要人工核查，勿重投。超过 20 次轮询后请用原 ID 继续查询，不要另发任务。\n5. 有空闲 Mac 时仍须检查应用额度。未提交时查看 reason。请用原任务 ID 或原请求号核查既有请求，切勿自动重投。"
       },
       "id": "f94cc87e-afbc-4028-a0a0-000000000011",
       "name": "接入说明",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -820,
+        -1050,
         -395
       ]
     }
@@ -286,6 +300,17 @@
       ]
     },
     "发现授权能力": {
+      "main": [
+        [
+          {
+            "node": "检查额度和目标",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "检查额度和目标": {
       "main": [
         [
           {

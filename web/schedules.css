@@ -161,6 +161,13 @@
   .scHeading > span,.scHeading p { display:none; }
 }
 
+#scExit { width:min(94vw,404px); padding:22px; border-radius:16px; margin:auto; }
+#scExit h2 { font-size:18px; }
+#scExit p { margin:9px 0 20px; color:#445a78; line-height:1.65; }
+#scExit > div { display:flex; gap:10px; flex-wrap:wrap; }
+#scExit button { flex:1 1 100px; min-height:44px; }
+#scDiscard { border-color:#f3ccd4; color:#a52b42; }
+#scDiscard:hover { background:#fff2f4; }
 #scheduleCount { padding:1px 6px; font-size:12px; border-radius:10px; background:#ffedf0; color:#a72840; }
 .scFilter { justify-content:flex-start; margin:0 0 13px; }
 .scFilter p { flex:1; font-size:12px; }
