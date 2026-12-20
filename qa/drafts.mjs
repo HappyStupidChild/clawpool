@@ -91,7 +91,7 @@ async function client(touch,token){
       .filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+2).map(e=>[e.id||e.className,e.scrollWidth,e.clientWidth]));
     assert.deepEqual(issues,[],label);
     if(touch)assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll(
-      '#draftShelf button,#draftQuery,#draftOpen,#draftSave,.drReview button')]
+      '#draftShelf button,#draftQuery,#draftOpen,#composer .dialogFoot button,.drReview button')]
       .filter(e=>e.offsetHeight&&e.getBoundingClientRect().height<43.99).map(e=>[e.id,e.offsetHeight])),[]);
   };
   const privacy=async()=>{
@@ -147,6 +147,10 @@ async function exercise(){
   assert.equal(draft.agent,'brief');assert.ok(draft.byRole);assert.equal(draft.revision,1);
   assert.deepEqual(draft.knowledge.map(k=>k.id),[doc]);
   assert.equal(await value(prompt),text);await fit('saved');await privacy();
+  for(const width of [1080,1100,1366]){
+    await p.setViewportSize({width,height:820});await fit('landscape saved '+width);
+  }
+  await p.setViewportSize(small);
   await leave();await open();await shelf();await fit('shelf');
   await phone.shot();
   for(const size of [{width:625,height:320},{width:390,height:844},{width:768,height:1024},small]){

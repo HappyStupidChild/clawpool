@@ -236,7 +236,9 @@ async function exercise(mobile){
     await wait('#pfResult');await wait('.pfNode[data-node="'+ids[i]+'"]');await fit('preview');
     await click('#pfBack');await hidden('#preflightDialog');
     assert.equal(await p.inputValue(field('prompt')),draftPrompt);
-    await click('#composer .dialogHead button');await hidden('#composer');
+    await click('#composer .dialogHead button');await wait('#draftDiscard');
+    assert.equal(await p.inputValue(field('prompt')),draftPrompt);
+    await click('#draftDiscard');await hidden('#composer');
     await wait('#adDirectory');await ready();assert.deepEqual(jobs(),before);
   };
 

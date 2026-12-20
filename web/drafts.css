@@ -1,6 +1,10 @@
 #jobForm:is([data-reusing],[data-guided],[data-queue-demo]) :is(#draftSave,#draftOpen) { display:none; }
 #jobForm[data-personal-draft] :is(select,#knowledgePicker,.tick) { min-width:0; max-width:100%; overflow-wrap:anywhere; text-overflow:ellipsis; }
-#draftSave,#draftShelf button { min-height:44px; }
+#composer .dialogFoot button,#draftOpen,#draftShelf button { min-height:44px; }
+@media (pointer:coarse) {
+  #composer :is(button,select,input:not([type=checkbox]),.tick) { min-height:44px; }
+  #composer .dialogHead button { min-width:44px; }
+}
 #draftShelf { overflow-wrap:anywhere; overscroll-behavior:contain; }
 #draftShelf .dialogHead { margin-bottom:8px; }
 #draftShelf .dialogHead button { min-width:44px; }
