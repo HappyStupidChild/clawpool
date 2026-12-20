@@ -19,3 +19,5 @@ coverage/
 dist/
 
 ops/remote-server.pub
+ops/ntfy.json
+ops/ntfy.json.*

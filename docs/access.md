@@ -62,6 +62,8 @@
 
 [手机画面](https://github.com/HappyStupidChild/clawpool/blob/main/docs/images/following-mobile.png) · [跨设备关注任务](https://github.com/HappyStupidChild/clawpool/blob/main/docs/dispatch.md#跨设备关注任务)
 
+如需离开网页后接收提醒，在「我的关注 → 手机提醒」先测试，再选择「仅异常」或「全部结果」。默认关闭。需管理员在调度器绑定企业自建 ntfy，手机另行订阅本人主题。请参阅[手机提醒配置与送达核对](https://github.com/HappyStupidChild/clawpool/blob/main/docs/notifications.md)。
+
 ## 手机快速查找
 
 用个人账号登录手机管理地址。点顶部放大镜，在「功能与资源」输入「接入设备」、`MCP` 或岗位 ID，点结果进入相应页面。员工选中获授权的岗位后会预填新任务的目标，仍需填写指令并手动提交。

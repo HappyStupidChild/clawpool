@@ -10,7 +10,7 @@ const controller='ClawPool-Controller.zip';
 const worker='ClawPool-Worker.zip';
 const client='ClawPool-Apps.zip';
 const files=exec('git',['ls-tree','-r','--name-only','HEAD']).trim().split('\n');
-const unsafe=files.find(f=>/(^|\/)(?:\.local|\.env|data|node_modules|dist)(?:\/|$)|\.(?:key|crt|db|sqlite|pem|log|env|cps)(?:[.-].*)?$/i.test(f));
+const unsafe=files.find(f=>/(^|\/)(?:\.local|\.env|data|node_modules|dist|ntfy\.json(?:\..*)?)(?:\/|$)|\.(?:key|crt|db|sqlite|pem|log|env|cps)(?:[.-].*)?$/i.test(f));
 if(unsafe) throw Error('请先移除私有文件 '+unsafe);
 exec('git',['archive','--format=zip','--prefix=ClawPool-Controller/','--output=dist/'+controller,'HEAD']);
 // Application integrators receive no service, worker, environment or operation scripts.

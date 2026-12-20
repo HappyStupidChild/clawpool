@@ -18,13 +18,19 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.41) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.42) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Optional mobile notifications
+
+In **我的关注 → 手机提醒**, select alerts for failed tasks and outcomes that need review, or include completed and cancelled jobs. Notifications are off by default. The controller can send generic messages to private topics on a self-hosted [ntfy](https://docs.ntfy.sh/) instance. Subscribe in the ntfy app with your read-only account. Return to ClawPool and tap **发送测试**. Check your phone for the message before saving your alert preferences. The demo sends nothing.
+
+[Setup](docs/notifications.md) · [Phone view](docs/images/notices-mobile.png) · [Desktop view](docs/images/notices.png) · [On-site checks](docs/acceptance.md#验证手机提醒)
 
 ## Follow tasks across devices
 
 After submitting a task on a phone, select **关注任务** on the receipt or task detail. Open **我的关注** on another device signed in to the same controller and account. A badge counts tasks with updates. Review failures or uncertain outcomes in **异常**. Marking filtered rows as read only applies to the displayed versions. If any task has changed, reload and check the new status first.
 
-Each user can follow up to 30 of their own manual tasks or individual scheduled runs. Updates stay inside the console. Following or unfollowing a task leaves its execution unchanged. Normal restarts and token rotation preserve the list. Account deactivation and disaster recovery clear it.
+Each user can follow up to 30 of their own manual tasks or individual scheduled runs. Unread counts stay in the console. Following or unfollowing a task leaves its execution unchanged. Normal restarts and token rotation preserve the list. Account deactivation and disaster recovery clear it.
 
 [Try the demo](http://127.0.0.1:4311/#following) · [Phone view](docs/images/following-mobile.png) · [Desktop view](docs/images/following.png) · [Guide](docs/dispatch.md#跨设备关注任务)
 

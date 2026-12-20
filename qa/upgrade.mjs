@@ -40,7 +40,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.37':'0e6e16fe969607e588ba6d5ca567739ad0855e66',
   'rc.38':'a8b0f15bd18f5e4b10701842748632c50baaecde',
   'rc.39':'9c4c02aeafea93655a47049cbf3065fbeea73c95',
-  'rc.40':'68d8922c2e390c7a72c549ccee4b86bd3e4a459a'};
+  'rc.40':'68d8922c2e390c7a72c549ccee4b86bd3e4a459a',
+  'rc.41':'92c95d2c650d40d2d8254e23a2e9e2b66dc68f3f'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -296,11 +297,19 @@ async function upgrade(label,previous){
         await client.api('jobs/'+previousPersonal.id+'/draft',null,alice,404);
       }
     };
+    const hasFollows=Number(label.split('.')[1])>=41;
+    if(hasFollows)await pilot.api('follows',{action:'follow',id:archiveJob.id});
     const before=(await pilot.api('audit')).length;
     const backup=await snapshot(pilot.pool.db,credentials);
     await pilot.stop();
 
     const current=await connect(createPoolServer);
+    const verifyPreferences=async client=>{
+      assert.deepEqual((await client.api('follows')).items.map(x=>[x.id,x.unread]),hasFollows?[[archiveJob.id,false]]:[]);
+      const settings=await client.api('follows/notifications');
+      assert.deepEqual([settings.mode,settings.available,settings.last],['off',false,null]);
+    };
+    await verifyPreferences(current);
     const checkLegacySent=async client=>{
       const page=await client.api('jobs/sent',{q:archiveJob.id});
       assert.deepEqual(page.items.map(j=>[j.id,j.title,j.status]),[[archiveJob.id,'','cancelled']]);
@@ -592,6 +601,7 @@ async function upgrade(label,previous){
     await current.api('jobs/'+titled.id+'/cancel',{expectedAttempt:0});
     await current.stop();
     const restart=await connect(createPoolServer);
+    await verifyPreferences(restart);
     await checkLegacySent(restart);
     assert.deepEqual((await restart.api('jobs/sent',{q:'升级后派单'})).items.map(j=>[j.id,j.title]),[[titled.id,'升级后派单']]);
     assert.deepEqual((await restart.api('state')).workerConnections,[]);
@@ -836,6 +846,8 @@ async function upgrade(label,previous){
       offset=0; // Original invitations would still be valid if recovery missed them.
       const restored=await restore(backup,join(tmp,'restored-'+name),credentials);
       const incident=await connect(createPoolServer,restored.output);
+      assert.equal((await incident.api('follows')).total,0);
+      assert.equal((await incident.api('follows/notifications')).mode,'off');
       await legacyFiles(incident,admin,false);
       const isolated=await incident.api(prePath);
       assert.deepEqual([isolated.status,isolated.batchId,isolated.decisions],['cancelled',preBatchId,[]]);

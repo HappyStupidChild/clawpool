@@ -4,6 +4,7 @@ import {trialPrompt,releaseVersion} from '../lib/protocol.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
+import {createServer as httpServer} from 'node:http';
 import {readFileSync,writeFileSync,mkdtempSync,mkdirSync,rmSync,statSync,lstatSync,readdirSync} from 'node:fs';
 import {join,dirname,delimiter} from 'node:path';
 import {parseEnv} from 'node:util';
@@ -18,6 +19,7 @@ const root=mkdtempSync(join(tmp,'release-'));
 const worker=join(root,'ClawPool-Worker'), control=join(root,'ClawPool-Controller');
 const apps=join(root,'ClawPool-Apps');
 const children=[];
+let receiver;
 const run=(cwd,script,args=[],input)=>execFileSync(process.execPath,[script,...args],{cwd,env,input,encoding:'utf8',timeout:12000});
 const env={HOME:root,TMPDIR:root,XDG_CACHE_HOME:root,PATH:[root,dirname(process.execPath),'/usr/bin','/bin'].join(delimiter)};
 function verifyContents(archive,name){
@@ -26,6 +28,7 @@ function verifyContents(archive,name){
   assert.ok(entries.length);
   for(const path of entries){
     assert.ok(path.startsWith(prefix) && !path.split('/').includes('..'),'unexpected archive path');
+    assert.doesNotMatch(path,/\/ntfy\.json(?:\.|$)/);
     assert.doesNotMatch(path,/(^|\/)(?:\.git|\.local|\.env|\.DS_Store|node_modules|data|dist)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i);
   }
   if(name==='Worker')for(const file of ['lib/protocol.mjs','lib/outbox.mjs','lib/return-queue.mjs','ops/onboard.mjs','ops/enroll.mjs','docs/delivery.md']){
@@ -93,7 +96,7 @@ try {
   for(const directory of [control,worker,apps])verifyGuides(directory);
   assert.deepEqual(readdirSync(apps).sort(),['docs','integrations','lib']);
   assert.deepEqual(readdirSync(join(apps,'lib')),['mcp.mjs','protocol.mjs']);
-  for(const f of ['配置远程入口.command','启动局域网控制台.command','启动演示.command']){
+  for(const f of ['配置手机提醒.command','配置远程入口.command','启动局域网控制台.command','启动演示.command']){
     assert.ok(statSync(join(control,f)).mode&0o100);
     execFileSync('zsh',['-n',join(control,f)],{env});
   }
@@ -176,9 +179,31 @@ console.log(JSON.stringify(output[first]));
     input,encoding:'utf8',timeout:5000});
   assert.equal(JSON.parse(probeCli('fixture')).result.payloads[0].text,'archived worker main');
   assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
+  // A loopback-only ntfy fixture verifies the stock packaged server. It has
+  // no access to a real notification channel, account or mobile device.
+  const notifications=[],publishToken='tk_'+randomUUID().replaceAll('-','').slice(0,29);
+  const noticeTopic='test-'+randomUUID(),noticePath='follows/notifications';
+  receiver=httpServer(async(req,res)=>{
+    const chunks=[];
+    for await(const chunk of req)chunks.push(chunk);
+    const body=JSON.parse(Buffer.concat(chunks).toString());
+    notifications.push({method:req.method,path:req.url,authorized:req.headers.authorization==='Bearer '+publishToken,body});
+    res.writeHead(200,{'Content-Type':'application/json'});
+    res.end(JSON.stringify({...body,event:'message',id:'testReceipt',time:Math.round(Date.now()/1000)}));
+  });
+  receiver.listen(0,'127.0.0.1');
+  await once(receiver,'listening');
+  assert.match(run(control,'ops/ntfy.mjs',['--check']),/未配置/);
+  writeFileSync(join(control,'ops/ntfy.json'),JSON.stringify({
+    url:'http://127.0.0.1:'+receiver.address().port,token:publishToken,bindings:[{user:'author',topic:noticeTopic}]
+  }),{mode:0o600});
+  const checkChannel=run(control,'ops/ntfy.mjs',['--check']);
+  assert.match(checkChannel,/1 个账号/);
+  assert.ok(!checkChannel.includes(publishToken)&&!checkChannel.includes(noticeTopic));
+  assert.equal(notifications.length,0);
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -534,6 +559,16 @@ console.log(JSON.stringify(output[first]));
   await api('nodes/verified/agents/editor',{roles:['draft'],limit:1,paused:false});
   const {token:personal}=await api('users',{id:'author',role:'employee',department:'editorial',roles:['draft']});
   const asEmployee=(path,body,key)=>api(path,body,key,personal);
+  assert.equal((await api(noticePath)).available,false);
+  const pref=await asEmployee(noticePath);
+  assert.equal(pref.mode,'off');
+  const tested=await asEmployee(noticePath,{action:'test',revision:pref.revision});
+  assert.equal(tested.last.status,'queued');
+  await waitFor(async()=>(await asEmployee(noticePath)).last?.status==='accepted');
+  assert.equal(notifications.length,1);
+  assert.match(notifications[0].body.message,/测试提醒/);
+  const enabled=await asEmployee(noticePath,{action:'set',mode:'finished',revision:tested.revision});
+  assert.equal(enabled.mode,'finished');
   await waitFor(async()=>(await asEmployee('state')).employeeTargets[0].status==='ready');
   const personalRoute=await api(routePath,{employeeId:'author',byRole:true,agent:'draft'});
   assert.equal(personalRoute.scope.department,'editorial');
@@ -635,6 +670,22 @@ console.log(JSON.stringify(output[first]));
   assert.equal(freshFollow.unread,true);
   assert.equal(freshFollow.status,'cancelled');
   assert.notEqual(freshFollow.revision,queuedFollow.revision);
+  await waitFor(async()=>{
+    const state=await asEmployee(noticePath);
+    return state.last?.kind==='finished'&&state.last.status==='accepted';
+  });
+  assert.equal(notifications.length,2);
+  for(const {method,path,authorized,body} of notifications){
+    assert.deepEqual([method,path,authorized],['POST','/',true]);
+    assert.deepEqual(Object.keys(body).sort(),['message','title','topic']);
+    assert.equal(body.topic,noticeTopic);
+    assert.equal(body.title,'ClawPool');
+    for(const value of [waiting.id,personal,publishToken,'withdraw test','editorial','author','https:'])
+      assert.ok(!body.message.includes(value));
+  }
+  assert.match(notifications[1].body.message,/已有结果/);
+  assert.equal((await asEmployee('follows')).unread,1);
+  console.log('PASS archived ntfy configuration, explicit test and single notification after real cancellation, notification kept unread');
   const ack=revision=>asEmployee('follows',{action:'seen',items:[{id:waiting.id,revision}]});
   await assert.rejects(ack(queuedFollow.revision),/follows 409/);
   assert.equal((await asEmployee('state')).following.unread,1);
@@ -739,5 +790,6 @@ console.log(JSON.stringify(output[first]));
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;
   }
+  if(receiver?.listening)await new Promise(resolve=>receiver.close(resolve));
   rmSync(root,{recursive:true,force:true});
 }

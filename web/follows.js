@@ -157,7 +157,9 @@ function renderFollowing(){
   root.id='followingPage';
   root.innerHTML=`<div class="fwToolbar">
       <a href="#jobs" class="fwBack">${icon('next')}${role()==='employee'?'我的任务':'任务队列'}</a>
-      <span id="fwStamp"></span><button type="button" id="fwRefresh">${icon('refresh')}刷新</button>
+      <span id="fwStamp"></span>
+      <button type="button" id="fwNotices" aria-haspopup="dialog" aria-controls="noticesDialog" disabled>${icon('bell')}手机提醒</button>
+      <button type="button" id="fwRefresh" aria-label="刷新关注清单">${icon('refresh')}<span>刷新</span></button>
     </div>
     <section class="panel fwPanel">
       <div class="fwHeading"><h2>${icon('bell')}关注清单 <small id="fwQuota"></small></h2>
@@ -182,6 +184,7 @@ function renderFollowing(){
   const session=followingSession={refresh:sync,dispose,suspend,buttons,note};
   const live=()=>followingSession===session&&root.isConnected&&pool?.user.id===owner&&
     activeToken===token&&page==='following';
+  const notices=followNotices(live);
   function note(text='',failed=false){
     notice.hidden=!text;
     notice.textContent=text;
@@ -190,12 +193,14 @@ function renderFollowing(){
   function dispose(){
     ++query;
     events.abort();
+    notices.close();
     if(selected?.fromFollowing)clearScopedDetail();
     root.remove();
     data=null;
     visible=[];
   }
   function suspend(offline){
+    notices.close();
     if(!live())return;
     ++query;
     data=null;
@@ -210,6 +215,7 @@ function renderFollowing(){
   function buttons(){
     const blocked=!followOnline()||!data||busy||!!followWrite;
     el('Refresh').disabled=busy||!!followWrite||!followOnline();
+    el('Notices').disabled=!followOnline();
     el('ReadAll').disabled=blocked||!visible.some(j=>j.unread);
     for(const b of rows.querySelectorAll('button'))b.disabled=blocked;
   }
@@ -293,6 +299,7 @@ function renderFollowing(){
     const b=event.target.closest('button');
     if(!b||b.disabled||!live()||!b.isConnected)return;
     if(b.id==='fwRefresh')return void refresh(true);
+    if(b.id==='fwNotices')return notices.open();
     if(!data||!followOnline())return;
     if(b.dataset.fwFilter){
       filter=b.dataset.fwFilter;

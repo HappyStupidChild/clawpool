@@ -23,11 +23,11 @@ const watch=id=>({action:'follow',id});
 const change=(action,...jobs)=>({action,items:jobs.map(ref)});
 const receipt=(action,changed)=>({ok:true,action,changed});
 
-async function setup(t){
+async function setup(t,noticeTransport){
   t.mock.timers.enable({apis:['setInterval']});
   const admin=key(),worker=key(),integration={token:key(),agent,pin:node};
   let now=start;
-  const {pool,server,fleet,schedules,workflows,jobInputs}=createPoolServer({admin,workers:{[node]:worker},integration,
+  const {pool,server,fleet,schedules,workflows,jobInputs,notices}=createPoolServer({admin,noticeTransport,workers:{[node]:worker},integration,
     file:':memory:',clock:()=>now,accountingEnv:{},recoveryEnv:{}});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
@@ -53,7 +53,7 @@ async function setup(t){
     machine:{fingerprint:'a'.repeat(64),gateway:true,managed:true,ready:true,checkedAt:now,skills:[],agents:[{id:agent}]}});
   fleet.settings(node,{department});
   fleet.agentSettings(node,agent,{roles:['brief'],limit:3,paused:false},master.id);
-  return {pool,server,api,admin,worker,integration,alice,bob,ops,viewer,workflows,jobInputs,
+  return {pool,server,api,admin,worker,integration,notices,alice,bob,ops,viewer,workflows,jobInputs,
     follows:(body,who,status)=>api('follows',body,who,status),
     tick(){now+=5000;schedules.tick();}};
 }
@@ -189,7 +189,7 @@ test('reject malformed or stale batches atomically and leave all jobs untouched'
 });
 
 test('only the management HTTPS listener serves the private follow list',async t=>{
-  const {server,alice,api}=await setup(t);
+  const {server,alice,api}=await setup(t,{binding:()=>('a'.repeat(64)),publish:async()=>'unknown'});
   const {id}=await api('jobs',task,alice,201);
   const root=join(import.meta.dirname,'../.local/tmp/rc41-api');
   mkdirSync(root,{recursive:true,mode:0o700});
@@ -203,8 +203,8 @@ test('only the management HTTPS listener serves the private follow list',async t
     const listener=create(server,tls);
     listener.listen(0,'127.0.0.1');
     await once(listener,'listening');
-    const call=body=>new Promise((resolve,reject)=>{
-      const q=request({host:'127.0.0.1',port:listener.address().port,path:'/api/follows',agent:false,ca,
+    const call=(body,path='/api/follows')=>new Promise((resolve,reject)=>{
+      const q=request({host:'127.0.0.1',port:listener.address().port,path,agent:false,ca,
         method:body?'POST':'GET',checkServerIdentity:(_,cert)=>checkServerIdentity(ip,cert),
         headers:{authorization:'Bearer '+alice,'content-type':'application/json'}},res=>{
         let raw='';
@@ -216,13 +216,59 @@ test('only the management HTTPS listener serves the private follow list',async t
       q.end(body?JSON.stringify(body):undefined);
     });
     try{
+      const path='/api/follows/notifications',read=await call(undefined,path);
       if(create===createMobileListener){
+        assert.deepEqual(read,{status:200,body:await api('follows/notifications')});
+        const change=await call({action:'set',mode:'attention',revision:read.body.revision},path);
+        assert.equal(change.status,200);
+        assert.equal(change.body.mode,'attention');
         assert.deepEqual(await call(watch(id)),{status:200,body:receipt('follow',1)});
         assert.deepEqual((await call()).body,await api('follows'));
       }else{
+        assert.equal(read.status,404);
+        assert.equal((await call({action:'test'},path)).status,404);
         assert.equal((await call(watch(id))).status,404);
         assert.equal((await call()).status,404);
       }
     }finally{await new Promise(resolve=>listener.close(resolve));}
   }
+});
+
+test('notification settings are personal, versioned, rate limited and cannot select recipients',async t=>{
+  const calls=[],binding='c'.repeat(64),path='follows/notifications';
+  const {api,notices,alice,bob,viewer,admin,worker,ops,integration}=await setup(t,{
+    binding:id=>['Alice','Ops','Bob'].includes(id)?binding:null,
+    publish:async(owner,kind)=>{calls.push([owner,kind]);return 'accepted';}
+  });
+  const off=await api(path,undefined,alice);
+  const {revision}=off;
+  assert.match(revision,/^[0-9a-f]{64}$/);
+  assert.notEqual(revision,binding);
+  assert.equal(off.mode,'off');
+  assert.equal((await api(path,undefined,admin)).available,false);
+  assert.equal((await api(path,undefined,ops)).available,true);
+  for(const [token,status] of [[viewer,403],[worker,401],[integration.token,401]]){
+    await api(path,undefined,token,status);
+    await api(path,{action:'test',revision},token,status);
+  }
+  await api(path,{action:'test',revision},admin,403);
+  await api(path,{action:'test',revision},bob,409);
+  await api(path+'?user=Alice',undefined,alice,400);
+  await api(path+'?topic=test',{action:'test',revision},alice,400);
+  for(const body of [{action:'test',revision,url:'https://example.invalid/'},
+    {action:'test',revision,topic:'different'},{action:'set',mode:'attention',revision,user:'Bob'},
+    {action:'set',revision,mode:['finished']},null,[],{action:'test',revision:binding.toUpperCase()}])
+    await api(path,body,alice,400);
+  await api(path,{action:'test',revision,extra:'x'.repeat(1024)},alice,413);
+  const start=await api(path,{action:'test',revision},alice);
+  assert.equal(start.mode,'off');
+  assert.equal(start.last.status,'queued');
+  await api(path,{action:'test',revision},alice,409);
+  await api(path,{action:'test',revision:start.revision},alice,429);
+  await Promise.all([notices.tick(),notices.tick()]);
+  assert.deepEqual(calls,[['Alice','test']]);
+  assert.equal((await api(path)).last.status,'accepted');
+  assert.equal((await api(path,undefined,bob)).last,null);
+  assert.equal((await api(path,undefined,ops)).last,null);
+  assert.doesNotMatch(JSON.stringify(await api('state')),/testAfter|ntfy|noticeTransport/);
 });

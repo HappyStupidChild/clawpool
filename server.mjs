@@ -1,4 +1,5 @@
 import {createPoolServer} from './lib/http.mjs';
+import {loadNoticeTransport} from './lib/ntfy.mjs';
 import {startSnapshots} from './lib/snapshot.mjs';
 import {planListeners} from './lib/listeners.mjs';
 process.umask(0o077);
@@ -35,7 +36,12 @@ async function start(){
   const workerOrigin=URL.parse(worker?.url);
   const workerUrl=process.env.WORKER_URL||(workerOrigin&&!['0.0.0.0','[::]','[::ffff:0:0]'].includes(workerOrigin.hostname)
     ?workerOrigin.origin:undefined);
-  const {server,pool} = createPoolServer({file:DB_PATH, workers, integration, integrations,
+  let noticeTransport=null;
+  try {noticeTransport=loadNoticeTransport();}
+  catch {
+    console.error('手机提醒配置无效，已关闭并清除旧订阅偏好。请运行 node ops/ntfy.mjs --check 核对。');
+  }
+  const {server,pool} = createPoolServer({file:DB_PATH, workers, integration, integrations,noticeTransport,
     tlsCertificates:plan.map(entry=>entry.certificate),
     appUrl,workerUrl,mobileUrl,admin:ADMIN_TOKEN,metrics:METRICS_TOKEN});
   const dedicated=[];
@@ -60,6 +66,7 @@ async function start(){
   }
   const labels={WORKER:'Worker 接入地址',APP:'第三方应用入口',MOBILE:'手机管理地址（仅可信内网或 VPN）'};
   console.log('ClawPool 管理端已启动', HOST, PORT);
+  if(noticeTransport)console.log('手机提醒已配置，请由用户在「我的关注」中确认接收。');
   for(const entry of plan) console.log(labels[entry.kind],entry.url);
   for (const event of ['SIGTERM','SIGINT']) process.once(event,stop);
 }

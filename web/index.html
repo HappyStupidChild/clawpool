@@ -58,6 +58,8 @@
   <script defer src="/sent.js"></script>
   <link rel="stylesheet" href="/follows.css">
   <script defer src="/follows.js"></script>
+  <link rel="stylesheet" href="/notices.css">
+  <script defer src="/notices.js"></script>
   <script defer src="/dispatch.js"></script>
   <link rel="stylesheet" href="/drafts.css">
   <script defer src="/drafts.js"></script>
@@ -425,6 +427,52 @@
         <button type="submit" class="primary" id="save"></button>
       </div>
     </form>
+  </dialog>
+  <dialog id="noticesDialog" aria-labelledby="noticeTitle">
+    <div class="dialogHead">
+      <h2 id="noticeTitle">手机提醒</h2>
+      <button type="button" id="noticeReload" class="simple" disabled>
+        <svg class="icon" aria-hidden="true"><use href="#refresh"/></svg>刷新
+      </button>
+      <button type="button" id="noticeClose" class="simple" aria-label="关闭手机提醒" autofocus>
+        <svg class="icon" aria-hidden="true"><use href="#x"/></svg>
+      </button>
+    </div>
+    <div id="noticeSetup" hidden>
+      <h3></h3>
+      <p>请管理员在正式调度器上双击「配置手机提醒.command」，将你的账号绑定到企业自建 ntfy 的私有主题。调度器重启后重新登录核对。</p>
+      <p>配置检查可运行 <code>node --env-file-if-exists=ops/server.env ops/ntfy.mjs --check</code>。部署说明见 <code>docs/notifications.md</code>。</p>
+    </div>
+    <fieldset id="noticeModes" hidden disabled>
+      <legend>关注任务有新动态时</legend>
+      <label><input type="radio" name="noticeMode" value="off">
+        <span>关闭<small>只看控制台内的新动态</small></span>
+      </label>
+      <label><input type="radio" name="noticeMode" value="attention">
+        <span>仅异常<small>失败或待核查时提醒</small></span>
+      </label>
+      <label><input type="radio" name="noticeMode" value="finished">
+        <span>全部结果<small>除异常外，完成或取消时也提醒</small></span>
+      </label>
+    </fieldset>
+    <section id="noticeDelivery" aria-label="最近投递" hidden>
+      <h3>最近投递</h3>
+      <p id="noticeLast" aria-live="polite" aria-atomic="true" hidden></p>
+      <p id="noticeHint"></p>
+    </section>
+    <details id="noticeGuide" hidden>
+      <summary>如何在手机上接收提醒？</summary>
+      <p>向管理员领取只读订阅凭据，在手机 ntfy 应用内订阅分配给你的企业私有主题，并允许系统通知。iOS 即时提醒还需要企业配置上游推送。</p>
+      <p>在 ClawPool 点「发送测试」。切到 ntfy 确认收件后，回到「我的关注」，重新点「手机提醒」，选择范围并保存。</p>
+      <p>提醒只涵盖保存后新出现的未读结果，可合并发送。发送前标为已读或取消关注可阻止对应提醒。已开始发送的提醒无法撤回。</p>
+      <p>提醒不含任务标题、正文、编号或链接。请回到「我的关注」查看详情。</p>
+      <p>更改范围或关闭提醒会取消尚未发出的测试。两次测试仍需间隔 60 秒。</p>
+    </details>
+    <p id="noticeStatus" role="status" aria-atomic="true" hidden></p>
+    <div class="dialogFoot" id="noticeActions" hidden>
+      <button id="noticeTest" type="button" disabled>发送测试</button>
+      <button id="noticeSave" type="button" class="primary" disabled>保存设置</button>
+    </div>
   </dialog>
   <dialog id="moreMenu" aria-labelledby="moreTitle">
     <div class="dialogHead"><h2 id="moreTitle">更多功能</h2>

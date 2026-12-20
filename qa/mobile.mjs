@@ -135,6 +135,36 @@ try{
   await p.waitForSelector('#warning',{state:'hidden'});
   await p.reload();
   await p.waitForSelector('#more.current');
+  // With a signed-in account, the header also needs room for Sign out.
+  // An over-wide header can offset the visual viewport and modal tap targets.
+  await p.evaluate(()=>{
+    location.hash='following';
+    document.documentElement.style.setProperty('-webkit-text-size-adjust','150%');
+  });
+  await p.waitForSelector('#fwNotices:enabled');
+  for(const width of [320,360,400,401,414,430,741,844,1024,1080]){
+    await p.setViewportSize({width,height:568});
+    await p.evaluate(()=>window.scrollTo(0,0));
+    await p.waitForTimeout(50);
+    await fit('account actions at large text size');
+    for(const selector of ['#quickOpen','#logout','#fwNotices']){
+      assert.ok(await p.locator(selector).evaluate(e=>{
+        const r=e.getBoundingClientRect();
+        return r.width>=43.99&&r.height>=43.99&&r.left>=0&&r.right<=visualViewport.width+1&&
+          e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      }),selector+' at '+width);
+    }
+  }
+  await p.setViewportSize({width:320,height:568});
+  await p.tap('#fwNotices');
+  await p.waitForSelector('#noticeSetup');
+  await p.tap('#noticeGuide summary');
+  await p.waitForSelector('#noticeGuide[open]');
+  await fit('large phone reminder guide');
+  await p.tap('#noticeClose');
+  await p.waitForSelector('#noticesDialog',{state:'hidden'});
+  await p.evaluate(()=>document.documentElement.style.removeProperty('-webkit-text-size-adjust'));
+  console.log('PASS signed-in toolbar, sign out and reminder guide with enlarged mobile text');
   await p.press('#logout','Enter');
   await active(credential);
   assert.ok(await p.evaluate(()=>!location.hash && !sessionStorage.getItem(tokenKey) &&
