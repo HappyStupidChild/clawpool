@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.21) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.22) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -78,6 +78,14 @@ A locally authorized Worker can inspect agents and skills, control the Gateway, 
 - [Worker guide](docs/worker-quickstart.md) · [Permissions and device controls](docs/worker-management.md) · [RustDesk OSS](docs/remote.md)
 - [Roles and scheduling](docs/operations.md) · [API](docs/api.md) · [Chat, Paperclip and workflows](docs/business.md)
 - [Monitoring and model gateway](observability/README.md) · [Queues](connectors/README.md) · [Backups and recovery](docs/recovery.md)
+
+### Track maintenance across a group of Macs
+
+In the [local demo](http://127.0.0.1:4311/#commands) open **发起运维**, choose two simulated Macs and confirm **刷新设备信息**. Select **查看本批次** to check both results. Each device has a separate operation ID. Operators and administrators can search the full history, including records outside the 500 most recent operations. A single Mac's history links to its full batch.
+
+If your phone lost the response, sign in with the same account and use **查回执** with the original request ID. Confirm the current result for each device before taking further action. Pending approvals and uncertain results require individual decisions. A stale confirmation cannot revoke a request that someone else has just approved.
+
+[Desktop view](docs/images/operations.png) · [Mobile view](docs/images/operations-mobile.png) · [Operations API](docs/api.md#运维批次与处理记录) · [Rollout checks](docs/acceptance.md#验证运维批次)
 
 ### Follow a workflow across Macs
 

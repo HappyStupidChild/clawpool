@@ -30,6 +30,7 @@ let editor, editForm;
 function clearWorkspace() {
   resetDirectory();
   resetFlows();
+  resetOperations(true);
   clearPersonalToken();
   resetAppGrants();
   resetApprovals();
@@ -60,7 +61,7 @@ function canOpen(view) {
 
 function configureSession() {
   for (const link of document.querySelectorAll('nav a')) link.hidden = !canOpen(link.hash.slice(1));
-  const pending = pool.commands.filter(c=>c.status==='pending').length;
+  const pending = pool.commandCounts?.pending ?? pool.commands.filter(c=>c.status==='pending').length;
   $('#pendingCount').hidden = !pending;
   $('#pendingCount').textContent = pending;
   $('#appCount').hidden = !isAdmin() || !approvalCount();
@@ -69,6 +70,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetOperations();
   resetDirectory();
   resetFlows();
   clearPersonalToken();
@@ -103,7 +105,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = page==='overview' || page==='agents' || page==='workflows' || !!deviceId;
+  $('#filters').hidden = page==='overview' || page==='agents' || page==='workflows' || page==='commands' || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
@@ -155,6 +157,7 @@ function initializeWorkspace() {
     $('#editError').textContent = '';
     try {
       const notice = await handler(input);
+      if (notice===false) return;
       if (editHandler === handler && editor.open) editor.close();
       if (notice) toast(notice);
       await refresh();
@@ -283,7 +286,7 @@ function nodeManagement() {
     `<a href="#nodes/${encodeURIComponent(n.id)}/${id}" ${id===deviceTab?'aria-current="page"':''}>${label}</a>`).join('');
   const body = {
     summary:()=>deviceOverview(n,m),agents:()=>deviceAgents(n,m),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
-    commands:()=>commandRows(pool.commands.filter(c=>c.node===n.id)),
+    commands:()=>'<div id="opSlot"></div>',
     jobs:()=>jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
   };
   return `<div class="rdDeviceLink">${back}${canOperate()?button('readiness',n.id,icon('check')+'投产检查','readinessOpen'):''}</div><section class="panel machine">
@@ -449,31 +452,6 @@ function connectEditor(n) {
         <p>如果浏览器未能调起应用，请在 RustDesk 中手动输入以下 ID。</p><pre class="secret">${esc(n.remoteId)}</pre>`);
     });
 }
-function commandPage() {
-  const rows = pool.commands.filter(c=>statusMatch(c.status) && match(c.actor,c.node,c.kind,operationName(c.kind),c.message));
-  return `<p class="hint">已批准的操作会等节点完成在途任务后执行。失败或结果不明时，先核查本机状态，再恢复接单。</p>${commandRows(rows)}`;
-}
-function commandRows(rows) {
-  return !rows.length ? empty('暂无匹配的运维记录') : `<div class="panel records commands">${rows.map(c=>{
-    const args = Object.entries(c.args || {}).map(([k,v])=>`${esc(k)} = ${esc(v)}`).join('，');
-    const controls = [];
-    if (isAdmin() && c.status==='pending') {
-      if (c.actor!==pool.user?.id) controls.push(action('approve',c.id,'批准'));
-      controls.push(action('reject',c.id,'拒绝'));
-    }
-    if (isAdmin() && c.status==='review') controls.push(action('resolve',c.id,'完成核查'));
-    if ((c.status==='queued' && isAdmin()) || (['pending','queued'].includes(c.status) && c.actor===pool.user?.id))
-      controls.push(action('cancelCommand',c.id,'取消'));
-    return `<div class="record">
-      <div><strong>${esc(operationName(c.kind))}</strong><p>${findNode(c.node)?action('node',c.node,esc(c.node)):esc(c.node)}</p></div>
-      <div>${pill(c.status)}</div>
-      <div><span>${args}</span><p>${esc(c.message || commandStates[c.status])}</p></div>
-      <div><span>发起人 ${esc(c.actor)}</span><p>${date(c.createdAt)}</p></div>
-      <div class="tools">${action('inspect',c.id,'详情')}${controls.join('')}</div>
-    </div>`;
-  }).join('')}</div>`;
-}
-
 function commandFields(kind,nodes,preset) {
   const same = key => {
     const values = n=> (n.machine?.[key] || []).map(x=>key==='agents'?x.id:key==='skills'?x.name:x);
@@ -495,7 +473,7 @@ function commandFields(kind,nodes,preset) {
   };
   const blocked = nodes.filter(n=>!n.machine || kind!=='probe' && !n.machine.managed);
   const approval = !isAdmin() && kind!=='probe';
-  const conflict = nodes.filter(n=>pool.commands.some(c=>c.node===n.id && ['pending','queued','running','review'].includes(c.status)));
+  const conflict = nodes.filter(n=>n.openCommand || pool.commands.some(c=>c.node===n.id && ['pending','queued','running','review'].includes(c.status)));
   const alert = !nodes.length || nodes.length>50 ? '请选择 1 至 50 台设备' :
     blocked.length ? '尚未上报或未开启受控管理：'+blocked.map(n=>n.id).join('、') :
     conflict.length ? '已有待处理运维操作：'+conflict.map(n=>n.id).join('、') : '';
@@ -509,6 +487,7 @@ function commandFields(kind,nodes,preset) {
   }
 }
 function commandEditor(initialIds,initialKind='probe',preset='') {
+  if (operationUnconfirmed()) return;
   if (!pool.nodes.length) return info('发起运维','<p>请先接入至少一台设备。</p>');
   const targetSelector = initialIds.length ? `<p>目标设备（${initialIds.length} 台）</p><div class="targetList">${esc(initialIds.join('、'))}</div>` :
     `<fieldset class="picks"><legend>目标设备（最多 50 台）</legend>${pool.nodes.map(n=>
@@ -524,8 +503,9 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
         if (value) args[key] = value;
       }
       if ((nodes.length>1 || ['restore','gateway.stop','gateway.restart','agent.remove','upgrade'].includes(kind)) &&
-          !confirm(`确认向 ${nodes.length} 台设备提交「${commandNames[kind]}」？\n${nodes.join('、')}`)) return;
-      const result = await request('commands',{nodes,kind,args});
+          !confirm(`确认向 ${nodes.length} 台设备提交「${commandNames[kind]}」？\n${nodes.join('、')}`)) return false;
+      const result = await submitOperation({nodes,kind,args});
+      if (!result) return;
       batch.clear();
       if (deviceId) location.hash = `nodes/${deviceId}/commands`;
       else if (page!=='commands') location.hash = 'commands';
@@ -747,20 +727,7 @@ async function handleWorkspaceAction(control) {
     case 'cite': return compose(id);
     case 'lookup': return lookupEditor();
     case 'clearHits': hits=null; return render();
-    case 'inspect': case 'approve': case 'reject': case 'cancelCommand': case 'resolve': {
-      const operation = pool.commands.find(c=>c.id===id);
-      if (!operation) return toast('记录已更新，请重新选择');
-      const c = operation, args = JSON.stringify(c.args);
-      if (verb==='inspect') return info('运维详情',infoRows({
-        '操作 ID':id,'目标节点':c.node,'操作':operationName(c.kind),'参数':args,'状态':commandStates[c.status],
-        '发起人':c.actor,'提交时间':date(c.createdAt),'更新时间':date(c.updatedAt),'执行消息':c.message
-      }));
-      const prompt = {approve:'批准后将排空节点并执行操作。',reject:'确定拒绝此申请？',
-        cancelCommand:'确定取消此操作？',resolve:'确认已在目标设备核查结果？此记录将标为失败，不会重放。请另行恢复接单。'};
-      if (confirm(`${prompt[verb]}\n${c.node} · ${operationName(c.kind)}\n${args}`)) {
-        return change(endpoint('commands',id,verb==='cancelCommand'?'cancel':verb),{},'运维记录已更新');
-      }
-      return;
-    }
+    case 'inspect': case 'approve': case 'reject': case 'cancelCommand': case 'resolve':
+      return operationsSession?.act(control);
   }
 }

@@ -153,6 +153,7 @@ async function refresh(includeHistory = true) {
     if (includeHistory && jobHistory && page==='jobs') await openHistory('reload');
     if (!initial && includeHistory && page==='agents') await directorySession?.refresh();
     if (!initial && includeHistory && page==='workflows') await flowSession?.refresh();
+    if (!initial && includeHistory) await operationsSession?.refresh();
   } catch (error) {
     if (ticket !== version) return;
     if (pool) {
@@ -175,6 +176,7 @@ function markStale(){
   if(!pool) return;
   directorySession?.offline();
   flowSession?.offline();
+  operationsSession?.offline();
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
@@ -318,7 +320,7 @@ function render() {
     case 'overview': html = overview(); break;
     case 'agents': return renderDirectory();
     case 'nodes': html = nodeManagement(); break;
-    case 'commands': html = commandPage(); break;
+    case 'commands': return renderOperations();
     case 'users': html = usersPage(); break;
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();
@@ -332,8 +334,14 @@ function render() {
       ).join('') + '</div>' : empty('暂无匹配的记录');
     }
   }
+  // A changing device header must not steal focus from its history filters.
+  const focusedOperation=operationsSession&&document.activeElement.closest('#opPage')?document.activeElement:null;
   update($('#content'), html);
-  if (page === 'nodes') syncSelection();
+  if (page === 'nodes') {
+    syncSelection();
+    if (deviceId && deviceTab==='commands') renderOperations(deviceId);
+    if(focusedOperation?.isConnected&&document.activeElement!==focusedOperation)focusedOperation.focus({preventScroll:true});
+  }
   if (page === 'apps') syncAppNavigation();
 }
 

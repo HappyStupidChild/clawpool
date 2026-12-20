@@ -40,6 +40,7 @@ function deviceSkills(n,a) {
   </section>`;
 }
 function skillScopeEditor(n,a) {
+  if (operationUnconfirmed()) return;
   if (!Array.isArray(a?.skills) || !a.skills.length) return info('无法配置技能','<p>请刷新设备清单后重试。</p>');
   const baseline = a.skills.filter(s=>s.enabled).map(s=>s.name);
   edit('设置技能范围',`<p>${esc(n.id)} 上的智能体 <strong>${esc(a.id)}</strong> 将使用完整的勾选清单。此操作不改变其他智能体或本机全局开关。</p>
@@ -59,7 +60,8 @@ function skillScopeEditor(n,a) {
       if (included.length) summary.push('新增 '+included.join('、'));
       if (removed.length) summary.push('移除 '+removed.join('、'));
       if (!confirm(summary.join('\n'))) return;
-      const result = await request('commands',{nodes:[n.id],kind:'agent.skills',args:{agent:a.id,skills}});
+      const result = await submitOperation({nodes:[n.id],kind:'agent.skills',args:{agent:a.id,skills}});
+      if (!result) return;
       location.hash = `nodes/${n.id}/commands`;
       return result.status==='pending'?'已提交申请，等待审批':'技能变更已加入运维队列';
     });
@@ -259,7 +261,7 @@ function powerRestriction(n,kind) {
   const power = n.machine?.power;
   if (!n.online) return '需要在线的 Worker。';
   if (!power?.operations?.includes(kind)) return '设备未授权此操作。';
-  if (n.maintenance || pool.commands.some(c=>c.node===n.id && c.status==='pending'))
+  if (n.maintenance || n.openCommand?.status==='pending' || pool.commands.some(c=>c.node===n.id && c.status==='pending'))
     return '请先处理已有运维请求。';
   if (power.pendingPower) return '已有待执行的电源计划，请先核查本机。';
   if (kind==='power.schedule' && power.nextStart) return '已存在定时开机计划。';
@@ -319,6 +321,7 @@ function powerPage(n,m) {
 
 function powerEditor(n,kind) {
   if (!Object.hasOwn(powerNames,kind)) return;
+  if (kind!=='start' && operationUnconfirmed()) return;
   const blocked=powerRestriction(n,kind);
   if (blocked) return toast(blocked);
   const power = n.machine?.power || {};
@@ -354,7 +357,7 @@ function powerEditor(n,kind) {
         await request(endpoint('nodes',n.id,'start'),args);
         return '已发起开机请求，请等待设备上线并核查状态';
       }
-      await request('commands',{nodes:[n.id],kind,args});
+      if (!await submitOperation({nodes:[n.id],kind,args})) return;
       location.hash=`nodes/${n.id}/commands`;
       return '请求已加入运维队列，执行结果请以设备实际状态为准';
     });

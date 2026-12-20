@@ -1,0 +1,185 @@
+#opPage,#opDialog { min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+:is(#opPage,#opDialog) :is(div,article,small,label,span,input,select,strong,dl,dd) { min-width:0; }
+:is(#opPage,#opDialog) small { color:#5a6d89; font-size:12px; }
+:is(#opPage,#opDialog) button { font-size:13px; }
+:is(#opPage,#opDialog) button:disabled { cursor:not-allowed; }
+:is(#opPage,#opDialog) .icon { width:16px; height:16px; flex:none; }
+.opIntro,.opIntro>div,.opCaption,.opPaging,.opPaging>div,#opReceipt,#opReceipt>div:last-child,
+.opNotice,.opActions,.opActions>div,.opBar,.opBar h2,.opTitle,.opTarget,.opFoot,.opDecision {
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+}
+.opIntro,.opCaption,.opPaging,#opReceipt,.opNotice,.opBar,.opTitle { justify-content:space-between; }
+.opIntro { margin-bottom:13px; gap:5px 14px; }
+.opIntro>div { margin-left:auto; gap:16px; }
+#opSearchForm,#opFind,#opReceipt,.opNotice { padding:15px 18px; }
+#opSearchForm { display:block; }
+#opFind,.opFind,#opFilters { display:grid; gap:14px; align-items:end; }
+#opFind { grid-template-columns:minmax(0,1fr) auto; margin-bottom:12px; }
+#opLookupNote:not(:empty) { grid-column:1/-1; color:#a54e10; }
+#opLookupNote:empty,#opReceiptNote:empty { display:none; }
+.opFind { grid-template-columns:minmax(0,1fr) auto auto; align-items:center; }
+.opText {
+  display:flex; gap:0; align-items:center; padding-left:12px;
+  border:1px solid #d3ddec; border-radius:9px; color:var(--muted);
+}
+.opText input { border:none; color:var(--ink); }
+.opText:focus-within { outline:2px solid var(--blue); outline-offset:1px; }
+.opText input:focus { outline:none; }
+#opPage input:not([type=checkbox]),#opPage select { width:100%; }
+#opToggle { display:none; }
+#opSearch { min-width:90px; }
+#opReset { padding-inline:6px; }
+#opFilters { grid-template-columns:.75fr 1fr .95fr 1.35fr auto; margin-top:12px; }
+#opFilters label { font-size:12px; color:#546786; }
+#opFilters :is(input,select) { font-size:13px; color:var(--ink); }
+#opFilters .tick { align-self:end; min-height:39px; }
+#opCriteria { display:block; margin-top:11px; }
+#opReceipt { margin-bottom:12px; border:1px solid #c8e2f8; border-radius:13px; background:#eff7ff; }
+#opReceipt>div:first-child { flex:1 1 260px; }
+#opReceipt p { font-size:12px; margin-top:3px; }
+#opReceipt.pendingReceipt,#opError,.opNotice { color:#85440a; background:#fff9ef; border-color:#f4d7a8; }
+.opNotice { margin-top:14px; }
+#opSummary {
+  display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); padding:9px; gap:3px;
+  margin-top:14px;
+}
+#opSummary button {
+  --tone:#61748e; flex-direction:column; align-items:flex-start; gap:4px;
+  padding:7px clamp(4px,1vw,17px); border:1px solid transparent; color:#50607b; background:white;
+}
+#opSummary button:hover { background:#f6f9ff; }
+#opSummary button[aria-pressed=true] { background:#edf4ff; color:#2047a8; border-color:#cadbfd; }
+#opSummary span { display:flex; align-items:center; gap:6px; }
+#opSummary span:before { content:''; width:6px; height:6px; border-radius:50%; background:var(--tone); }
+#opSummary strong { color:var(--tone); font-size:24px; font-weight:650; line-height:1.2; }
+#opSummary :is([data-state=review],[data-state=failed]) { --tone:#bb3a4f; }
+#opSummary [data-state=pending] { --tone:#a65a0a; }
+#opSummary [data-state=queued] { --tone:#6f54ad; }
+#opSummary [data-state=running] { --tone:#295cca; }
+#opSummary [data-state=done] { --tone:#0d7e66; }
+#opResults { scroll-margin-top:90px; }
+.opCaption { margin:19px 1px 11px; }
+.opCaption span { padding-left:5px; color:var(--blue); font-size:15px; font-weight:600; }
+.opHeader,.opRow {
+  display:grid; align-items:center; gap:16px; padding:13px 18px;
+  grid-template-columns:minmax(130px,1.15fr) 113px minmax(147px,2.1fr) minmax(130px,1.15fr) 160px;
+}
+.opHeader {
+  border-radius:14px 14px 0 0; color:#5a6e8d; background:#f8faff;
+  padding-block:11px; font-size:12px; font-weight:550;
+}
+.opHeader span:last-child { text-align:right; }
+.opRow { border-top:1px solid var(--rule); font-size:13px; }
+.opRow:hover { background:#fafcff; }
+.opRow:last-child { border-radius:0 0 14px 14px; }
+.opRow :is(.opSubject,.opBrief,.opOwner,.opState) { display:grid; gap:5px; justify-items:start; }
+.opSubject strong { font-size:14px; }
+.opSubject a { gap:5px; color:#335ba8; font-size:12px; text-decoration:none; }
+.opSubject a:hover { text-decoration:underline; }
+.opBrief>span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+#opPage .opBrief small { font-size:11px; color:#6a7e9a; }
+:is(#opPage,#opDialog) .pill.done { color:#0d755c; background:#e4f8ef; }
+:is(#opPage,#opDialog) .pill.pending { color:#924608; background:#fff1d8; }
+:is(#opPage,#opDialog) .pill.queued { color:#6844a1; background:#f3eeff; }
+.opDue { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:#566d8d; }
+:is(#opPage,#opDialog) .opDue .icon { width:13px; height:13px; }
+.opDue.urgent { color:#b73544; font-weight:600; }
+.opActions { gap:4px 9px; justify-content:flex-end; }
+.opActions>div { justify-content:flex-end; gap:16px; flex:1 0 100%; }
+#opPage .opActions button { padding:5px 10px; }
+#opPage .opActions button.simple { padding:4px 0; }
+:is(#opPage,#opDialog) .opDecide { color:#254fa9; background:#f0f5ff; border-color:#d1e1ff; }
+:is(#opPage,#opDialog) .opDecide:hover { background:#e4eeff; }
+:is(#opPage,#opDialog) [data-action=approve] { background:var(--blue); border-color:var(--blue); color:white; }
+:is(#opPage,#opDialog) [data-action=approve]:hover { background:#1848b6; }
+:is(#opPage,#opDialog) :is([data-action=reject],[data-action=cancelCommand]) { color:#ac3249; border-color:#ecd3d9; background:white; }
+.opPaging { margin-top:14px; }
+#opDialog { padding:0; width:min(94vw,570px); max-height:92dvh; overflow:auto; }
+.opBar,.opFoot { position:sticky; z-index:1; background:white; padding:14px 20px; }
+.opBar { top:0; border-bottom:1px solid var(--rule); }
+.opBar .icon { color:var(--blue); }
+.opFoot { bottom:0; border-top:1px solid var(--rule); justify-content:flex-end; }
+.opFoot :first-child { margin-right:auto; }
+.opHero {
+  margin:15px 20px 0; border:1px solid #dce7fa; border-radius:12px; padding:14px 16px;
+  background:linear-gradient(116deg,#f2f7ff,#f9fbff);
+}
+.opTarget { gap:6px; margin-top:8px; color:#365c9c; font-size:13px; }
+.opTarget .opDue { margin-left:auto; }
+#opDetail p { font-size:13px; color:#4d607e; white-space:pre-wrap; }
+.opHero p { margin-top:9px; }
+#opDetail[data-status=review] .opHero p { color:#98353c; }
+#opDetail section { margin:0 20px; padding:15px 0; border-top:1px solid var(--rule); }
+#opDetail section:first-of-type { border-top:none; }
+#opDetail h3 { font-size:14px; margin:0 0 9px; }
+#opDetail dl { margin:0; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; font-size:13px; }
+#opDetail dl>div { display:grid; gap:12px; grid-template-columns:78px 1fr; }
+#opDetail dt { color:#667a94; }
+#opDetail dd { margin:0; }
+#opDetail dd button { margin-left:5px; }
+.opDecision { gap:5px 8px; font-size:13px; }
+.opDecision+.opDecision { margin-top:9px; }
+.opDecision small { margin-left:auto; }
+.opDecision .icon { color:#3262c0; }
+#opError { margin:20px; border-radius:10px; padding:16px; display:grid; gap:9px; }
+#opError button { justify-self:start; }
+@media(max-width:1150px) {
+  .opHeader,.opRow { grid-template-columns:1.1fr 103px 1.4fr 1.03fr 110px; padding-inline:13px; gap:10px; }
+  #opSummary button { padding-inline:5px; }
+  .opActions { column-gap:5px; }
+  #opPage .opActions .opDecide { padding-inline:8px; }
+  #opFilters { gap:10px; }
+}
+@media(max-width:960px) {
+  #opSummary { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  #opSummary button { flex-direction:row; justify-content:space-between; align-items:center; padding:9px; }
+  #opSummary strong { font-size:20px; }
+  #opFilters { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #opFilters label:has(#opBatch) { grid-column:span 2; }
+}
+@media(max-width:840px) {
+  .opHeader { display:none; }
+  .opRow { grid-template-columns:minmax(0,1fr) auto; padding:15px; gap:9px; }
+  .opHeader+.opRow { border-top:0; }
+  .opRow .opState { justify-items:end; }
+  .opRow :is(.opOwner,.opBrief,.opActions) { grid-column:1/-1; }
+  .opRow .opOwner { display:flex; justify-content:space-between; gap:4px 9px; flex-wrap:wrap; }
+  .opOwner span:before { content:'发起人 · '; color:#607592; font-size:12px; }
+  .opActions>div { flex:1 1 auto; justify-content:flex-start; }
+  .opActions { padding-top:4px; border-top:1px dashed #dfe8f5; }
+  #opPage .opActions button { min-height:39px; }
+  #opPage :is(input,select) { font-size:16px; }
+  #opPage #opFilters :is(input,select) { font-size:16px; }
+}
+@media(max-width:740px) {
+  #opSearchForm,#opFind,#opReceipt,.opNotice { padding:12px; }
+  #opFilters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #opFilters:not(.expanded) { display:none; }
+  #opFilters label:has(#opBatch) { grid-column:1/-1; grid-row:3; }
+  .opFind { grid-template-columns:1fr auto auto; gap:8px 13px; }
+  #opToggle { display:flex; justify-self:start; }
+  #opSearch { min-width:76px; }
+  .opText { grid-column:1/-1; }
+  #opSummary { gap:3px; padding:6px; }
+  #opSummary button { flex-direction:column; justify-content:center; gap:5px; padding:6px 3px; }
+  #opSummary span { font-size:12px; gap:4px; }
+  #opFind { grid-template-columns:minmax(0,1fr); }
+  .opPaging>div { flex:1 1 100%; justify-content:space-between; gap:5px; }
+  .opPaging button { padding-inline:11px; }
+  #opResults { scroll-margin-top:50px; }
+}
+@media(max-width:560px) {
+  dialog#opDialog { width:100%; max-height:94dvh; margin:auto 0 0; }
+  .opBar,.opFoot { padding:9px 16px; gap:7px; }
+  .opFoot { padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+  .opFoot button { padding:8px 10px; }
+  .opHero { margin:14px 15px 0; padding:12px; }
+  #opDetail section { margin:0 16px; padding:13px 0; }
+  #opDetail dl>div { grid-template-columns:65px 1fr; gap:8px; }
+  #opDetail dd button { margin-left:0; }
+}
+@media(max-width:370px) {
+  #opSummary span:before { display:none; }
+  #opPage .opActions>div { gap:11px; }
+  #opPage #opFilters select { font-size:14px; }
+}

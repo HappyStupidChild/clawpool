@@ -293,11 +293,72 @@ async function exerciseFlow(base){
   await p.close();
 }
 
+// Drive the same mobile batch form served in the packaged demo. A dismissed
+// confirmation must leave no write, and only the three simulated Macs may receive probes.
+async function exerciseOperations(base){
+  const p=await browser.newPage({viewport:{width:320,height:680},isMobile:true,hasTouch:true});
+  p.setDefaultTimeout(14000);
+  const errors=[],sent=[],dialogs=[];
+  const ids=['mini-01','mini-02','mini-03'];
+  p.on('pageerror',e=>errors.push(e.message));
+  p.on('dialog',async dialog=>{
+    dialogs.push(dialog.message());
+    if(dialogs.length===2&&dialog.type()==='confirm'&&dialog.message().includes('刷新设备信息'))await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await p.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(url.origin!==base||url.search){errors.push('Unexpected URL');return route.abort();}
+    if(req.method()==='GET')return route.continue();
+    if(req.method()==='POST'){
+      if(url.pathname==='/api/commands/history')return route.continue();
+      if(url.pathname==='/api/commands'){
+        const body=req.postDataJSON();
+        sent.push(body);
+        if(body.kind==='probe'&&JSON.stringify(body.nodes.slice().sort())===JSON.stringify(ids)&&sent.length===1)
+          return route.continue();
+      }
+    }
+    errors.push('Unexpected request');
+    return route.abort();
+  });
+  await p.goto(base+'/#commands');
+  await p.waitForSelector('#opPage');
+  await p.tap('#contextAction');
+  for(const id of ids)await p.tap('#editor input[name=nodes][value="'+id+'"]');
+  const kind='#editor select[name=kind]';
+  assert.equal(await p.inputValue(kind),'probe');
+  await p.tap('#save');
+  await p.waitForSelector('#editor[open] #save:enabled');
+  assert.equal(dialogs.length,1);
+  assert.equal(sent.length,0);
+  const submitted=p.waitForResponse(r=>r.url()===base+'/api/commands'&&r.status()===201);
+  await p.tap('#save');
+  const {ids:operationIds,batchId}=await (await submitted).json();
+  assert.equal(operationIds.length,3);
+  assert.ok(batchId);
+  await p.waitForSelector('#editor',{state:'hidden'});
+  await p.tap('#opInspect');
+  await p.waitForFunction(()=>document.querySelector('#opSummary [data-state=done] strong')?.textContent.trim()==='3'
+    &&document.querySelectorAll('.opRow').length===3);
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
+  const state=await (await fetch(base+'/api/state',{redirect:'error',signal:AbortSignal.timeout(5000)})).json();
+  assert.equal(state.commandCounts.done,3);
+  assert.deepEqual(state.commands.map(c=>c.node).sort(),ids);
+  assert.ok(state.commands.every(c=>c.batchId===batchId&&c.kind==='probe'&&operationIds.includes(c.id)));
+  assert.equal(sent.length,1);
+  assert.equal(dialogs.length,2);
+  assert.deepEqual(errors,[]);
+  await p.close();
+}
+
 try{
   const base=await origin();
   browser=await launchPhone(tmp);
   await exercise(base);
   await exerciseFlow(base);
+  await exerciseOperations(base);
+  console.log('PASS 320px simulated operations, dismissed confirmation, one batch and three Worker receipts');
   console.log('PASS 320px two-step demo, two route-only previews, one explicit start and cross-Mac output handoff');
   console.log('PASS 320px '+(process.argv.includes('--webkit')?'WebKit':'Chrome')+' approval demo, simulated completion, rejection and both receipts');
 }finally{

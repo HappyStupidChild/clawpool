@@ -167,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -457,6 +457,17 @@ console.log(JSON.stringify(output[first]));
     const info=await api('jobs/'+step.jobId);
     assert.deepEqual([info.workflowId,info.workflowStep,info.workflowTotal],[created.id,step.step,2]);
   }
+  const keyProbe={requestId:'verify-archived-probe'};
+  const probeBody={kind:'probe',nodes:['verified']};
+  const probeReceipt=await api('commands',probeBody,keyProbe.requestId);
+  const probePath='commands/'+probeReceipt.ids[0];
+  assert.deepEqual(await api('commands/receipt',keyProbe),probeReceipt);
+  await waitFor(async()=>(await api(probePath)).status==='done');
+  const batchPage=await api('commands/history',{batchId:probeReceipt.batchId,mine:true});
+  assert.equal(batchPage.counts.done,1);
+  assert.deepEqual(batchPage.items.map(op=>[op.id,op.node,op.deadlineAt]),[[probeReceipt.ids[0],'verified',null]]);
+  assert.deepEqual(await api('commands',{...probeBody,...keyProbe}),{...probeReceipt,duplicate:true});
+  assert.equal((await api('state')).commandCounts.done,1);
   await api('nodes/verified/pause',{});
   const waiting=await asEmployee('jobs',{agent:'draft',byRole:true,prompt:'withdraw test'});
   const scope='users/author/scope',range={revision:1,agents:['main'],roles:[]};
@@ -487,7 +498,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, application approval inbox, durable decisions, in-place grant changes, CLI receipt recovery after removal and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, application approval inbox, durable decisions, in-place grant changes, CLI receipt recovery after removal and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

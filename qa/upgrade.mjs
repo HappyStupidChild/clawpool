@@ -20,7 +20,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.17':'fde63538c16488a8c4b45aa603678808be1c337b',
   'rc.18':'117e79f3893fdc959f7a8bb3fb09ad2c8f28b912',
   'rc.19':'17fe82d7c4d76c98cf67515446c1045fd4e958b9',
-  'rc.20':'075a880dd1db35ee7de138f67ef08452f1645939'};
+  'rc.20':'075a880dd1db35ee7de138f67ef08452f1645939',
+  'rc.21':'d090e2e4ddca5d8fccaea65f2d6106d294eabb8b'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -222,11 +223,19 @@ async function upgrade(label,previous){
       {agent:'writer',pin:'mini',prompt:'summarize the draft'}]};
     const created=await pilot.api('workflows',definition,admin,201,flowKey.requestId);
     const flowPath='workflows/'+created.id;
+    const {ids:[preUpgrade]}=await pilot.api('commands',{kind:'probe',nodes:['mini']},admin,201);
+    const prePath='commands/'+preUpgrade;
     const before=(await pilot.api('audit')).length;
     const backup=await snapshot(pilot.pool.db,credentials);
     await pilot.stop();
 
     const current=await connect(createPoolServer);
+    const oldOp=await current.api(prePath);
+    assert.equal(oldOp.batchId,null);
+    assert.equal(oldOp.status,'queued');
+    assert.deepEqual(oldOp.decisions,[]);
+    assert.equal((await current.api('commands/history',{node:'mini',q:preUpgrade})).items[0].id,preUpgrade);
+    await current.api(prePath+'/cancel',{expectedStatus:'queued'});
     if(outbox)assert.deepEqual((await current.api('state')).nodes[0].delivery,healthy);
     const maintenance='nodes/maintenance/preview',target={ids:['mini']};
     const imported=await current.api(maintenance,target);
@@ -324,7 +333,7 @@ async function upgrade(label,previous){
       assert.deepEqual((await current.trace(lost.id)).runs,previousRuns.get(lost.id));
       assert.deepEqual((await current.api('jobs/late')).items,[]);
     }
-    assert.equal((await current.api('audit/history')).rows.length,before);
+    assert.equal((await current.api('audit/history')).rows.length,before+1);
     if(metered)await current.api('pricing',{model,action:'reset',revision:originalPrice.revision,confirm:true});
     await current.finish(inFlight,{ok:true,usage:usage(10,7)});
     const migrated=await checkOriginal(current,3,28);
@@ -344,7 +353,7 @@ async function upgrade(label,previous){
     assert.equal((await current.api('state')).nodes[0].freeSlots,1);
     assert.equal(state.appApprovalCount,1);
     assert.equal((await current.api('v1/jobs/'+pending.id,null,app.token)).status,'pending');
-    assert.equal((await current.api('audit/history')).rows.length,before+Number(metered));
+    assert.equal((await current.api('audit/history')).rows.length,before+1+Number(metered));
     const inbox='apps/approvals?appId=briefs&capability=news&requestId=one';
     const reviewPath='apps/briefs/jobs/'+pending.id+'/';
     const checkInbox=await current.api(inbox);
@@ -397,8 +406,17 @@ async function upgrade(label,previous){
     const replacement=await current.api(rotate,intent);
     assert.equal(replacement.version,2);
     await current.api('state',null,employeeToken,401);
+    const opKey={requestId:'after-upgrade-probe'};
+    const newOp={...opKey,kind:'probe',nodes:['mini']};
+    const batchReceipt=await current.api('commands',newOp,admin,201);
+    await current.api('commands/'+batchReceipt.ids[0]+'/cancel',{expectedStatus:'queued'});
     await current.stop();
     const restart=await connect(createPoolServer);
+    assert.deepEqual(await restart.api('commands/receipt',opKey),batchReceipt);
+    assert.deepEqual(await restart.api('commands',newOp),{...batchReceipt,duplicate:true});
+    const newPage=await restart.api('commands/history',{batchId:batchReceipt.batchId});
+    assert.deepEqual(newPage.items.map(op=>[op.id,op.status]),[[batchReceipt.ids[0],'cancelled']]);
+    assert.equal((await restart.api(prePath)).decisions[0].verb,'cancel');
     await restart.api(grantBase+'apply',intentGrant,admin,409);
     const recoveredGrant=await restart.api(grantBase+'history?changeId='+intentGrant.changeId);
     assert.equal(recoveredGrant.items[0].revision,1);
@@ -558,7 +576,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve workflow receipts and steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -566,6 +584,9 @@ async function upgrade(label,previous){
       offset=0; // Original invitations would still be valid if recovery missed them.
       const restored=await restore(backup,join(tmp,'restored-'+name),credentials);
       const incident=await connect(createPoolServer,restored.output);
+      const isolated=await incident.api(prePath);
+      assert.deepEqual([isolated.status,isolated.batchId,isolated.decisions],['cancelled',null,[]]);
+      await incident.api('commands/receipt',opKey,admin,404);
       await incident.api('state',null,alice,401);
       assert.deepEqual((await incident.api('state')).enrollments,[]);
       assert.deepEqual((await incident.api('state')).enrollmentRefs,{});
