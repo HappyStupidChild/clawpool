@@ -9,7 +9,7 @@ const titles = {
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
 const nodeStates = { online:'在线', paused:'已暂停', maintenance:'维护中', unhealthy:'未就绪', offline:'离线' };
-let pool, page, selected, toastTimer, version = 0, syncing = false, submitting = false;
+let pool, page, selected, toastTimer, version = 0, syncing = 0, submitting = false;
 const form = $('#jobForm');
 form.elements.prompt.maxLength = 16000;
 for (const input of [form.elements.tag, form.elements.agent]) {
@@ -148,9 +148,12 @@ function pressingNavigation(){
 
 async function refresh(includeHistory = true) {
   const ticket = ++version;
-  syncing = true;
-  const keepFocus=document.activeElement===$('#reload');
-  $('#retrySession').disabled = $('#reload').disabled = true;
+  // A background poll can start between pointerdown and the click on Reload.
+  // Let the explicit read supersede the poll and own the busy state.
+  syncing = ticket;
+  const keepFocus=includeHistory && document.activeElement===$('#reload');
+  $('#retrySession').disabled = true;
+  $('#reload').disabled = includeHistory;
   try {
     const data = await request('state');
     if (ticket !== version) return;
@@ -190,6 +193,7 @@ async function refresh(includeHistory = true) {
     if (!initial && librarySession) await librarySession.refresh(includeHistory);
     if (!initial && loadSession) await loadSession.refresh(includeHistory);
     if (!initial && executionsSession) await executionsSession.refresh(includeHistory);
+    return ticket===version;
   } catch (error) {
     if (ticket !== version) return;
     if (pool) {
@@ -202,9 +206,11 @@ async function refresh(includeHistory = true) {
       $('#shell').hidden=true;
     }else signOut('连接失败，请检查网络或调度器状态。');
   } finally {
-    syncing = false;
-    $('#retrySession').disabled = $('#reload').disabled = false;
-    if(keepFocus && document.activeElement===document.body && pool) $('#reload').focus({preventScroll:true});
+    if(syncing===ticket){
+      syncing = 0;
+      $('#retrySession').disabled = $('#reload').disabled = false;
+      if(keepFocus && document.activeElement===document.body && pool) $('#reload').focus({preventScroll:true});
+    }
   }
 }
 
@@ -756,8 +762,7 @@ $('#forgetSession').onclick=$('#logout').onclick = () => {
   signOut();
 };
 $('#reload').onclick = async()=>{
-  await refresh();
-  if(pool && $('#warning').hidden) toast('已刷新 · '+clock(pool.now));
+  if(await refresh() && pool && $('#warning').hidden) toast('已刷新 · '+clock(pool.now));
 };
 $('#create').onclick = () => compose();
 $('#openSchedules').onclick = () => openSchedules();

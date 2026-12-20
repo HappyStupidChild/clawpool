@@ -189,7 +189,8 @@ async function exercise(mobile){
       const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Delayed '+endpoint)),9200);});
       try{return await Promise.race([promise,timeout]);}finally{clearTimeout(timer);}
     };
-    try{await trigger();await timed(hold.arrived.promise);await inspect();}
+    const finish=async()=>{hold.release.resolve();await timed(hold.done.promise);};
+    try{await trigger();await timed(hold.arrived.promise);await inspect(finish);}
     finally{hold.release.resolve();}
     await timed(hold.done.promise);await p.waitForTimeout(150);
   };
@@ -416,6 +417,23 @@ async function exercise(mobile){
   await navigate('nodes/'+removed);await wait('#exNode');
   assert.deepEqual(pairs(await query('#exNode',{node:removed})),[[retired,1]]);
   await query('#reload',{node:removed});
+  // A slow automatic /state poll must neither eat a tap nor unlock a newer
+  // manual refresh when the poll arrives during its history request.
+  const beforeRefresh=reads.length;
+  await delay('state',()=>p.evaluate(()=>{window.heldPoll=refresh(false);}),async finishPoll=>{
+    assert.ok(await p.isEnabled('#reload'),'manual refresh available during a background poll');
+    await delay(endpoint,()=>click('#reload'),async()=>{
+      await finishPoll();
+      await p.evaluate(()=>window.heldPoll);
+      assert.ok(await p.isDisabled('#reload'));
+      assert.ok(await p.evaluate(()=>syncing));
+    });
+  });
+  await ready();await wait('#exSummary');
+  assert.ok(await p.isEnabled('#reload'));
+  assert.equal(reads.length,beforeRefresh+1);
+  assert.deepEqual(reads.at(-1),reads.at(-2));
+  assert.equal(await p.locator(row(retired)).count(),1);
   await navigate('nodes/'+nodes[2]+'/agents/editor');await wait('#exAgent');
   assert.deepEqual(pairs(await query('#exAgent',{node:nodes[2],agent:'editor'})),[[multi,2],[auto,2]]);
   for(const [index,period] of ['24h','7d','30d'].entries()){
