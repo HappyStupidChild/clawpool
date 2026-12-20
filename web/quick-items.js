@@ -35,6 +35,8 @@ function quickFeatures(){
   screen('executions','核对实际接单的设备和智能体','jobs','领取 历史 重试 补传');
   if(isAdmin()){
     add('targetGuides','users','派单说明','按部门设置员工看到的业务名称和说明','people','智能体 岗位 别名 使用说明',()=>openTargetGuides());
+    add('appExpiry','apps','到期巡检','查看即将到期和刚过期的应用令牌','clock','应用到期 过期 令牌 轮换');
+    add('expiryNotices','apps','到期提醒','设置应用令牌的手机提醒','bell','应用到期通知 ntfy 推送',()=>expiryNotices.open());
     add('approvalNotices','apps','审批提醒','选择应用或运维待审请求的手机提醒','bell','审批通知 ntfy 待审 推送',()=>approvalNotices.open());
     screen('appOrders','查找各平台的原请求、审批决定和执行结果','jobs','审批历史 审批记录 审批编号 我的审批 原请求号 交付异常 工单追踪');
     add('approvals','apps','应用审批','核对外部平台提交的请求','check','待审批 审批中心 批准 拒绝',()=>openApprovals());
@@ -143,7 +145,7 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    go('#'+entry.destination+(entry.id==='resultAttention'?'/?warning=any':''));
+    go('#'+entry.destination+(entry.id==='resultAttention'?'/?warning=any':entry.id==='appExpiry'?'/?state=expiry':''));
     return entry.open?.();
   }
   if(!portalId.test(id))return missing();

@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {createPoolServer} from '../lib/http.mjs';
 
 const day=86400000;
@@ -240,6 +240,72 @@ test('rotation preserves job identity and usage while revocation cancels only wa
   assert.equal(stats.succeeded,1);
   assert.equal(stats.tokens,11);
   assert.equal(state.apps.find(a=>a.id==='other').stats.tokens,0);
+});
+
+test('only one administrator can rotate a reviewed generation, even with identical expiry times',async t=>{
+  const {issue,submit,call,read,member,admin}=await fixture(t);
+  const old=await issue('sales',{days:7}),manager=await member('admin');
+  const pending=await submit(old,input('review','guarded'));
+  const overview=async()=>(await call('state')).apps.find(a=>a.id==='sales');
+  const versions=({tokenVersion,revision})=>({tokenVersion,revision});
+  const before=await overview(),initial=versions(before);
+  assert.deepEqual(initial,{tokenVersion:1,revision:0});
+  const rotate='apps/sales/rotate',revoke='apps/sales/revoke';
+  const responses=await Promise.all([admin,manager].map(actor=>call(rotate,{days:7,...initial},actor,[200,409])));
+  assert.equal(responses.filter(result=>result.token).length,1);
+  assert.match(responses.find(result=>result.error).error,/版本已变化.*刷新/);
+  const {token,expiresAt}=responses.find(result=>result.token);
+  assert.equal(expiresAt,before.expiresAt);
+  await read(old,pending,401);
+  const fresh=versions(await overview());
+  assert.deepEqual(fresh,{tokenVersion:2,revision:0});
+  const stale=async expected=>{
+    for(const [path,body] of [[revoke,expected],[rotate,{days:30,...expected}]]){
+      const denied=await call(path,body,admin,409);
+      assert.match(denied.error,/版本已变化.*刷新/);
+      assert.equal(denied.token,undefined);
+    }
+  };
+  await stale(initial);
+  assert.equal((await read(token,pending)).status,'pending');
+  const grant={revision:0,dailyLimit:90,maxActive:5,capabilities:[brief,guarded]};
+  const {confirmation}=await call('apps/sales/grants/preview',grant,manager);
+  await call('apps/sales/grants/apply',{...grant,confirmation,confirm:true,confirmId:'sales',changeId:randomUUID()},manager);
+  const changed=versions(await overview());
+  assert.deepEqual(changed,{tokenVersion:2,revision:1});
+  await call('v1/apps/sales/capabilities',undefined,token);
+  const checked=(await overview()).catalogReadAt;
+  assert.ok(checked>0);
+  await stale(fresh);
+  assert.equal((await read(token,pending)).status,'pending');
+  assert.deepEqual(versions(await overview()),changed);
+  assert.equal((await overview()).catalogReadAt,checked);
+  assert.equal((await call(revoke,changed)).cancelled,1);
+  await read(token,pending,401);
+  await stale(changed);
+  const audit=await call('audit');
+  for(const path of [rotate,revoke])assert.equal(audit.filter(a=>a.action===path).length,1);
+});
+
+test('application version guards reject partial, unsafe and unknown fields and preserve legacy calls',async t=>{
+  const {issue,call,admin,apps}=await fixture(t);
+  const key=await issue();
+  const current={tokenVersion:1,revision:0};
+  for(const [action,fields] of [['rotate',{days:3}],['revoke',{}]]){
+    const path='apps/sales/'+action;
+    const invalid=[{tokenVersion:1},{revision:0},{tokenVersion:0,revision:0},{tokenVersion:null,revision:null},{...current,unexpected:true},
+      ...[null,false,'1',-1,1.5,Number.MAX_SAFE_INTEGER+1].flatMap(v=>[{...current,tokenVersion:v},{...current,revision:v}])];
+    for(const value of invalid)await call(path,{...fields,...value},admin,400);
+    await call(path,{...fields,...current,tokenVersion:Number.MAX_SAFE_INTEGER},admin,409);
+    await call(path,{...fields,...current,revision:Number.MAX_SAFE_INTEGER},admin,409);
+  }
+  await call('apps/sales/revoke',{days:3},admin,400);
+  await call('apps/sales/rotate',current,admin,400);
+  await call(catalog,undefined,key);
+  const rotated=await call('apps/sales/rotate',{days:3});
+  await call(catalog,undefined,rotated.token);
+  assert.equal(apps.revoke('sales').cancelled,0);
+  await call(catalog,undefined,rotated.token,401);
 });
 
 test('expiration cancels queued and pending jobs, stale approvals and old tokens cannot revive them',async t=>{

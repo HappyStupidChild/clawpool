@@ -65,10 +65,12 @@ function dutyPanel(missing=0){
   }
   if(isAdmin()){
     certificateNotice(add);
+    const lapsed=pool.apps.filter(a=>expiryBand(a)==='lapsed');
+    if(lapsed.length)add(lapsed.length+' 个应用令牌在过去 24 小时内过期','请核对调用方及已有工单',link('apps/?state=lapsed','到期巡检'),true);
     const soon=pool.apps.filter(a=>appStatus(a)==='active'&&a.expiresAt-pool.now<=3*86400000);
     if(soon.length){
       const first=soon.sort((a,b)=>a.expiresAt-b.expiresAt)[0];
-      add(soon.length+' 个应用令牌将在 72 小时内到期',first.name+' · '+date(first.expiresAt)+' 到期',link('apps/'+first.id,'管理令牌'));
+      add(soon.length+' 个应用令牌将在 72 小时内到期',first.name+' · '+date(first.expiresAt)+' 到期',link('apps/?state=expiry','到期巡检'));
     }
   }
   const budget=pool.attention.budgets;

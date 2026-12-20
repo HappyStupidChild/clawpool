@@ -285,14 +285,14 @@
 }
 .abChecks small,.abBinding small { font-size:12px; color:var(--muted); line-height:1.6; }
 .abChecks [role=group] { display:grid; gap:9px; grid-template-columns:repeat(4,minmax(0,1fr)); margin:13px 0 8px; }
-.abChecks button {
+.abChecks [data-app-check] {
   min-width:0; display:flex; align-items:center; justify-content:space-between; gap:5px; background:#f5f7fb;
   border:1px solid transparent; box-shadow:none; color:#465b7d; border-radius:10px; padding:11px 14px;
   min-height:48px; font-size:13px; white-space:normal; text-align:left; overflow-wrap:anywhere;
 }
-.abChecks button strong { font-size:19px; color:#18345f; font-weight:650; }
-.abChecks button:is(:hover,[aria-pressed=true]) { background:#edf3ff; border-color:#aac7ff; color:#1649b6; }
-.abChecks button[aria-pressed=true] strong { color:#1649b6; }
+.abChecks [data-app-check] strong { font-size:19px; color:#18345f; font-weight:650; }
+.abChecks [data-app-check]:is(:hover,[aria-pressed=true]) { background:#edf3ff; border-color:#aac7ff; color:#1649b6; }
+.abChecks [data-app-check][aria-pressed=true] strong { color:#1649b6; }
 .abScope,.abBinding { border:1px solid #dae6fb; background:#f6f9ff; padding:12px 15px; border-radius:12px; min-width:0; }
 .abBinding { margin:0 23px 13px; }
 .abScope,.abBinding,#guideBinding { overflow-wrap:anywhere; color:#405778; font-size:13px; line-height:1.65; }
@@ -311,10 +311,59 @@
 }
 @media(max-width:820px) {
   .abChecks { padding:13px 14px; }
-  .abChecks button { padding:8px 10px; font-size:12px; }
+  .abChecks [data-app-check] { padding:8px 10px; font-size:12px; }
   .abBinding { margin-inline:15px; }
   .abBinding,.abScope { padding:11px; }
 }
 @media(max-width:380px) {
-  .abChecks button { flex-direction:column-reverse; gap:2px; text-align:center; }
+  .abChecks [data-app-check] { flex-direction:column-reverse; gap:2px; text-align:center; }
 }
+
+/* Keep the expiry list full-width until an operator selects a specific app. */
+.exEntry,.exBoard > div:first-child {
+  display:flex; align-items:center; gap:6px 14px; flex-wrap:wrap;
+}
+.exEntry { margin-top:10px; padding-top:6px; border-top:1px solid var(--rule); }
+.exBoard { padding:16px 20px; }
+.exEntry a,.exBack,.exBoard a {
+  display:inline-flex; align-items:center; gap:6px; min-height:44px; font-size:13px;
+  color:#234fbd; font-weight:550;
+}
+.exEntry a,.exBoard h2 { margin-right:auto; }
+.exEntry b { padding:2px 7px; border-radius:8px; background:#edf3ff; }
+.exEntry .icon { width:16px; height:16px; }
+.exBoard p,.exBoard small { font-size:13px; color:var(--muted); line-height:1.65; }
+.exBoard [role=group] { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; margin:14px 0 10px; }
+.exBoard [data-band] {
+  justify-content:space-between; padding:11px 15px; font-size:14px; font-weight:550;
+  border:1px solid transparent; border-radius:11px;
+}
+.exBoard [data-band]:is(:hover,[aria-current]) { border-color:currentColor; }
+.exBoard strong { font-size:22px; font-variant-numeric:tabular-nums; }
+.exBoard [data-band=lapsed],.appList [data-due=lapsed] { color:#9d3652; background:#ffedf1; }
+.exBoard [data-band=urgent],.appList [data-due=urgent] { color:#80520b; background:#fff4dc; }
+.exBoard [data-band=upcoming],.appList [data-due=upcoming] { color:#284f9c; background:#eef4ff; }
+.appList [data-due] { border-radius:6px; padding:2px 6px; }
+.appList .exTime { font-variant-numeric:tabular-nums; color:#435572; }
+.exOverview { grid-template-columns:minmax(0,1fr); }
+.exOverview .appList > div { max-height:none; }
+.exOverview .appList a { padding-block:14px; }
+.exBack { margin:6px 16px -8px; }
+#warning:not([hidden]) ~ #content :is(.exBoard,.exOverview,.exTime,[data-due]) { display:none; }
+@media(min-width:801px) {
+  .exOverview .appList a { grid-template-columns:minmax(0,1fr) auto; }
+  .exOverview .appList a p { grid-column:auto; }
+  .exOverview .appList a small { justify-self:end; }
+}
+@media(max-width:800px) {
+  .exBoard { padding:12px 14px; }
+  .exBoard p,.exBoard small { font-size:12px; }
+  .exBoard [role=group] { gap:6px; }
+  .exBoard [data-band] { padding:9px 2px; flex-direction:column-reverse; font-size:12px; gap:3px; }
+  .exBoard > div:first-child { gap:0 10px; }
+  .exEntry,.exBoard > div:first-child { justify-content:space-between; }
+  .exBoard h2 { font-size:16px; }
+  .exBoard > div:first-child button,.exEntry button { padding-inline:0; font-size:13px; }
+}
+
+.exEntry [data-action=expiryNotices],.exBoard [data-action=expiryNotices] { min-height:44px; }

@@ -62,6 +62,8 @@
 
 [手机画面](https://github.com/HappyStupidChild/clawpool/blob/main/docs/images/following-mobile.png) · [跨设备关注任务](https://github.com/HappyStupidChild/clawpool/blob/main/docs/dispatch.md#跨设备关注任务)
 
+管理员从顶部「查找」进入[到期巡检](apps.md#到期巡检)。应用令牌的[手机提醒](https://github.com/HappyStupidChild/clawpool/blob/main/docs/notifications.md#应用令牌到期提醒)须本人单独开启，默认关闭。移动管理入口应允许同源 `GET` 和 `POST /api/expiry-notifications`。接入设备和调用应用的入口不提供此接口。
+
 管理员可在「应用接入」或「运维审批」点「审批提醒」，选择接收[新待审申请的通用提示](https://github.com/HappyStupidChild/clawpool/blob/main/docs/notifications.md#管理员审批提醒)。审批仍须在控制台登录后手动操作。
 
 如需离开网页后接收本人关注的任务提醒，在「我的关注 → 手机提醒」先测试，再选择「仅异常」或「全部结果」。默认关闭。需管理员在调度器绑定企业自建 ntfy，手机另行订阅本人主题。请参阅[手机提醒配置与送达核对](https://github.com/HappyStupidChild/clawpool/blob/main/docs/notifications.md)。

@@ -59,8 +59,10 @@ try{
   const reader=identity('recipient',topic,'read-only');
   const otherTopic='notice-'+key().slice(0,20);
   const otherReader=identity('colleague',otherTopic,'read-only');
+  run('access','dispatcher',otherTopic,'write-only');
   const config=join(dir,'ntfy.json');
-  writeFileSync(config,JSON.stringify({url,token,bindings:[{user:'admin',topic}]}),{mode:0o600});
+  const bindings=[{user:'admin',topic},{user:'colleague',topic:otherTopic}];
+  writeFileSync(config,JSON.stringify({url,token,bindings}),{mode:0o600});
   const transport=loadNoticeTransport({CLAWPOOL_NTFY_FILE:config});
   const read=async(target=topic,subscription=reader)=>{
     const res=await fetch(url+'/'+target+'/json?poll=1',{headers:{Authorization:'Bearer '+subscription},
@@ -70,12 +72,13 @@ try{
   };
   const admin=key(),prompt='仅保留在任务中的模拟指令';
   const node='isolated-node';
-  controller=createPoolServer({admin,workers:{[node]:key()},noticeTransport:transport,accountingEnv:{},recoveryEnv:{}});
-  const {server,notices,pool}=controller;
+  let now=Date.now();
+  controller=createPoolServer({admin,workers:{[node]:key()},noticeTransport:transport,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
+  const {server,notices,pool,expiryNotices}=controller;
   server.listen(0,'127.0.0.1');await once(server,'listening');
-  const api=async (path,body)=>{
+  const api=async (path,body,actor=admin)=>{
     const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,{
-      headers:{Authorization:'Bearer '+admin,'Content-Type':'application/json'},
+      headers:{Authorization:'Bearer '+actor,'Content-Type':'application/json'},
       method:body?'POST':'GET',body:body&&JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(5000)});
     assert.ok(response.ok,path+' '+response.status);return response.json();
   };
@@ -118,18 +121,74 @@ try{
   assert.deepEqual([delivered.last.kind,delivered.last.status],['both','accepted']);
   assert.equal(pool.get(pending.id).status,'pending');
   assert.equal(pool.sql('SELECT status FROM operations WHERE id=?').get(operation.ids[0]).status,'pending');
+  // Only the controller clock moves. The local ntfy process, subscriptions,
+  // delivery receipts and the controller's periodic timer all run normally.
+  const expiry='expiry-notifications',day=86_400_000;
+  const colleague=await api('users',{id:'colleague',role:'admin'});
+  const untouched=await api(expiry,undefined,colleague.token);
+  assert.deepEqual([untouched.available,untouched.enabled,untouched.last],[true,false,null]);
+  const expiring=['A','B'].map(suffix=>apps.issue({id:'sunset-'+suffix,name:'即将失效的私有应用'+suffix,days:7,
+    capabilities:[{id:'summary',description:'仅供内部汇总',agent:'writer',nodes:[node]}]}));
+  const initial=await api(expiry);
+  assert.deepEqual([initial.available,initial.enabled,initial.last],[true,false,null]);
+  await expiryNotices.tick();
+  assert.equal((await read()).length,4);
+  const tested=await api(expiry,{action:'test',revision:initial.revision});
+  await expiryNotices.tick();
+  const probeResult=await api(expiry);
+  assert.deepEqual([probeResult.enabled,probeResult.last.kind,probeResult.last.status],[false,'test','accepted']);
+  assert.equal((await read()).length,5);
+  now+=120_000;
+  const enabled=await api(expiry,{action:'set',enabled:true,revision:tested.revision});
+  const checkBatch=async count=>{
+    let {last}=await api(expiry);
+    for(let i=0;i<120&&!(last?.kind==='expiry'&&last.status==='accepted'&&last.at===now);i++){
+      await delay(50);
+      last=(await api(expiry)).last;
+    }
+    assert.deepEqual([last?.kind,last?.status,last?.at],['expiry','accepted',now]);
+    assert.equal((await read()).length,count);
+    // Wait past the channel cooldown so it cannot mask a duplicate.
+    now+=120_000;
+    await expiryNotices.tick();
+    assert.equal((await read()).length,count);
+  };
+  await checkBatch(6); // First delivery must originate from the controller timer.
+  now=expiring[0].expiresAt-day;
+  await expiryNotices.tick();
+  await checkBatch(7);
+  now=expiring[0].expiresAt;
+  pool.expire();
+  await expiryNotices.tick();
+  await checkBatch(8);
+  const rotated=apps.rotate(expiring[0].id,{days:1});
+  now+=120_000;
+  await expiryNotices.tick();
+  await checkBatch(9);
+  await api(expiry,{action:'set',enabled:false,revision:enabled.revision});
+  now=rotated.expiresAt;
+  pool.expire();
+  await expiryNotices.tick();
   const messages=await read();
-  assert.equal(messages.length,4);
+  assert.equal(messages.length,9);
   assert.match(messages[2].message,/审批测试提醒/);
   assert.match(messages[3].message,/应用请求和运维申请/);
+  assert.match(messages[4].message,/到期测试提醒/);
+  assert.equal(messages[5].message,'有应用令牌即将到期或刚刚到期，请打开 ClawPool 的「应用接入」，查看「到期巡检」。');
+  for(const event of messages.slice(6))assert.equal(event.message,messages[5].message);
   assert.deepEqual(await read(otherTopic,otherReader),[],'a different subscriber received a message');
+  const other=await api(expiry,undefined,colleague.token);
+  assert.deepEqual([other.revision,other.enabled,other.last],[untouched.revision,false,null]);
   assert.match(messages[0].message,/测试提醒/);
   assert.match(messages[1].message,/已有结果/);
   for(const x of messages){
-    assert.ok(x.topic===topic&&x.title==='ClawPool'&&!x.click&&!x.attachment);
-    for(const secret of [job.id,admin,token,reader,prompt,'私密任务标题',operator,issued.id,issued.token,node,requestId,pending.id,operation.ids[0],'隔离应用'])assert.ok(!JSON.stringify(x).includes(secret));
+    assert.ok(x.topic===topic&&x.title==='ClawPool'&&!x.click&&!x.attachment&&!x.actions?.length);
+    for(const secret of [job.id,admin,token,reader,colleague.token,prompt,'私密任务标题',operator,issued.id,issued.token,node,
+      requestId,pending.id,operation.ids[0],'隔离应用','即将失效的私有应用','仅供内部汇总',rotated.token,
+      ...expiring.flatMap(item=>[item.id,item.token,String(item.expiresAt)])])assert.ok(!JSON.stringify(x).includes(secret));
   }
-  console.log('PASS approval test and one combined app + operation notice, both still pending, no identifying details');
+  console.log('PASS scheduled expiry notice · two applications · one per phase · rotation · unsubscribe · no identifying details');
+  console.log('PASS approval test and one combined app + operation notice, both pending at receipt, no identifying details');
   console.log('PASS ntfy server · private topic · independent publisher and reader · test + cancelled follow · no task content');
 }finally{
   if(controller)await new Promise(done=>controller.server.close(done));

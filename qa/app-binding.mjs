@@ -39,7 +39,7 @@ try{
   issue(long,'研发助理',28);
   const weekly=issue('reports','业务周报',7);
   issue('briefs','市场快讯',14,'designer');
-  const other=issue('support','客服助手',2);
+  const other=issue('support','客服助手',1);
   let retail=issue('retail','华东零售周报',30);
   apps.submit(apps.authenticate('Bearer '+weekly),{requestId:'Order-8412',capability:'weekly',prompt:'test'});
   const privateData=[admin,worker,retail,other,weekly,expired,retired];
@@ -88,9 +88,9 @@ try{
   const filter=key=>'[data-app-check="'+key+'"]';
   const fit=async()=>{
     const problem=await p.evaluate(()=>[document.documentElement,...document.querySelectorAll(
-      '.abChecks,.abChecks button,.abBinding,.appSplit,.appList,.appProfile,#editor[open],.abScope,#guideBinding,#guideQuota,.guideCode')]
+      '.exBoard,.exBoard a,.exOverview,.exEntry,.abChecks,.abChecks button,.abBinding,.appSplit,.appList,.appProfile,#editor[open],.abScope,#guideBinding,#guideQuota,.guideCode')]
       .filter(el=>el.clientWidth&&(el.scrollWidth>el.clientWidth+2||
-        el.matches('.abChecks button')&&el.getBoundingClientRect().height<44))
+        el.matches('.exEntry a,.exBoard a,.abChecks button')&&el.getBoundingClientRect().height<44))
       .map(el=>[el.id||el.className,el.scrollWidth,el.clientWidth]));
     assert.deepEqual(problem,[]);
     const html=await p.content();
@@ -114,19 +114,50 @@ try{
   }
   await p.setViewportSize(mobile);
   await click(filter('expiring'));await visible('.abMissing');
-  assert.deepEqual(await p.locator('.appList a').evaluateAll(nodes=>nodes.map(n=>n.hash)),['#apps/support','#apps/reports']);
+  assert.deepEqual(await p.locator('.appList a').evaluateAll(nodes=>nodes.map(n=>n.hash)),['#apps/support?state=expiring','#apps/reports?state=expiring']);
   assert.equal(await p.locator('.appProfile').count(),0);
   await click(filter('expiring'));await visible('.appProfile');
   await click(filter('waiting'));await visible('.abMissing');assert.equal(await p.locator('.appList a').count(),1);
   await click(filter('limited'));await visible('.abMissing');
-  assert.equal(await p.getAttribute('.appList a','href'),'#apps/reports');
+  assert.equal(await p.getAttribute('.appList a','href'),'#apps/reports?state=limited');
   await p.fill('#search','周报');await counts({unread:2,expiring:1,limited:1,waiting:0});
+  await click('.appList a');await visible('.appIdentity');
+  assert.equal(await text('.appIdentity h2'),'业务周报');
+  assert.equal(await p.inputValue('#status'),'limited');
+  assert.equal(await p.inputValue('#search'),'周报');
+  assert.equal(await p.locator('.appList a').count(),1);
+  assert.doesNotMatch(await p.evaluate(()=>decodeURIComponent(location.hash)+JSON.stringify(history.state)),/周报/);
+  await p.goBack();await visible('.abMissing');
+  assert.equal(await p.inputValue('#search'),'周报');
   await p.fill('#search','');await click(filter('limited'));await visible('.abBinding');
   await nav('apps/RETAIL');await visible('.abMissing');
   assert.equal(await p.locator('.appIdentity,[data-action=appRotate]').count(),0);
   await nav('apps/retail/extra');await visible('.abMissing');
   await nav('apps/retail');await visible('.abBinding');
   assert.equal(await text('.appIdentity h2'),'华东零售周报');
+  await click('.exEntry a');await visible('.exOverview');
+  const deadlineRows=()=>p.locator('.appList a').evaluateAll(nodes=>nodes.map(n=>n.hash));
+  assert.deepEqual(await deadlineRows(),['seasonal','support','reports'].map(id=>'#apps/'+id+'?state=expiry'));
+  assert.deepEqual(await p.locator('[data-band] strong').allTextContents(),['1','1','1']);
+  assert.equal(await p.locator('[data-action=appRotate]').count(),0);
+  for(const width of [320,360,390,430,667,768,800,801,820,980,1100,1280,1440]){
+    await p.setViewportSize({width,height:width<600?790:900});await fit();
+  }
+  await p.setViewportSize(mobile);
+  await p.evaluate(()=>window.scrollTo(0,0));await shot('app-expiry-mobile');
+  await click('[data-band=urgent]');await visible('[data-band=urgent][aria-current]');
+  assert.deepEqual(await deadlineRows(),['#apps/support?state=urgent']);
+  await click('.appList a');await visible('.exBack');await fit();
+  assert.equal(await text('.appIdentity h2'),'客服助手');
+  await click('.exBack');await visible('.exOverview');
+  await click('[data-band=lapsed]');await visible('[data-band=lapsed][aria-current]');
+  assert.deepEqual(await deadlineRows(),['#apps/seasonal?state=lapsed']);
+  await click('.appList a');await visible('.exBack');
+  assert.equal(await p.getAttribute('[data-action=appRotate]','data-id'),'seasonal');
+  await nav('apps/seasonal?state=urgent');await visible('.abMissing');
+  await nav('apps/reports?state=expiry&state=urgent');await visible('.abMissing');
+  await nav('apps/retail');await visible('.abBinding');
+  console.log('PASS expiry windows at exact boundaries, no revoked or unrelated app, 13 widths, scoped detail and Back');
   console.log('PASS exact scope, no invalid-link substitution, 7 apps, 4 overlapping health filters, 13 widths');
   const guide='[data-action=appConnect][data-id=retail]';
   await click(guide);await visible('#guideBinding');
@@ -171,6 +202,11 @@ try{
   now+=2*86400000;beat();await sync();
   // The outstanding request is now past its one-hour approval window.
   await counts({...initial,expiring:1,limited:0});
+  await nav('apps/?state=expiry');await visible('.exOverview');
+  assert.deepEqual(await deadlineRows(),['#apps/reports?state=expiry']);
+  await click('.appList a');await visible('.exBack');
+  privateData.push(apps.rotate('reports',{days:30}).token);await sync();await visible('.empty');
+  assert.equal(await p.locator('[data-action=appRotate]').count(),0);
   assert.equal(collect(),1);assert.deepEqual(issues,[]);
   console.log('PASS four bound guides, wrong app stays unread, catalog evidence arrives live, rotation, outage and expiry, no browser writes');
   await p.close();

@@ -294,6 +294,20 @@ try {
   await close();
   console.log('PASS historical pages and filters, mandatory resolution, stale attempts and external privacy');
   await go('apps/reports');
+  // A colleague can rotate while this administrator reviews an old sheet.
+  for(const action of ['appRotate','appRevoke']){
+    await refresh();
+    await click('[data-action='+action+']');await wait('#editor[open]');
+    if(action==='appRevoke')await fill('#editor [name=confirm]','reports');
+    const latest=await request('apps/reports/rotate',{days:2});
+    await click('#save');await wait('#editError:not(:empty)');
+    assert.match(await page.textContent('#editError'),/版本已变化/);
+    await request('v1/capabilities',undefined,latest.token,200);
+    assert.ok(!(await page.content()).includes(latest.token));
+    await close();
+  }
+  console.log('PASS stale rotation and revocation cannot overwrite a newer application token');
+  await refresh();
   await click('[data-action=appRotate]');
   await fits('application renewal');
   const rotated=await post('apps/reports/rotate','#save',true);

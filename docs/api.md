@@ -137,14 +137,16 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | `POST /api/apps/{app}/grants/preview` | 预览替换完整能力清单和两项额度的影响 |
 | `POST /api/apps/{app}/grants/apply` | 确认后同时更新授权、处理受影响的等待任务并记入审计 |
 | `GET /api/apps/{app}/grants/history` | 按页或按变更编号查询记录 |
-| `POST /api/apps/{app}/rotate` | 传 `{"days":30}`，200 返回新令牌及到期时间。旧令牌立即失效，可续发过期但未撤销的应用 |
-| `POST /api/apps/{app}/revoke` | 传 `{}`，返回 `{id,cancelled}`，`cancelled` 为撤销时取消的待审或排队任务数。已撤销应用不能轮换 |
+| `POST /api/apps/{app}/rotate` | 传 `{"days":30,"tokenVersion":1,"revision":0}`，200 返回新令牌及到期时间。旧令牌立即失效，可续发过期但未撤销的应用 |
+| `POST /api/apps/{app}/revoke` | 传 `{"tokenVersion":1,"revision":0}`，返回 `{id,cancelled}`，`cancelled` 为撤销时取消的待审或排队任务数。已撤销应用不能轮换 |
 | `POST /api/apps/orders` | [应用工单](#应用工单)，按应用、请求号、审批决定和执行结果查询 |
 | `POST /api/apps/{app}/receipts` | [按原请求号核对回执](#按原请求号核对回执)，只查指定应用 |
 | `GET /api/apps/approvals` | 查询全部有效待审任务，支持筛选与分页 |
 | `GET /api/apps/{app}/jobs/{id}/review` | 单项核对、查询决定和当前状态 |
 | `POST /api/apps/{app}/jobs/{id}/approve` | 批准并排队，状态为 `queued` |
 | `POST /api/apps/{app}/jobs/{id}/reject` | 拒绝，状态为 `cancelled` |
+
+轮换和撤销使用管理员 `GET /api/state` 中同一应用的 `tokenVersion`（正整数）和 `revision`（非负整数）。当前控制台在打开确认窗口时固定这对版本号。更新时只要任一版本不符、应用不存在或已撤销就返回 409。请刷新并重新核对。即使轮换前后到期时刻相同，版本也会变化。只传一项、显式空值、未知字段或查询参数返回 400。兼容早期客户端同时省略两个字段的写法，如 `{"days":30}` 和 `{}`。旧写法没有版本冲突保护，升级后请刷新所有终端。
 
 下面是 `POST /api/apps` 的示例请求。
 
@@ -309,6 +311,8 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | POST /api/jobs/lookup | 管理员、运维员、员工 | [快速查找任务](#快速查找任务)，员工限本人，按原请求号仅限管理员 |
 | GET /api/follows | 管理员、运维员、员工 | [任务关注](#任务关注)，读取本人清单 |
 | POST /api/follows | 管理员、运维员、员工 | 关注、取消关注或按精确版本标记已读 |
+| GET /api/expiry-notifications | 管理员 | 查询本人的[应用令牌到期提醒](#应用令牌到期提醒)设置和最近投递 |
+| POST /api/expiry-notifications | 管理员 | 开启、关闭到期提醒或确认发送测试 |
 | GET /api/approval-notifications | 管理员 | 本人[审批提醒](#审批提醒)设置和最近投递 |
 | POST /api/approval-notifications | 管理员 | 选择待审提醒类别或确认发送一次审批测试 |
 | GET /api/follows/notifications | 管理员、运维员、员工 | 本人[手机提醒](#手机提醒)设置和最近一次投递 |
@@ -910,6 +914,24 @@ JS
 `items` 每项严格为 `{id,revision}`。使用最新清单返回的 64 位小写十六进制版本字符串。任务动态变化或重新关注会生成新版本。已读操作不改变版本。成功返回 `{ok:true,action,changed}`，其中 `changed` 为实际改变的条数。只读查询不会确认任何提醒。
 
 重复 ID、额外字段或格式错误返回 400。任务不属于本人或不符合来源要求返回 404。版本变化、原关注已移除或名额已满返回 409，整批回滚。响应丢失时先重新读取，不自动重放。常规重启与个人令牌换发保留记录。停用和灾备恢复会清除相应记录。
+
+## 应用令牌到期提醒
+
+`GET /api/expiry-notifications` 只在管理控制台与手机 HTTPS 入口提供，仅管理员可读本人设置。没有查询参数。读取不会登记订阅或触发投递。
+
+- `available` 表示已有可用绑定，`enabled` 表示本人已开启。没有绑定时两者为 false，`revision` 和 `last` 为 null。
+- `revision` 为此提醒设置的独立版本。`last` 为 null 或 `{kind,status,at}`。`kind` 为 `test` 或 `expiry`，`status`、`at`、`testAfter`、`now` 沿用[手机提醒](#手机提醒)定义。回执只证明通知服务的处理状态。
+- `POST /api/expiry-notifications` 限 1,024 字节的 JSON，无查询参数。下面的 `revision` 使用刚读取的值。保存时 `enabled` 必须为布尔值，测试时不传此项。测试不改变开关。
+
+```json
+{"action":"set","enabled":true,"revision":"<到期提醒设置版本>"}
+```
+
+```json
+{"action":"test","revision":"<到期提醒设置版本>"}
+```
+
+本人无可用绑定时写入返回 403，字段错误返回 400，版本冲突返回 409，重复测试限频返回 429。响应丢失时先读取设置及最近记录。每名管理员在每个应用令牌版本的 7 天、24 小时及到期阶段各最多尝试一次，同轮合并，业务提醒和测试分别限频 60 秒。见[阶段划分与手机实收核对](https://github.com/HappyStupidChild/clawpool/blob/main/docs/notifications.md#应用令牌到期提醒)。
 
 ## 审批提醒
 

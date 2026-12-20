@@ -362,7 +362,7 @@ console.log(JSON.stringify(output[first]));
   const draft=await api(routePath,{agent:'office',byRole:true,skill:'copy.edit',nodes:['verified']});
   assert.equal(draft.scope.kind,'draft');
   assert.equal(draft.options[0].candidate,'editor');
-  const {token}=await api('apps',{id:'demo',name:'测试',maxActive:1,capabilities:[{
+  const {token}=await api('apps',{id:'demo',name:'测试',days:3,maxActive:1,capabilities:[{
     id:'brief',agent:'office',byRole:true,skill:'copy.edit',nodes:['verified'],description:'summary',approval:true
   }]});
   assert.ok(token);
@@ -430,6 +430,23 @@ console.log(JSON.stringify(output[first]));
   for(const value of [token,approver,pending.id,'demo-001','operator approved fixture','verified','office','brief'])
     assert.ok(!notification.body.message.includes(value));
   console.log('PASS archived external CLI request, one alert for original and duplicate, awaiting a human decision');
+  const expirySettings=body=>api('expiry-notifications',body,undefined,approver);
+  const quiet=await expirySettings();
+  assert.deepEqual([quiet.available,quiet.enabled,quiet.last],[true,false,null]);
+  assert.equal((await expirySettings({action:'set',enabled:true,revision:quiet.revision})).enabled,true);
+  await waitFor(async()=>(await expirySettings()).last?.status==='accepted');
+  assert.equal(approvalMessages.length,2);
+  const expiryAlert=approvalMessages[1];
+  assert.deepEqual([expiryAlert.method,expiryAlert.path,expiryAlert.authorized],['POST','/',true]);
+  assert.deepEqual(Object.keys(expiryAlert.body).sort(),['message','title','topic']);
+  assert.equal(expiryAlert.body.title,'ClawPool');
+  assert.match(expiryAlert.body.message,/到期巡检/);
+  for(const value of [token,approver,pending.id,'demo','测试','verified','office','brief'])
+    assert.ok(!expiryAlert.body.message.includes(value));
+  const latest=await expirySettings();
+  assert.equal((await expirySettings({action:'set',enabled:false,revision:latest.revision})).enabled,false);
+  assert.equal((await alertSettings()).apps,true);
+  console.log('PASS archived expiration consent, redacted notification, opt-out independent from approvals');
   const state=await api('state');
   assert.equal(state.appApprovalCount,1);
   assert.ok(state.attention.backup.enabled);
@@ -762,7 +779,7 @@ console.log(JSON.stringify(output[first]));
     const state=await asEmployee(noticePath);
     return state.last?.kind==='finished'&&state.last.status==='accepted';
   });
-  assert.equal(approvalMessages.length,1);
+  assert.equal(approvalMessages.length,2);
   assert.equal(notifications.length,2);
   for(const {method,path,authorized,body} of notifications){
     assert.deepEqual([method,path,authorized],['POST','/',true]);

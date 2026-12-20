@@ -233,6 +233,41 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   assert.equal(grant.status,201);
   const employeeToken=JSON.parse(grant.raw).token;
   {
+    // The phone and desktop edit the same personal setting. Neither the
+    // app nor the Worker listener exposes it, even with an admin key.
+    const url='/api/expiry-notifications',origin='https://127.0.0.1:'+MOBILE_PORT;
+    const phone=body=>call(MOBILE_PORT,url,{key:admin,body,origin});
+    const first=await phone();
+    assert.equal(first.status,200);
+    assert.equal(first.headers['cache-control'],'no-store');
+    assert.doesNotMatch(first.raw,/isolated-mobile|binding|topic|tk_/);
+    const {available,enabled,last,revision}=JSON.parse(first.raw);
+    assert.deepEqual([available,enabled,last],[true,false,null]);
+    const enable={action:'set',enabled:true,revision};
+    for(const body of [undefined,enable]){
+      for(const port of [APP_PORT,WORKER_PORT])assert.equal((await call(port,url,{key:admin,body})).status,404);
+      for(const key of [undefined,worker])assert.equal((await call(MOBILE_PORT,url,{key,body})).status,401);
+      for(const key of [viewer,JSON.parse(operator.raw).token,employeeToken])
+        assert.equal((await call(MOBILE_PORT,url,{key,body})).status,403);
+      assert.equal((await call(MOBILE_PORT,url,{key:admin,body,origin:'https://outside.invalid'})).status,403);
+      assert.equal((await call(MOBILE_PORT,url+'?owner=admin',{key:admin,body})).status,400);
+    }
+    assert.equal((await phone({...enable,revision:cleared.revision})).status,409);
+    const accepted=await phone(enable);
+    assert.equal(accepted.status,200);
+    const saved=JSON.parse(accepted.raw);
+    assert.equal(saved.enabled,true);
+    assert.notEqual(saved.revision,revision);
+    const desktop=await fetch('http://127.0.0.1:'+PORT+url,{headers:{Authorization:'Bearer '+admin}});
+    assert.equal(desktop.status,200);
+    assert.equal((await desktop.json()).revision,saved.revision);
+    assert.equal((await phone(enable)).status,409);
+    const disabled=await phone({action:'set',enabled:false,revision:saved.revision});
+    assert.equal(disabled.status,200);
+    assert.equal(JSON.parse(disabled.raw).enabled,false);
+    assert.equal(JSON.parse((await onMobile()).raw).revision,cleared.revision);
+  }
+  {
     const list='/api/users/target-guides/list',save='/api/users/target-guides/save';
     const query={department:staff.department,q:'main',page:1,filter:'agent'};
     const target={agent:'main',byRole:false};
@@ -363,6 +398,8 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const appAuth=JSON.parse(issued.raw).token;
   assert.equal((await lookup(appAuth)).status,401);
   assert.equal((await lookup(worker)).status,401);
+  for(const body of [undefined,{action:'test',revision:'a'.repeat(64)}])
+    assert.equal((await call(MOBILE_PORT,'/api/expiry-notifications',{key:appAuth,body})).status,401);
   const coveragePath='/api/dispatch/coverage';
   for(const port of [WORKER_PORT,APP_PORT]){
     assert.equal((await call(port,coveragePath,{key:admin,body:{}})).status,404);
