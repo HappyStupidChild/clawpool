@@ -25,7 +25,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.22':'6d847ef87a15ad695809856313b70eadb2194872',
   'rc.23':'8b0a970c76267f695a467727251870afdfb8f0a6',
   'rc.24':'c346e659f36dd3f3d7c4ecdbcd9501ca5b956d8c',
-  'rc.25':'8e4a550e11a44dd60a1a0df7084520e71c9f6fea'};
+  'rc.25':'8e4a550e11a44dd60a1a0df7084520e71c9f6fea',
+  'rc.26':'95cffd3775bb140ac47af75e1c65ba6741f52d1b'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -478,8 +479,15 @@ async function upgrade(label,previous){
     const newOp={...opKey,kind:'probe',nodes:['mini']};
     const batchReceipt=await current.api('commands',newOp,admin,201);
     await current.api('commands/'+batchReceipt.ids[0]+'/cancel',{expectedStatus:'queued'});
+    // A rejected report is short-lived diagnostic data, never a successful
+    // registration or a change to the inventory restored from an older release.
+    assert.deepEqual((await current.api('state')).workerConnections,[]);
+    await current.api('worker/heartbeat',{id:'mini',instance:'upgrade-check',machine:{},running:[]},worker,400);
+    const rejected=(await current.api('state')).workerConnections;
+    assert.deepEqual(rejected.map(r=>[r.id,r.code,r.count]),[['mini','invalid_report',1]]);
     await current.stop();
     const restart=await connect(createPoolServer);
+    assert.deepEqual((await restart.api('state')).workerConnections,[]);
     assert.deepEqual(await restart.api('commands/receipt',opKey),batchReceipt);
     assert.deepEqual(await restart.api('commands',newOp),{...batchReceipt,duplicate:true});
     const newPage=await restart.api('commands/history',{batchId:batchReceipt.batchId});

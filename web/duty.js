@@ -18,6 +18,9 @@ function dutyPanel(){
     <div><strong>${esc(label)}</strong><p>${esc(note)}</p></div>${control}</li>`);
   const link=(target,label)=>`<a href="#${target}">${label} ${icon('next')}</a>`;
   if(pool.counts.review)add(pool.counts.review+' 项任务结果待核查','先核对实际执行情况，避免重复操作',link('jobs/review','核查任务'),true);
+  const unconfirmed=pool.workerConnections?.filter(row=>row.recoveredAt===null).length;
+  if(unconfirmed)add(unconfirmed+' 台设备近期心跳被拒，恢复未确认','请核对被拒的 Worker。其他实例仍可能在线。',
+    '<a id="cnOverview" href="#connections/?state=rejected">接入诊断 '+icon('next')+'</a>');
   const late=pool.attention.late;
   if(late?.total)add('近 24 小时收到 '+late.total+' 次结果补传','最近收到于 '+lateTime(late.latestAt)+' · 补传不会自动结案',
     action('lateList','','补传结果'));

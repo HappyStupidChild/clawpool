@@ -6,6 +6,7 @@ try {
   const persistent = process.env.WORKER_OUTBOX ?? '1';
   if (!['0','1'].includes(persistent)) throw Error('请将 WORKER_OUTBOX 设为 1 或 0');
   const worker = startWorker({
+    startupLog: console.log,
     outboxDirectory: persistent==='1' ? import.meta.dirname : undefined,
     url: POOL_URL, token: WORKER_TOKEN, id: WORKER_ID,
     agents: csv(AGENTS), tags: csv(TAGS), slots: Number(SLOTS),

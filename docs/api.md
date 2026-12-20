@@ -659,9 +659,46 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.26`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.27`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
+
+### 接入诊断
+
+`GET /api/state` 在管理员和运维员视图中增加 `workerConnections` 数组。按 `lastAt` 倒序列出已登记节点最近一组通过认证后被拒绝的心跳。旧控制端缺少本字段时，客户端应提示未提供记录。匹配 `registeredNodes` 时使用完整节点 ID，不能只遍历 `nodes`，尚无首次心跳的登记也可能有记录。
+
+```json
+{
+  "id": "mini-01",
+  "code": "instance_busy",
+  "firstAt": 1800000000000,
+  "lastAt": 1800000004000,
+  "count": 2,
+  "recoveredAt": null,
+  "retryAt": 1800000020001,
+  "version": "1.0.0-rc.27"
+}
+```
+
+- 时间使用 Unix 毫秒。`version` 为被拒报告中的有效 Worker 版本或 `null`。最近接受的版本仍在 `nodes[].workerVersion`。
+- 同一有效实例连续遇到同一原因时累加 `count`，间隔超过 30 秒、实例或原因变化、上次已恢复则重新计数。`firstAt` 可以早于最近 30 分钟。`recoveredAt` 记录该实例随后首次被接受的时间，无法关联或尚未确认时为 `null`。同一节点下其他实例的成功不会改变它。
+- `retryAt` 仅在实例冲突时表示当时预计最早可交接的时间。旧进程继续上报时可能顺延。其他原因返回 `null`。控制端重启、撤销登记或距最后一次拒绝满 30 分钟后记录消失。
+- 列表只含上述字段。身份验证未通过、请求体无法解析、领取任务、提交任务结果和其他非心跳请求均不会写入此列表。拒绝不更新已接受的心跳时间、设备清单或任务租约。
+
+`POST /api/worker/heartbeat` 保持原 HTTP 状态和 JSON 错误体。控制端在已通过认证并进入心跳校验的请求失败时，用 `X-ClawPool-Heartbeat` 响应头给出以下固定原因。旧版或代理未传递响应头时，按 HTTP 状态提示核查。`401` 请在本机核实节点身份与入口。
+
+| HTTP | 原因 | 含义 |
+| --- | --- | --- |
+| 409 | `instance_busy` | 另一实例的最后心跳距今不超过 20 秒 |
+| 409 | `device_duplicate` | 该设备已绑定其他节点 |
+| 409 | `fingerprint_changed` | 与此节点原有指纹不一致 |
+| 409 | `protocol_old` | 已登记完整设备信息后收到旧格式心跳 |
+| 409 | `receipt_mismatch` | 运维回执不匹配该设备和实例 |
+| 400 | `agent_mismatch` | 上报的授权智能体与本机清单不一致 |
+| 400 | `invalid_report` | 版本、设备信息、负载或其他心跳字段无效 |
+| 403 | `mock_mismatch` | 模拟及正式运行模式不一致 |
+
+`instance_busy` 可带 `Retry-After`，以秒向上取整，范围 1 至 21。两条心跳发生在同一毫秒时，必须等待超过 20 秒，显示 21 秒。内置 Worker 仅用它估算等待时间，保持原心跳频率和任务续租规则。
 
 ## 设备影响和逐次执行
 
@@ -876,6 +913,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.26"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.27"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

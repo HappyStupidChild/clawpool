@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetConnections();
   resetExecutions();
   resetProgress();
   resetQueueAnalysis();
@@ -60,7 +61,7 @@ function canOpen(view) {
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
   if (['users','apps'].includes(view)) return isAdmin();
-  if (view==='files' || view==='workflows' || view==='agents' || view==='queue' || view==='executions') return canOperate();
+  if (view==='files' || view==='workflows' || view==='agents' || view==='queue' || view==='executions' || view==='connections') return canOperate();
   return true;
 }
 
@@ -75,6 +76,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetConnections();
   resetExecutions();
   resetProgress();
   resetQueueAnalysis();
@@ -101,7 +103,7 @@ function setupRoute() {
   $('#title').textContent = title;
   document.title = [deviceId,title,'ClawPool'].filter(Boolean).join(' · ');
   for (const link of document.querySelectorAll('nav a')) {
-    if (link.hash === '#' + page || (['progress','executions'].includes(page)&&link.hash==='#jobs')) {
+    if (link.hash === '#' + page || (page==='connections' && link.hash==='#nodes') || (['progress','executions'].includes(page)&&link.hash==='#jobs')) {
       link.setAttribute('aria-current','page');
       link.scrollIntoView?.({block:'nearest',inline:'nearest'});
     } else link.removeAttribute('aria-current');
@@ -114,7 +116,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','executions'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','executions','connections'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
@@ -266,6 +268,7 @@ function nodeManagement() {
   if (!deviceId) return `<div class="fleetTools">
     <span>设备可跨网络接入，只需能访问调度服务器的 HTTPS 地址。</span>
     <div class="tools">
+      ${connectionEntry()}
       ${canOperate()?'<a class="adLink" href="#agents">'+icon('agentsIcon')+'智能体目录</a>':''}
       ${canOperate()?button('lateList','','补传结果'):''}
       ${canOperate()?button('blueprints','','岗位方案'+(pool.blueprintSummary?.drift?' · '+pool.blueprintSummary.drift+' 项偏差':'')):''}
@@ -282,7 +285,7 @@ function nodeManagement() {
     </div>`:''}${nodeCards(filteredNodes())}`;
   const n = findNode(deviceId);
   const back = '<a href="#nodes" class="back">‹ 返回节点列表</a>';
-  if (!n) return back + empty('未找到设备，请检查节点 ID 或刷新列表。'+executionLink('Node',deviceId));
+  if (!n) return back + empty('未找到设备，请检查节点 ID 或刷新列表。'+connectionEntry(deviceId)+executionLink('Node',deviceId));
   const m = n.machine || {};
   const operations = canOperate() ?
     `<div class="tools">${button('impact',n.id,'任务追踪')}${button('capacity',n.id,'并发上限')}
@@ -300,7 +303,7 @@ function nodeManagement() {
       jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
   };
   return `<div class="rdDeviceLink">${back}${canOperate()?`<div class="exNodeLinks">
-    ${executionLink('Node',n.id)}${button('readiness',n.id,icon('check')+'投产检查','readinessOpen')}</div>`:''}</div><section class="panel machine">
+    ${connectionEntry(n.id)}${executionLink('Node',n.id)}${button('readiness',n.id,icon('check')+'投产检查','readinessOpen')}</div>`:''}</div><section class="panel machine">
     <div class="machineTitle">
       <svg class="machinePic ${nodeStatus(n)}" aria-hidden="true"><use href="#mini"/></svg>
       <div><div class="tools"><h2>${esc(n.name || n.id)}</h2>${pill(nodeStatus(n))}</div>

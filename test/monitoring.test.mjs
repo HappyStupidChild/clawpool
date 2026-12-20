@@ -14,11 +14,13 @@ import {Fleet} from '../lib/fleet.mjs';
 import {Pool} from '../lib/pool.mjs';
 import {metrics,snapshotHealth} from '../lib/monitoring.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
+import {WorkerConnections} from '../lib/worker-connections.mjs';
 import {Schedules} from '../lib/schedules.mjs';
 import {quarantine} from '../lib/snapshot.mjs';
 
 const budgetStates=['configured','warning','exceeded','incomplete'];
 const versionStates=['current','mismatch','unknown','unseen'];
+const heartbeatStates=['recent','repeating','recovered'];
 const scheduleStates=['active','paused','review','finished','archived'];
 const runStates=['skipped','expired','pending','queued','running','review','succeeded','failed','cancelled','other'];
 const usageStates=['priced','legacy','missing_rate','incomplete_usage','unreported','overflow','other'];
@@ -454,6 +456,76 @@ test('enrollment, stale heartbeats and removal cannot leave phantom capacity or 
   assert.doesNotMatch(pool.metrics(),/retired/);
 });
 
+test('Worker heartbeat gauges distinguish missing telemetry, transient handovers, ongoing refusal and recovery',async t=>{
+  assert.doesNotMatch(fixture(t).pool.metrics(),/clawpool_worker_heartbeats/);
+  let now=1800000000000;
+  const token=key(),workers={mini:key(),waiting:key()};
+  const {server,pool}=createPoolServer({admin:key(),workers,metrics:token,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const url='http://127.0.0.1:'+server.address().port;
+  const beat=async(id,instance,expected=200,auth=workers[id])=>{
+    const body={...heartbeat(pool,id),instance,workerVersion:'58.42.9'};
+    if(id==='waiting')body.machine.fingerprint='b'.repeat(64);
+    if(expected===400)body.agents=['privateAbsent'];
+    const r=await fetch(url+'/api/worker/heartbeat',{method:'POST',headers:{
+      Authorization:'Bearer '+auth,'content-type':'application/json'},body:JSON.stringify(body)});
+    assert.equal(r.status,expected);
+    await r.text();
+  };
+  const sample=(recent,repeating,recovered,raw=pool.metrics())=>{
+    const get=parse(raw);
+    assert.deepEqual(heartbeatStates.map(s=>get('worker_heartbeats','state="'+s+'"')),[recent,repeating,recovered]);
+    const lines=raw.match(/^clawpool_worker_heartbeats\{.*$/gm);
+    assert.equal(lines.length,3);
+    assert.doesNotMatch(lines.join('\n'),/mini|waiting|58\.42\.9|mismatch|instance_busy/);
+  };
+  sample(0,0,0);
+  await beat('mini','privateOld');
+  await beat('mini','privateNew',401,key());
+  sample(0,0,0);
+  await beat('mini','privateNew',409);
+  const mismatch=()=>beat('waiting','privateWaiting',400);
+  await mismatch();
+  sample(2,0,0); // Includes the registration with no accepted heartbeats.
+  now+=20_000;
+  await beat('mini','privateNew',409);
+  now++;
+  await beat('mini','privateNew');
+  sample(2,0,1);
+  now+=9999;
+  await mismatch();
+  now+=29_999;
+  await mismatch();
+  now++;
+  sample(2,0,1); // Elapsed time alone cannot prove a minute of rejections.
+  await mismatch();
+  sample(2,1,1);
+  now+=29_999;
+  const response=await fetch(url+'/metrics',{headers:{Authorization:'Bearer '+token}});
+  assert.equal(response.status,200);
+  sample(2,1,1,await response.text());
+  now++;
+  sample(2,0,1);
+  now++;
+  await mismatch();
+  sample(2,0,1); // The gap exceeded 30 seconds, so this is a new episode.
+  for(let i=0;i<2;i++){ now+=30_000; await mismatch(); }
+  sample(2,1,1);
+  await beat('waiting','privateOther');
+  sample(2,1,1); // Another instance succeeding cannot resolve this observation.
+  now+=20_001;
+  await beat('waiting','privateWaiting');
+  sample(2,0,2);
+  pool.enabled.delete('mini');
+  sample(1,0,1);
+  now+=30*60_000-20_002;
+  sample(1,0,1);
+  now++;
+  sample(0,0,0); // Expires from last rejection, not last accepted heartbeat.
+});
+
 test('Worker versions use the active registry and distinguish absence of heartbeat from missing version',t=>{
   const {pool,advance}=fixture(t,['current','old','legacy']);
   const fleet=new Fleet(pool),devices=new Devices(pool,{current:key(),old:key(),legacy:key()});
@@ -755,6 +827,7 @@ test('authenticated metrics report separate app, operation and workflow queues w
 
 test('provisioned dashboard and alert rules only refer to exported metrics, with unique panel positions',t=>{
   const {pool}=fixture(t);
+  pool.workerConnections=new WorkerConnections();
   prepareDeliveries(pool);
   new Schedules(pool,new Access(pool));
   new Fleet(pool);
@@ -779,8 +852,11 @@ test('provisioned dashboard and alert rules only refer to exported metrics, with
     for(const name of expr.match(/\bclawpool_[a-z_][a-z0-9_]*/g)??[]) assert.ok(text.includes('# TYPE '+name+' gauge'),name);
   }
   const alertNames=Array.from(rules.matchAll(/- alert: (\w+)/g),m=>m[1]);
-  assert.ok(alertNames.length>=32);
-  assert.ok(panels.length>=40);
+  assert.ok(alertNames.length>=33);
+  assert.ok(panels.length>=41);
+  assert.ok(alertNames.includes('ClawPoolWorkerHeartbeatRejected'));
+  for(const state of heartbeatStates)
+    assert.ok(expressions.includes('clawpool_worker_heartbeats{job="clawpool",state="'+state+'"}'));
   for(const suffix of ['BudgetWarning','BudgetExceeded','BudgetIncomplete'])
     assert.ok(alertNames.includes('ClawPool'+suffix));
   for(const state of budgetStates)

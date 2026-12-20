@@ -14,6 +14,9 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",state="mismatch"}', values: '0x120'}
       - {series: 'clawpool_worker_versions{job="clawpool",state="unknown"}', values: '0x120'}
       - {series: 'clawpool_worker_versions{job="clawpool",state="unseen"}', values: '0x120'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",state="recent"}', values: '0x120'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",state="repeating"}', values: '0x120'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",state="recovered"}', values: '0x120'}
       - {series: 'clawpool_schedules{job="clawpool",state="active"}', values: '0x120'}
       - {series: 'clawpool_schedules{job="clawpool",state="review"}', values: '0x120'}
       - {series: 'clawpool_schedule_due{job="clawpool"}', values: '0x120'}
@@ -150,6 +153,9 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="mismatch"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="unknown"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="test",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="test",state="recent"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="test",state="repeating"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="test",state="recovered"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="test",state="active"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="test",state="review"}', values: '0x12'}
       - {series: 'clawpool_schedule_due{job="clawpool",instance="test"}', values: '0x12'}
@@ -261,6 +267,9 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recent"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="repeating"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recovered"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
       - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
@@ -339,6 +348,9 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '_x9 0x4'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recent"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="repeating"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recovered"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
       - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
@@ -417,6 +429,9 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recent"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="repeating"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recovered"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
       - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
@@ -454,6 +469,9 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recent"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="repeating"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recovered"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
       - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
@@ -544,6 +562,9 @@ tests:
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
       - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recent"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="repeating"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recovered"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
       - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
       - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
@@ -603,3 +624,59 @@ tests:
             exp_annotations: {summary: 有部门当月预算用量不完整，请核对月报、补传记录和计价配置}
       - {eval_time: 10m15s, alertname: ClawPoolBudgetExceeded, exp_alerts: []}
       - {eval_time: 10m45s, alertname: ClawPoolBudgetIncomplete, exp_alerts: []}
+  - name: A missing heartbeat category cannot be supplied by a different instance
+    interval: 15s
+    input_series:
+      - {series: 'up{job="clawpool",instance="old"}', values: '1x12'}
+      - {series: 'clawpool_queue_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_uncertain_replays_24h{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_late_reports_24h{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_delivery_pending{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="current"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="mismatch"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unknown"}', values: '0x12'}
+      - {series: 'clawpool_worker_versions{job="clawpool",instance="old",state="unseen"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recent"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="repeating"}', values: '_x9 0x4'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="old",state="recovered"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="active"}', values: '0x12'}
+      - {series: 'clawpool_schedules{job="clawpool",instance="old",state="review"}', values: '0x12'}
+      - {series: 'clawpool_schedule_due{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_oldest_seconds{job="clawpool",instance="old"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="skipped"}', values: '0x12'}
+      - {series: 'clawpool_schedule_runs_24h{job="clawpool",instance="old",state="expired"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="priced"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="legacy"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="missing_rate"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="incomplete_usage"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="overflow"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="unreported"}', values: '0x12'}
+      - {series: 'clawpool_usage_24h{job="clawpool",instance="old",state="other"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="configured"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="warning"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="exceeded"}', values: '0x12'}
+      - {series: 'clawpool_budget_departments{job="clawpool",instance="old",state="incomplete"}', values: '0x12'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="other",state="repeating"}', values: '0x12'}
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ClawPoolMetricsMissing
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: old, severity: warning}
+            exp_annotations: {summary: 指标版本不匹配，请检查采集目标和控制端版本}
+      - {eval_time: 3m, alertname: ClawPoolMetricsMissing, exp_alerts: []}
+  - name: Repeated heartbeat rejections persist for two intervals and clear on recovery
+    interval: 15s
+    input_series:
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="a",state="recent"}', values: '3x7'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="a",state="repeating"}', values: '0 2 1 1 0x3'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="a",state="recovered"}', values: '0x2 1 3x3'}
+      - {series: 'clawpool_worker_heartbeats{job="clawpool",instance="b",state="repeating"}', values: '1 1 0x5'}
+      - {series: 'clawpool_worker_heartbeats{job="other",instance="a",state="repeating"}', values: '2x7'}
+    alert_rule_test:
+      - {eval_time: 30s, alertname: ClawPoolWorkerHeartbeatRejected, exp_alerts: []}
+      - eval_time: 45s
+        alertname: ClawPoolWorkerHeartbeatRejected
+        exp_alerts:
+          - exp_labels: {job: clawpool, instance: a, state: repeating, severity: warning}
+            exp_annotations: {summary: 有 Worker 的心跳持续被拒，请在「节点管理 → 接入诊断」核对原因和本机进程}
+      - {eval_time: 1m, alertname: ClawPoolWorkerHeartbeatRejected, exp_alerts: []}

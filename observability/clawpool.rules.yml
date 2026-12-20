@@ -26,6 +26,8 @@ groups:
              and on(job,instance) (count by(job,instance)
                (clawpool_budget_departments{job="clawpool",state=~"configured|warning|exceeded|incomplete"}) == 4)
              and on(job,instance) (count by(job,instance)
+               (clawpool_worker_heartbeats{job="clawpool",state=~"recent|repeating|recovered"}) == 3)
+             and on(job,instance) (count by(job,instance)
                (clawpool_worker_versions{job="clawpool",state=~"current|mismatch|unknown|unseen"}) == 4))
         for: 2m
         labels: {severity: warning}
@@ -62,6 +64,12 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: 存在版本未上报或与控制端不一致的 Worker，请在验收报告中逐台核对
+      - alert: ClawPoolWorkerHeartbeatRejected
+        expr: clawpool_worker_heartbeats{job="clawpool",state="repeating"} > 0
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: 有 Worker 的心跳持续被拒，请在「节点管理 → 接入诊断」核对原因和本机进程
       - alert: ClawPoolNoCapacity
         expr: clawpool_available_slots{job="clawpool"} == 0 and on(job,instance) clawpool_jobs{status="queued"} > 0
         for: 2m

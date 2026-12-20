@@ -23,7 +23,8 @@ async function bind(server){
   return server.address().port;
 }
 const close=server=>new Promise(resolve=>server.close(resolve));
-const {server}=createPoolServer({admin:randomBytes(32).toString('hex'),workers:{},accountingEnv:{},recoveryEnv:{}});
+const credential=randomBytes(32).toString('hex');
+const {server}=createPoolServer({admin:randomBytes(32).toString('hex'),workers:{mini:credential},accountingEnv:{},recoveryEnv:{}});
 const forwarded=[];
 server.prependListener('request',req=>forwarded.push(req.method+' '+req.url));
 const upstream=await bind(server);
@@ -57,16 +58,16 @@ async function verify(template){
     exited=once(child,'exit');
     for(const [index,host] of sites.entries()){
       const port=ports[index];
-      function send(method,path,body={}){
+      function send(method,path,body={},key){
         return new Promise((resolve,reject)=>{
           // IP-literal clients omit SNI. Verify the IP SAN even though the socket uses loopback.
           const req=request({hostname:loopback,port,agent:false,servername:host===ip?'':host,
             checkServerIdentity:(_,leaf)=>checkServerIdentity(host,leaf),ca:readFileSync(cert),method,path,
-            headers:{host:host+':'+port,'content-type':'application/json'},signal:AbortSignal.timeout(3000)},res=>{
+            headers:{host:host+':'+port,'content-type':'application/json',...(key?{authorization:'Bearer '+key}:{})},signal:AbortSignal.timeout(3000)},res=>{
             let data='';
             res.setEncoding('utf8');
             res.on('data',chunk=>data+=chunk);
-            res.on('end',()=>resolve({status:res.statusCode,data}));
+            res.on('end',()=>resolve({status:res.statusCode,data,headers:res.headers}));
           });
           req.on('error',reject);
           req.end(method==='POST'?JSON.stringify(body):undefined);
@@ -92,7 +93,15 @@ async function verify(template){
         '/api/worker/other','/mcp','/api/v1/jobs','/api/integration/jobs']){
         for(const method of ['GET','POST'])assert.equal((await send(method,path)).status,404,method+' '+path);
       }
-      assert.deepEqual(forwarded.splice(0),[hello,hello,...authPaths].map(p=>'POST '+p));
+      const heartbeat='/api/worker/heartbeat';
+      const report={id:'mini',instance:'origin',mock:false,slots:1,tags:[],agents:['main'],cpu:5,memory:10,running:[],
+        machine:{fingerprint:'a'.repeat(64),agents:[{id:'main'}],skills:[],ready:true,gateway:true,checkedAt:Date.now()}};
+      assert.equal((await send('POST',heartbeat,report,credential)).status,200);
+      const busy=await send('POST',heartbeat,{...report,instance:'other'},credential);
+      assert.equal(busy.status,409);
+      assert.equal(busy.headers['x-clawpool-heartbeat'],'instance_busy');
+      assert.ok(Number(busy.headers['retry-after'])>=1 && Number(busy.headers['retry-after'])<=21);
+      assert.deepEqual(forwarded.splice(0),[hello,hello,...authPaths,heartbeat,heartbeat].map(p=>'POST '+p));
       console.log('PASS Caddy '+template+' '+host+' worker preflight, authentication, method and route isolation');
     }
   }finally{

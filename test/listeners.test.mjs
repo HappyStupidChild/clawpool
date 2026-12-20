@@ -117,7 +117,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
       let raw='';
       r.setEncoding('utf8');
       r.on('data',chunk=>raw+=chunk);
-      r.on('end',()=>resolve({status:r.statusCode,raw}));
+      r.on('end',()=>resolve({status:r.statusCode,headers:r.headers,raw}));
     });
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
@@ -222,6 +222,13 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const beat={id:'mini',instance:'one',mock:false,slots:2,cpu:10,memory:20,agents:['main'],tags:[],running:[],
     machine:{ready:true,gateway:true,checkedAt:Date.now(),fingerprint:'a'.repeat(64),agents:[{id:'main'}],skills:[]}};
   assert.equal((await call(WORKER_PORT,'/api/worker/heartbeat',{key:worker,body:beat})).status,200);
+  const busy=await call(WORKER_PORT,'/api/worker/heartbeat',{key:worker,body:{...beat,instance:'other-instance'}});
+  assert.equal(busy.status,409);
+  assert.equal(busy.headers['x-clawpool-heartbeat'],'instance_busy');
+  assert.ok(Number(busy.headers['retry-after'])>=1 && Number(busy.headers['retry-after'])<=21);
+  const heartbeatReports=async key=>JSON.parse((await call(MOBILE_PORT,'/api/state',{key})).raw).workerConnections;
+  assert.equal(await heartbeatReports(viewer),undefined);
+  assert.deepEqual((await heartbeatReports(admin)).map(row=>[row.id,row.code,row.recoveredAt]),[['mini','instance_busy',null]]);
   const appBase='/api/apps/touch/grants/';
   const appBody={id:'touch',name:'Test',capabilities:[{id:'brief',agent:'main',description:'Report',nodes:['mini']}]};
   const issued=await call(MOBILE_PORT,'/api/apps',{key:admin,body:appBody});
@@ -259,7 +266,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal((await call(MOBILE_PORT,controlPath,{key,body:receiptBody})).status,status);
   assert.equal((await call(MOBILE_PORT,controlPath,{key:admin,body:receiptBody,origin:'https://outside.invalid'})).status,403);
   assert.equal((await call(APP_PORT,externalPath,{key:admin,body:receiptBody})).status,401);
-  for(const url of ['/executions.css','/executions.js','/progress.css','/progress.js','/receipts.css','/receipts.js']){
+  for(const url of ['/connections.js','/connections.css','/executions.css','/executions.js','/progress.css','/progress.js','/receipts.css','/receipts.js']){
     assert.equal((await call(MOBILE_PORT,url)).status,200);
     for(const port of [APP_PORT,WORKER_PORT])assert.equal((await call(port,url)).status,404);
   }

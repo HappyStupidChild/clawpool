@@ -1,0 +1,133 @@
+.cnCount {
+  color:#943d15; background:#ffefdc; border-radius:12px; padding:1px 6px;
+  font-size:12px; font-weight:650;
+}
+#cnPage { min-width:0; overflow-wrap:anywhere; --cn-muted:#536784; }
+#cnPage :is(div,label,input,small,p,h2,strong,span,a,button) { min-width:0; }
+#cnPage :is(small,p) { font-size:12px; color:var(--cn-muted); }
+#cnPage :is(button,a,summary) { font-size:13px; }
+#cnPage button:disabled { cursor:default; }
+#cnPage a:hover { text-decoration:underline; }
+#cnPage .icon { width:16px; height:16px; }
+.cnTop,.cnScope,.cnPager,.cnPager>div,.cnFind,.cnFind label,.cnCause,#cnCaption {
+  display:flex; align-items:center; flex-wrap:wrap; gap:7px 12px;
+}
+.cnTop,.cnScope,#cnCaption,.cnPager { justify-content:space-between; }
+.cnTop,.cnScope { margin-bottom:11px; font-size:13px; }
+#cnBack .icon { transform:rotate(180deg); }
+#cnController { font-weight:550; color:#3e577e; }
+.cnPanel { padding:16px 18px; }
+.cnFind label {
+  flex:1; flex-wrap:nowrap; background:white; padding-left:12px; gap:3px;
+  border:1px solid #d1dcf1; border-radius:9px; color:#607395;
+}
+.cnFind label:focus-within { outline:2px solid var(--blue); outline-offset:1px; }
+.cnFind input { width:100%; outline:none; border:none; color:var(--ink); }
+#cnReset { padding-inline:4px; }
+#cnGuide summary { color:var(--blue); font-weight:550; }
+#cnGuide[open] { flex-basis:100%; background:#f5f8ff; border-radius:9px; padding:10px 14px; }
+#cnGuide p { margin-top:6px; }
+#cnPage :is(#cnNotice,#cnStale) {
+  color:#86420f; background:#fff4e6; border-radius:8px; padding:9px 12px; margin-top:10px;
+}
+#cnSummary { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:9px; margin-top:13px; }
+#cnSummary button {
+  --cn-ink:#41577a; --cn-fill:#f1f5fa; justify-content:space-between;
+  gap:3px 6px; flex-wrap:wrap; font-weight:550; border-radius:10px;
+  color:var(--cn-ink); background:var(--cn-fill); border-color:transparent;
+}
+#cnSummary button[data-state=all] { --cn-ink:#244db5; --cn-fill:#ebf2ff; }
+#cnSummary button[data-state=rejected] { --cn-ink:#ab2f48; --cn-fill:#ffeff1; }
+#cnSummary button[data-state=missing] { --cn-ink:#195f72; --cn-fill:#e7f7f9; }
+#cnSummary button[data-state=different] { --cn-ink:#8c4c06; --cn-fill:#fff4e0; }
+#cnSummary button:is([aria-pressed=true],:hover:not(:disabled)) { border-color:currentColor; }
+#cnSummary strong { font-size:23px; line-height:1.3; font-weight:650; }
+#cnCaption { margin:15px 0 9px; scroll-margin-top:72px; }
+#cnCaption h2 { font-size:16px; }
+#cnPage #cnTotal { font-size:13px; margin-left:6px; font-weight:550; color:var(--blue); }
+.cnHead,.cnRow {
+  display:grid; grid-template-columns:1.12fr 1fr 1fr 2.6fr 78px;
+  align-items:center; gap:8px 18px; font-size:13px; padding:13px 18px;
+}
+.cnHead { color:#53688b; font-size:12px; font-weight:550; padding-block:10px; border-radius:14px 14px 0 0; background:#f8fafe; }
+.cnRow { border-top:1px solid #e8edf5; }
+.cnRow:last-child { border-radius:0 0 14px 14px; }
+.cnRow:hover { background:#fbfcff; }
+.cnRow small { display:block; margin-top:3px; }
+.cnIdentity strong { font-size:15px; font-weight:650; }
+.cnDevice { justify-self:end; white-space:nowrap; gap:2px; }
+.cnStatus,.cnOutcome {
+  display:inline-flex; gap:6px; align-items:center; border-radius:14px; padding:2px 8px;
+  font-size:12px; font-weight:550;
+}
+.cnOnline,.cnRow[data-recovered=true] .cnOutcome { color:#016c58; background:#e7f8f2; }
+.cnOffline { color:#52617b; background:#edf1f8; }
+.cnMissing { color:#166579; background:#e7f7f9; }
+.cnOutcome { color:#ab2f48; background:#fff0f1; }
+.cnCause b { font-weight:650; }
+#cnPage .cnDiff { color:#925408; }
+#cnPage .cnHint { font-size:13px; line-height:1.6; color:#3b5174; }
+#cnPage .cnRow[data-code] .cnHint { margin-top:5px; }
+.cnPager { margin-top:12px; }
+@media(max-width:1120px){
+  .cnHead,.cnRow { gap:9px 12px; padding-inline:13px; grid-template-columns:1fr 1fr 1fr 2fr 78px; }
+  #cnSummary button { padding:8px 10px; }
+}
+@media(max-width:920px){
+  #cnSummary { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .cnHead { display:none; }
+  .cnRow {
+    grid-template-columns:repeat(3,minmax(0,1fr)) 78px;
+    grid-template-areas:"name pulse version action" "advice advice advice advice";
+    gap:10px 15px;
+  }
+  .cnIdentity { grid-area:name; }
+  .cnPulse { grid-area:pulse; }
+  .cnWorker { grid-area:version; }
+  .cnAdvice { grid-area:advice; }
+  .cnDevice { grid-area:action; }
+  .cnRow:first-of-type { border-top:0; border-radius:14px 14px 0 0; }
+}
+@media(max-width:740px){
+  #cnPage :is(a,button) { min-height:42px; }
+  .cnTop,.cnScope { margin-bottom:6px; }
+  .cnPanel { padding:11px; }
+  .cnFind { gap:5px 9px; }
+  #cnGuide summary { padding-block:11px; }
+  #cnGuide[open] { padding-block:0 10px; }
+  .cnTable { background:transparent; box-shadow:none; border:none; }
+  .cnTable .cnRow,.cnTable .cnRow:first-of-type,.cnTable .cnRow:last-child {
+    background:white; border:1px solid var(--rule); padding:6px 14px 14px;
+    border-radius:14px; grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-areas:"name action" "pulse version" "advice advice"; gap:7px 10px;
+  }
+  .cnRow+.cnRow { margin-top:10px; }
+  .cnIdentity { grid-column:1/-1; margin-right:85px; padding-top:6px; }
+  .cnDevice { align-self:start; }
+  .cnPulse,.cnWorker { align-self:start; }
+  .cnAdvice { border-top:1px solid #e8edf5; padding-top:9px; margin-top:3px; }
+  #cnSummary { margin-top:10px; gap:7px; }
+  #cnCaption { gap:3px; }
+  .cnWorker small { display:inline-block; margin-right:6px; }
+}
+@media(max-width:540px){
+  .cnFind label { padding-left:7px; gap:0; }
+  #cnQ { padding-inline:6px; }
+  #cnQ::placeholder { font-size:13px; }
+  #cnSummary button { padding:7px 9px; }
+  #cnSummary span { font-size:12px; }
+  #cnSummary strong { font-size:20px; }
+}
+@media(max-width:380px){
+  #cnSummary button { flex-direction:column; gap:2px; padding:6px 3px; }
+  .cnFind { gap:4px; }
+  .cnFind label { padding-left:0; }
+  .cnFind .icon { display:none; }
+  .cnTop { gap:4px; }
+}
+
+#cnRecoveryFilter { display:flex; align-items:center; gap:7px; color:var(--cn-muted); font-size:13px; }
+#cnRecovery { flex:1; padding:6px 9px; color:var(--ink); min-width:0; }
+@media(max-width:520px){
+  #cnRecoveryFilter { flex-basis:100%; margin-top:6px; }
+}

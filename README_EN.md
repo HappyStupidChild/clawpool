@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.26) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.27) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -27,6 +27,14 @@ In **接入设备**, generate up to 100 IDs and choose a Worker endpoint. Use on
 Run `接入或启动执行机.command` on that Mac. Paste the configuration, verify the target, certificate and permissions, then type `yes`. The assistant checks the local OpenClaw CLI, agent IDs, Gateway and Worker endpoint before asking for the code. Use `node ops/onboard.mjs --check` for a check without enrollment. Existing Workers can still launch with their node ID. Upgrade the sole controller and add `POST /api/worker/hello` to the Worker proxy before distributing the new archive.
 
 Under **接入设备 → 接入批次**, administrators can check progress after closing the enrollment dialog. A batch records expected settings and shows differences against current heartbeats. It never recovers a code. See [first-run instructions](docs/worker-quickstart.md) and the [network guide](docs/network.md).
+
+### Check a Worker after enrollment or an upgrade
+
+Open **节点管理 → 接入诊断** on a phone or desktop as an administrator or operator. Filter registered Macs by missing first heartbeat, offline status, version mismatch or recent rejection. During a rolling upgrade the old Worker may still be online. The page shows the last accepted version separately from the rejected process. Only a later accepted heartbeat from the same instance confirms recovery.
+
+Stop the old process after draining jobs and pending deliveries. The replacement retries automatically until more than 20 seconds have elapsed since the old Worker's final heartbeat. If conflicts persist, check for a second background or interactive process. Confirm agent availability separately with **投产检查**. The controller retains the latest authenticated rejection episode per node in memory for 30 minutes after the last rejection. Restarting the controller clears the list.
+
+[Mobile preview](docs/images/connections-mobile.png) · [Desktop preview](docs/images/connections.png) · [Operations guide](docs/operations.md#接入诊断) · [Monitoring](observability/README.md)
 
 ## Mobile and external applications
 

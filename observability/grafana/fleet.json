@@ -6,7 +6,7 @@
   ],
   "editable": false,
   "schemaVersion": 39,
-  "version": 9,
+  "version": 10,
   "timezone": "browser",
   "refresh": "15s",
   "time": {
@@ -1863,7 +1863,7 @@
       "gridPos": {
         "x": 0,
         "y": 60,
-        "w": 24,
+        "w": 12,
         "h": 8
       },
       "datasource": {
@@ -1932,6 +1932,123 @@
         }
       },
       "description": "按最近一次心跳比较 Worker 与当前控制端版本。离线后保留最后报告，尚未收到心跳的设备单独计数。请在验收报告中逐台核对版本与就绪状态。"
+    },
+    {
+      "id": 41,
+      "title": "执行机心跳 · 近 30 分钟被拒设备",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 60,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "clawpool-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "clawpool_worker_heartbeats{job=\"clawpool\",state=\"recent\"}",
+          "legendFormat": "近期总数",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "clawpool_worker_heartbeats{job=\"clawpool\",state=\"recovered\"}",
+          "legendFormat": "已恢复",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "clawpool_worker_heartbeats{job=\"clawpool\",state=\"repeating\"}",
+          "legendFormat": "持续被拒",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false,
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "近期总数"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "已恢复"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "持续被拒"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        }
+      },
+      "description": "仅统计认证通过后心跳被拒的已登记设备，每台保留最近一组。持续被拒与已恢复都包含在近期总数中。持续被拒要求同一实例因同一原因被拒至少 60 秒，近 30 秒仍有拒绝。控制端重启后重新统计。请到「节点管理 → 接入诊断」核对。"
     },
     {
       "id": 33,

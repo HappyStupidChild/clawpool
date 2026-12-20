@@ -167,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -183,6 +183,18 @@ console.log(JSON.stringify(output[first]));
   assert.equal((await api(historyUrl)).counts.waiting,1);
   assert.equal(run(worker,'ops/onboard.mjs',[],setup+ticket.code+'\n').trim(),'verified');
   assert.equal((await api(historyUrl)).counts.claimed,1);
+  // A registered device can fail its first heartbeat. Its accepted inventory
+  // must stay empty while the administration snapshot explains the rejection.
+  const {WORKER_TOKEN}=parseEnv(readFileSync(join(worker,'ops/verified.env'),'utf8'));
+  const invalidBeat=await fetch(url+'/api/worker/heartbeat',{method:'POST',headers:{
+    'Content-Type':'application/json',Authorization:'Bearer '+WORKER_TOKEN},
+    body:JSON.stringify({id:'verified',instance:'fixture',machine:{},workerVersion:releaseVersion})});
+  assert.equal(invalidBeat.status,400);
+  assert.equal(invalidBeat.headers.get('x-clawpool-heartbeat'),'invalid_report');
+  await invalidBeat.text();
+  const firstContact=await api('state');
+  assert.equal(firstContact.nodes.length,0);
+  assert.deepEqual(firstContact.workerConnections.map(d=>[d.id,d.code,d.version]),[['verified','invalid_report',releaseVersion]]);
   start(worker,'ops/verified.env','worker.mjs');
   await waitFor(async()=>(await api('state')).nodes.some(n=>n.id==='verified' && n.online && n.delivery));
   await verifyDelivery();
