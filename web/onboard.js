@@ -38,6 +38,7 @@ function startOnboarding(dialog){
   const on=(el,name,fn)=>el.addEventListener(name,fn,{signal:events.signal});
   const session=onboardSession={sync(){},mask(){},release(){
     events.abort();
+    clearError();
     form.inert=false;
     $('#previewInvitations').disabled=false;
     session.stop?.();
@@ -45,9 +46,20 @@ function startOnboarding(dialog){
   const active=()=>session===onboardSession && dialog.open && pool && pool.user?.id===owner && isAdmin();
   const title=$('#enrollTitle'),err=$('#enrollError');
   const pages=[form,review,results];
-  let busy=false;
-  function step(index){
+  let busy=false,invalid=null;
+  function clearError(){
     err.textContent='';
+    if(!invalid)return;
+    invalid.removeAttribute('aria-invalid');
+    invalid.removeAttribute('aria-errormessage');
+    invalid=null;
+    form.before(err);
+  }
+  on(form,'input',event=>{
+    if(!invalid||event.target===invalid||event.target===f.network&&invalid===f.endpoint)clearError();
+  });
+  function step(index){
+    clearError();
     for(const [i,part] of pages.entries()){
       part.hidden=i!==index;
       const li=$('.obSteps').children[i];
@@ -60,9 +72,18 @@ function startOnboarding(dialog){
     title.focus({preventScroll:true});
   }
   function fail(message,field){
+    clearError();
+    if(field){
+      // Keep the error next to its field, outside labels and two-column grids.
+      invalid=field;
+      (field.closest('.obAgents,.obNetwork')||field.closest('label')||field).after(err);
+      field.setAttribute('aria-invalid','true');
+      field.setAttribute('aria-errormessage',err.id);
+    }
     err.textContent=message;
-    dialog.scrollTop=0;
     (field||err).focus({preventScroll:true});
+    if(field)field.scrollIntoView({block:'center'});
+    else dialog.scrollTop=0;
   }
   function lock(value){
     busy=value;
@@ -107,8 +128,8 @@ function startOnboarding(dialog){
     f.ids.value=sequence().join(', ');
     count();
     generator(false);
+    clearError();
     f.ids.focus();
-    err.textContent='';
   });
   const addressHelp={
     lan:'填写调度器的 Worker 入口，如 https://192.168.1.50:9443。设备需能通过内网或 VPN 访问此地址。',
@@ -158,8 +179,9 @@ function startOnboarding(dialog){
     if(!host.test(u.hostname)||u.origin.length>2048 || !/^https?:\/\/[^/?#\s@'\\]+\/?$/i.test(address) || u.port==='0' || (!local&&u.protocol!=='https:'))
       return fail('请填写站点根地址，不含账号、路径和查询参数。跨设备接入必须使用 HTTPS。',f.endpoint);
     const agents=splitIds(f.agents.value),tags=splitIds(f.tags.value);
-    if([...agents,...tags].some(v=>['constructor','prototype'].includes(v.toLowerCase())))
-      return fail('智能体或标签不能使用保留名称 constructor 或 prototype。');
+    const reserved=v=>['constructor','prototype'].includes(v.toLowerCase());
+    if(agents.some(reserved))return fail('智能体不能使用保留名称 constructor 或 prototype。',f.agents);
+    if(tags.some(reserved))return fail('标签不能使用保留名称 constructor 或 prototype。',f.tags);
     if(!agents.length||!agents.every(validId)||agents.length>256)
       return fail('请填写 1 至 256 个有效智能体 ID，格式与节点 ID 相同。',f.agents);
     if(!tags.every(validId)||tags.length>256)return fail('最多可填 256 个标签，格式与节点 ID 相同。',f.tags);
@@ -175,7 +197,8 @@ function startOnboarding(dialog){
       ${pair('智能体',c.agents.join('、'))}
       ${pair('单机并发',c.slots)}
       ${c.tags.length?pair('能力标签',c.tags.join('、')):''}
-    </dl>`;
+    </dl>
+      ${localHost(new URL(c.url))?'<p class="obNotice" id="obLocal">同机测试只适用于调度器所在的 Mac。其他 Mac 请返回修改，选择「局域网或 VPN」或「跨网 HTTPS」，填写可访问的 Worker 入口。</p>':''}`;
   }
   function showReview(c,preview){
     const {items,revision}=preview;
@@ -246,7 +269,7 @@ function startOnboarding(dialog){
   async function read(c,again=false){
     if(!c||!active()||busy)return;
     lock(true);
-    err.textContent='';
+    clearError();
     try{
       const preview=demo?{items:c.ids.map(id=>({id,state:findNode(id)?'registered':'new'}))}:
         await request('invitations/preview',{ids:c.ids,expected:c.expected});

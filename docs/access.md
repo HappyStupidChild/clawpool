@@ -32,6 +32,12 @@
 
 新手机连接受信网络，打开原手机管理地址，按下方步骤重新核验服务器证书，再用个人令牌登录。在「我的任务」核对历史和定时计划。换发不会取消在途工作，也不负责清除旧设备已有的本地数据。离职、调岗和断网回查参见[账号交接指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#换发个人令牌与停用账号)。
 
+## 手机查看授权覆盖
+
+用个人管理员令牌登录受管手机入口，点「节点管理 → 授权覆盖」。竖屏可点「筛选」指定员工、应用、岗位或智能体。点「选择设备」，搜索并勾选拟维护的 Mac。核对隐藏的已选项后，点「模拟移出 → 失去覆盖」。点每项的「实际预检」可查看当前真实设备。模拟本身不会停机。断线或切到后台后，返回页面确认同步已恢复并核对快照时间。管理员以外的账号没有跨账号查询入口。
+
+[查看手机界面](https://github.com/HappyStupidChild/clawpool/blob/main/docs/images/coverage-mobile.png) · [如何判断影响](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#授权覆盖)
+
 ## 手机查看接入诊断
 
 用管理员或运维员的个人令牌登录，点底部「节点管理 → 接入诊断」。输入设备 ID，或点「未报到」「版本不同」「近期拒绝」。展开「如何排查」核对最近接受的心跳与被拒实例的区别。屏幕切到后台或连接中断时会收起明细，重新同步后再继续核对。新版通过同一管理入口提供 `/connections.js` 和 `/connections.css`。详见[接入诊断](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#接入诊断)。

@@ -26,7 +26,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.23':'8b0a970c76267f695a467727251870afdfb8f0a6',
   'rc.24':'c346e659f36dd3f3d7c4ecdbcd9501ca5b956d8c',
   'rc.25':'8e4a550e11a44dd60a1a0df7084520e71c9f6fea',
-  'rc.26':'95cffd3775bb140ac47af75e1c65ba6741f52d1b'};
+  'rc.26':'95cffd3775bb140ac47af75e1c65ba6741f52d1b',
+  'rc.27':'a09631490dc95c739e135db21e8c3196040b0c59'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -331,6 +332,20 @@ async function upgrade(label,previous){
     assert.equal(appGrant.query.byRole,true);
     const checkEmployee=await current.api('dispatch/preview',{employeeId:'author',agent:'writer'});
     assert.equal(checkEmployee.scope.department,originalEmployee.department);
+    const coverPath='dispatch/coverage';
+    const rep=await current.api(coverPath,{kind:'application',owner:'briefs',q:'news',exclude:['mini']});
+    const news=rep.items.find(row=>row.capability==='news');
+    assert.ok(news.approval);
+    assert.deepEqual(news.limits,appGrant.scope.limits);
+    assert.equal(news.current.availability,appGrant.availability);
+    assert.equal(news.current.freeSlots,appGrant.summary.freeSlots);
+    assert.equal(news.after.eligible,0);
+    const employeeCoverage={kind:'employee',owner:'author'};
+    const memberReport=await current.api(coverPath,employeeCoverage);
+    const direct=memberReport.items.find(row=>row.agent==='writer'&&!row.byRole);
+    assert.equal(direct.department,originalEmployee.department);
+    assert.equal(direct.current.availability,checkEmployee.availability);
+    await current.api(coverPath,{},employeeToken,403);
     await current.api('dispatch/preview',{employeeId:'author',agent:'office',byRole:true},admin,403);
     if(outbox){
       const pendingNode=state.enrollments.find(n=>n.id==='pending-mac');
@@ -488,6 +503,8 @@ async function upgrade(label,previous){
     await current.stop();
     const restart=await connect(createPoolServer);
     assert.deepEqual((await restart.api('state')).workerConnections,[]);
+    const restoredGrants=await restart.api(coverPath,employeeCoverage);
+    assert.deepEqual(restoredGrants.items.map(row=>[row.agent,row.byRole]),[['office',true]]);
     assert.deepEqual(await restart.api('commands/receipt',opKey),batchReceipt);
     assert.deepEqual(await restart.api('commands',newOp),{...batchReceipt,duplicate:true});
     const newPage=await restart.api('commands/history',{batchId:batchReceipt.batchId});

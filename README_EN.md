@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.27) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.28) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -27,6 +27,12 @@ In **接入设备**, generate up to 100 IDs and choose a Worker endpoint. Use on
 Run `接入或启动执行机.command` on that Mac. Paste the configuration, verify the target, certificate and permissions, then type `yes`. The assistant checks the local OpenClaw CLI, agent IDs, Gateway and Worker endpoint before asking for the code. Use `node ops/onboard.mjs --check` for a check without enrollment. Existing Workers can still launch with their node ID. Upgrade the sole controller and add `POST /api/worker/hello` to the Worker proxy before distributing the new archive.
 
 Under **接入设备 → 接入批次**, administrators can check progress after closing the enrollment dialog. A batch records expected settings and shows differences against current heartbeats. It never recovers a code. See [first-run instructions](docs/worker-quickstart.md) and the [network guide](docs/network.md).
+
+### Check who relies on a Mac before maintenance
+
+On a phone or desktop, sign in as an administrator and open **节点管理 → 授权覆盖**. Simulate removing up to 50 registered Macs. **失去覆盖** shows employee targets and published app capabilities that would lose their last matching Mac. Several agents on the same Mac count as one device. A busy Mac can still serve the next request when a slot frees up. The page lists approval and quota constraints separately.
+
+In the [local demo](http://127.0.0.1:4311/#coverage), confirm **演练应用审批** once to create three mock requests. Select `mini-03` and tap **模拟移出**. The `report` capability drops from one Mac to zero. **实际预检** checks live routing with the Mac still present. The simulation never pauses a Worker or creates jobs. [Phone screenshot](docs/images/coverage-mobile.png) · [Operations guide](docs/operations.md#授权覆盖)
 
 ### Check a Worker after enrollment or an upgrade
 

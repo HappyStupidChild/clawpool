@@ -182,6 +182,7 @@ body:has(dialog[open]) { overflow: hidden; }
 form, details[open] { display: grid; gap: 14px; }
 label { display: grid; font-size: 13px; font-weight: 500; gap: 5px; min-width: 0; }
 input, select, textarea { padding: 9px 11px; font-size: 14px; font-weight: 400; width: 100%; min-width: 0; }
+input::placeholder, textarea::placeholder { color:#596b84; opacity:1; }
 textarea { resize: vertical; }
 summary { font-size: 13px; color: var(--blue); }
 details[open] > * + * { margin-top: 9px; }

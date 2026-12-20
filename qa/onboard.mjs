@@ -128,12 +128,34 @@ try {
   await fill(input('agents'),'prototype');
   await invalid();
   await fill(input('agents'),'main, writer，research');
-  await fill(input('slots'),'4');await fill(input('tags'),'web,report');
+  await p.setViewportSize({width:320,height:568});
+  for(const [name,value,corrected] of [['slots','65','4'],['tags','中文','web,report']]){
+    await fill(input(name),value);await invalid();
+    const field=p.locator(input(name));
+    assert.equal(await field.getAttribute('aria-invalid'),'true');
+    assert.equal(await field.getAttribute('aria-errormessage'),'enrollError');
+    await p.waitForFunction(name=>{
+      const field=document.querySelector('#enrollForm [name="'+name+'"]');
+      const bounds=document.querySelector('#enroll').getBoundingClientRect();
+      return field===document.activeElement&&[field,document.querySelector('#enrollError')].every(el=>{
+        const box=el.getBoundingClientRect();
+        return box.top>=bounds.top&&box.bottom<=bounds.bottom;
+      });
+    },name);
+    await fits(name+' error');
+    await fill(input(name),corrected);
+    assert.equal(await field.getAttribute('aria-invalid'),null);
+    await hidden('#enrollError');
+  }
+  await fill(input('ids'),'mini-06,mini-07');
   await p.selectOption(input('network'),'local');
   assert.equal(await p.inputValue(input('endpoint')),'http://127.0.0.1:4310');
   await preview();
   assert.match(await text('#obReview'),/127\.0\.0\.1:4310/);
+  assert.match(await text('#obLocal'),/同机测试.*其他 Mac.*局域网或 VPN.*跨网 HTTPS/);
+  await fits('local address warning');
   await click('#obEdit');
+  await p.setViewportSize(phone);
   await p.selectOption(input('network'),'wan');
   assert.equal(await p.inputValue(input('endpoint')),'https://workers.example.org');
   await p.selectOption(input('network'),'lan');
@@ -146,6 +168,7 @@ try {
   await click('#obFill');
   await preview();
   assert.equal(await p.locator('#obReview li').count(),100);
+  assert.equal(await p.locator('#obLocal').count(),0);
   await fits('100 ids');
   await click('#obEdit');await click('#obGenerate');
   await fill(input('prefix'),'mini-');await fill(input('start'),1);await fill(input('count'),9);await fill(input('padding'),2);

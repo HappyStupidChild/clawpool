@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetCoverage();
   resetConnections();
   resetExecutions();
   resetProgress();
@@ -60,7 +61,7 @@ function canOpen(view) {
   if (view==='progress') return role()==='employee';
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
-  if (['users','apps'].includes(view)) return isAdmin();
+  if (['users','apps','coverage'].includes(view)) return isAdmin();
   if (view==='files' || view==='workflows' || view==='agents' || view==='queue' || view==='executions' || view==='connections') return canOperate();
   return true;
 }
@@ -76,6 +77,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetCoverage();
   resetConnections();
   resetExecutions();
   resetProgress();
@@ -103,7 +105,7 @@ function setupRoute() {
   $('#title').textContent = title;
   document.title = [deviceId,title,'ClawPool'].filter(Boolean).join(' · ');
   for (const link of document.querySelectorAll('nav a')) {
-    if (link.hash === '#' + page || (page==='connections' && link.hash==='#nodes') || (['progress','executions'].includes(page)&&link.hash==='#jobs')) {
+    if (link.hash === '#' + page || (page==='coverage' && link.hash==='#'+coverageOrigin) || (page==='connections' && link.hash==='#nodes') || (['progress','executions'].includes(page)&&link.hash==='#jobs')) {
       link.setAttribute('aria-current','page');
       link.scrollIntoView?.({block:'nearest',inline:'nearest'});
     } else link.removeAttribute('aria-current');
@@ -116,7 +118,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','executions','connections'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','executions','connections','coverage'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
@@ -261,7 +263,7 @@ function syncSelection() {
     input.indeterminate = !id && count>0 && count<shown.length;
   }
   note.textContent = batch.size ? `已选 ${batch.size} 台` + (batch.size>count ? `（含隐藏的 ${batch.size-count} 台）` : '') : `共 ${shown.length} 台`;
-  for (const b of document.querySelectorAll('.batchOnly')) b.hidden = !batch.size;
+  for (const b of document.querySelectorAll('.batchOnly')) b.hidden = !batch.size || (b.id==='cvBatch' && batch.size>50);
 }
 
 function nodeManagement() {
@@ -269,6 +271,7 @@ function nodeManagement() {
     <span>设备可跨网络接入，只需能访问调度服务器的 HTTPS 地址。</span>
     <div class="tools">
       ${connectionEntry()}
+      ${coverageEntry('Nodes')}
       ${canOperate()?'<a class="adLink" href="#agents">'+icon('agentsIcon')+'智能体目录</a>':''}
       ${canOperate()?button('lateList','','补传结果'):''}
       ${canOperate()?button('blueprints','','岗位方案'+(pool.blueprintSummary?.drift?' · '+pool.blueprintSummary.drift+' 项偏差':'')):''}
@@ -279,6 +282,7 @@ function nodeManagement() {
       ${button('readiness','',icon('check')+'投产检查','readinessOpen')}
       ${button('clearBatch','','清空选择','simple batchOnly')}
       ${button('maintenance','',icon('events')+'维护检查','maintenanceOpen batchOnly')}
+      ${isAdmin()?'<button type="button" class="batchOnly" id="cvBatch" data-action="coverageBatch">模拟移出</button>':''}
       ${button('batchPause','','暂停接单','batchOnly')}
       ${button('batchResume','','恢复接单','batchOnly')}
       ${button('batchCommand','','批量运维','primary batchOnly')}
@@ -692,6 +696,7 @@ async function handleWorkspaceAction(control) {
     case 'appEdit': case 'appGrantHistory': case 'approvals': case 'appDecision':
     case 'appConnect': case 'appReceipts': case 'appJobs': case 'appClone': case 'capAdd': case 'capRemove':
       return portalAction(control);
+    case 'coverageBatch': return startCoverageBatch();
     case 'clearBatch': batch.clear(); return syncSelection();
     case 'batchPause': return processBatch('pause');
     case 'batchResume': return processBatch('resume');

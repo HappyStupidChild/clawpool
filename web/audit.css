@@ -24,7 +24,6 @@
 #auditFilterSummary { font-size:12px; margin-left:12px; font-weight:400; color:var(--muted); }
 #auditSearch { grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px 15px; }
 #auditSearch input,#auditSearch select { min-width:0; padding:8px 10px; font-size:14px; }
-#auditSearch input::placeholder { color:#6c7992; }
 .auditTools,.auditOptions,.auditFoot { justify-content:space-between; flex-wrap:wrap; }
 .auditOptions { grid-column:1/-1; }
 #auditDialog .tools { gap:8px 14px; }

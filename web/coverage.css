@@ -1,0 +1,178 @@
+#cvUsers { margin-bottom:12px; font-size:13px; }
+#cvBatch { color:#264eaf; background:#f3f7ff; border-color:#c9d9fb; }
+#cvBatch:hover { background:#e4eeff; }
+#cvPage,#cvPicker {
+  --cvMuted:#526680; --cvRed:#a72c41; --cvAmber:#925009; --cvGreen:#06705a;
+  min-width:0; overflow-wrap:anywhere; font-size:13px;
+}
+:is(#cvPage,#cvPicker) :is(div,form,article,button,small,label,span,strong,b) { min-width:0; }
+:is(#cvPage,#cvPicker) :is(small,p) { font-size:12px; color:var(--cvMuted); }
+:is(#cvPage,#cvPicker) button:disabled { cursor:default; }
+#cvPage .icon { width:16px; height:16px; flex:none; }
+#cvPage a:hover { text-decoration:underline; }
+.cvTop,.cvIntro,#cvSimulation,#cvPractice,#cvError,.cvCaption,.cvIdentity>div,.cvTargetInfo>div,
+.cvMatch>div,.cvLimits,#cvPager,.cvPickFoot,.cvPickFoot>div {
+  display:flex; align-items:center; flex-wrap:wrap; gap:7px 10px;
+}
+.cvTop { margin-bottom:10px; }
+#cvBack .icon { transform:rotate(180deg); }
+#cvStamp { margin-left:auto; color:var(--cvMuted); font-size:12px; }
+.cvTools { padding:16px 19px 12px; }
+.cvIntro,#cvSimulation,#cvPractice,#cvError { justify-content:space-between; }
+.cvIntro h2 { font-size:16px; }
+.cvIntro p { margin-top:3px; }
+#cvChoose { flex:none; background:#edf3ff; color:#214bb5; border-color:#c4d4f7; }
+#cvChoose:hover { background:#e3edff; }
+#cvSimulation,#cvPractice,#cvError {
+  background:#fff7e9; border-radius:10px; padding:10px 13px; color:#79420c; margin-top:12px;
+}
+#cvSimulation>div,#cvPractice>p { flex:1; }
+#cvSimulation p { color:#804f1d; }
+#cvPractice { background:#f1f6ff; color:#274d99; }
+#cvPractice button,#cvClear { padding:6px 12px; }
+#cvError { background:#fff0f2; border:1px solid #f5d0d6; }
+#cvError p { color:var(--cvRed); font-size:13px; }
+#cvStatus { padding:25px 8px; text-align:center; }
+#cvForm,#cvFilters { display:grid; align-items:center; gap:9px; }
+#cvForm { grid-template-columns:1fr minmax(394px,42%) auto auto; margin:13px 0 7px; }
+#cvFilters { grid-template-columns:1fr 1fr 1.4fr; }
+#cvForm :is(select,input) { padding-block:8px; }
+#cvReset { padding:5px; }
+#cvToggle { display:none; }
+.cvSearchBox { position:relative; display:flex; align-items:center; }
+.cvSearchBox .icon { position:absolute; left:11px; color:var(--cvMuted); pointer-events:none; }
+#cvQ { padding-left:35px; }
+#cvGuide { gap:6px; }
+#cvGuide p { margin-top:0; line-height:1.75; }
+#cvGuide summary { width:fit-content; color:#385987; font-size:12px; }
+#cvSummary { margin:15px 0 20px; }
+.cvCounts,.cvStates { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.cvSim .cvCounts { grid-template-columns:repeat(6,minmax(0,1fr)); }
+#cvSummary button { justify-content:space-between; gap:5px; border-color:var(--rule); }
+#cvSummary span { color:var(--cvMuted); }
+#cvSummary strong { font-weight:650; }
+#cvSummary [data-state=single] strong,#cvSummary [data-state=affected] strong { color:var(--cvAmber); }
+#cvSummary [data-state=unavailable] strong,#cvSummary [data-state=lost] strong { color:var(--cvRed); }
+#cvSummary [data-state=multiple] strong,#cvSummary [data-state=ready] strong { color:var(--cvGreen); }
+#cvSummary button[aria-pressed=true] { box-shadow:inset 0 0 0 1px #537aec; border-color:#537aec; background:#edf3ff; }
+#cvSummary button[aria-pressed=true] span { color:#244bb5; font-weight:650; }
+.cvCounts button { padding:12px 16px; border-radius:12px; }
+.cvCounts strong { font-size:23px; line-height:1.35; }
+.cvStates { margin-top:9px; }
+.cvStates button { background:transparent; padding:6px 16px; }
+.cvStates strong { font-size:15px; }
+.cvCaption { margin-bottom:10px; align-items:baseline; }
+.cvCaption h2 { font-size:16px; scroll-margin-top:100px; }
+#cvTotal,#cvPages { color:var(--cvMuted); }
+#cvRows { display:grid; gap:9px; }
+.cvRow {
+  background:white; border:1px solid var(--rule); border-radius:13px; padding:15px 17px;
+  display:grid; grid-template-columns:1fr 1fr 1.35fr auto; align-items:center; gap:9px 16px;
+}
+.cvRow[data-lost=true] { border-color:#f1cdd4; }
+.cvRow :is(.cvIdentity,.cvTargetInfo,.cvMatch) { display:grid; gap:4px; }
+.cvIdentity>div,.cvMatch>div { gap:5px 8px; }
+.cvIdentity strong,.cvMatch strong { font-size:14px; font-weight:650; }
+.cvIdentity>div small { color:#345799; font-weight:600; background:#eaf1ff; border-radius:5px; padding:2px 6px; }
+.cvRow[data-kind=application] .cvIdentity small { color:#6048a0; background:#f2eeff; }
+.cvIdentity>span,.cvMatch>span,.cvMatch strong span { color:var(--cvMuted); font-size:12px; font-weight:500; }
+.cvTargetInfo>div { flex-wrap:nowrap; gap:6px; }
+.cvTargetInfo .icon { color:#647ca3; }
+.cvMatch b,.cvLimits b { display:inline-block; padding:2px 7px; border-radius:6px; font-size:12px; font-weight:600; }
+.cvBadge { background:#e3f7f0; color:var(--cvGreen); }
+.cvAffected,.cvLimits b,.cvRow[data-availability=busy] .cvBadge { background:#fff2df; color:var(--cvAmber); }
+.cvRow[data-availability=unavailable] .cvBadge,.cvRow[data-quota=true] .cvLimits b:first-child {
+  background:#ffeaed; color:var(--cvRed);
+}
+.cvCheck { justify-self:end; color:#1b4cba; padding:7px 10px; gap:3px; }
+.cvLimits,.cvCause { grid-column:1/-1; }
+.cvLimits { gap:5px 8px; }
+#cvPage .cvCause { background:#f7f9fc; border-radius:7px; padding:7px 10px; }
+.cvCause strong { font-weight:600; color:#31486b; }
+.cvEmpty { color:var(--cvMuted); padding:32px 12px; text-align:center; }
+#cvPager { margin-top:17px; }
+#cvPages { margin-right:auto; }
+#cvPicker[open] {
+  width:min(94vw,560px); display:grid; grid-template-rows:auto auto minmax(90px,1fr) auto;
+  gap:12px; padding:18px; overscroll-behavior:contain;
+}
+#cvPicker .dialogHead { margin:0; }
+#cvPicker #cvPickTitle { outline:none; font-size:16px; }
+.cvPickFind p { margin-bottom:8px; }
+#cvList { overflow:auto; max-height:49dvh; overscroll-behavior:contain; }
+#cvList label {
+  display:flex; gap:10px; align-items:center; padding:10px; border-radius:8px;
+  border:1px solid transparent; cursor:pointer;
+}
+#cvList label:hover { background:#f5f8fe; }
+#cvList label:has(:checked) { background:#eef4ff; border-color:#cfdefc; }
+#cvList input { margin:0; width:18px; height:18px; flex:none; accent-color:var(--blue); }
+#cvList label span { flex:1; display:grid; }
+#cvList label>small { max-width:38%; }
+.cvPickFoot { justify-content:flex-end; border-top:1px solid var(--rule); padding-top:12px; }
+.cvPickFoot>div { flex:1; }
+
+@media (max-width:1080px) {
+  #cvPage :is(button,a,summary) { min-height:42px; }
+  #cvGuide summary { line-height:42px; }
+  .cvTools { padding:14px 14px 4px; }
+  #cvPractice { margin:0 0 8px; }
+  #cvForm { margin-bottom:0; }
+  .cvCounts,.cvStates { gap:7px; }
+  .cvCounts button,.cvStates button { padding:9px 10px; }
+  .cvCounts strong { font-size:20px; }
+  .cvCheck { padding:7px; }
+}
+@media (max-width:880px) {
+  #cvForm { grid-template-columns:1fr auto auto auto; }
+  #cvFilters { grid-column:1/-1; grid-row:2; }
+  #cvToggle { display:inline-flex; padding:7px 9px; }
+  #cvToggle[aria-expanded=false]+#cvFilters { display:none; }
+  #cvToggle[aria-expanded=true] { color:#224bb8; background:#eef4ff; }
+  .cvSim .cvCounts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .cvRow { gap:9px 12px; grid-template-columns:1fr 1fr auto; }
+  .cvMatch { grid-column:1/3; border-top:1px solid #ebeff5; padding-top:8px; }
+  .cvCheck { grid-column:3; grid-row:1/3; }
+}
+@media (max-width:620px) {
+  .cvTop { gap:7px; margin:0 0 5px; }
+  #cvBack,#cvRefresh { font-size:12px; gap:3px; }
+  .cvIntro { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px; }
+  .cvIntro h2 { font-size:14px; }
+  #cvChoose { font-size:12px; padding:7px 9px; gap:4px; }
+  #cvSimulation,#cvPractice { gap:7px; padding:9px 10px; }
+  #cvPractice button,#cvClear { padding:6px 8px; }
+  #cvForm { gap:7px; margin-top:11px; }
+  #cvSearch,#cvToggle { padding-inline:9px; }
+  #cvToggle .icon { display:none; }
+  #cvReset { padding-inline:2px; }
+  #cvFilters { grid-template-columns:1fr 1fr; gap:6px; }
+  #cvOwner { grid-column:1/-1; }
+  #cvSummary { margin:11px 0 15px; }
+  .cvCounts,.cvStates,.cvSim .cvCounts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .cvStates { margin-top:7px; }
+  .cvCounts button,.cvStates button { padding:7px 12px; border-radius:9px; }
+  .cvCaption { gap:3px 9px; margin-bottom:9px; }
+  .cvCaption h2 { font-size:15px; }
+  #cvTotal { font-size:12px; }
+  .cvRow { padding:13px; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:9px 7px; }
+  .cvIdentity { grid-column:1; }
+  .cvCheck { grid-column:2; grid-row:1; }
+  .cvTargetInfo { grid-column:1/-1; }
+  .cvPickFoot>div { flex-basis:100%; justify-content:space-between; }
+  .cvPickFoot>button { flex:1; }
+  #cvPicker[open] { padding:13px; gap:6px; }
+  #cvList { max-height:44dvh; }
+  .cvPickFoot { padding-top:6px; }
+}
+@media (max-width:560px) {
+  #cvPicker[open] { width:100%; padding-bottom:max(16px,env(safe-area-inset-bottom)); }
+}
+@media (max-width:400px) {
+  #cvForm { grid-template-columns:1fr 1fr auto; }
+  .cvSearchBox { grid-column:1/-1; }
+  #cvToggle .icon { display:inline; }
+  #cvReset { padding-inline:9px; }
+  .cvTools { padding:12px 11px 2px; }
+  .cvCounts button,.cvStates button { padding-inline:8px; }
+}

@@ -16,14 +16,18 @@ function openPreflight(control){
   if(!kind||kind!=='manual'&&!isAdmin())return;
   const owner=pool.user.id,origin=page,admin=isAdmin();
   const parent=control.closest('dialog');
-  const employee=kind==='employee'?pool.users.find(u=>u.id===id&&u.role==='employee'):null;
-  if(kind==='employee'&&!employee)return toast('未找到在用的员工账号，请刷新后核对。');
+  // Coverage may see a newly granted employee before the next roster poll.
+  // Resolve the selected row on the server, including current authorization.
+  const fromCoverage=origin==='coverage'&&control.classList.contains('cvCheck');
+  const chooseEmployee=kind==='employee'&&!fromCoverage;
+  const employee=chooseEmployee?pool.users.find(u=>u.id===id&&u.role==='employee'):null;
+  if(chooseEmployee&&!employee)return toast('未找到在用的员工账号，请刷新后核对。');
   const editor=kind==='draft'?control.closest('.grantEntry'):null;
   const step=control.closest('.flowStep');
   if(action==='stepPreflight'&&(!step||page!=='workflows'))return;
   const source=step?'工作流 · '+esc(step.querySelector('strong').textContent):
     {manual:'新建任务',draft:'应用草稿',application:'应用能力',employee:'员工授权'}[kind];
-  const back=step?'返回工作流':{manual:'返回任务',draft:'返回草稿',application:'返回应用',employee:'返回用户'}[kind];
+  const back=fromCoverage?'返回授权覆盖':step?'返回工作流':{manual:'返回任务',draft:'返回草稿',application:'返回应用',employee:'返回用户'}[kind];
   const dialog=preflightDialog=document.createElement('dialog');
   dialog.id='preflightDialog';
   dialog.setAttribute('aria-labelledby','pfTitle');
@@ -31,6 +35,7 @@ function openPreflight(control){
       <div class="pfHeading"><span>${icon('flow')}</span><div>
         <h2 id="pfTitle" tabindex="-1">派单预检 <small>${source}</small></h2>
         <p>${pool.demo?'演示快照':'只读快照'} · 不提交任务，不预留设备</p>
+        ${fromCoverage?'<p>按实际设备预检，不套用模拟移出条件。</p>':''}
       </div></div>
       <button type="button" id="pfClose" class="simple" aria-label="关闭派单预检">${icon('x')}</button>
     </div>
@@ -64,7 +69,7 @@ function openPreflight(control){
     if(step)return flowStepRoute(step);
     if(kind==='application')return {appId:id,capability};
     if(kind==='employee'){
-      const [type,agent]=target.value.split(':');
+      const [type,agent]=(fromCoverage?control.dataset.target:target.value).split(':');
       return {employeeId:id,agent,byRole:type==='role'};
     }
     if(kind==='draft'){

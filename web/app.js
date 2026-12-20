@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', executions:'执行记录', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', executions:'执行记录', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -126,7 +126,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('a[href^="#"],button:is([data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('a[href^="#"],button:is([data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -179,6 +179,7 @@ async function refresh(includeHistory = true) {
     if (!initial && includeHistory) await operationsSession?.refresh();
     if (!initial && queueSession) await queueSession.refresh(includeHistory);
     if (!initial && progressSession) await progressSession.refresh(includeHistory);
+    if (!initial && coverageSession) await coverageSession.refresh(includeHistory);
     if (!initial && executionsSession) await executionsSession.refresh(includeHistory);
   } catch (error) {
     if (ticket !== version) return;
@@ -207,6 +208,7 @@ function markStale(){
   progressSession?.offline();
   executionsSession?.offline();
   connectionSession?.offline();
+  coverageSession?.offline();
   stalePersonalDetail();
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
@@ -351,9 +353,10 @@ function render() {
     case 'overview': html = overview(); break;
     case 'agents': return renderDirectory();
     case 'nodes': html = nodeManagement(); break;
+    case 'coverage': return renderCoverage();
     case 'connections': return renderConnections();
     case 'commands': return renderOperations();
-    case 'users': html = usersPage(); break;
+    case 'users': html = coverageEntry('Users') + usersPage(); break;
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();
     case 'files': html = filesPage(); break;

@@ -57,6 +57,7 @@ async function exercise(base){
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==base){errors.push('Off-origin request');return route.abort();}
     if(req.method()!=='GET'){
+      if(req.method()==='POST'&&url.pathname==='/api/dispatch/coverage'&&!url.search)return route.continue();
       if(req.method()==='POST'&&url.pathname==='/api/apps/'+app+'/receipts'&&!url.search){
         receipts.push(req.postDataJSON());
         return route.continue();
@@ -97,6 +98,12 @@ async function exercise(base){
     await fit('list');
   };
   const launch='[data-action=approvalDemo]';
+  await p.goto(base+'/#coverage');
+  await wait('#cvDemo');await ready();
+  await tap('#cvDemo');await wait('#practiceApproval');
+  await close();
+  assert.deepEqual(writes,[]);
+  assert.equal((await api('state')).apps.length,0);
   await p.goto(base+'/#apps');
   await wait(launch);await ready();
   assert.equal(await p.evaluate(()=>innerWidth),320);
@@ -186,6 +193,22 @@ async function exercise(base){
   await tap('#arClose');
   assert.equal((await api('state')).apps[0].stats.today,3);
   console.log('PASS 320px three app receipts by original request ID, explicit read and unchanged quota');
+  await tap('#cvApps');
+  await wait('#cvRows [data-capability="report"][data-eligible="1"]');
+  assert.match(await text('#cvPractice'),/mini-03/);
+  await tap('#cvChoose');
+  await tap('[data-cv-node="mini-03"]');
+  await tap('#cvApply');
+  await wait('#cvRows [data-capability="report"][data-lost="true"]');
+  await tap('#cvSummary [data-state="lost"]');
+  await wait('#cvRows [data-capability="report"][data-lost="true"]');
+  assert.equal(await p.locator('#cvRows .cvRow').count(),1);
+  await fit('approval lab coverage');
+  await tap('#cvClear');
+  await wait('#cvRows [data-capability="report"][data-eligible="1"]');
+  assert.equal((await api('state')).apps[0].stats.today,3);
+  assert.equal(writes.length,3);
+  console.log('PASS coverage dry run with mini-03 and report, demo cancellation and unchanged quota');
   await p.goto(base+'/#jobs');
   for(const [job,decision,status] of [[report,approved,'succeeded'],[translate,rejected,'cancelled']]){
     const detail=await api('jobs/'+job.id);

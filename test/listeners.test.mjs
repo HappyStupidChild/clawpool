@@ -234,6 +234,18 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const issued=await call(MOBILE_PORT,'/api/apps',{key:admin,body:appBody});
   assert.equal(issued.status,201);
   const appAuth=JSON.parse(issued.raw).token;
+  const coveragePath='/api/dispatch/coverage';
+  for(const port of [WORKER_PORT,APP_PORT]){
+    assert.equal((await call(port,coveragePath,{key:admin,body:{}})).status,404);
+  }
+  for(const [key,status] of [[viewer,403],[appAuth,401],[worker,401]])
+    assert.equal((await call(MOBILE_PORT,coveragePath,{key,body:{}})).status,status);
+  assert.equal((await call(MOBILE_PORT,coveragePath,{key:admin,origin:'https://outside.invalid',body:{}})).status,403);
+  const inspected=await call(MOBILE_PORT,coveragePath,{key:admin,body:{kind:'application',exclude:['mini']}});
+  assert.equal(inspected.status,200);
+  assert.doesNotMatch(inspected.raw,/fingerprint|Report|prompt|cp_/);
+  assert.deepEqual(JSON.parse(inspected.raw).items.map(r=>[r.owner,r.capability,r.current.only,r.lost,r.after.eligible]),
+    [['touch','brief','mini',true,0]]);
   const edit={revision:0,capabilities:appBody.capabilities,dailyLimit:20,maxActive:2};
   for(const route of ['preview','apply','history']){
     const path=appBase+route,req={key:admin,...(route==='history'?{}:{body:edit})};
@@ -266,7 +278,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal((await call(MOBILE_PORT,controlPath,{key,body:receiptBody})).status,status);
   assert.equal((await call(MOBILE_PORT,controlPath,{key:admin,body:receiptBody,origin:'https://outside.invalid'})).status,403);
   assert.equal((await call(APP_PORT,externalPath,{key:admin,body:receiptBody})).status,401);
-  for(const url of ['/connections.js','/connections.css','/executions.css','/executions.js','/progress.css','/progress.js','/receipts.css','/receipts.js']){
+  for(const url of ['/coverage.js','/coverage.css','/connections.js','/connections.css','/executions.css','/executions.js','/progress.css','/progress.js','/receipts.css','/receipts.js']){
     assert.equal((await call(MOBILE_PORT,url)).status,200);
     for(const port of [APP_PORT,WORKER_PORT])assert.equal((await call(port,url)).status,404);
   }

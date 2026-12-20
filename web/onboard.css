@@ -16,6 +16,8 @@
 #enrollError:not(:empty),#enroll .obNotice { background:#fff5e3; color:#874609; padding:12px 15px; border-radius:10px; }
 #enrollError:not(:empty) { margin-bottom:12px; background:#fff0f0; color:#aa2540; }
 #enroll #enrollForm { gap:13px; }
+#enrollForm [aria-invalid="true"] { border-color:#b12845; }
+#enrollForm #enrollError:not(:empty) { font-size:13px; margin:6px 0 0; }
 #enrollForm label:not(.tick) { font-weight:600; }
 #enrollForm p { margin-top:5px; font-size:12px; line-height:1.6; }
 #enroll .tick { margin-top:6px; line-height:1.6; }
@@ -113,5 +115,7 @@
   #enroll .obSteps { font-size:12px; gap:4px; }
   #enroll .obSteps li { gap:4px; }
   .obAgents { grid-template-columns:minmax(0,1fr) 90px; gap:7px; }
+  .obSettings { grid-auto-flow:row dense; }
+  .obSettings div:is(:first-child,:nth-child(3)) { grid-column:1/-1; }
   .obChecks small { font-size:11px; }
 }

@@ -299,6 +299,7 @@ function serviceBar(){
     <p>在平台上选择 MCP 或 HTTP，绑定一组经过授权的能力。${pool.demo?'演示仅供本机试用，请勿转发令牌或提交业务数据。':matching}</p>
     <div class="tools">
       ${pool.approvalDemo&&!appById('approval-lab')?button('approvalDemo','','演练应用审批','primary'):''}
+      ${coverageEntry('Apps')}
       ${action('openGuide','','查看接入方式')}
       ${pool.appUrl||localAppOrigin()?`<a href="${esc(origin)}/api/v1/openapi.json" target="_blank" rel="noopener noreferrer">OpenAPI 描述文件 ${icon('next')}</a>`:''}</div></div>
     <div class="bridge" aria-label="应用通过 ClawPool 调用 Mac"><span>${icon('plug')}<small>第三方应用</small></span>
@@ -757,7 +758,9 @@ async function portalAction(control){
           if(editor.open&&origin.isConnected&&pool?.approvalDemo&&page==='apps')openApprovals(id);
         }catch{
           await refresh();
-          if(editor.open&&origin.isConnected&&pool?.approvalDemo&&appById('approval-lab'))openApprovals('approval-lab');
+          if(editor.open&&origin.isConnected&&pool?.approvalDemo&&appById('approval-lab')){
+            if(page==='apps')openApprovals('approval-lab');
+          }
           else throw Error('暂未确认演练结果，请刷新应用列表查看。');
         }
       });
