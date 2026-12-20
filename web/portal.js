@@ -721,10 +721,13 @@ function apiGuide(app){
       ${code('checkCli','先查询能力','node integrations/agent-cli.mjs capabilities')}
       ${code('submitCli','确认后提交','')}
       ${code('receiptCli','用本次请求号核对回执','')}
-      ${code('waitCli','替换 JOB_ID 后查看结果','node integrations/agent-cli.mjs wait --id JOB_ID --seconds 30')}
+      ${code('waitCli','替换 JOB_ID 后等待任务状态','node integrations/agent-cli.mjs wait --id JOB_ID --seconds 30')}
+      ${code('resultCli','用同一任务 ID 读取正文','node integrations/agent-cli.mjs result --id JOB_ID')}
+      <p><code>result</code> 只查询一次。退出码 0 时才输出正文，1 表示命令或接口错误，2 表示仍在等待，3 表示未成功或待核查，4 表示结果有警告。请勿把敏感正文写入共享日志。</p>
     </div>
+    <p id="guideOutputRule" class="notice"><strong>先核对结果</strong>　只有状态为 <code>succeeded</code>、没有 <code>outputWarning</code> 且 <code>output</code> 是非空白文本时才可使用正文。遇到警告、成功但没有正文、响应异常或 <code>review</code>，请保留任务 ID，停止自动处理，交人工核查，勿自动重投。</p>
     <p>每项新任务使用唯一 requestId。提交结果不明时，先用原请求号核对，也可请管理员在「应用接入 → 核对回执」中查询。每次允许 1 至 50 个不同的请求号，区分大小写。未查到回执不能证明提交失败。遇到 found 为 false 或 needsReview 为 true，请联系管理员核实，切勿自动重发。</p>
-    <p>查询间隔至少两秒。待审超过一小时、排队累计 24 小时会取消。pending 时由管理员在「应用接入」审批，succeeded 后读取 output。review 时先核查实际结果。</p>`);
+    <p>查询间隔至少两秒。pending 时由管理员在「应用接入」审批。待审超过一小时、排队累计 24 小时会取消。</p>`);
   function showTrial(renew=false){
     const cap=caps.find(c=>c.id===$('#guideCapability').value);
     if(!cap)return;

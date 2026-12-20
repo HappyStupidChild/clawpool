@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  nodeList.reset();
   resetLibrary();
   resetReuse();
   resetCoverage();
@@ -131,7 +132,7 @@ function setupRoute() {
   $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','results','executions','load','connections','coverage','files'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
-    nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
+    nodes:'搜设备或智能体',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
     events:'搜索最近 200 条日志',commands:'搜索节点、操作或发起人',users:'搜索用户、部门、智能体或岗位',
     workflows:'搜索工作流或发起人'
   })[page] || '';
@@ -141,6 +142,7 @@ function setupRoute() {
   $('#status').innerHTML = option('',page==='users'?'全部角色':'全部状态') + options(filters[page] || {});
   if(['jobs','commands','workflows'].includes(page) && Object.hasOwn(filters[page],id))$('#status').value=id;
   $('#status').setAttribute('aria-label',page==='users'?'角色':'状态');
+  nodeList.route();
   configureJobSearch();
 }
 
@@ -194,18 +196,6 @@ function initializeWorkspace() {
       if (editHandler === handler) $('#save').disabled = false;
     }
   };
-  $('#content').addEventListener('change',event=>{
-    const input = event.target;
-    if (!input.matches('[data-select-node]')) return;
-    const ids = input.dataset.selectNode ? [input.dataset.selectNode] :
-      filteredNodes().map(n=>n.id);
-    for (const id of ids) {
-      if (input.checked && batch.size < 50) batch.add(id);
-      else if (!input.checked) batch.delete(id);
-    }
-    if (input.checked && ids.some(id=>!batch.has(id))) toast('单批最多选择 50 台');
-    syncSelection();
-  });
 }
 
 async function change(path,data,message) {
@@ -231,49 +221,31 @@ function alertStrip(node) {
 }
 
 
-function filteredNodes() {
-  return pool.nodes.filter(n=>statusMatch(nodeStatus(n)) &&
-    match(n.id,n.name,n.group,n.department,n.machine?.chip,n.machine?.hostname,...n.agents,...n.tags));
-}
-
 function nodeCards(nodes) {
   const multi = canOperate() && page==='nodes';
   if (!nodes.length) return empty(pool.nodes.length ? '没有匹配的节点' : isAdmin() ?
     '暂无节点。点击「接入设备」注册第一台 Mac。' : '暂无接入设备');
   const selector = id=>multi ?
-    `<input type="checkbox" class="pick" data-select-node="${esc(id)}" aria-label="${id?'选择 '+esc(id):'选择全部筛选结果'}">` : '';
+    `<input type="checkbox" class="pick" data-select-node="${esc(id)}" aria-label="${id?'选择 '+esc(id):'选择本页全部设备'}">` : '';
   return `<div class="panel rack">
     <div class="rackrow rackhead"><span class="deviceName">${selector('')}设备</span><span>状态</span><span>智能体</span><span>CPU</span><span>内存</span><span>并发占用</span><span>操作</span></div>
-    ${nodes.map(n=>`<div class="rackrow">
+    ${nodes.map(n=>`<div class="rackrow" data-node-id="${esc(n.id)}">
       <div class="deviceName">${selector(n.id)}<svg class="device ${nodeStatus(n)}" aria-hidden="true"><use href="#mini"/></svg>
         <div class="nodeAlias" title="${esc([n.id,n.group,n.department].filter(Boolean).join(' · '))}">
           ${action('node',n.id,esc(n.name || n.id))}
           ${canOperate() && (!n.delivery || n.delivery.pending || n.delivery.blocked || n.delivery.fault || n.delivery.expired)?
             `<small class="deliveryHint ${n.delivery?'hold':''}">${esc(deliveryState(n.delivery))}${n.delivery?.expired?' · 过期清理 '+n.delivery.expired+' 条':''}</small>`:''}
-          ${page==='nodes' ? `<small>${esc([n.name && n.id, n.group || n.machine?.chip,n.department].filter(Boolean).join(' · '))}</small>` : ''}
+          ${page==='nodes' ? `<small class="nfMeta">${[n.name && n.id,n.group||n.machine?.chip,n.department].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join(' · ')}</small>` : ''}
         </div></div>
       ${pill(nodeStatus(n))}
       <div class="roles" title="${esc(n.agents.join('、'))}">${esc(n.agents.slice(0,2).join('、') || '—')}${n.agents.length>2?' +'+(n.agents.length-2):''}</div>
       <div class="telemetry" data-label="CPU">${spark(n,'cpu','CPU')}</div>
       <div class="telemetry" data-label="内存">${spark(n,'memory','内存')}</div>
       <div class="slotcount" data-label="并发"><strong>${n.active}</strong> / ${n.slots}</div>
+      ${page==='nodes'?nodeList.info(n):''}
       ${canOperate() && !n.maintenance && page==='overview' ?
         action(n.paused?'resume':'pause',n.id,n.paused?'恢复接单':'暂停接单') : action('node',n.id,'查看详情')}
     </div>`).join('')}</div>`;
-}
-
-function syncSelection() {
-  const note = $('#batchSize');
-  if (!note) return;
-  const shown = filteredNodes().map(n=>n.id);
-  const count = shown.filter(id=>batch.has(id)).length;
-  for (const input of document.querySelectorAll('[data-select-node]')) {
-    const id = input.dataset.selectNode;
-    input.checked = id ? batch.has(id) : count>0 && count===shown.length;
-    input.indeterminate = !id && count>0 && count<shown.length;
-  }
-  note.textContent = batch.size ? `已选 ${batch.size} 台` + (batch.size>count ? `（含隐藏的 ${batch.size-count} 台）` : '') : `共 ${shown.length} 台`;
-  for (const b of document.querySelectorAll('.batchOnly')) b.hidden = !batch.size || (b.id==='cvBatch' && batch.size>50);
 }
 
 function loadLink(node=''){
@@ -281,8 +253,8 @@ function loadLink(node=''){
   return '<a class="exLink" data-load href="#load'+(node?'/'+encodeURIComponent(node):'')+'">'+icon('usage')+'负载分析</a>';
 }
 
-function nodeManagement() {
-  if (!deviceId) return `<div class="fleetTools">
+function nodeTools() {
+  return `<div class="fleetTools">
     <span>设备可跨网络接入，只需能访问调度服务器的 HTTPS 地址。</span>
     <div class="tools">
       ${isAdmin()?action('endpoints','','接入地址'):''}
@@ -293,8 +265,13 @@ function nodeManagement() {
       ${canOperate()?button('blueprints','','岗位方案'+(pool.blueprintSummary?.drift?' · '+pool.blueprintSummary.drift+' 项偏差':'')):''}
       ${isAdmin()?button('policy','','集群与分组策略'):''}
     </div>
-    </div>${canOperate() ? `<div class="toolbar">
-      <strong id="batchSize"></strong>
+    </div>`;
+}
+
+function nodeActions() {
+  return canOperate() ? `<div class="toolbar">
+      <strong id="batchSize" role="status"></strong>
+      <button type="button" id="nfReview" class="batchOnly" hidden>查看已选</button>
       ${button('readiness','',icon('check')+'投产检查','readinessOpen')}
       ${button('clearBatch','','清空选择','simple batchOnly')}
       ${button('maintenance','',icon('events')+'维护检查','maintenanceOpen batchOnly')}
@@ -302,7 +279,10 @@ function nodeManagement() {
       ${button('batchPause','','暂停接单','batchOnly')}
       ${button('batchResume','','恢复接单','batchOnly')}
       ${button('batchCommand','','批量运维','primary batchOnly')}
-    </div>`:''}${nodeCards(filteredNodes())}`;
+    </div>`:'';
+}
+
+function nodeManagement() {
   const n = findNode(deviceId);
   const back = '<a href="#nodes" class="back">‹ 返回节点列表</a>';
   if (!n) return back + empty('未找到设备，请检查节点 ID 或刷新列表。'+connectionEntry(deviceId)+executionLink('Node',deviceId));
@@ -630,7 +610,7 @@ async function processBatch(verb) {
     const {changed,unchanged} = await request('nodes/intake',{ids,paused});
     if (!current()) return;
     for (const id of ids) batch.delete(id);
-    syncSelection();
+    nodeList.sync();
     toast(changed?`已对 ${changed} 台设备${name}` + (unchanged?`，另有 ${unchanged} 台无需更改`:''):
       `所选 ${unchanged} 台设备均无需更改`);
     await refresh();
@@ -669,7 +649,7 @@ async function handleWorkspaceAction(control) {
     case 'appConnect': case 'appLedger': case 'appReceipts': case 'appJobs': case 'appClone': case 'capAdd': case 'capRemove':
       return portalAction(control);
     case 'coverageBatch': return startCoverageBatch();
-    case 'clearBatch': batch.clear(); return syncSelection();
+    case 'clearBatch': batch.clear(); return nodeList.sync();
     case 'batchPause': return processBatch('pause');
     case 'batchResume': return processBatch('resume');
     case 'batchCommand': return commandEditor([...batch]);

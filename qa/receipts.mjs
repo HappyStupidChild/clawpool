@@ -84,12 +84,12 @@ async function fixture(){
     for(let i=0;i<101;i++)more.push(apps.submit(app,{capability:'weekly',requestId:'archive-'+i,prompt:'归档对账 '+i}).id);
     return more;
   };
-  return {base,admin,operator,viewer,employee,api,marker,ids,otherJob,foreign,direct,clean,safe,bulk,
+  return {base,admin,operator,viewer,employee,api,marker,ids,otherJob,foreign,direct,safe,bulk,
     progress:()=>finish(ids[waiting]),revoke:()=>api('apps/'+appId+'/revoke',{})};
 }
 
 async function exercise(mobile){
-  const {base,admin,operator,viewer,employee,api,marker,ids,otherJob,foreign,direct,clean,safe,bulk,progress,revoke}=await fixture();
+  const {base,admin,operator,viewer,employee,api,marker,ids,otherJob,foreign,direct,safe,bulk,progress,revoke}=await fixture();
   const before=marker(),expected={requestIds};
   for(const token of [viewer,employee,operator]){
     await api(lookup,expected,token,403);
@@ -225,7 +225,20 @@ async function exercise(mobile){
 
   await p.goto(base+'/#apps/'+appId);
   await login(admin);await wait(entry(appId));
+  // Keep the real clipboard untouched even when checking the copy action.
+  await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+    writeText:async value=>{window.copiedCommand=value;}
+  }}));
+  if(mobile)await p.setViewportSize(small);
   await click('[data-action=appConnect]');await wait('#mcpReceipts');
+  const checkGuide=async mode=>{
+    assert.equal(await p.inputValue('#platformMode'),mode);
+    await wait('#guideOutputRule');
+    assert.match(await text('#guideOutputRule'),/succeeded.*没有 outputWarning.*output.*非空白文本.*review.*人工核查.*勿自动重投/);
+    assert.equal(await p.isVisible('#resultCli'),mode==='cli');
+    assert.ok(safe(await text('#editor')));await fit(mode+' guide');
+  };
+  await checkGuide('mcp');
   const guideId=JSON.parse(await text('#mcpPayload')).requestId;
   assert.match(guideId,/^trial-[a-f0-9-]{36}$/);
   assert.equal(await text('#guideRequest'),guideId);
@@ -233,25 +246,42 @@ async function exercise(mobile){
   assert.ok((await text('#editor')).includes('clawpool_receipts'));
   await p.selectOption('#platformMode','http');await wait('#receiptUrl');
   assert.ok((await text('#receiptUrl')).endsWith('/api/v1/receipts'));
-  assert.ok(clean(await text('#editor')));await fit('HTTP guide');
+  await checkGuide('http');
   assert.equal(JSON.parse(await text('#sampleBody')).requestId,guideId);
   await p.selectOption('#guideCapability','digest');
   const sample=JSON.parse(await text('#sampleBody'));
   assert.equal(sample.capability,'digest');assert.notEqual(sample.requestId,guideId);
   assert.deepEqual(JSON.parse(await text('#receiptBody')),{requestIds:[sample.requestId]});
   await p.selectOption('#platformMode','cli');
+  await checkGuide('cli');
   assert.ok((await text('#submitCli')).includes('--capability digest --request-id '+sample.requestId));
   assert.equal(await text('#receiptCli'),'node integrations/agent-cli.mjs receipts --request-id '+sample.requestId);
+  assert.equal(await text('#waitCli'),'node integrations/agent-cli.mjs wait --id JOB_ID --seconds 30');
+  const resultCommand='node integrations/agent-cli.mjs result --id JOB_ID';
+  assert.equal(await text('#resultCli'),resultCommand);
+  await click('[data-action=copyText][data-id=resultCli]');
+  const copied='.guideCode:has(#resultCli) [data-copy-status]';
+  await wait(copied);
+  assert.equal(await text(copied),'已复制');
+  assert.equal(await p.evaluate(()=>window.copiedCommand),resultCommand);
+  await p.evaluate(()=>{delete navigator.clipboard;delete window.copiedCommand;});
+  assert.equal(await text('#guideRequest'),sample.requestId);
+  await fit('CLI result copied');
   await p.selectOption('#guideCapability','weekly');
+  assert.equal(await text(copied),'');
   assert.equal(await text('#guideRequest'),guideId);
   await click('#guideRenew');
   const freshKey=await text('#guideRequest');
   assert.notEqual(freshKey,guideId);
   await p.selectOption('#platformMode','stdio');
+  await checkGuide('stdio');
   assert.equal(JSON.parse(await text('#mcpPayload')).requestId,freshKey);
   assert.deepEqual(JSON.parse(await text('#mcpReceipts')),{requestIds:[freshKey]});
   assert.deepEqual(marker(),before);
   await p.keyboard.press('Escape');await hidden('#editor');
+  await p.waitForSelector('#resultCli',{state:'detached'});
+  if(mobile)await p.setViewportSize(phone);
+  console.log('PASS',mobile?'320px':'desktop','MCP, stdio, HTTP and CLI output guidance, copy result command without submitting');
 
   await open();
   const invalid=['  ',done+', '+done,'Order.000','<input>','A'.repeat(65),

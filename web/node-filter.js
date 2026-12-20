@@ -1,0 +1,65 @@
+'use strict';
+
+// Keep the chooser and the query on the same fields of the visible /state snapshot.
+const nodeFilter = (() => {
+  const fields = {
+    department:n=>n.department, group:n=>n.group, tag:n=>n.tags, agent:n=>n.agents,
+    claw:n=>n.machine?.version, worker:n=>n.workerVersion
+  };
+  const keys = Object.keys(fields);
+  function entries(n,key) {
+    const value = fields[key](n);
+    if (Array.isArray(value)) return value.length ? value : [''];
+    return [value || ''];
+  }
+  function values(nodes,key) {
+    if (!Object.hasOwn(fields,key)) return [];
+    return [...new Set(nodes.flatMap(n=>entries(n,key)))].sort();
+  }
+
+  const status = n => !n.online ? 'offline' : n.maintenance ? 'maintenance' :
+    n.paused ? 'paused' : n.ready===false ? 'unhealthy' : 'online';
+  // The controller accounts for per-agent caps. slots-active can overstate capacity.
+  const available = n => status(n)==='online' && n.ready && Number.isSafeInteger(n.freeSlots) && n.freeSlots>=0;
+  const free = n => available(n) ? n.freeSlots : 0;
+  const signals = {
+    free:n=>free(n)>0,
+    busy:n=>available(n) && n.freeSlots===0,
+    pressure:n=>n.online && (n.cpu>=92 || n.memory>=88),
+    disk:n=>n.online && Number.isFinite(n.machine?.diskFreeGB) && n.machine.diskFreeGB>=0 && n.machine.diskFreeGB<10,
+    different:(n,version)=>version && n.workerVersion && n.workerVersion!==version,
+    unreported:n=>!n.workerVersion,
+    delivery:n=>n.delivery?.blocked || n.delivery?.fault || n.delivery?.pending>0
+  };
+  const telemetry = (n,value) => !n.online ? -2 : Number.isFinite(value) ? value : -1;
+  const rankings = {cpu:n=>telemetry(n,n.cpu), memory:n=>telemetry(n,n.memory), free, active:n=>n.active ?? 0};
+  function query(nodes,criteria={},controllerVersion) {
+    const {status:state,signal,sort} = criteria;
+    const q = (criteria.q || '').trim().toLowerCase();
+    // An empty string selects missing values. Only undefined clears an exact filter.
+    const exact = keys.filter(key=>criteria[key]!==undefined);
+    const rows = nodes.filter(n=>{
+      if (state && state!==status(n)) return false;
+      if (signal && (!Object.hasOwn(signals,signal) || !signals[signal](n,controllerVersion))) return false;
+      if (!exact.every(key=>entries(n,key).includes(criteria[key]))) return false;
+      return !q || [n.id,n.name,n.group,n.department,n.machine?.chip,n.machine?.hostname,
+        ...(n.agents || []),...(n.tags || []),n.machine?.version,n.workerVersion].join(' ').toLowerCase().includes(q);
+    });
+    if (Object.hasOwn(rankings,sort)) {
+      const score = rankings[sort];
+      rows.sort((a,b)=>score(b)-score(a) || (a.id<b.id ? -1 : a.id>b.id ? 1 : 0));
+    }
+    return rows;
+  }
+  function select(selected,ids,checked) {
+    // Count hidden selections and duplicates before changing the operator's batch.
+    const targets = new Set(ids);
+    if (checked && new Set([...selected,...targets]).size>50) return false;
+    for (const id of targets) {
+      if (checked) selected.add(id);
+      else selected.delete(id);
+    }
+    return true;
+  }
+  return {values,query,free,select,status};
+})();

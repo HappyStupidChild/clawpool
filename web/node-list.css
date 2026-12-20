@@ -1,0 +1,87 @@
+/* Shared controls for the live device list and the selection review. */
+#nfList { overflow-wrap:anywhere; }
+#nfList :is(div,span,label,article,select) { min-width:0; }
+#nfList :is(button,select):disabled { cursor:not-allowed; }
+.nfHead,.nfButtons,#nfSummary,#nfApplied,#nfBar,.nfEnd,.nfVersion,.nfReviewHead,#nfSelected article {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px 13px;
+}
+.nfHead,#nfBar,.nfReviewHead,#nfSelected article { justify-content:space-between; }
+.nfPanel { padding:14px 18px; background:linear-gradient(105deg,#fff,#f7faff); }
+#nfSummary { font-size:13px; color:#506782; gap:6px 19px; }
+#nfSummary strong { font-size:20px; line-height:1.2; margin-left:2px; color:var(--ink); }
+#nfSummary span:last-child strong { color:#007762; }
+#nfList .nfButtons button,.nfEnd button,#nfDialog button { padding:7px 12px; font-size:13px; min-height:36px; }
+#nfExpand[aria-expanded=true],#nfReview { background:#edf3ff; border-color:#c2d2fc; color:#184aba; }
+#nfFields {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px 16px;
+  border-top:1px solid var(--rule); padding-top:14px; margin-top:12px;
+}
+#nfFields label { font-size:12px; color:#4c6281; }
+#nfFields select { width:100%; color:var(--ink); font-size:14px; min-height:38px; padding:7px 8px; }
+#nfFields p { grid-column:1/-1; font-size:12px; }
+#nfApplied { margin-top:10px; gap:6px; }
+#nfApplied span { color:#254bad; background:#eaf0ff; border-radius:6px; padding:3px 8px; font-size:12px; }
+#nfBar { margin:13px 0; scroll-margin-top:90px; }
+.nfButtons { gap:8px; }
+#nfPages button { padding-inline:9px; }
+#nfPrev .icon { transform:rotate(180deg); }
+#nfPage { font-size:13px; min-width:52px; text-align:center; }
+#nfList .toolbar > button:nth-child(3) { margin:0; }
+#nfList .toolbar { gap:8px 12px; }
+#nfList .toolbar button[data-action=clearBatch] { margin-right:auto; }
+#nfMissing { padding:8px 12px; background:#fff4d9; color:#854216; margin-bottom:12px; }
+#nfRows .rackrow:not(.rackhead) { row-gap:5px; }
+#nfRows .nfMarked { background:#f1f6ff; box-shadow:inset 3px 0 #406de6; }
+#nfRows .pick { width:18px; height:18px; }
+.nfVersion { grid-column:1/-1; grid-row:2; font-size:12px; color:#576e90; gap:4px 15px; }
+.nfDifferent,#nfSelected span { color:#964c0c; background:#fff2db; border-radius:6px; padding:2px 7px; }
+.nfEnd { justify-content:center; margin-top:12px; }
+#nfDialog { width:min(94vw,580px); padding:0; max-height:90dvh; overflow:hidden; }
+#nfDialog[open] { display:flex; flex-direction:column; }
+#nfDialog .dialogHead,.nfReviewHead,.nfFoot { margin:0; padding:12px 18px; }
+.nfReviewHead { background:#f3f7fe; }
+#nfDialog .dialogHead { position:static; }
+#nfDialog .nfFoot { border-top:1px solid var(--rule); padding-bottom:max(14px,env(safe-area-inset-bottom)); }
+#nfSelected { overflow:auto; padding:0 18px; overscroll-behavior:contain; }
+#nfSelected article { padding:12px 0; flex-wrap:nowrap; }
+#nfSelected article + article { border-top:1px solid var(--rule); }
+#nfSelected button { flex:none; }
+#nfSelected small { display:block; color:#536987; font-size:12px; }
+#nfSelected span { display:inline-block; font-size:12px; margin-top:5px; }
+@media(max-width:900px){
+  #nfFields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:740px){
+  #nfList .nfButtons button,.nfEnd button,#nfList .toolbar button,#nfDialog button { min-height:44px; }
+  .nfPanel { padding:12px; }
+  #nfFields { gap:10px; }
+  #nfFields select { font-size:16px; min-height:44px; }
+  #nfSummary { width:100%; justify-content:space-between; gap:5px; font-size:12px; }
+  #nfSummary strong { font-size:18px; }
+  .nfHead .nfButtons,#nfBar .nfButtons { flex:1 0 auto; justify-content:space-between; }
+  #nfBar .nfButtons { max-width:100%; }
+  #nfList .nfButtons button { padding-inline:10px; }
+  #nfRows .pick { width:21px; height:21px; position:relative; }
+  #nfRows .pick::after { content:''; position:absolute; inset:-10px -3px -10px -7px; }
+  #nfRows .nfVersion { grid-row:3; gap:3px 9px; font-size:11px; }
+  #nfRows .deviceName { gap:6px; }
+  #nfRows .deviceName .simple { text-align:left; }
+  #nfRows .deviceName small { overflow-wrap:anywhere; white-space:normal; }
+  #nfRows .nfMeta span { display:inline-block; max-width:100%; }
+  #nfRows .telemetry { grid-row:2; }
+  #nfRows .slotcount { grid-row:2; }
+  #nfDialog { width:100%; }
+  #nfSelected { padding-inline:14px; }
+  #nfDialog .dialogHead,.nfReviewHead,.nfFoot { padding:9px 14px; }
+}
+@media(max-width:490px){
+  #nfBar .nfButtons { width:100%; }
+  #nfBar .nfButtons:last-child button { flex:auto; }
+  #nfPages { justify-content:center; }
+}
+@media(max-height:430px){
+  #nfDialog { max-height:96dvh; }
+  #nfDialog .dialogHead,.nfReviewHead { padding-block:3px; }
+  #nfDialog .nfFoot { display:none; }
+  #nfDialog button { min-height:32px; padding-block:3px; }
+}

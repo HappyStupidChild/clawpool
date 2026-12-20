@@ -35,7 +35,7 @@ const action = (verb, id, label) =>
   `<button type="button" class="simple" data-action="${verb}" data-id="${esc(id)}">${label}</button>`;
 const pill = status =>
   `<span class="pill ${esc(status)}"><span class="dot"></span>${esc(states[status] || nodeStates[status] || commandStates[status] || status)}</span>`;
-const nodeStatus = n => !n.online ? 'offline' : n.maintenance ? 'maintenance' : n.paused ? 'paused' : n.ready === false ? 'unhealthy' : 'online';
+const nodeStatus = nodeFilter.status;
 const list = (nodes, key) => [...new Set(nodes.flatMap(n => n[key]))].sort();
 const match = (...parts) => parts.join(' ').toLowerCase().includes($('#search').value.trim().toLowerCase());
 const statusMatch = value => !$('#status').value || $('#status').value === value;
@@ -128,7 +128,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('a[href^="#"],button:is([data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -227,6 +227,7 @@ function markStale(){
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
+  nodeList.sync();
   $('#syncText').textContent='上次同步 · '+clock(pool.now);
   $('.sync').classList.add('stale');
   if ($('#enroll').open) syncTickets();
@@ -368,7 +369,8 @@ function render() {
   switch (page) {
     case 'overview': html = overview(); break;
     case 'agents': return renderDirectory();
-    case 'nodes': html = nodeManagement(); break;
+    case 'nodes': if (!deviceId) return nodeList.render();
+      html = nodeManagement(); break;
     case 'coverage': return renderCoverage();
     case 'connections': return renderConnections();
     case 'commands': return renderOperations();
@@ -394,7 +396,6 @@ function render() {
   const focusedOperation=operationsSession&&document.activeElement.closest('#opPage')?document.activeElement:null;
   update($('#content'), html);
   if (page === 'nodes') {
-    syncSelection();
     if (deviceId && deviceTab==='commands') renderOperations(deviceId);
     if(focusedOperation?.isConnected&&document.activeElement!==focusedOperation)focusedOperation.focus({preventScroll:true});
   }

@@ -7,6 +7,7 @@ import {createServer} from 'node:net';
 import {readFileSync,writeFileSync,mkdtempSync,mkdirSync,rmSync,statSync,lstatSync,readdirSync} from 'node:fs';
 import {join,dirname,delimiter} from 'node:path';
 import {parseEnv} from 'node:util';
+import {runInNewContext} from 'node:vm';
 import {setTimeout as sleep} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
@@ -166,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['node-list.js','node-list.css','node-filter.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -200,6 +201,17 @@ console.log(JSON.stringify(output[first]));
   await verifyDelivery();
   await waitFor(async()=>(await api(historyUrl)).counts.ready===1);
   assert.deepEqual((await api(historyUrl)).expected,expected);
+  {
+    const home=await (await fetch(url+'/')).text();
+    for(const name of ['node-list.js','node-list.css','node-filter.js'])assert.ok(home.includes('/'+name+'"'));
+    const model=runInNewContext(readFileSync(join(control,'web/node-filter.js'),'utf8')+'\nnodeFilter');
+    const {nodes,controllerVersion}=await api('state');
+    const matches=model.query(nodes,{worker:releaseVersion,agent:'editor',signal:'free'},controllerVersion);
+    assert.deepEqual(matches.map(n=>n.id),['verified']);
+    assert.equal(model.free(matches[0]),2);
+    assert.equal(model.query(nodes,{signal:'different'},controllerVersion).length,0);
+    console.log('PASS archived node list, effective worker version, authorized editor and capacity');
+  }
   const template=await api('templates',{name:'Weekly',prompt:'fixture'});
   const {prompt}=await api('templates/'+template.id);
   assert.equal(prompt,'fixture');

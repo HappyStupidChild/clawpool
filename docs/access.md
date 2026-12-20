@@ -30,7 +30,7 @@
 5. 手机连接获准访问调度器的 Wi-Fi 或 VPN，先完成下方证书核验，再打开控制端终端打印的**手机管理地址**。看到登录页后用个人令牌登录，核对设备和权限。可派单的用户先运行一条无副作用的小任务。手机上的 `127.0.0.1` 指向手机自身。
 6. 如启用了应用入口，管理员在「应用接入」创建应用。把应用根地址和独立应用令牌分别配置到调用平台，参考 [MCP、命令行与应用接入](mcp.md)。外部平台须有到该网段的受信路由，云服务无法直接连接办公室私有 IP。
 
-手机上打开「节点管理」，勾选设备后点[维护检查](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#维护检查)，可预览整批暂停后的接手情况并跟踪排空进度。只有管理员和运维员可用。手机断网后先重新检查，再决定下一步。
+手机上打开「节点管理」，点[筛选与排序](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#筛选和核对多台-mac)按部门、标签、智能体、OpenClaw 或 Worker 版本缩小范围。点「查看已选」核对本页外的设备。勾选设备后点[维护检查](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#维护检查)，可预览整批暂停后的接手情况并跟踪排空进度。只有管理员和运维员可用。手机断网后先重新检查，再决定下一步。
 
 管理员和运维员在「更多 → 用量统计 → 部门预算」可以查月度费用、Token 用量和缺口。点「查看月报」定位具体智能体。设置额度和预警比例需管理员权限。[设置部门月预算](https://github.com/HappyStupidChild/clawpool/blob/main/docs/ledger.md#设置部门月预算)
 

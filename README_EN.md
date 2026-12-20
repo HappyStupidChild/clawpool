@@ -18,7 +18,15 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.35) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.36) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Review a group of Macs before maintenance
+
+In [Node management](http://127.0.0.1:4311/#nodes), open **筛选与排序**. Try department `运营组` and agent `writer` in the demo. Select both matches, search for `mini-03` and tap **查看已选**. The list still includes `mini-02` and labels it as outside the current page. Remove individual IDs or clear the selection. These steps leave device settings unchanged.
+
+You can combine exact group, tag, agent and version filters with live CPU, memory, disk and capacity signals. Pages contain 12 devices. Adding matches across pages leaves the previous selection intact if the combined set would exceed 50 devices. Returning from device details restores the filters and page, with no devices selected. [Mobile view](docs/images/node-list-mobile.png) · [Operator guide](docs/operations.md#筛选和核对多台-mac)
+
+The Worker now prioritizes skill checks for explicit maintenance targets, recently used agents and local grants while rotating older observations. Each sweep retains its limit of eight probes, two concurrent probes and a shared ten-second budget. Large inventories or slow CLI responses can still leave some agents without current skill evidence.
 
 ## Find a Mac, an agent or an older job
 

@@ -72,6 +72,98 @@ test('first discovery admits only configured local IDs and supports explicit age
   assert.throws(()=>run('editor'),/健康检查/);
 });
 
+test('a sole local agent at the end of forty discoveries keeps its skills across successive rotations',async t=>{
+  const {machine,state,calls,peak}=fixture(t,['id40']);
+  state.list=Array.from({length:40},(_,i)=>({id:'id'+(i+1)}));
+  const launch=()=>executeAssignment(machine,{agent:'id40',skill:'copy.edit'},()=>true);
+  for(let i=0;i<16;i++) {
+    if(i){
+      state.now+=44_999;
+      assert.equal(machine.refreshDue,false);
+      state.now+=3001; // Next heartbeat after the discovery interval.
+      assert.equal(machine.refreshDue,true);
+      assert.ok(machine.snapshot.agents.at(-1).skills);
+    }
+    const start=calls.length;
+    await machine.refresh();
+    const probes=calls.slice(start).filter(a=>a[2]==='--agent');
+    assert.equal(probes.length,8);
+    assert.equal(new Set(probes.map(a=>a[3])).size,8);
+    if(i===0)assert.equal(probes[0][3],'id40');
+    assert.deepEqual(machine.roster,['id40']);
+    if(i<8)assert.ok(machine.snapshot.agents.at(-1).skills); // Cold start and idle.
+    else assert.equal(launch(),true);
+    assert.throws(()=>executeAssignment(machine,{agent:'id1'},()=>{}),/允许列表/);
+  }
+  assert.equal(peak(),2);
+  assert.equal(new Set(calls.filter(a=>a[2]==='--agent').map(a=>a[3])).size,40);
+});
+
+test('large rosters favor recently used IDs, explicit targets and local grants while rotating other discoveries',async t=>{
+  const agents=Array.from({length:80},(_,i)=>'local'+i);
+  const extra=Array.from({length:32},(_,i)=>'other'+i);
+  const {machine,state,calls,peak}=fixture(t,agents);
+  state.list=[...extra,...agents].map(id=>({id}));
+  const scan=async priority=>{
+    const start=calls.length;
+    await machine.refresh(priority);
+    const scanned=calls.slice(start).filter(a=>a[2]==='--agent').map(a=>a[3]);
+    assert.equal(scanned.length,8);
+    return scanned;
+  };
+  assert.deepEqual(await scan(),agents.slice(0,8));
+  // A successful ordinary job identifies an active agent even before its first skill sweep.
+  const launch=skill=>executeAssignment(machine,{agent:'local79',skill},()=>true);
+  assert.throws(()=>launch('copy.edit'),/技能/);
+  assert.equal(launch(),true);
+  state.now+=48_000;
+  assert.equal((await scan())[0],'local79');
+  for(let i=1;i<=48;i++) {
+    state.now+=48_000;
+    assert.equal(launch('copy.edit'),true);
+    const scanned=await scan('local0');
+    assert.equal(scanned[0],'local0');
+    assert.equal(launch('copy.edit'),true);
+  }
+  assert.equal(peak(),2);
+  assert.equal(new Set(calls.filter(a=>a[2]==='--agent').map(a=>a[3])).size,state.list.length);
+  const ordinary=state.scope;
+  state.scope=id=>id==='local79'?{agentId:'other0',skills:[skill]}:ordinary(id);
+  state.now+=96_000;
+  assert.ok((await scan('local1')).includes('local79'));
+  assert.throws(()=>launch('copy.edit'),/技能/);
+  assert.equal(launch(),true);
+  state.scope=ordinary;
+  state.now+=48_000;
+  assert.equal((await scan('local79'))[0],'local79');
+  assert.equal(launch('copy.edit'),true);
+  state.now+=180_001;
+  assert.ok(!(await scan()).includes('local79')); // Recent work preference expires too.
+  assert.throws(()=>launch('copy.edit'),/技能/);
+});
+
+test('scopes rotate on equal clocks and recent valid work outranks unrelated inventories under the byte cap',async t=>{
+  const agents=Array.from({length:24},(_,i)=>'agent'+i);
+  const {machine,state,calls}=fixture(t,agents);
+  state.now=0;
+  state.list=agents.map(id=>({id}));
+  for(let n=0;n<3;n++)await machine.refresh();
+  assert.equal(new Set(calls.filter(a=>a[2]==='--agent').map(a=>a[3])).size,24);
+  assert.equal(executeAssignment(machine,{agent:'agent23',skill:'copy.edit'},()=>true),true);
+  const many=Array.from({length:1024},(_,i)=>({...skill,name:'report'+i+'x'.repeat(90)}));
+  state.scope=id=>({agentId:id,skills:many});
+  state.now+=96_000;
+  assert.equal((await machine.refresh('agent22')).agents[22].skills?.length,1024);
+  state.now+=48_000;
+  const snapshot=await machine.refresh();
+  const scopes=snapshot.agents.map(a=>a.skills);
+  assert.equal(scopes[23]?.length,1024);
+  assert.ok(scopes.some(rows=>rows===null));
+  assert.ok(scopes.every(rows=>!rows || rows.length===1024 || rows.length===1));
+  assert.ok(scopes.reduce((n,rows)=>n+(rows?Buffer.byteLength(JSON.stringify(rows)):0),0)<=1100*1024);
+  assert.ok(!JSON.stringify(snapshot).includes('lastLaunch'));
+});
+
 test('gateway errors invalidate readiness without treating ordinary channel details as a failed gateway',async t=>{
   const {machine,state}=fixture(t);
   let launches=0;

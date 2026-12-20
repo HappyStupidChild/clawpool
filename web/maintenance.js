@@ -14,7 +14,7 @@ function openMaintenance(ids){
   // The selection and actor are fixed for this dialog, independent of the
   // node list polling and any filters that hide part of a batch.
   const owner=pool.user.id,access=role(),single=deviceId;
-  const visible=new Set(filteredNodes().map(n=>n.id));
+  const visible=new Set(nodeList.visible());
   const hidden=single?0:ids.filter(id=>!visible.has(id)).length;
   const dialog=document.createElement('dialog');
   dialog.id='maintenanceDialog';
