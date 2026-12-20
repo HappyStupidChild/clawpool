@@ -132,33 +132,55 @@ function initializeReceipts(){
   const bar=$('#receiptBar'), lookup=$('#checkReceipt'), repeat=$('#repeatRequest');
   const inspect=$('#inspectReceipt'), clear=$('#clearReceipt'), restore=$('#restoreDraft');
   const refused=err=>[400,403,404,409,413,415,422,429].includes(err.status);
+  const number=$('#receiptNumber'),label=$('#receiptId'),copy=$('#copyReceipt'),sent=$('#receiptSent');
+  const valid=receipt=>typeof receipt?.id==='string'&&/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(receipt.id);
+  const current=id=>!!pending?.receipt&&pending.receipt.id===id&&pending.owner===pool?.user?.id;
   const storageKey=()=> 'clawpoolPending.'+pool.user.id;
   let pending=null;
   function reset(){
     pending=null;
     bar.hidden=true;
+    bar.classList.remove('confirmed');
+    number.hidden=sent.hidden=inspect.hidden=true;
+    label.textContent='';
     $('#receiptState').textContent=$('#receiptHint').textContent='';
+  }
+  function sync(){
+    if(!pending?.receipt)return;
+    const {id}=pending.receipt;
+    if(!current(id))return reset();
+    const offline=!$('#warning').hidden;
+    inspect.disabled=offline;
+    const recent=pool.jobs.find(j=>j.id===id);
+    const status=recent&&Object.hasOwn(states,recent.status)?states[recent.status]:'';
+    const message=offline?'已收到回执，恢复连接后再核对执行状态。':
+      status?'最近同步状态 · '+status:'控制端已受理。点「查看本次任务」核对最新状态。';
+    if($('#receiptHint').textContent!==message)$('#receiptHint').textContent=message;
   }
   function draw(item,note){
     if(pending!==item)return;
     const confirmed=!!item.receipt;
     bar.hidden=false;
     bar.classList.toggle('confirmed',confirmed);
-    $('#receiptState').textContent=confirmed?'已找回任务 · '+item.receipt.id.slice(0,8):
+    number.hidden=sent.hidden=!confirmed;
+    label.textContent=confirmed?item.receipt.id:'';
+    $('#receiptState').textContent=confirmed?(item.recovered?'已找回任务':'任务已提交'):
       item.busy?'正在核对上次提交':'上次提交尚未确认';
-    $('#receiptHint').textContent=confirmed?'控制端已收到任务，请查看详情核对最新执行状态。':
-      note || '连接中断，请先查询回执，避免重复派单。';
+    if(confirmed)sync();
+    else $('#receiptHint').textContent=note || '连接中断，请先查询回执，避免重复派单。';
     inspect.hidden=!confirmed;
     lookup.hidden=confirmed;
     repeat.hidden=confirmed||!item.job||!!item.refusal;
     restore.hidden=confirmed||!item.job||!item.missing;
     restore.disabled=repeat.disabled=lookup.disabled=clear.disabled=!!item.busy;
   }
-  function resolved(item,receipt){
+  function resolved(item,receipt,recovered=true){
     if(pending!==item)return;
     sessionStorage.removeItem(storageKey());
-    pending={receipt};
+    // A confirmed request must no longer retain the instruction, title or attachments.
+    pending={receipt:{id:receipt.id},owner:item.owner,recovered};
     draw(pending);
+    if(!document.hidden)bar.scrollIntoView({block:'nearest'});
   }
   async function checkReceipt(resend=false,recover=false){
     const item=pending;
@@ -191,6 +213,7 @@ function initializeReceipts(){
             sessionStorage.removeItem(storageKey());
             reset();
             if(composeReuse({...draft,prompt})){
+              $('#jobTitle').value=item.job.title||'';
               $('#templateStatus').textContent='已取回编辑的指令，派单设置和资料已按原任务重新核对。';
               form.elements.prompt.focus();
             }
@@ -203,6 +226,7 @@ function initializeReceipts(){
           form.elements.pin.value='';
           form.elements.agent.value='';
           form.elements.prompt.value=prompt;
+          $('#jobTitle').value=item.job.title||'';
           if(role()!=='employee')routeSuggestions();
           availability();
           $('#templateStatus').textContent='已取回指令，请重新核对派单设置和资料';
@@ -216,7 +240,7 @@ function initializeReceipts(){
           throw rejection;
         }
       }
-      if(pending!==item || !receipt?.id)throw Error('未收到有效回执');
+      if(pending!==item || !valid(receipt))throw Error('未收到有效回执');
       resolved(item,receipt);
       await refresh();
     }catch(err){
@@ -244,8 +268,13 @@ function initializeReceipts(){
   };
   inspect.onclick=()=>{
     if(!pending?.receipt)return;
-    selected={type:'job',id:pending.receipt.id};
-    showDetail();
+    const id=pending.receipt.id;
+    if(!current(id)||!$('#warning').hidden||document.hidden)return;
+    void openScopedDetail(id,{fromSent:true});
+  };
+  copy.onclick=()=>{
+    const id=pending?.receipt?.id;
+    if(id&&current(id))void copySentId(label,id,()=>current(id)&&!bar.hidden);
   };
   function resume(){
     reset();
@@ -259,7 +288,7 @@ function initializeReceipts(){
   window.addEventListener('online',()=>checkReceipt());
   function mayCompose(){
     if(!pending)return true;
-    if(pending.receipt){reset();return true;}
+    if(pending.receipt)return true;
     if(!pending.sending){
       bar.scrollIntoView({block:'center'});
       bar.focus({preventScroll:true});
@@ -272,13 +301,13 @@ function initializeReceipts(){
     if(!mayCompose())return;
     const item={job,key:form.dataset.requestId,owner:pool.user.id,sending:true,busy:true};
     sessionStorage.setItem(storageKey(),item.key);
+    reset();
     pending=item;
     try{
       const receipt=await request('jobs',job,item.key);
       if(item!==pending)return;
-      if(!receipt?.id)throw Error('未收到有效回执');
-      sessionStorage.removeItem(storageKey());
-      reset();
+      if(!valid(receipt))throw Error('未收到有效回执');
+      resolved(item,receipt,false);
       return receipt;
     }catch(err){
       if(item!==pending)return;
@@ -294,5 +323,5 @@ function initializeReceipts(){
       bar.focus({preventScroll:true});
     }
   }
-  return {send,mayCompose,resume,reset};
+  return {send,mayCompose,resume,reset,sync,current};
 }

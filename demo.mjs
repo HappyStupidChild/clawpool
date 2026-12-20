@@ -85,12 +85,12 @@ for(const [name,department,plain] of [
   ['华东门店周报.csv','客户服务','门店,咨询量,退换货\n星桥,104,3\n湖滨,82,1\n南园,141,4'],
   ['本周简报要求.md','门店运营','对比各店本周和上周客流，列出影响最大的两项变化。请单列缺货风险与补货建议。'],
 ])pool.access.upload(master,{name,department,kind:'knowledge',data:Buffer.from(plain).toString('base64')});
-for (const [agent,prompt] of [
-  ['research','汇总本周公开产品更新，列出信息来源'],
-  ['writer','整理产品周会纪要，提取负责人和截止日期'],
-  ['main','把上周的售后问题按主题分类'],
-  ['writer','根据周报草拟下周工作计划'],
-]) jobInputs.submit(master,{agent,prompt});
+for (const [agent,prompt,title] of [
+  ['research','汇总本周公开产品更新，列出信息来源','产品动态 · 本周更新'],
+  ['writer','整理产品周会纪要，提取负责人和截止日期','产品周会 · 行动清单'],
+  ['main','把上周的售后问题按主题分类','售后反馈分类'],
+  ['writer','根据周报草拟下周工作计划','运营周报 · 下周计划'],
+]) jobInputs.submit(master,{agent,prompt,title});
 console.log('ClawPool 本机演示 · 模拟节点、用量与单价，不调用模型 ·', url);
 async function stop() {
   await Promise.all(started.map(w=>w.stop()));

@@ -20,6 +20,7 @@ function quickFeatures(){
     add('compose','jobs','新建任务','选择派单目标，填写指令','add','派单 模板 创建 提交 发送',()=>compose());
     add('schedules','jobs','定时派单','查看或安排周期任务','clock','日报 周报 计划 定时任务 每日',()=>openSchedules());
   }
+  screen('sent','找回自己提交的手动任务和任务编号','jobs','我的派单 个人标题 最近提交 发出 手动派单');
   screen('results','查找、收藏、复制和下载已完成的任务结果','file','执行结果 成果 产物 保存 收藏 下载 TXT');
   screen('progress','查看我的任务进度和等待原因','clock','排队 个人 结果');
   screen('connections','排查心跳、离线和 Worker 版本','server','升级 连不上 报到 故障');
@@ -55,7 +56,7 @@ function quickFeatures(){
 }
 
 function closeQuickDetail(){
-  if(selected?.fromQuick||selected?.fromResults)clearScopedDetail();
+  if(selected?.fromQuick||selected?.fromResults||selected?.fromSent)clearScopedDetail();
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)closeQuickDetail();});
 window.addEventListener('pagehide',closeQuickDetail);

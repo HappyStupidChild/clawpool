@@ -57,7 +57,7 @@ async function exercise(base){
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==base){errors.push('Off-origin request');return route.abort();}
     if(req.method()!=='GET'){
-      if(req.method()==='POST'&&url.pathname==='/api/dispatch/coverage'&&!url.search)return route.continue();
+      if(req.method()==='POST'&&['/api/dispatch/coverage','/api/jobs/sent'].includes(url.pathname)&&!url.search)return route.continue();
       if(req.method()==='POST'&&url.pathname==='/api/apps/'+app+'/receipts'&&!url.search){
         receipts.push(req.postDataJSON());
         return route.continue();
@@ -98,6 +98,21 @@ async function exercise(base){
     await fit('list');
   };
   const launch='[data-action=approvalDemo]';
+  await p.goto(base+'/#sent');
+  await wait('#stRows');await ready();
+  assert.equal(await p.locator('.stRow').count(),4);
+  await p.fill('#stQ','产品周会');
+  const history=await send('/api/jobs/sent','#stSearch');
+  assert.deepEqual(history.items.map(item=>item.title),['产品周会 · 行动清单']);
+  await wait('.stRow[data-id="'+history.items[0].id+'"]');
+  await fit('personal history');
+  await tap('.stOpen');
+  await p.waitForSelector('#detailBody pre');
+  assert.ok((await text('#detailBody')).includes('整理产品周会纪要'));
+  await tap('#detail .dialogHead button');
+  await p.locator('#detail').waitFor({state:'hidden'});
+  assert.deepEqual(writes,[]);
+  console.log('PASS 320px demo personal titles, exact task detail and read-only search');
   await p.goto(base+'/#coverage');
   await wait('#cvDemo');await ready();
   await tap('#cvDemo');await wait('#practiceApproval');

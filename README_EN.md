@@ -18,7 +18,15 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.36) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.37) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Find a task sent from your phone
+
+Open [My submissions](http://127.0.0.1:4311/#sent) in the demo. Search for `产品周会` and choose **查看任务** to see the matching task. When sending a new task, add an optional personal title. The controller stores it with your account and keeps it out of the prompt and Worker payload.
+
+After submission, **查看本次任务** opens the exact task on the receipt. If the connection drops, check the receipt before sending anything again. On another device, sign in to the same controller and account. Open **我的派单** to search your manual submissions by title, requested target or task ID. Use **查看最新** to include newer submissions while paging.
+
+[Phone view](docs/images/sent-mobile.png) · [Desktop view](docs/images/sent.png) · [Personal history API](docs/api.md#我的派单)
 
 ## Review a group of Macs before maintenance
 

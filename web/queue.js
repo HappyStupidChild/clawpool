@@ -11,7 +11,7 @@ function queueEntry(place){
   if(!canOperate())return '';
   const n=pool.counts?.queued||0, long=pool.attention?.queue?.total;
   return `<div class="qaEntry"><small>排队中 ${n} 项${long?' · 超过 5 分钟 '+long+' 项':''}</small>
-    <div class="exQueueLinks">${place==='Jobs'?resultLink()+executionLink('Jobs'):''}
+    <div class="exQueueLinks">${place==='Jobs'?sentLink()+resultLink()+executionLink('Jobs'):''}
     <a href="#queue" id="qa${place}">${icon('clock')}排队诊断${icon('next')}</a></div></div>`;
 }
 function queueStatTitle(title){

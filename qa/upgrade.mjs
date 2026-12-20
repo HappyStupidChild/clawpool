@@ -35,7 +35,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.32':'32a2944f55a3097ccdc4dd398ad3eefa34832bb5',
   'rc.33':'d8c81f81f4bc1c64d8daa929f9c4c4cdbe1993aa',
   'rc.34':'b667e1f6a477e2f25022b5853ae2aaad34097b9a',
-  'rc.35':'4f8e7cb83c865d5d29151cfb968e6bb1857d60fe'};
+  'rc.35':'4f8e7cb83c865d5d29151cfb968e6bb1857d60fe',
+  'rc.36':'69440f81944a600cd9b9a55c49470df02eb5b117'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -275,6 +276,8 @@ async function upgrade(label,previous){
       await pilot.api('jobs/'+previousPersonal.id+'/cancel',{expectedAttempt:0},employeeToken);
     }
     const checkPersonal=async(client,key)=>{
+      const personalHistory=await client.api('jobs/sent',{},key);
+      assert.deepEqual(personalHistory.items.map(j=>[j.id,j.title]),previousPersonal?[[previousPersonal.id,'']]:[]);
       const result=await client.api(progressPath,{},key);
       assert.deepEqual(result.items.map(j=>[j.id,j.progress.code]),previousPersonal?[[previousPersonal.id,'cancelled']]:[]);
       assert.equal(result.counts.attention,0);
@@ -294,6 +297,11 @@ async function upgrade(label,previous){
     await pilot.stop();
 
     const current=await connect(createPoolServer);
+    const checkLegacySent=async client=>{
+      const page=await client.api('jobs/sent',{q:archiveJob.id});
+      assert.deepEqual(page.items.map(j=>[j.id,j.title,j.status]),[[archiveJob.id,'','cancelled']]);
+    };
+    await checkLegacySent(current);
     const oldOp=await current.api(prePath);
     assert.equal(oldOp.batchId,preBatchId);
     assert.equal(oldOp.status,'queued');
@@ -576,8 +584,12 @@ async function upgrade(label,previous){
     await current.api('worker/heartbeat',{id:'mini',instance:'upgrade-check',machine:{},running:[]},worker,400);
     const rejected=(await current.api('state')).workerConnections;
     assert.deepEqual(rejected.map(r=>[r.id,r.code,r.count]),[['mini','invalid_report',1]]);
+    const titled=await current.api('jobs',{agent:'writer',prompt:'after upgrade',title:'升级后派单'},admin,201,'post-upgrade-title');
+    await current.api('jobs/'+titled.id+'/cancel',{expectedAttempt:0});
     await current.stop();
     const restart=await connect(createPoolServer);
+    await checkLegacySent(restart);
+    assert.deepEqual((await restart.api('jobs/sent',{q:'升级后派单'})).items.map(j=>[j.id,j.title]),[[titled.id,'升级后派单']]);
     assert.deepEqual((await restart.api('state')).workerConnections,[]);
     const bookmark=await restart.api('jobs/results',resultQuery);
     assert.equal(bookmark.total,1);

@@ -181,9 +181,11 @@ try{
   await p.tap('#composer [type=submit]');
   await p.waitForSelector('#composer',{state:'hidden'});
   assert.equal(pool.state().jobs[0].agent,'brief');
-  await p.tap('nav a[href="#jobs"]');
-  await p.locator('td [data-action=job]').first().tap();
-  await p.waitForSelector('#detail');
+  await p.waitForSelector('#receiptBar.confirmed');
+  assert.equal(await p.textContent('#receiptId'),pool.state().jobs[0].id);
+  await p.tap('#inspectReceipt');
+  await p.waitForSelector('#detailBody pre');
+  assert.ok((await p.textContent('#detailBody')).includes('只回复一次模拟验证结果'));
   await fit('detail');
   await p.tap('#detail .dialogHead button');
   await p.tap('nav a[href="#apps"]');

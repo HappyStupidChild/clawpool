@@ -167,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['node-list.js','node-list.css','node-filter.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -203,7 +203,7 @@ console.log(JSON.stringify(output[first]));
   assert.deepEqual((await api(historyUrl)).expected,expected);
   {
     const home=await (await fetch(url+'/')).text();
-    for(const name of ['node-list.js','node-list.css','node-filter.js'])assert.ok(home.includes('/'+name+'"'));
+    for(const name of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css'])assert.ok(home.includes('/'+name+'"'));
     const model=runInNewContext(readFileSync(join(control,'web/node-filter.js'),'utf8')+'\nnodeFilter');
     const {nodes,controllerVersion}=await api('state');
     const matches=model.query(nodes,{worker:releaseVersion,agent:'editor',signal:'free'},controllerVersion);
@@ -234,9 +234,14 @@ console.log(JSON.stringify(output[first]));
   const prices=await api('pricing');
   const price=await api('pricing',{model:'fixture/ok',action:'set',revision:prices.revision,rate:{input:1,output:5},confirm:true});
   assert.equal(price.origin,'override');
-  const {id}=await api('jobs',{agent:'main',pin:'verified',prompt},'archive-one');
+  const {id}=await api('jobs',{agent:'main',pin:'verified',prompt,title:'华东周报'},'archive-one');
   assert.equal((await api('jobs/receipt',null,'archive-one')).id,id);
-  assert.equal((await api('jobs',{agent:'main',pin:'verified',prompt},'archive-one')).duplicate,true);
+  const sentPage=await api('jobs/sent',{q:'华东周报'});
+  assert.deepEqual(sentPage.items.map(j=>[j.id,j.title]),[[id,'华东周报']]);
+  assert.ok(!JSON.stringify(sentPage).includes(prompt));
+  assert.ok(!Object.hasOwn(await api('jobs/'+id),'title'));
+  await assert.rejects(api('jobs',{agent:'main',pin:'verified',prompt,title:'另一份周报'},'archive-one'),/jobs 409/);
+  assert.equal((await api('jobs',{agent:'main',pin:'verified',prompt,title:'华东周报'},'archive-one')).duplicate,true);
   assert.deepEqual((await api('jobs?q=FIXTURE')).jobs.map(j=>j.id),[id]);
   await api('templates/'+template.id+'/delete',{});
   assert.deepEqual(await api('templates'),[]);

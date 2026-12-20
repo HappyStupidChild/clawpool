@@ -102,6 +102,8 @@
 
 ## 手机派单和断网恢复
 
+新建任务时可填写个人标题。提交后点「查看本次任务」，按回执 ID 核对。同一账号在电脑上也可以进入「任务队列 → [我的派单](https://github.com/HappyStupidChild/clawpool/blob/main/docs/dispatch.md#查看我的派单)」查标题或任务 ID。员工入口在「我的任务」。
+
 先阅读[手机派单手册](https://github.com/HappyStupidChild/clawpool/blob/main/docs/dispatch.md)。提交任务时网络中断，先在原标签页查询回执，再核对队列。请勿在另一部手机上另建相同任务，以免重复执行。
 
 周期性任务可从「任务队列 → 定时派单」设置。预览未来时点后，明确确认才会启用。手机断网时由调度器继续运行已确认的计划。参考[定时派单手册](https://github.com/HappyStupidChild/clawpool/blob/main/docs/schedules.md)。

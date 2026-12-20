@@ -16,7 +16,7 @@ function progressEntry(){
     <strong>${icon('events')}任务进度</strong>
     <span>${['queued','running','review'].map(key=>`<span>${states[key]} <b data-state="${key}">${pool.counts?.[key]??0}</b></span>`).join('')}</span>
     ${icon('next')}
-  </a>${resultLink()}</div>`;
+  </a>${sentLink()}${resultLink()}</div>`;
 }
 
 const pgButton=(id,label,style='')=>`<button type="button" id="pg${id}" class="${style}">${label}</button>`;

@@ -138,7 +138,7 @@ try{
       await page.screenshot({path:join(import.meta.dirname,'../docs/images/receipt-mobile.png')});
     }
     await click('#inspectReceipt');
-    await wait('#detail[open]');
+    await wait('#detail[open] #detailBody pre');
     assert.ok((await page.innerText('#detailBody')).includes(prompt));
     await click('#detail .dialogHead button');
     await click('#clearReceipt');

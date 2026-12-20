@@ -49,6 +49,8 @@
   <script defer src="/audit.js"></script>
   <script defer src="/duty.js"></script>
   <link rel="stylesheet" href="/dispatch.css">
+  <link rel="stylesheet" href="/sent.css">
+  <script defer src="/sent.js"></script>
   <script defer src="/dispatch.js"></script>
   <link rel="stylesheet" href="/knowledge-budget.css">
   <script defer src="/knowledge-budget.js"></script>
@@ -218,12 +220,18 @@
       </header>
       <p id="warning" role="alert" hidden></p>
       <section id="receiptBar" aria-label="提交回执" tabindex="-1" hidden>
-        <div role="status"><strong id="receiptState"></strong><p id="receiptHint"></p></div>
+        <div role="status" class="receiptText">
+          <strong id="receiptState"></strong>
+          <div id="receiptNumber" hidden><span id="receiptId"></span>
+            <button type="button" id="copyReceipt" class="simple">复制 ID</button></div>
+          <p id="receiptHint"></p>
+        </div>
         <div class="receiptActions">
           <button type="button" id="checkReceipt">查询回执</button>
           <button type="button" id="repeatRequest" hidden>原单重发</button>
           <button type="button" id="restoreDraft" hidden>取回指令</button>
-          <button type="button" id="inspectReceipt" hidden>查看任务</button>
+          <button type="button" id="inspectReceipt" class="primary" hidden>查看本次任务</button>
+          <a href="#sent" id="receiptSent" hidden>我的派单</a>
           <button type="button" id="clearReceipt" class="simple">关闭提醒</button>
         </div>
       </section>
@@ -249,6 +257,10 @@
         <span id="templateStatus" role="status"></span>
       </div>
       <label>任务指令<textarea name="prompt" rows="5" required placeholder="描述任务、所需信息和交付格式…" autofocus></textarea></label>
+      <label id="jobTitleField">个人标题（可选）
+        <input id="jobTitle" autocomplete="off" spellcheck="false" maxlength="40" placeholder="如 华东门店周报 · 第 2 期" aria-describedby="jobTitleTip">
+        <small id="jobTitleTip">仅在你的派单记录里显示，不发送给智能体。请勿填写敏感信息。</small>
+      </label>
       <div class="pair">
         <label>派单方式<select name="byRole">
           <option value="agent">指定智能体</option>
