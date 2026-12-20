@@ -82,11 +82,13 @@ function openSchedules(initialId=''){
   </details>`;
   const refreshBtn=()=>btn('Refresh',icon('refresh')+'刷新');
   function dispose(){
+    if(targetPicker&&dialog.contains(targetPicker.container))resetTargetPicker();
     sequence++;
     window.removeEventListener('online',reconnect);
     dialog.replaceChildren();
   }
   function screen(title,caption,html,actions=''){
+    if(targetPicker&&dialog.contains(targetPicker.container))resetTargetPicker();
     session.syncEmployee=null;
     error.textContent='';
     get('#scTitle').textContent=title;

@@ -128,7 +128,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
   });
-  for(const file of ['/','/approval-notices.js','/approval-notices.css','/drafts.js','/drafts.css','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/account.js','/account.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/schedules.js','/schedules.css','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
+  for(const file of ['/','/approval-notices.js','/approval-notices.css','/target-picker.js','/target-picker.css','/target-guides.js','/target-guides.css','/drafts.js','/drafts.css','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/account.js','/account.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/schedules.js','/schedules.css','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
     assert.equal((await call(MOBILE_PORT,file)).status,200);
   }
   for(const p of ['/api/worker/hello','/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
@@ -232,6 +232,42 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const grant=await call(MOBILE_PORT,'/api/users',{key:admin,body:staff});
   assert.equal(grant.status,201);
   const employeeToken=JSON.parse(grant.raw).token;
+  {
+    const list='/api/users/target-guides/list',save='/api/users/target-guides/save';
+    const query={department:staff.department,q:'main',page:1,filter:'agent'};
+    const target={agent:'main',byRole:false};
+    const label={name:'内容助理',description:'整理材料和校对文稿'};
+    const publish={department:staff.department,...target,...label,revision:0};
+    const origin='https://127.0.0.1:'+MOBILE_PORT;
+    for(const [path,body] of [[list,query],[save,publish]]){
+      for(const port of [WORKER_PORT,APP_PORT])
+        assert.equal((await call(port,path,{key:admin,body})).status,404);
+      for(const key of [viewer,JSON.parse(operator.raw).token,employeeToken])
+        assert.equal((await call(MOBILE_PORT,path,{key,body,origin})).status,403);
+      assert.equal((await call(MOBILE_PORT,path,{key:admin,body,origin:'https://external.invalid'})).status,403);
+    }
+    const mobile=async(path,body)=>{
+      const response=await call(MOBILE_PORT,path,{key:body?admin:employeeToken,body,origin});
+      assert.equal(response.status,200);
+      return JSON.parse(response.raw);
+    };
+    const initial=await mobile('/api/state');
+    assert.deepEqual(initial.user,{...staff,roles:[],revision:1});
+    const empty={...target,name:'',description:'',revision:0,active:true};
+    assert.deepEqual((await mobile(list,query)).items,[empty]);
+    const published=await mobile(save,publish);
+    assert.deepEqual(published,{...publish,revision:1,active:true});
+    assert.equal((await call(MOBILE_PORT,save,{key:admin,body:publish,origin})).status,409);
+    assert.deepEqual((await mobile(list,query)).items,[{...empty,...label,revision:1}]);
+    const annotated=await mobile('/api/state');
+    assert.deepEqual(annotated.user,initial.user);
+    assert.deepEqual(annotated.employeeTargets,[{...initial.employeeTargets[0],...label}]);
+    await mobile(save,{...publish,name:'',description:'',revision:published.revision});
+    assert.deepEqual((await mobile(list,query)).items,[{...empty,revision:2}]);
+    const restored=await mobile('/api/state');
+    assert.deepEqual(restored.user,initial.user);
+    assert.deepEqual(restored.employeeTargets,initial.employeeTargets);
+  }
   const draftPath='/api/drafts/'+randomUUID();
   const draftBody={title:'手机试写',agent:'main',byRole:false,revision:0,missing:0,prompt:'未发送的内容',knowledge:[]};
   const saveDraft={key:employeeToken,body:draftBody};
@@ -619,7 +655,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal((await call(port,'/api/ledger/export',download)).status,404);
     assert.equal((await call(port,'/api/trials',probe)).status,404);
     assert.equal((await call(port,trialPath,{key:admin})).status,404);
-    for(const path of ['/','/approval-notices.js','/approval-notices.css','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics','/api/jobs/late',detail,'/late.js','/late.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/pricing.js','/pricing.css','/api/ledger','/api/pricing','/api/budgets','/api/budgets/history','/schedules.js','/schedules.css','/api/schedules','/api/schedules/receipt','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/api/readiness','/api/trials','/api/trials/mobile-trial',...tracking]) assert.equal((await call(port,path,{key:admin})).status,404);
+    for(const path of ['/','/approval-notices.js','/approval-notices.css','/target-picker.js','/target-picker.css','/target-guides.js','/target-guides.css','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics','/api/jobs/late',detail,'/late.js','/late.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/pricing.js','/pricing.css','/api/ledger','/api/pricing','/api/budgets','/api/budgets/history','/schedules.js','/schedules.css','/api/schedules','/api/schedules/receipt','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/api/readiness','/api/trials','/api/trials/mobile-trial',...tracking]) assert.equal((await call(port,path,{key:admin})).status,404);
   }
   assert.equal((await call(APP_PORT,'/api/v1/capabilities',{key:admin})).status,401);
   assert.equal((await call(APP_PORT,'/api/v1/openapi.json')).status,200);

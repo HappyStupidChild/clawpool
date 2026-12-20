@@ -637,6 +637,7 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'targetGuides': return isAdmin() && openTargetGuides();
     case 'approvalNotices': return approvalNotices.open();
     case 'readiness': if(canOperate())return openReadiness(id?[id]:[...batch]);return;
     case 'maintenance': return openMaintenance(id?[id]:[...batch]);

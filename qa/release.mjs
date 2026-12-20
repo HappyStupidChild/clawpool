@@ -204,7 +204,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(notifications.length,0);
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['approval-notices.js','approval-notices.css','trial-coverage.js','trial-coverage.css','node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['approval-notices.js','approval-notices.css','target-picker.js','target-picker.css','target-guides.js','target-guides.css','trial-coverage.js','trial-coverage.css','node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -240,7 +240,7 @@ console.log(JSON.stringify(output[first]));
   assert.deepEqual((await api(historyUrl)).expected,expected);
   {
     const home=await (await fetch(url+'/')).text();
-    for(const name of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','roster.js','roster.css'])assert.ok(home.includes('/'+name+'"'));
+    for(const name of ['node-list.js','target-picker.js','target-picker.css','target-guides.js','target-guides.css','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','roster.js','roster.css'])assert.ok(home.includes('/'+name+'"'));
     const model=runInNewContext(readFileSync(join(control,'web/node-filter.js'),'utf8')+'\nnodeFilter');
     const {nodes,controllerVersion}=await api('state');
     const matches=model.query(nodes,{worker:releaseVersion,agent:'editor',signal:'free'},controllerVersion);
@@ -594,6 +594,31 @@ console.log(JSON.stringify(output[first]));
   const enabled=await asEmployee(noticePath,{action:'set',mode:'finished',revision:tested.revision});
   assert.equal(enabled.mode,'finished');
   await waitFor(async()=>(await asEmployee('state')).employeeTargets[0].status==='ready');
+  {
+    const list='users/target-guides/list',save='users/target-guides/save';
+    const query={department:'editorial',q:'draft',page:1,filter:'role'};
+    const target={agent:'draft',byRole:true};
+    const label={name:'编辑部初稿',description:'按选题整理第一版文稿'};
+    const before=await asEmployee('state');
+    assert.deepEqual(before.user,{id:'author',role:'employee',department:'editorial',agents:[],roles:['draft'],revision:1});
+    const checkEmployee=async fields=>{
+      const current=await asEmployee('state');
+      assert.deepEqual(current.user,before.user);
+      assert.deepEqual(current.employeeTargets.map(({status,...row})=>row),[{...target,...fields}]);
+    };
+    const empty={...target,name:'',description:'',revision:0,active:true};
+    assert.deepEqual((await api(list,query)).items,[empty]);
+    const publish={department:query.department,...target,...label,revision:0};
+    const published=await api(save,publish);
+    assert.deepEqual(published,{...publish,revision:1,active:true});
+    assert.deepEqual((await api(list,query)).items,[{...empty,...label,revision:1}]);
+    await checkEmployee(label);
+    const cleared=await api(save,{...publish,name:'',description:'',revision:published.revision});
+    assert.deepEqual(cleared,{department:query.department,...empty,revision:2});
+    assert.deepEqual((await api(list,query)).items,[{...empty,revision:2}]);
+    await checkEmployee({});
+    console.log('PASS archived role guide publish, read and clear with unchanged employee scope');
+  }
   const personalRoute=await api(routePath,{employeeId:'author',byRole:true,agent:'draft'});
   assert.equal(personalRoute.scope.department,'editorial');
   assert.equal(personalRoute.options[0].candidate,'editor');

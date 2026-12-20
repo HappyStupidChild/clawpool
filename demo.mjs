@@ -54,7 +54,7 @@ function failDemoAttempt(id){
   failOnce='';
   return true;
 }
-const { server, pool, fleet, budgets, jobInputs } = createPoolServer({demo:true,admin:token(),workers,accountingEnv,approvalDemo,executionDemo});
+const { server, pool, fleet, budgets, jobInputs, targetGuides } = createPoolServer({demo:true,admin:token(),workers,accountingEnv,approvalDemo,executionDemo});
 server.listen(Number(process.env.PORT ?? 4311), '127.0.0.1');
 await once(server, 'listening');
 const url = 'http://127.0.0.1:' + server.address().port;
@@ -72,6 +72,11 @@ for (const n of pool.nodes()) {
     fleet.agentSettings(n.id,id,{limit:id==='main'?null:1,paused:false,roles},'demo');
   }
 }
+for(const [department,agent,byRole,name,description] of [
+  ['运营组','writer',false,'文案撰写','整理产品周会纪要，提取负责人和截止日期。'],
+  ['运营组','brief',true,'门店简报','对比各门店本周和上周客流，列出缺货风险。'],
+  ['调研组','brief',true,'市场调研简报','整理公开的产品动态，附上信息来源。']
+])targetGuides.save(master,{department,agent,byRole,name,description,revision:0});
 const {month}=budgets.summary();
 for(const [department,limitUsd,limitTokens] of [['调研组',0.05,9000],['运营组',0.0195,5500]])
   budgets.change(master,{action:'set',month,department,limitUsd,limitTokens,warningPct:80,revision:0,confirm:true});

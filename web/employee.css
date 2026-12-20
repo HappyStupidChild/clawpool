@@ -1,7 +1,7 @@
 .epControls { display:grid; grid-template-columns:minmax(125px,.85fr) minmax(0,1.15fr); gap:12px; }
 .epControls.epSingle { grid-template-columns:minmax(0,1fr); }
 .epControls label { color:#344a6c; font-weight:600; }
-.epControls select { min-width:0; width:100%; text-overflow:ellipsis; }
+.epControls select { height:max(44px,2.75em); min-width:0; width:100%; text-overflow:ellipsis; }
 #availability.epHint, #scTargetNote.epHint, #scAccess.epHint {
   display:grid; gap:4px; border:1px solid #d9e7f8; border-radius:12px;
   background:#f3f7fd; margin-top:0; padding:13px 15px; color:#456080; overflow-wrap:anywhere; line-height:1.65;

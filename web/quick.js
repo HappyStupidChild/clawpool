@@ -100,7 +100,14 @@ function openQuick(){
   const input=get('Q'),rows=get('Rows'),submit=get('Submit');
   let mode='local',revision=0,number=1,results=[],cursor=-1,composing=false;
   const events=new AbortController();
-  const session=quickSession={dispose(){
+  const session=quickSession={syncTargets(previous){
+    if(identity!=='employee'||mode!=='local'||!input.value.trim())return;
+    if(pool.user.revision!==previous.user.revision)return resetQuick();
+    if(JSON.stringify(pool.employeeTargets)!==JSON.stringify(previous.employeeTargets)&&live()){
+      if(composing)clear();
+      else localPage(number);
+    }
+  },dispose(){
     events.abort();
     button.setAttribute('aria-expanded','false');
     input.value='';

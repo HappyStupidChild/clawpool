@@ -43,7 +43,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.40':'68d8922c2e390c7a72c549ccee4b86bd3e4a459a',
   'rc.41':'92c95d2c650d40d2d8254e23a2e9e2b66dc68f3f',
   'rc.42':'97fa81bdc089fe040bc5d8281b1c61e58cfbbf89',
-  'rc.43':'83610a89ddd0ba77f8be40b3145bd8eda51c4b8c'};
+  'rc.43':'83610a89ddd0ba77f8be40b3145bd8eda51c4b8c',
+  'rc.44':'9a7dd02b68e96c518f4c69dc317a37b167834f61'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -368,6 +369,14 @@ async function upgrade(label,previous){
     assert.equal(legacyUser.version,1);
     await current.api('users/bob/lifecycle',null,admin,404);
     assert.deepEqual((await current.api('state',null,employeeToken)).user,initial);
+    const guideQuery={department:'editorial',q:'writer',filter:'named',page:1};
+    const guideList='users/target-guides/list';
+    assert.equal((await current.api(guideList,guideQuery)).total,0);
+    await current.api('users/target-guides/save',{department:'editorial',agent:'writer',byRole:false,
+      name:'撰稿人',description:'整理周报',revision:0});
+    const annotated=await current.api('state',null,employeeToken);
+    assert.deepEqual(annotated.user,initial);
+    assert.equal(annotated.employeeTargets.find(t=>!t.byRole&&t.agent==='writer').name,'撰稿人');
     await checkPersonal(current,employeeToken);
     await legacyFiles(current,employeeToken,false);
     await legacyFiles(current,alice,true);
@@ -492,7 +501,8 @@ async function upgrade(label,previous){
       assert.deepEqual((await current.trace(lost.id)).runs,previousRuns.get(lost.id));
       assert.deepEqual((await current.api('jobs/late')).items,[]);
     }
-    assert.equal((await current.api('audit/history')).rows.length,before+1);
+    assert.equal((await current.api('audit/history?action=users/target-guides/save')).rows.length,1);
+    assert.equal((await current.api('audit/history')).rows.length,before+2);
     if(metered)await current.api('pricing',{model,action:'reset',revision:originalPrice.revision,confirm:true});
     await current.finish(inFlight,{ok:true,usage:usage(10,7)});
     const officePath='jobs/'+legacy.id;
@@ -526,7 +536,7 @@ async function upgrade(label,previous){
     assert.equal((await current.api('state')).nodes[0].freeSlots,1);
     assert.equal(state.appApprovalCount,1);
     assert.equal((await current.api('v1/jobs/'+pending.id,null,app.token)).status,'pending');
-    assert.equal((await current.api('audit/history')).rows.length,before+1+Number(metered));
+    assert.equal((await current.api('audit/history')).rows.length,before+2+Number(metered));
     const checkReceipts=async (client,status,recovered=false)=>{
       const query={requestIds:['absent','one','One']};
       const stored=await client.api('apps/briefs/receipts',query);
@@ -607,6 +617,7 @@ async function upgrade(label,previous){
     await current.api('jobs/'+titled.id+'/cancel',{expectedAttempt:0});
     await current.stop();
     const restart=await connect(createPoolServer);
+    assert.equal((await restart.api(guideList,guideQuery)).items[0].description,'整理周报');
     await verifyPreferences(restart);
     await checkLegacySent(restart);
     assert.deepEqual((await restart.api('jobs/sent',{q:'升级后派单'})).items.map(j=>[j.id,j.title]),[[titled.id,'升级后派单']]);
@@ -844,7 +855,7 @@ async function upgrade(label,previous){
     assert.ok(duplicate.duplicate&&duplicate.id===copied.id);
     await reopened.api('jobs',{...revised,knowledge:[doc.id,priorDoc.id]},alice,409,'edited-copy');
     await reopened.stop();
-    console.log('PASS '+label+' upgrade and restart preserve selected passages, legacy references and file search, personal drafts and copy sources, per-agent execution history, scoped app receipts, read-only queue diagnostics, operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve department guides, selected passages, legacy references and file search, personal drafts and copy sources, per-agent execution history, scoped app receipts, read-only queue diagnostics, operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -852,6 +863,7 @@ async function upgrade(label,previous){
       offset=0; // Original invitations would still be valid if recovery missed them.
       const restored=await restore(backup,join(tmp,'restored-'+name),credentials);
       const incident=await connect(createPoolServer,restored.output);
+      assert.equal((await incident.api(guideList,guideQuery)).total,0);
       assert.equal((await incident.api('follows')).total,0);
       assert.equal((await incident.api('follows/notifications')).mode,'off');
       const alerts=await incident.api('approval-notifications');

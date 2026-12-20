@@ -32,6 +32,7 @@ function quickFeatures(){
   screen('load','比较 Mac 和智能体的忙碌时长和并发峰值','usage','负载分析 利用率 闲置 资源 趋势 空闲 执行耗时');
   screen('executions','核对实际接单的设备和智能体','jobs','领取 历史 重试 补传');
   if(isAdmin()){
+    add('targetGuides','users','派单说明','按部门设置员工看到的业务名称和说明','people','智能体 岗位 别名 使用说明',()=>openTargetGuides());
     add('approvalNotices','apps','审批提醒','选择应用或运维待审请求的手机提醒','bell','审批通知 ntfy 待审 推送',()=>approvalNotices.open());
     add('approvals','apps','应用审批','核对外部平台提交的请求','check','待审批 审批中心 批准 拒绝',()=>openApprovals());
     add('guide','apps','应用接入指南','连接其他 Agent 平台','plug','接入方式 MCP OpenAPI HTTP Dify Coze n8n LangChain 外部',()=>apiGuide());
@@ -93,11 +94,11 @@ function quickItems(q=''){
   // Blank input offers destinations without displaying personal records.
   if(!query)return ranks[3];
   if(role()==='employee'){
-    for(const {agent:id,byRole,status} of pool.employeeTargets||[]){
+    for(const {agent:id,byRole,status,name,description} of pool.employeeTargets||[]){
       if(!employeeAllowed(id,byRole))continue;
-      const title=employeeLabel(byRole)+' · '+id;
+      const title=employeeLabel(byRole)+' · '+(name?name+' · ':'')+id;
       const subtitle=(employeeStatusNames[status]||'状态待更新')+' · 打开新建任务';
-      include({kind:'target',id,byRole,title,subtitle,icon:byRole?'people':'agentsIcon'},[id,title]);
+      include({kind:'target',id,byRole,title,subtitle,icon:byRole?'people':'agentsIcon'},[id,title,name,description]);
     }
   }
   if(canOpen('nodes'))for(const n of pool.nodes){

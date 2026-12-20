@@ -48,6 +48,8 @@ function toast(text) {
 }
 
 function signOut(message = '') {
+  resetTargetPicker();
+  resetTargetGuides();
   approvalNotices.close();
   personalDrafts.reset();
   resetFollowAccount();
@@ -134,7 +136,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=approvalNotices],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -167,9 +169,11 @@ async function refresh(includeHistory = true) {
       signOut('登录身份或权限已改变，请重新登录。');
       return;
     }
+    const previous=pool;
     activeToken=sessionStorage.getItem(tokenKey);
     $('#reconnect').hidden=true;
     pool = {apps:[],appApprovals:[],enrollments:[],nodes:[],jobs:[],events:[],commands:[],files:[],users:[],alerts:[],workflows:[], ...data};
+    if(!initial)quickSession?.syncTargets(previous);
     configureSession();
     $('#auth').hidden = true;
     $('#shell').hidden = false;
@@ -223,6 +227,8 @@ async function refresh(includeHistory = true) {
 
 function markStale(){
   if(!pool) return;
+  resetTargetPicker();
+  resetTargetGuides();
   approvalNotices.close();
   resetReadiness();
   personalDrafts.suspend();
@@ -264,6 +270,8 @@ function markStale(){
 
 function route() {
   if (!pool) return;
+  resetTargetPicker();
+  resetTargetGuides();
   approvalNotices.close();
   resetQuick();
   closeQuickDetail();
@@ -408,7 +416,7 @@ function render() {
     case 'coverage': return renderCoverage();
     case 'connections': return renderConnections();
     case 'commands': return renderOperations();
-    case 'users': html = coverageEntry('Users') + usersPage(); break;
+    case 'users': html = coverageEntry('Users') + targetGuidesEntry() + usersPage(); break;
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();
     case 'files': return renderLibrary();

@@ -18,7 +18,15 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.44) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.45) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Choose an agent or role on mobile
+
+Employees can open **我的任务 → 新建任务 → 查找目标** and search by name, ID or purpose. Filter by availability or by assignment type. Selecting an entry fills the form and keeps the task text and attachments. Review the task before sending it. Scheduled tasks use the same picker and require separate confirmation.
+
+Administrators can label an agent and a role with identical IDs independently in **用户权限 → 派单说明**. Each department has its own labels. The picker only shows existing grants. Labels never change permissions or become part of the task prompt.
+
+[Phone](docs/images/target-picker-mobile.png) · [Desktop](docs/images/target-picker.png) · [Admin view](docs/images/target-guides.png) · [Mobile access](docs/access.md)
 
 ## Mobile approval alerts
 

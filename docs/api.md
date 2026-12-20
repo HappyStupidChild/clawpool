@@ -249,6 +249,8 @@
 | POST /api/users/:id/revoke | 管理员 | 永久停用账号，撤回未执行的工作 |
 | POST /api/users/:id/scope/preview | 管理员 | 预览在用员工的目标和受影响工作数量 |
 | POST /api/users/:id/scope | 管理员 | 确认修改员工的派单授权，保留部门和个人令牌 |
+| POST /api/users/target-guides/list | 管理员 | 按部门、派单方式和填写情况查询[派单说明](#部门派单说明) |
+| POST /api/users/target-guides/save | 管理员 | 按当前版本填写、修改或清除一项目标的说明 |
 | POST /api/workflows、/api/workflows/:id/cancel | 管理员、运维员 | 创建工作流，核对当前步骤后取消 |
 | POST /api/workflows/history、/api/workflows/receipt | 管理员、运维员 | 只读查询工作流历史或本人启动回执 |
 | GET /api/workflows/:id | 管理员、运维员 | 查看全部步骤的派单条件、任务 ID 和实际领取者 |
@@ -566,7 +568,7 @@ JS
 
 - `agents` 和 `roles` 必须是数组，创建时可省略其中一项。每项上限 256 个 ID，区分大小写，去重后至少保留一个派单目标。岗位 ID 不能为 `constructor` 或 `prototype`。目标可以暂时未上线。
 - 员工调用 `GET /api/state` 时，`user` 含本人 `id,role,department,agents,roles,revision`。管理员可在 `users` 数组中读取各员工的相同字段。修订号从 1 开始递增。
-- 员工状态顶层的 `employeeTargets` 仅含授权目标，每项为 `{agent,byRole,status}`。`ready` 表示当前可接单，`busy` 表示并发已满，`offline` 包括离线、暂停、维护或网关未就绪，`missing` 表示本部门没有符合策略的目标。显示状态不预留资源。
+- 员工状态顶层的 `employeeTargets` 仅含本人授权目标。每项有 `{agent,byRole,status}`。本部门为该派单方式和 ID 填写了[派单说明](#部门派单说明)时，另有 `name` 和 `description` 两个字符串。说明可为空串。`ready` 表示当前可接单，`busy` 表示并发已满，`offline` 包括离线、暂停、维护或网关未就绪，`missing` 表示本部门没有符合策略的目标。显示状态不预留资源。
 - 提交 `POST /api/jobs` 或创建计划时，`byRole` 默认 `false`，要求 `agent` 在 `agents` 中。显式传 `true` 则要求 `agent` 在 `roles` 中。两类授权相互独立。员工历史与详情保留 `byRole`、原始目标和本人任务信息，隐藏具体执行位置与分配结果。
 
 ```json
@@ -583,6 +585,30 @@ JS
 ```
 
 撤回权限与排队取消、计划暂停和审计记录一起提交。已开始的任务仍可以回传，失去原授权时无法重试。重新授权不会自动恢复计划或重派已取消任务。保留原令牌、部门资料和本人历史。员工账号停用仍使用 `POST /api/users/:id/revoke`。
+
+## 部门派单说明
+
+仅管理员通过管理入口调用。下列 JSON 示例的字段均须提供，不接受多余字段和 URL 参数。请求体上限 4 KiB。名称、说明和搜索词使用单行文字，长度按 UTF-16 码元计算。请勿填写凭据、邮箱或内部敏感信息。操作见[设置部门派单说明](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#设置部门派单说明)。
+
+**读取目标**　向 `POST /api/users/target-guides/list` 提交以下字段。
+
+```json
+{"department":"","q":"","page":1,"filter":"all"}
+```
+
+- `department` 最多 64 个码元，传 `""` 取首个部门。`q` 最多 120 个码元，在 ID、名称或说明中按字面子串匹配，忽略大小写。`filter` 可为 `all`、`agent`、`role`、`named`、`unnamed`，依次表示全部、智能体、岗位、已填写、未填写。`page` 从 1 开始，每页 20 项。
+- 返回 `{departments,department,items,total,page}`。无部门时 `departments` 为空数组，`department` 为空串。每项为 `{agent,byRole,name,description,revision,active}`。`byRole:true` 表示岗位，同名智能体单独管理。保存时按原样使用部门、派单方式和区分大小写的 ID。
+- `active:true` 表示目标仍关联本部门已登记设备的有效配置或在用员工授权，接单情况另见 `employeeTargets[].status`。已无关联但仍有说明的项目返回 `active:false`，仅可清除。
+
+**保存一项**　向 `POST /api/users/target-guides/save` 提交刚读取的目标与版本。示例适用于从未填写的岗位。
+
+```json
+{"department":"市场部","agent":"brief","byRole":true,"name":"周报整理","description":"提炼公开周报的进度和待办。","revision":0}
+```
+
+- `name` 去除首尾空白后须有内容，原输入最多 32 个码元。`description` 最多 100 个码元。经用户确认后将两项同时传 `""` 可清除原说明。
+- 成功返回更新后的一项，另含 `department`。`revision` 初始为 0，每次保存和清除加 1。清除后重新填写仍须使用最新版本。参数无效返回 400，非管理员的个人账号返回 403，请求体过大返回 413。版本过旧、目标失去关联后尝试写入或清除不存在的说明均返回 409。冲突或提交结果不明时先回读核对，勿自动重发。
+- 员工从 `GET /api/state` 获取已授权目标，在本地[查找目标](https://github.com/HappyStupidChild/clawpool/blob/main/docs/dispatch.md#手机上如何选岗位)。点选只填入表单。确认提交任务或启用计划时，目标仍用 `agent` 和 `byRole`，无需附带说明。设置说明不改变授权或调度，也不会将说明发给模型。
 
 ## 负载分析
 
@@ -1010,7 +1036,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.44`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.45`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1027,7 +1053,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.44"
+  "version": "1.0.0-rc.45"
 }
 ```
 
@@ -1282,6 +1308,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.44"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.45"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。
