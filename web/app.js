@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -181,6 +181,7 @@ async function refresh(includeHistory = true) {
     if (!initial && queueSession) await queueSession.refresh(includeHistory);
     if (!initial && progressSession) await progressSession.refresh(includeHistory);
     if (!initial && coverageSession) await coverageSession.refresh(includeHistory);
+    if (!initial && resultsSession) await resultsSession.refresh(includeHistory);
     if (!initial && loadSession) await loadSession.refresh(includeHistory);
     if (!initial && executionsSession) await executionsSession.refresh(includeHistory);
   } catch (error) {
@@ -212,6 +213,7 @@ function markStale(){
   operationsSession?.offline();
   queueSession?.offline();
   progressSession?.offline();
+  resultsSession?.offline();
   loadSession?.offline();
   executionsSession?.offline();
   connectionSession?.offline();
@@ -370,6 +372,7 @@ function render() {
     case 'workflows': return renderFlows();
     case 'files': html = filesPage(); break;
     case 'jobs': html = progressEntry() + queueEntry('Jobs') + jobQueueView(); break;
+    case 'results': return renderResults();
     case 'progress': return renderProgress();
     case 'load': return renderLoad();
     case 'executions': return renderExecutions();
@@ -441,13 +444,13 @@ async function showDetail(explicit=false) {
     target.reading=true;
     // Receipt lookups leave the list editable until the first read finishes.
     // A later poll must not reopen the detail after it has been dismissed.
-    const keepOpen=target.fromQuick||target.fromLedger||(target.fromReceipt&&$('#detail').open);
+    const keepOpen=target.fromQuick||target.fromResults||target.fromLedger||(target.fromReceipt&&$('#detail').open);
     const current=()=>selected===target&&target.read===read&&(!keepOpen||$('#detail').open)&&
       (!target.fromLedger||ledgerSession===target.fromLedger&&target.fromLedger.dialog.open);
     try { data = await request('jobs/' + encodeURIComponent(id)); }
     catch (err) {
       if(current()){
-        if(target.fromQuick||target.fromLedger||target.fromReceipt)clearScopedDetail();
+        if(target.fromQuick||target.fromResults||target.fromLedger||target.fromReceipt)clearScopedDetail();
         if(err.message)toast(err.status?err.message:'无法读取任务详情，请检查网络后重试。');
       }
       return;
@@ -455,7 +458,7 @@ async function showDetail(explicit=false) {
       if(target.read===read)target.reading=false;
     }
     if(!current())return;
-    if((target.fromQuick||target.fromLedger||target.fromReceipt)&&data?.id!==id){
+    if((target.fromQuick||target.fromResults||target.fromLedger||target.fromReceipt)&&data?.id!==id){
       clearScopedDetail();
       return toast('任务详情不匹配，请重新读取。');
     }
@@ -489,8 +492,8 @@ async function showDetail(explicit=false) {
       '执行次数': j.attempts + ' 次（自动尝试上限 ' + j.maxAttempts + '）', '超时限制': j.timeoutSec + ' 秒',
       '失联或结果不明': j.safeToReplay ? '剩余次数内重派' : '待核查', '提交时间': date(j.createdAt), '上次更新': date(j.updatedAt)
     }) + (role() === 'viewer' ? '<p>只读角色不显示任务正文和执行结果。</p>' :
-      '<h3>任务指令</h3><pre>' + esc(j.prompt) + '</pre><h3>' + (awaitingDispatch(j) && j.attempts ? '上次尝试' : '执行结果') + '</h3><pre>' +
-      esc(j.output || '暂无结果') + '</pre>') +
+      '<h3>任务指令</h3><pre>' + esc(j.prompt) + '</pre>' + (j.status==='succeeded'?resultText(j):'<h3>' + (awaitingDispatch(j) && j.attempts ? '上次尝试' : '执行结果') + '</h3><pre>' +
+      esc(j.output || '暂无结果') + '</pre>')) +
     (j.resolution && canOperate() ? '<h3>已核查结案</h3>' + rows({
       '核查人':j.resolution.actor, '结案时间':date(j.resolution.at), '核查说明':j.resolution.note
     }) : '') + '<div class="tools">'+(canOperate()&&j.status==='queued'?button('diagnose',j.id,'派单诊断'):'')+jobAction(j)+'</div>';
@@ -684,8 +687,8 @@ document.addEventListener('click', async event => {
 
 $('#detail').addEventListener('close', () => {
   if($('#detail').open)return;
-  if(selected?.fromReceipt||selected?.fromQuick||selected?.fromLedger)return clearScopedDetail();
-  if($('#pgDetail')||$('#pgDetailError')){
+  if(selected?.fromReceipt||selected?.fromQuick||selected?.fromResults||selected?.fromLedger)return clearScopedDetail();
+  if($('#pgDetail')||$('#pgDetailError')||$('#detailBody .resultText')){
     views.delete($('#detailBody'));
     $('#detailBody').replaceChildren();
   }

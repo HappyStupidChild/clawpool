@@ -66,7 +66,7 @@
 ```
 
 - **幂等**。同一应用内复用同一请求号、能力与完全相同的正文时，返回原任务当前状态和 `duplicate:true`，不再占用任务名额。正文换行或空格改变也会产生冲突。令牌轮换保留幂等记录，新建应用单独计数。这里的请求号必须放在正文中，仅发送 `Idempotency-Key` 头无效。
-- **查询**。建议每 3 秒或更长间隔查询一次，设置总等待时间。查询和取消返回相同的任务结构，省略 `duplicate`。按 `status` 做判断，`reason` 供人阅读。仅 `succeeded` 返回结果文本，其余状态 `output` 为空字符串。
+- **查询**。建议每 3 秒或更长间隔查询一次，设置总等待时间。查询和取消返回相同的任务结构，省略 `duplicate`。按 `status` 做判断，`reason` 供人阅读。仅 `succeeded` 返回结果文本，其余状态 `output` 为空字符串。即使成功也应检查[结果完整性](#结果完整性)。
 - **等待**。审批中的 `pending` 和已批准或免审的 `queued` 分别在提交后 1 小时、24 小时仍未推进时自动取消。两者从同一个 `createdAt` 计时。运行中 `running` 无法撤回。
 - **结束**。`failed`、`cancelled` 和 `review` 都应停止轮询。`review` 表示结果不确定，须人工核查。核查结案会改为 `cancelled`，无法据此断定外部操作未发生。应用任务只尝试一次，不自动重派。需重新执行时先核实影响，由原应用发起新的业务请求。
 - **额度**。`today` 统计自 UTC 零点以来创建的任务，包括失败和取消。`active` 统计全部 `pending`、`queued`、`running`，跨日继续计入。每个应用在单个调度进程内共享每 60 秒 600 次的已认证请求上限，含远程 MCP、查询和重复提交。任务配额与请求频率分别计算。
@@ -636,6 +636,34 @@ JS
 
 无效条件、多余字段或 URL 参数返回 400，未认证返回 401，无权查询该范围返回 403，已授权账号使用 GET 返回 405，超过 32 KiB 返回 413。请避免在反向代理和访问日志中记录请求正文。
 
+## 结果中心
+
+使用管理入口与本人令牌。管理员、运维员可查询全部成功任务。员工仅可查自己的手动和定时任务，按任务归属判定。只读用户无权访问，外部应用仍应使用 `/api/v1/jobs/{id}`。下面三个接口都不接受 URL 查询参数。
+
+| 请求 | 行为 |
+| --- | --- |
+| `POST /api/jobs/results` | 只读查询。JSON 可为空对象，允许 `page`、`q`、`source`、`period` 和 `starred` |
+| `GET /api/jobs/{id}/result` | 只读预览，返回单条列表记录及 `output`，不含原始指令。不存在、未成功或非本人可见时均为 404 |
+| `POST /api/jobs/{id}/star` | 请求体只允许 `{"starred":true}` 或 `{"starred":false}`。返回 `{id,starred}`。明确设值，可重复操作。收藏按登录用户保存，不改变派单归属、执行时间或权限 |
+
+- `page` 为 1 至 1000000 的整数，默认 1。每页 20 条。`q` 最多 120 个 UTF-16 码元，去除首尾空白后按字面子串匹配任务 ID 和原始目标 ID，忽略 ASCII 大小写。运维员和管理员还可查实际 Mac、实际智能体、应用和能力 ID。搜索不匹配指令、结果正文或外部请求号。
+- `period` 为空或 `24h`、`7d`、`30d`。从控制端当前时刻回溯，完成时间恰好落在起点也计入。`source` 为空或 `manual`、`schedule`、`app`、`workflow`、`trial`、`integration`、`other`。员工只能指定前两类或空。`starred` 为布尔值，默认 false，设为 true 则只返回本人收藏。
+- 响应包含 `now,page,pageSize,total,counts,items`。`counts.all` 与 `counts.starred` 表示应用其余条件后的总数和个人收藏数。`total` 为当前筛选命中数。按 `updatedAt`、`id` 依次降序。翻页时有新任务完成，记录位置可能改变。
+- 每条包含 `id,agent,byRole,source,createdAt,updatedAt,attempts,starred,bytes,outputWarning`。`bytes` 按实际回传文本的 UTF-8 字节计算，含警告后缀。没有警告时本页 `outputWarning` 为空字符串。管理员、运维员额外收到 `node,assignedAgent,appId,capability`。列表不包含执行正文。时间戳单位为毫秒。
+
+## 结果完整性
+
+应用查询、提交返回的已有成功任务、集成接口与控制台任务详情**仅在存在警告时**额外提供 `outputWarning`。执行状态仍为 `succeeded`。自动化应在处理文本前检查字段和实际正文。发现任何警告或空白正文，保留原任务 ID 并转人工核查，勿重新派发。
+
+| 警告 | 含义 |
+| --- | --- |
+| `truncated` | 超过 64000 个 UTF-16 码元的回传上限，文本以 `[结果过长，已截断]` 结束 |
+| `omitted` | 同一响应中有文本和媒体引用，执行机只返回文本，末行 `[仅返回文本，附件未传输]` |
+| `invalid` | 空字符或无效的 Unicode 代理项已被替换，末行 `[文本含无效字符，已替换]` |
+| `empty` | 已记录成功但没有有效文本，例如历史空结果。当前标准 Worker 对仅含媒体或无文本的回复按执行结果不确定处理 |
+
+保留原 Worker 协议。控制端识别文本末尾换行后的完整标记，原文如恰好以该标记结尾也会提示复核。多种情况并存时只报告末尾标记，截断优先。旧 Worker 未标记的附件或替换字符无法从历史文本推断。未出现警告也不能据此推断业务已经完成。平台不会跟随媒体链接，也不会回传执行机上的附件文件。
+
 ## 个人任务进度
 
 员工在管理入口使用个人令牌调用 `POST /api/jobs/progress`。传空 JSON 对象 `{}` 可读第一页。无需提供员工 ID。请求体最大 32 KiB，拒绝 URL 参数、多余字段和含令牌的搜索内容。仅查询已有状态，不会派单、清理过期任务或触发重试。
@@ -751,7 +779,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.31`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.32`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -768,7 +796,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.31"
+  "version": "1.0.0-rc.32"
 }
 ```
 
@@ -1023,6 +1051,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.31"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.32"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

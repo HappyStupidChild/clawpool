@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { dirname } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { channel } from './channels.mjs';
+import { outputWarning } from '../lib/protocol.mjs';
 
 function preview(output) {
   const safe=String(output??'').replace(/[<>@]/g,x=>({'<':'＜','>':'＞','@':'＠'})[x]);
@@ -75,6 +76,11 @@ export function createChat(env, {clock=Date.now,fetcher=fetch,file}={}) {
         }
         const state={succeeded:'已完成',failed:'执行失败',review:'待人工核查',cancelled:'已取消',rejected:'未通过审批'}[job.status];
         if (!state) throw Error('未知状态');
+        if (job.status==='succeeded' && (Object.hasOwn(job,'outputWarning') ||
+            typeof job.output!=='string' || outputWarning(job.output))) {
+          move('result','ClawPool 任务 '+row.job+' 已执行，结果有警告，暂不发送正文。请人工核查，勿重复提交。');
+          return;
+        }
         const summary=job.status==='succeeded' && env.CHAT_RETURN_TEXT==='true'?'\n'+preview(job.output):'';
         move('result','ClawPool 任务 '+row.job+' '+state+summary);
       } else if (row.stage==='ack' || row.stage==='result') {

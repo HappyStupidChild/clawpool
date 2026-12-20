@@ -47,7 +47,7 @@
 | `GET /api/v1/capabilities` | 本应用获准调用的能力、可用性、审批要求、额度、到期时间与演示标记 |
 | `POST /api/v1/jobs` | 首次受理 HTTP 201，完全相同的重复请求 HTTP 200 并带 `duplicate: true`。从返回 JSON 保存 `id` |
 | `POST /api/v1/receipts` | 发送 `{"requestIds":["sales-20261219-001"]}`。按输入顺序核对 1 至 50 个原请求号，先检查 `found` 和 `needsReview`，再取 `id` |
-| `GET /api/v1/jobs/{id}` | 读取本应用任务的 `status`、`reason` 和 `output`。时间戳为 Unix 毫秒 |
+| `GET /api/v1/jobs/{id}` | 读取本应用任务的 `status`、`reason`、`output` 和可能存在的 `outputWarning`。时间戳为 Unix 毫秒 |
 | `POST /api/v1/jobs/{id}/cancel` | 用户确认后传空对象 `{}`，只取消待审或排队任务，不强制中断运行中的工作 |
 
 能力 ID 和业务请求号均以英文字母或数字开头，允许字母、数字、短横线与下划线，最多 64 个字符。正文 1 至 16000 个 UTF-16 码元。让可信业务系统在提交前生成并保存稳定的 `requestId`。网络超时、响应丢失或进程重启后先[按原号核对回执](apps.md#批量核对回执)。未查到或需核实的请求要停下并交给业务人员。确认有必要重试时，沿用原能力、原请求号和完全相同的正文，包括空格和换行。
@@ -56,9 +56,13 @@
 | --- | --- |
 | `pending` | 等待管理员审批，保留任务 ID。超出待审期限会自动取消 |
 | `queued`、`running` | 建议每 3 秒或更慢查询一次，限制查询次数。达到调用平台时限后返回任务 ID，之后继续查原任务 |
-| `succeeded` | 读取 `output`。涉及业务写入时，另核对业务系统回执 |
+| `succeeded` | 检查 `outputWarning` 和正文，只有无警告的非空文本才可进入下一步。涉及业务写入时，另核对业务系统回执 |
 | `failed`、`cancelled` | 记录原因并结束本次流程，有必要时由业务方核查后另行申请 |
 | `review` | 执行结果不确定。立即停止重发，核实实际业务系统和设备日志 |
+
+**任务执行成功后也要检查结果是否完整。** 新版控制端仅在成功任务存在结果警告时返回 `outputWarning`。`truncated` 表示文本被截断，`omitted` 表示附件未传输，`invalid` 表示无效字符已替换，`empty` 表示没有有效正文。任何警告、空白结果或格式异常都应停止自动处理，保留原任务 ID 交给业务人员核查。不要自动重投。重复提交时返回的原任务也适用。
+
+兼容旧版本时还要检查正文末尾的换行和标记 `[结果过长，已截断]`、`[仅返回文本，附件未传输]` 或 `[文本含无效字符，已替换]`。下方 n8n、Dify 和 LangChain 示例会拦截这些结果，返回本地分支 `result_review`，不向后续步骤传递残缺正文。查询控制端时仍会看到原始状态 `succeeded`。在旧平台中重新导入示例或更新原节点后再启用自动处理。
 
 HTTP 400 检查字段与格式，401 检查凭据是否过期、撤销或轮换，403 检查能力和来源，404 检查路径和任务归属，409 检查请求号冲突或任务状态，429 核查频率、未完成任务数或每日额度。每日额度按 UTC 零点重置。应用轮换后使用新令牌访问原应用，撤销或过期会取消待审批和排队任务。运行中的任务可能已经产生业务影响。
 
@@ -79,7 +83,7 @@ HTTP 400 检查字段与格式，401 检查凭据是否过期、撤销或轮换�
 2. 在三个 HTTP Request 节点将 `https://apps.example.invalid` 逐一替换为相同的 HTTPS 应用地址，保留路径和任务 ID 表达式。创建一个 [Header Auth 凭据](https://docs.n8n.io/integrations/builtin/credentials/httprequest/)，名称填 `Authorization`，值填 `Bearer`、一个空格和令牌，三个节点共用此凭据。确认禁用重定向和自动重试。
 3. 在「业务输入」核对 `capability`、`requestId` 和 `prompt`。默认仅处理一笔记录。生产使用时将请求号绑定到业务事件 ID，勿使用每次重试都会变化的执行编号。输入由可信节点构造，不把整个外部请求直接转交给 HTTP 节点。
 4. 手动运行。能力未就绪时只返回能力清单。已受理任务若需要审批会直接返回 ID。排队或执行中的任务经 [Wait 节点](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/)间隔 3 秒查询，最多 20 次。到达上限保留原任务快照，流程走到最后不代表任务成功。
-5. 在后续工作流里按 `status` 分支，仅在 `succeeded` 时使用结果。审批较久时用另一条计划流程和业务数据库中的任务 ID 继续查询。发布前检查执行日志保留策略，不要分享含真实凭据的工作流导出物。
+5. 从「返回状态和任务 ID」Code 节点接出后续流程。它先核对原任务、业务号和能力，再拦截结果警告。仅 `succeeded` 进入正常处理，`result_review` 交人工核查。不要直接从 HTTP 节点取正文。审批较久时用另一条计划流程和业务数据库中的任务 ID 继续查询。发布前检查执行日志保留策略，不要分享含真实凭据的工作流导出物。
 
 ## Dify
 
@@ -89,7 +93,7 @@ HTTP 400 检查字段与格式，401 检查凭据是否过期、撤销或轮换�
 2. 将 [dify_submit.py](../integrations/examples/dify_submit.py) 复制到 Code 节点。声明输出 `route`、`reason`、`body`。仅 `route` 等于 `submit` 时继续，否则向业务方展示 `reason`。
 3. HTTP POST 提交任务。将上一步 `body` 作为完整的原始请求体，并设置 JSON 内容类型。不要再次用引号包裹，也不要直接在 JSON 字面量里拼接用户文本。检查 200 或 201。
 4. 将 [dify_result.py](../integrations/examples/dify_result.py) 复制到第二个 Code 节点。输入 `response` 绑定提交或查询响应体，同时提供原始 `capability`、`request_id`。声明输出 `job_id`、`status`、`reason` 和 `output`。
-5. 记录任务 ID 与业务请求号的对应关系。异步轮询可由业务后台进行，也可另建查询工作流，用管理员配置的固定域名及原 UUID 请求 GET 详情。仅处理本业务授权的任务。不要在沙箱中保存令牌或使用无限循环等待。
+5. 在第二个 Code 节点后按 `status` 分支。`result_review` 只展示任务 ID 和 `reason`，`succeeded` 才可读取 `output`。记录任务 ID 与业务请求号的对应关系。异步轮询可由业务后台进行，也可另建查询工作流，用管理员配置的固定域名及原 UUID 请求 GET 详情。仅处理本业务授权的任务。不要在沙箱中保存令牌或使用无限循环等待。
 
 ## 扣子 / Coze 和 OpenAPI
 
@@ -109,9 +113,12 @@ JOB_ID="替换为上一步返回的 UUID"
 python3 clawpool.py receipts --request-id pilot-001 --request-id pilot-002
 python3 clawpool.py wait --id "$JOB_ID" --seconds 60
 python3 clawpool.py get --id "$JOB_ID"
+python3 clawpool.py result --id "$JOB_ID"
 ```
 
-撤回待审批或排队任务可使用 `python3 clawpool.py cancel --id "$JOB_ID"`。CLI 成功返回 0，调用失败返回 1，任务失败、已取消或需核查返回 2，等待窗口结束而仍未完成返回 3。主动撤回成功返回 0。每次查询只读，不会自动重提。
+`result` 只查询一次，任务成功且文本非空、无警告时向标准输出写入 UTF-8 原文，不追加换行或创建文件。其他情况标准输出为空，提示写入标准错误。请先检查退出码，禁止把正文交给命令解释器。
+
+Python CLI 调用成功返回 0，调用失败返回 1，任务失败、已取消或执行结果不确定返回 2，`wait` 或 `result` 查询时仍未完成返回 3，成功但有结果警告返回 4。`get`、`wait` 和重复提交的 JSON 仍保留警告供核查。撤回待审批或排队任务可使用 `python3 clawpool.py cancel --id "$JOB_ID"`，主动撤回成功返回 0。每次查询只读，不会自动重提。
 
 已有 [LangChain Tools](https://docs.langchain.com/oss/python/langchain/tools) 环境的服务可复用 [langchain_tools.py](../integrations/examples/langchain_tools.py)。将该文件和 `clawpool.py` 放在同一模块搜索路径，每笔业务独立创建工具组。给模型的输入仅有任务正文或当前业务的任务 ID，固定的能力和请求号由可信后端传入。
 
@@ -130,4 +137,4 @@ mac_tools = ToolNode(tools)
 
 ## 离线验收
 
-在项目根目录执行 `node --test test/platforms.test.mjs`。测试检查 OpenAPI 与 n8n 结构、使用本机模拟 Worker 和真实回环控制端测试 Python 客户端，并验证 Dify 转换器。Python 部分需要 Python 3.9+。另用 Swagger Parser 12 校验接口文件、n8n Workflow SDK 1.6.3 静态检查工作流，并在 LangChain 1.7.0 与 LangGraph 1.3.5 下用模拟客户端测试工具调用及跨工单拒绝。未对接实际托管平台。示例不含真实密钥。正式投产还应在目标平台验证凭据注入、证书、审批等待、超时、断连重试、任务归属以及撤销后的行为。
+在项目根目录执行 `node --test test/platforms.test.mjs test/agent-client.test.mjs`。测试检查 OpenAPI 与 n8n 结构，使用模拟输入运行 n8n 结果节点、Dify 转换器与 LangChain 工具，并用回环接口验证两个客户端、结果警告和原文输出。Python 部分需要 Python 3.9+。这些测试没有对接实际托管平台。正式投产前还应在目标平台验证凭据注入、证书、审批等待、超时、断连重试、任务归属、警告拦截以及撤销后的行为。

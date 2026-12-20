@@ -1,6 +1,7 @@
 // Run as a Paperclip process adapter. Only explicit assigned tasks are forwarded.
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { outputWarning } from '../lib/protocol.mjs';
 
 function endpoint(raw) {
   const u = new URL(raw);
@@ -50,8 +51,10 @@ export async function run(env, pollMs=2000) {
   while (Date.now() < until) {
     const result = await json(url+'/'+encodeURIComponent(id),key);
     if (result.status === 'succeeded') {
-      if (!write) return result.output;
       if (result.id!==id || typeof result.output!=='string') throw Error('集成结果无效');
+      if (Object.hasOwn(result,'outputWarning') || outputWarning(result.output))
+        throw Error('任务已执行，结果有警告，已停止输出和回写。请人工核查，勿自动重投。');
+      if (!write) return result.output;
       if (await read()!==prompt) throw Error('工单内容已变化，未回写');
       const docKey='clawpool-'+requestId.slice(0,24);
       const dest=address+'/documents/'+docKey;

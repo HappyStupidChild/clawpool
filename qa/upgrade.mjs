@@ -30,7 +30,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.27':'a09631490dc95c739e135db21e8c3196040b0c59',
   'rc.28':'85b59b9d703b374e645f8bab7a15d107b93a9e5d',
   'rc.29':'4d6ce179e18776331ddcd57e1d4f4a3534b1f944',
-  'rc.30':'91b91840ef8f4ab0b6c27ddc91ac2a31263248fd'};
+  'rc.30':'91b91840ef8f4ab0b6c27ddc91ac2a31263248fd',
+  'rc.31':'ebc0992ad62385560cec3880d11fe2647dad4624'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -429,6 +430,11 @@ async function upgrade(label,previous){
     assert.equal((await current.api('audit/history')).rows.length,before+1);
     if(metered)await current.api('pricing',{model,action:'reset',revision:originalPrice.revision,confirm:true});
     await current.finish(inFlight,{ok:true,usage:usage(10,7)});
+    const starPath='jobs/'+legacy.id+'/star',resultPath='jobs/'+legacy.id+'/result';
+    const resultQuery={q:legacy.id,starred:true};
+    assert.equal((await current.api(resultPath)).output,'fixture');
+    assert.equal((await current.api('jobs/results',resultQuery)).total,0);
+    assert.deepEqual(await current.api(starPath,{starred:true}),{id:legacy.id,starred:true});
     const migrated=await checkOriginal(current,3,28);
     assert.equal(migrated.succeeded,1);
     assert.deepEqual(allocations(current),originalAllocations);
@@ -526,6 +532,12 @@ async function upgrade(label,previous){
     await current.stop();
     const restart=await connect(createPoolServer);
     assert.deepEqual((await restart.api('state')).workerConnections,[]);
+    const bookmark=await restart.api('jobs/results',resultQuery);
+    assert.equal(bookmark.total,1);
+    assert.equal(bookmark.items[0].id,legacy.id);
+    assert.equal(bookmark.items[0].outputWarning,'');
+    assert.deepEqual(await restart.api(resultPath),{...bookmark.items[0],output:'fixture'});
+    assert.equal((await restart.api('jobs/results',resultQuery,alice)).total,0);
     await checkLookups(restart,replacement.token);
     await restart.api(lookupPath,{q:'writer'},employeeToken,401);
     const restoredGrants=await restart.api(coverPath,employeeCoverage);

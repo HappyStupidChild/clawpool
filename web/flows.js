@@ -37,6 +37,7 @@ function flowRow(w){
     </div>
     <div class="wfLatest">
       <span>任务${esc(status)}${w.attempts?' · 第 '+w.attempts+' 次执行':''}</span>
+      ${w.status==='failed'&&w.jobStatus==='succeeded'?'<small>未能推进，请核对当前任务结果和操作日志。</small>':''}
       <small>${esc(date(Math.max(w.jobUpdatedAt||0,w.updatedAt)))} 更新</small>
     </div>
     <div class="wfTools">

@@ -144,3 +144,16 @@ test('report retry preserves lease and disallowed agents are rejected locally', 
   assert.equal(reported[2].ok, false);
   assert.match(reported[2].output, /允许列表/);
 });
+
+test('OpenClaw warns on omitted media and invalid characters without returning file locations',async t=>{
+  const run=async payloads=>{
+    const command=await cli(t,'console.log('+JSON.stringify(JSON.stringify({result:{payloads}}))+')');
+    return executeOpenClaw(task,new AbortController().signal,command);
+  };
+  const mediaUrl='file:///example/local-only.png';
+  assert.equal(await run([{text:'正文',mediaUrl}]),'正文\n[仅返回文本，附件未传输]');
+  assert.equal(await run([{text:'正文'},{mediaUrls:[mediaUrl]}]),'正文\n[仅返回文本，附件未传输]');
+  assert.equal(await run([{text:'第一段',mediaUrls:[]},{text:'第二段'}]),'第一段\n第二段');
+  assert.equal(await run([{text:'甲\0乙'}]),'甲�乙\n[文本含无效字符，已替换]');
+  await assert.rejects(run([{mediaUrl}]),/未返回文本结果/);
+});

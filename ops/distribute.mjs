@@ -15,7 +15,7 @@ if(unsafe) throw Error('请先移除私有文件 '+unsafe);
 exec('git',['archive','--format=zip','--prefix=ClawPool-Controller/','--output=dist/'+controller,'HEAD']);
 // Application integrators receive no service, worker, environment or operation scripts.
 exec('git',['archive','--format=zip','--prefix=ClawPool-Apps/','--output=dist/'+client,'HEAD','--',
-  'lib/mcp.mjs','integrations/agent-client.mjs','integrations/agent-cli.mjs','integrations/mcp.mjs',
+  'lib/mcp.mjs','lib/protocol.mjs','integrations/agent-client.mjs','integrations/agent-cli.mjs','integrations/mcp.mjs',
   'integrations/openapi.json','integrations/examples','docs/apps.md','docs/mcp.md','docs/platforms.md',
   'docs/access.md','docs/api.md']);
 const checksums=[controller,worker,client].map(name=>{

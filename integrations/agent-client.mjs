@@ -1,6 +1,7 @@
 // Scoped application API only. No session cookies, redirects, automatic resubmits or privileged routes.
 import {setTimeout as sleep} from 'node:timers/promises';
 import {clientError,validAppId,validSubmission,validReceiptQuery,receiptResult} from '../lib/mcp.mjs';
+import {outputWarning} from '../lib/protocol.mjs';
 
 export class ClientFault extends Error {
   constructor(message,status) { super(message); this.status=status; }
@@ -30,7 +31,13 @@ function job(data,expected) {
     typeof reason==='string' && typeof output==='string' && (duplicate===undefined||typeof duplicate==='boolean'));
   valid(typeof expected==='string'?expected===id:expected.capability===capability&&expected.requestId===requestId,
     '响应和请求不匹配，请核对任务');
-  return {id,capability,requestId,status,createdAt,updatedAt,reason,output,...(duplicate===undefined?{}:{duplicate})};
+  valid(!Object.hasOwn(data,'outputWarning') ||
+    (status==='succeeded' && ['truncated','omitted','invalid','empty'].includes(data.outputWarning)),
+    '结果警告无法识别，请停止自动处理并人工核查');
+  // The marker also covers stored jobs and controllers from before outputWarning.
+  const warning=status==='succeeded' && (data.outputWarning || outputWarning(output));
+  return {id,capability,requestId,status,createdAt,updatedAt,reason,output,
+    ...(warning?{outputWarning:warning}:{}),...(duplicate===undefined?{}:{duplicate})};
 }
 
 async function decode(response,token) {

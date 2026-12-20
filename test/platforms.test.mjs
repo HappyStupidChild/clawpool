@@ -36,6 +36,15 @@ async function cli(origin,key,args=[],input='',expected=0) {
   const [code]=await once(child,'close');
   assert.ok(!out.includes(key)&&!err.includes(key));
   assert.equal(code,expected,err);
+  if(args[0]==='result'){
+    if(code===0)assert.equal(err,'');
+    else {
+      assert.equal(out,'');
+      assert.doesNotMatch(err,/Traceback|sensitive/i);
+      assert.match(err,/核查|完成|核对/);
+    }
+    return out;
+  }
   if(expected===1){
     assert.equal(out,'');
     assert.doesNotMatch(err,/Traceback|sensitive/i);
@@ -47,6 +56,9 @@ async function cli(origin,key,args=[],input='',expected=0) {
 
 test('OpenAPI exposes only Bearer-scoped capability, create, read, receipt and cancel operations',()=>{
   assert.equal(schema.openapi,'3.0.3');
+  assert.deepEqual(schema.components.schemas.Job.properties.outputWarning.enum,['truncated','omitted','invalid','empty']);
+  assert.ok(!schema.components.schemas.Job.required.includes('outputWarning'));
+  assert.match(schema.paths['/api/v1/jobs/{id}'].get.description,/outputWarning/);
   assert.equal(schema.servers[0].url,'https://apps.example.com');
   assert.deepEqual(schema.security,[{applicationBearer:[]}]);
   assert.equal(schema.components.securitySchemes.applicationBearer.scheme,'bearer');
@@ -112,6 +124,87 @@ test('n8n manual template isolates credentials, gates submissions and bounds the
   assert.deepEqual(next('查询原任务'),[poll]);
   assert.equal(nodes.get('等待 3 秒').parameters.amount,3);
   assert.ok(!JSON.stringify(workflow).includes('cp_'));
+});
+
+test('n8n only returns intact output from the original submission and keeps pending IDs',()=>{
+  const terminal=workflow.nodes.find(n=>n.name==='返回状态和任务 ID');
+  assert.equal(terminal.type,'n8n-nodes-base.code');
+  assert.equal(terminal.parameters.mode,'runOnceForEachItem');
+  const task={id:'original',capability:'brief',requestId:'one',status:'succeeded',output:'🍏\nText'};
+  // Execute the local template with only synthetic n8n node inputs.
+  const execute=new Function('$json','$',terminal.parameters.jsCode);
+  const run=patch=>execute({...task,...patch},name=>({first:()=>({json:name==='业务输入'?task:{id:'original'}})})).json;
+  assert.deepEqual(run({}),task);
+  assert.equal(run({status:'queued'}).output,'');
+  for(const patch of [{output:'\n[仅返回文本，附件未传输]'},{output:'\n[结果过长，已截断]'},
+    {output:'\n[文本含无效字符，已替换]'},{output:' \t'},{output:'\ud800'},{output:'\0'},
+    {outputWarning:'truncated'},{outputWarning:'unknown'}]){
+    const result=run(patch);
+    assert.deepEqual([result.id,result.status,result.output],['original','result_review','']);
+  }
+  for(const field of ['id','requestId','capability'])assert.throws(()=>run({[field]:'other'}),/不匹配/);
+});
+
+test('Python result preserves UTF-8 bytes and withholds flagged, failed, invalid or unfinished output',pyOpts,async t=>{
+  const id='b01eb559-a57c-416b-994e-a2f8c64f53fd';
+  const job={id,requestId:'one',capability:'brief',status:'succeeded',output:'  结果🍏\r\n原文  \n',createdAt:1,updatedAt:3,reason:''};
+  let data=job;
+  const hits=[];
+  const url=await listen(t,createServer((req,res)=>{
+    hits.push([req.method,req.url]);
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(data));
+  }));
+  const run=(code,cmd='result')=>cli(url,exampleToken,[cmd,'--id',id],'',code);
+  assert.equal(await run(0),job.output);
+  assert.deepEqual(await run(0,'get'),job);
+  for(const [patch,code] of [[{status:'running'},3],[{status:'review'},2],[{outputWarning:'omitted'},4],
+    [{output:'sensitive\n[结果过长，已截断]'},4],[{output:'sensitive\0'},4],[{output:'\t'},4],[{outputWarning:null},1]]){
+    data={...job,...patch};
+    assert.equal(await run(code),'');
+  }
+  data={...job,output:'sensitive\n[仅返回文本，附件未传输]'};
+  assert.equal((await run(4,'wait')).outputWarning,'omitted');
+  assert.ok(hits.every(([method,path])=>method==='GET'&&path==='/api/v1/jobs/'+id));
+});
+
+test('successful job warnings survive the real app HTTP, duplicate submission and remote MCP surfaces',async t=>{
+  const {server,pool,fleet}=createPoolServer({admin:token(),workers:{mini:token()},file:':memory:',recoveryEnv:{},accountingEnv:{}});
+  const origin=await listen(t,server);
+  fleet.heartbeat({id:'mini',instance:'stub',mock:false,agents:['writer'],tags:[],slots:2,
+    cpu:5,memory:20,running:[],machine:{fingerprint:'c'.repeat(64),ready:true,gateway:true,agents:[{id:'writer'}],
+      checkedAt:Date.now(),skills:[]}});
+  const {token:key}=pool.apps.issue({id:'external',name:'Workflow',capabilities:[
+    {id:'brief',description:'Only reply',nodes:['mini'],agent:'writer',approval:false}
+  ]});
+  async function request(path,body){
+    const response=await fetch(origin+path,{method:body?'POST':'GET',redirect:'error',headers:{
+      authorization:'Bearer '+key,accept:'application/json, text/event-stream','content-type':'application/json',
+      ...(path==='/mcp'?{'mcp-protocol-version':'2025-11-25'}:{})
+    },body:JSON.stringify(body)});
+    assert.ok(response.ok);
+    return response.json();
+  }
+  const jobs='/api/v1/jobs';
+  for(const [requestId,output] of [['intact','OK'],['truncated','part\n[结果过长，已截断]'],
+    ['omitted','part\n[仅返回文本，附件未传输]'],['invalid','part\n[文本含无效字符，已替换]'],['empty',' \t']]){
+    const input={requestId,capability:'brief',prompt:'reply'};
+    const created=await request(jobs,input);
+    assert.equal(Object.hasOwn(created,'outputWarning'),false);
+    const {id}=created;
+    const {job}=pool.claim('mini');
+    assert.equal(job.id,id);
+    pool.finish({id:'mini',jobId:id,lease:job.lease,ok:true,output});
+    const result=await request(jobs+'/'+id);
+    assert.equal(result.status,'succeeded');
+    assert.equal(result.output,output);
+    if(requestId==='intact')assert.equal(Object.hasOwn(result,'outputWarning'),false);
+    else assert.equal(result.outputWarning,requestId);
+    assert.deepEqual(await request(jobs,input),{...result,duplicate:true});
+    const rpc=await request('/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'clawpool_get',arguments:{id}}});
+    assert.deepEqual(rpc.result.structuredContent,result);
+    assert.deepEqual(JSON.parse(rpc.result.content[0].text),result);
+  }
+  assert.equal(pool.state().jobs.length,5);
 });
 
 test('Python client on a loopback controller discovers, submits once, reads and cancels scoped jobs',pyOpts,async t=>{
@@ -205,6 +298,16 @@ for value in [dict(requestId="other",found=False),dict(requestId="one",found=Tru
     else:
         raise AssertionError("wrong receipt")
 assert client.calls == [["one"]] * 4
+client.get = lambda job_id: client.row
+client.submit = lambda *args: client.row
+job = dict(id="task", requestId="one", capability="brief", status="succeeded", reason="", output="🍏")
+client.row = job
+assert tools[1]("task") == dict(status="succeeded", reason="", output="🍏")
+for data in [dict(output=" "),dict(output="partial\n[结果过长，已截断]"),dict(outputWarning="omitted")]:
+    client.row = {**job, **data}
+    for view in [tools[0]("request"), tools[1]("task")]:
+        assert view["status"] == "result_review" and view["outputWarning"]
+        assert not view.get("output") and "人工核查" in view["reason"]
 `;
   const run=spawnSync('python3',['-I','-B','-X','utf8','-c',driver,file('examples')],{env:pythonEnv,encoding:'utf8'});
   assert.equal(run.status,0,run.stderr);
@@ -255,6 +358,10 @@ for status in ('pending','queued','running','review','failed','cancelled','succe
     job['status']=status
     value=dify_result.main(json.dumps(job),'brief','one')
     assert value['output']==('answer' if status=='succeeded' else '')
+for value in [dict(output=" \n"),dict(output="part\n[结果过长，已截断]"),dict(output="part\n[仅返回文本，附件未传输]"),
+              dict(output="part\n[文本含无效字符，已替换]"),dict(output="part\0"),dict(outputWarning="omitted")]:
+    item=dify_result.main(json.dumps({**job, **value}),'brief','one')
+    assert item['output']=='' and item['status']=='result_review' and '人工核查' in item['reason']
 try:
     dify_result.main(json.dumps(job),'brief','crossed')
 except ValueError:

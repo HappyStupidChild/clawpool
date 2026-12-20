@@ -91,7 +91,7 @@ try {
   }
   for(const directory of [control,worker,apps])verifyGuides(directory);
   assert.deepEqual(readdirSync(apps).sort(),['docs','integrations','lib']);
-  assert.deepEqual(readdirSync(join(apps,'lib')),['mcp.mjs']);
+  assert.deepEqual(readdirSync(join(apps,'lib')),['mcp.mjs','protocol.mjs']);
   for(const f of ['配置远程入口.command','启动局域网控制台.command','启动演示.command']){
     assert.ok(statSync(join(control,f)).mode&0o100);
     execFileSync('zsh',['-n',join(control,f)],{env});
@@ -166,7 +166,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -372,6 +372,21 @@ console.log(JSON.stringify(output[first]));
   const done=cli(['wait','--id',pending.id,'--seconds','15']);
   assert.equal(done.status,'succeeded');
   assert.equal(done.output,'archived worker editor');
+  assert.equal(execFileSync(process.execPath,['integrations/agent-cli.mjs','result','--id',pending.id],{
+    cwd:apps,env:{...env,CLAWPOOL_URL:url,CLAWPOOL_APP_TOKEN:token},encoding:'utf8',timeout:22000
+  }),done.output);
+  const personalStar='jobs/'+pending.id+'/star';
+  const resultsQuery={q:pending.id,source:'app',starred:true};
+  assert.deepEqual(await api(personalStar,{starred:true}),{id:pending.id,starred:true});
+  const results=await api('jobs/results',resultsQuery);
+  assert.equal(results.total,1);
+  assert.equal(results.items[0].appId,'demo');
+  assert.equal(results.items[0].assignedAgent,'editor');
+  assert.equal(results.items[0].outputWarning,'');
+  assert.equal(Object.hasOwn(results.items[0],'output'),false);
+  assert.deepEqual(await api('jobs/'+pending.id+'/result'),{...results.items[0],output:done.output});
+  await api(personalStar,{starred:false});
+  assert.equal((await api('jobs/results',resultsQuery)).total,0);
   assert.equal(done.node,undefined);
   assert.equal(done.assignedAgent,undefined);
   await verifyRun(pending.id,'editor');

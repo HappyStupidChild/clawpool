@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.31) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.32) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Find a Mac, an agent or an older job
 
@@ -65,6 +65,14 @@ The [mobile console](docs/access.md) runs in a browser. After LAN initialization
 | 9443 | Each Mac running a Worker | Enrollment, heartbeats, assignments and results |
 
 The first two listeners are opt-in. An administrator publishes a capability for selected Macs and agents, adds approval and usage limits, and issues one application token per caller. Keep that credential in the calling service. Use [the first job walkthrough](docs/apps.md), [MCP and CLI instructions](docs/mcp.md) or [OpenClaw, Dify, n8n, Coze and Python examples](docs/platforms.md). Agents process free-form input, so enforce actual tool and data permissions in the execution environment.
+
+## Find and save a result
+
+Open **任务队列 → 结果中心** on a [phone](docs/images/results-mobile.png) or [desktop](docs/images/results.png). Search by job ID or dispatch target, click the star and open **我的收藏** on another device with the same account. **查看结果** opens the text without loading the original prompt. Copy it or download a UTF-8 text file. [Try the local demo](http://127.0.0.1:4311/#results) after its simulated jobs finish.
+
+Employees can see their own successful jobs. Administrators and operators can also search by the Mac and agent that ran a job or the application and capability that submitted it. Favorites are private to each account. Viewers have no access to results.
+
+The Worker returns text only. Automation must check [outputWarning](docs/api.md#结果完整性) even on a successful job. Stop for human review if text is missing, truncated or altered, or attachments were omitted. The application CLI command `node integrations/agent-cli.mjs result --id JOB_ID` prints the text verbatim on success and exits with code 4 on a warning.
 
 ## See which Mac ran each attempt
 

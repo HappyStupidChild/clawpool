@@ -12,11 +12,11 @@ function resetProgress(){
 }
 function progressEntry(){
   if(role()!=='employee')return '';
-  return `<a href="#progress" id="epProgress">
+  return `<div class="epShortcuts"><a href="#progress" id="epProgress">
     <strong>${icon('events')}任务进度</strong>
     <span>${['queued','running','review'].map(key=>`<span>${states[key]} <b data-state="${key}">${pool.counts?.[key]??0}</b></span>`).join('')}</span>
     ${icon('next')}
-  </a>`;
+  </a>${resultLink()}</div>`;
 }
 
 const pgButton=(id,label,style='')=>`<button type="button" id="pg${id}" class="${style}">${label}</button>`;
@@ -214,7 +214,7 @@ function pgDetail(j){
       ${j.scheduleDueAt==null?'':`<div><small>计划时间（本地）</small>${date(j.scheduleDueAt)}</div>`}
     </div>
     ${pgAttempts(j)}
-    ${j.status==='succeeded'?`<h3>执行结果</h3><pre data-scroll-key="pg-output">${esc(j.output||'本次没有返回文字结果。')}</pre>`:''}
+    ${j.status==='succeeded'?resultText(j,'data-scroll-key="pg-output"'):''}
     <h3>任务指令</h3><pre data-scroll-key="pg-prompt">${esc(j.prompt)}</pre>
     <small>单次超时 ${j.timeoutSec} 秒 · 自动尝试上限 ${j.maxAttempts} 次 · 结果不明时${j.safeToReplay?'在剩余次数内重派':'待核查'}</small>
   </section>`;

@@ -25,7 +25,7 @@ const rpc=(id,method,params)=>({id,jsonrpc:'2.0',method,params});
 const init=version=>rpc('i','initialize',{protocolVersion:version,clientInfo:{name:'fixture',version:'1'},capabilities:{}});
 const meta={'io.modelcontextprotocol/protocolVersion':versions[0],'io.modelcontextprotocol/clientCapabilities':{}};
 
-async function fixture(t,lookup=()=>receipts) {
+async function fixture(t,lookup=()=>receipts,done=()=>({output:'brief'})) {
   const calls=[];
   const server=createServer(async(req,res)=>{
     if(req.headers.authorization!=='Bearer '+key) { res.writeHead(401).end(); return; }
@@ -41,7 +41,7 @@ async function fixture(t,lookup=()=>receipts) {
       case '/api/v1/receipts': return send(lookup(body));
       case '/api/v1/jobs/job-1': return send(job);
       case '/api/v1/jobs/job-1/cancel': return send({...job,status:'cancelled'});
-      case '/api/v1/jobs/done': return send({...job,id:'done',status:'succeeded',output:'brief'});
+      case '/api/v1/jobs/done': return send({...job,id:'done',status:'succeeded',...done()});
       case '/api/v1/jobs/lost': return send({...job,id:'lost',status:'review'});
       case '/api/v1/jobs/wrong': return send(job);
       case '/api/v1/jobs/redirect': return res.writeHead(302,{location:'/untrusted'}).end();
@@ -207,6 +207,41 @@ test('CLI reads confidential prompts only from stdin and reports pending, termin
   assert.equal((await run(['wait','--id','lost'])).code,3);
   assert.equal((await run(['get','--id','denied'])).code,1);
   assert.equal(calls.filter(c=>c.method==='POST').length,1);
+});
+
+test('result writes only verified text without extra bytes, withholding partial and nonterminal jobs',async t=>{
+  let data={output:'  报告 🍏\r\n第二行\n\n'};
+  const {env,client,calls}=await fixture(t,undefined,()=>data);
+  const run=(action,id='done')=>processRun(env,'agent-cli.mjs',[action,'--id',id]);
+  assert.deepEqual(await run('result'),{code:0,stdout:data.output,stderr:''});
+  assert.deepEqual(Object.keys(await client.get('done')).sort(),Object.keys(job).sort());
+  for(const [id,expected] of [['job-1',2],['lost',3],['wrong',1],['echo',1]]){
+    const {code,stdout}=await run('result',id);
+    assert.deepEqual([code,stdout],[expected,'']);
+  }
+  for(const [output,warning] of [['private\n[结果过长，已截断]','truncated'],['private\n[仅返回文本，附件未传输]','omitted'],
+    ['private\n[文本含无效字符，已替换]','invalid'],['private\u0000','invalid'],['private\ud800','invalid'],[' \t\n','empty']]){
+    data={output};
+    assert.equal((await client.get('done')).outputWarning,warning);
+    const raw=await run('result');
+    assert.deepEqual([raw.code,raw.stdout],[4,'']);
+    assert.match(raw.stderr,/人工核查/);
+    assert.doesNotMatch(raw.stderr,/private/);
+  }
+  data={output:'private',outputWarning:'omitted'};
+  const read=await run('wait');
+  assert.equal(read.code,4);
+  assert.equal(JSON.parse(read.stdout).outputWarning,'omitted');
+  const {result}=await dispatchMcp(rpc(7,'tools/call',{name:'clawpool_get',arguments:{id:'done'}}),client);
+  assert.equal(result.structuredContent.outputWarning,'omitted');
+  const {tools}=(await dispatchMcp(rpc(8,'tools/list',{}),client)).result;
+  assert.equal(tools.length,5);
+  assert.match(tools.find(x=>x.name==='clawpool_get').description,/outputWarning/);
+  for(const outputWarning of ['other',null,false,'']){
+    data={output:'private',outputWarning};
+    await assert.rejects(client.get('done'),/人工核查/);
+  }
+  assert.ok(calls.every(c=>c.method==='GET'));
 });
 
 test('MCP negotiates legacy and modern discovery, validates metadata and mirrored headers',async()=>{

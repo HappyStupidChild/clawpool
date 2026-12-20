@@ -42,7 +42,7 @@ function encryptedWx(message,{sender='alice',app=wx.WECOM_AGENT_ID,corp=wx.WECOM
   url.search=new URLSearchParams({msg_signature:sig,nonce:'nonce',timestamp:stamp,...(challenge&&{echostr:value})});
   return {method:challenge?'GET':'POST',url,body:Buffer.from('<xml><Encrypt><![CDATA['+value+']]></Encrypt></xml>')};
 }
-function fake() {
+function fake(result={}) {
   const calls={requests:[],receipts:[],logins:0};
   const fetcher=async (url,opts)=>{
     const {host,pathname,searchParams}=new URL(url);
@@ -55,7 +55,7 @@ function fake() {
         return Response.json({id:'n1'});
       }
       assert.equal(pathname,'/api/integration/jobs/n1');
-      return Response.json({id:'n1',status:'succeeded',output:'@all <结果>'+'🌸'.repeat(5000)});
+      return Response.json({id:'n1',status:'succeeded',output:'@all <结果>'+'🌸'.repeat(5000),...result});
     }
     assert.ok(['open.feishu.cn','qyapi.weixin.qq.com'].includes(host));
     if (pathname.endsWith('/internal') || pathname.endsWith('/gettoken')) {
@@ -115,6 +115,19 @@ test('Feishu encrypted URL check, signature, replay after restart, private user 
   assert.equal(calls.receipts[1].receive_id,'ou_alice');
   assert.notEqual(calls.receipts[0].uuid,calls.receipts[1].uuid);
   assert.equal(calls.logins,1);
+});
+test('messaging withholds flagged output even if previews are enabled',async t=>{
+  for(const result of [{outputWarning:'invalid',output:'private'},{output:'private\n[结果过长，已截断]'},{output:''}]){
+    const {options,calls}=fake(result);
+    const bridge=createChat({...fs,CHAT_RETURN_TEXT:'true'},options);
+    t.after(()=>bridge.close());
+    bridge.receive(encryptedFs('/claw summary'));
+    await settle(bridge);
+    assert.equal(calls.requests.length,1);
+    assert.equal(calls.receipts.length,2);
+    assert.match(calls.receipts[1].text,/人工核查/);
+    assert.doesNotMatch(calls.receipts[1].text,/private/);
+  }
 });
 test('WeCom challenge, CBC and receiver binding, XML sender isolation and bounded receipts',async t=>{
   const {options,calls}=fake();

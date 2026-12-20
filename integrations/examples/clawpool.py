@@ -18,6 +18,28 @@ _TERMINAL = {"succeeded", "failed", "cancelled", "review"}
 _JOB = re.compile(r"[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}")
 _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")
 _TOKEN = re.compile(r"cp_[A-Za-z0-9_-]{43}")
+_MARKERS = {
+    "\n[结果过长，已截断]": "truncated",
+    "\n[仅返回文本，附件未传输]": "omitted",
+    "\n[文本含无效字符，已替换]": "invalid",
+}
+
+
+def output_warning(job):
+    """Keep the server warning or recognize legacy Worker markers before using a result."""
+    if "outputWarning" in job:
+        if job.get("status") != "succeeded" or job["outputWarning"] not in (*_MARKERS.values(), "empty"):
+            raise ClawPoolError("结果警告无法识别，请停止自动处理并人工核查")
+        return job["outputWarning"]
+    if job.get("status") != "succeeded":
+        return ""
+    text = job.get("output")
+    if not isinstance(text, str) or not text.replace("\ufeff", "").strip():
+        return "empty"
+    for marker, code in _MARKERS.items():
+        if text.endswith(marker):
+            return code
+    return "invalid" if re.search(r"[\x00\ud800-\udfff]", text) else ""
 
 
 def _receipt_id(value):
@@ -87,7 +109,11 @@ class Client:
                 or not isinstance(data.get("status"), str) or data["status"] not in _ACTIVE | _TERMINAL):
             raise ClawPoolError("任务响应不匹配，请检查接入地址和服务版本")
         fields = ("id", "capability", "requestId", "status", "createdAt", "updatedAt", "output", "reason", "duplicate")
-        return {k: data[k] for k in fields if k in data}
+        job = {k: data[k] for k in fields if k in data}
+        warning = output_warning(data)
+        if warning:
+            job["outputWarning"] = warning
+        return job
 
     def capabilities(self):
         data = self._request("capabilities")
@@ -191,6 +217,8 @@ def main():
     lookup = actions.add_parser("receipts", allow_abbrev=False, help="按原请求号查询回执",
                                 description="未查到不代表未提交。缺失或需核查时请人工确认，勿自动重投。")
     lookup.add_argument("--request-id", action="append", default=[], help="重复传入 1 至 50 个不同请求号，区分大小写")
+    raw = actions.add_parser("result", allow_abbrev=False, help="只查询一次，成功且无警告时输出原文，不追加换行")
+    raw.add_argument("--id", required=True, action="append")
     for name in ("get", "wait", "cancel"):
         command = actions.add_parser(name)
         command.add_argument("--id", required=True)
@@ -207,6 +235,21 @@ def main():
             result = client.receipts(args.request_id)
         elif args.action == "wait":
             result = client.wait(args.id, args.seconds)
+        elif args.action == "result":
+            if len(args.id) != 1:
+                raise ClawPoolError("请只提供一个任务 ID")
+            result = client.get(args.id[0])
+            if result["status"] in _ACTIVE:
+                print("任务尚未完成，请保留任务 ID，稍后再查询。", file=sys.stderr)
+                return 3
+            if result["status"] != "succeeded":
+                print("任务未成功，请人工核查，勿自动重投。", file=sys.stderr)
+                return 2
+            if "outputWarning" in result:
+                print(f"结果有警告（{result['outputWarning']}），请停止自动处理并人工核查，勿重投。", file=sys.stderr)
+                return 4
+            sys.stdout.buffer.write(result["output"].encode("utf-8"))
+            return 0
         elif args.action == "get":
             result = client.get(args.id)
         else:
@@ -214,7 +257,10 @@ def main():
     except ClawPoolError as exc:
         print(str(exc), file=sys.stderr)
         return 1
-    print(json.dumps(result, ensure_ascii=False))
+    # Escape unpaired surrogates from legacy controllers in JSON diagnostics.
+    print(json.dumps(result, ensure_ascii="outputWarning" in result))
+    if "outputWarning" in result:
+        return 4
     # Distinguish an unfinished wait from a completed job and from a transport error.
     if args.action == "cancel" and result.get("status") == "cancelled":
         return 0

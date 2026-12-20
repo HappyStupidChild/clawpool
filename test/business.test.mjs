@@ -111,6 +111,20 @@ test('Paperclip opt-in document writeback is checked out, idempotent and stops a
   assert.equal(writes,1);
 });
 
+test('Paperclip withholds both console text and automatic writeback if the result needs review',async t=>{
+  const env={PAPERCLIP_TASK_ID:'t',PAPERCLIP_AGENT_ID:'a',PAPERCLIP_COMPANY_ID:'c',PAPERCLIP_RUN_ID:'r',
+    PAPERCLIP_API_KEY:'owner',PAPERCLIP_API_URL:'https://api.test/api',POOL_URL:'https://pool.test',INTEGRATION_TOKEN:'pool'};
+  let result;
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(new URL(url).host==='pool.test')return Response.json({id:'job',status:'succeeded',...result});
+    assert.ok(!url.includes('/documents/'));
+    return Response.json({id:'t',companyId:'c',assigneeAgentId:'a',title:'summary',status:'in_progress'});
+  });
+  for(result of [{output:'partial',outputWarning:'omitted'},{output:'partial\n[结果过长，已截断]'},{output:''}]){
+    for(const config of [env,{...env,PAPERCLIP_WRITEBACK:'document'}])await assert.rejects(run(config),/人工核查/);
+  }
+});
+
 test('controller HTTP workflow start and cancellation coexist with audit transaction',async t=>{
   const {createPoolServer}=await import('../lib/http.mjs');
   const {server,pool}=createPoolServer({workers:{},admin:'a'.repeat(40)});

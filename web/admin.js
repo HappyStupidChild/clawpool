@@ -31,6 +31,7 @@ function clearWorkspace() {
   resetCoverage();
   resetConnections();
   resetLoad();
+  resetResults();
   clearLoadHistory();
   resetExecutions();
   resetProgress();
@@ -60,6 +61,7 @@ function clearWorkspace() {
 
 function canOpen(view) {
   if (!Object.hasOwn(titles,view)) return false;
+  if (view==='results') return canOperate() || role()==='employee';
   if (view==='progress') return role()==='employee';
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
@@ -82,6 +84,7 @@ function setupRoute() {
   resetCoverage();
   resetConnections();
   resetLoad();
+  resetResults();
   resetExecutions();
   resetProgress();
   resetQueueAnalysis();
@@ -108,7 +111,7 @@ function setupRoute() {
   $('#title').textContent = title;
   document.title = [deviceId,title,'ClawPool'].filter(Boolean).join(' · ');
   for (const link of document.querySelectorAll('nav a')) {
-    if (link.hash === '#' + page || (page==='coverage' && link.hash==='#'+coverageOrigin) || (['connections','load'].includes(page) && link.hash==='#nodes') || (['progress','executions'].includes(page)&&link.hash==='#jobs')) {
+    if (link.hash === '#' + page || (page==='coverage' && link.hash==='#'+coverageOrigin) || (['connections','load'].includes(page) && link.hash==='#nodes') || (['progress','results','executions'].includes(page)&&link.hash==='#jobs')) {
       link.setAttribute('aria-current','page');
       link.scrollIntoView?.({block:'nearest',inline:'nearest'});
     } else link.removeAttribute('aria-current');
@@ -121,7 +124,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','executions','load','connections','coverage'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','results','executions','load','connections','coverage'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',

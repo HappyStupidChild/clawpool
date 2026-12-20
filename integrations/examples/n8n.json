@@ -233,11 +233,14 @@
       ]
     },
     {
-      "parameters": {},
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const job = $json;\nconst request = $('业务输入').first().json;\nif (job.id !== $('提交一次').first().json.id || job.requestId !== request.requestId || job.capability !== request.capability) {\n  throw new Error('返回的任务与业务请求不匹配，请人工核查，勿重投。');\n}\nif (job.status !== 'succeeded') return {json: {...job, output: ''}};\nconst text = job.output;\nconst markers = ['\\n[结果过长，已截断]', '\\n[仅返回文本，附件未传输]', '\\n[文本含无效字符，已替换]'];\nif ('outputWarning' in job || typeof text !== 'string' || !text.trim() ||\n    markers.some(marker => text.endsWith(marker)) || /[\\0\\uD800-\\uDFFF]/u.test(text)) {\n  return {json: {id: job.id, requestId: job.requestId, capability: job.capability, status: 'result_review',\n    reason: '任务已执行，结果有警告，请停止自动处理并人工核查，勿重投。', output: ''}};\n}\nreturn {json: job};"
+      },
       "id": "f94cc87e-afbc-4028-a0a0-000000000010",
       "name": "返回状态和任务 ID",
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         640,
         20
@@ -246,8 +249,8 @@
     {
       "parameters": {
         "width": 750,
-        "height": 275,
-        "content": "## ClawPool · 单笔异步任务\n1. 在三个 HTTP Request 节点中将 `https://apps.example.invalid` 改为相同的 HTTPS 应用入口。\n2. 给三个节点绑定同一个 Header Auth 凭据。名称为 `Authorization`，值在凭据库中设置，不要填写在节点正文。\n3. 修改「业务输入」中的能力 ID。每笔业务使用唯一请求号，遇到超时保留原号。\n4. `pending` 等待人工审批。仅 `succeeded` 可使用结果。超过 20 次轮询后请用原 ID 继续查询，不要另发任务。"
+        "height": 320,
+        "content": "## ClawPool · 单笔异步任务\n1. 在三个 HTTP Request 节点中将 `https://apps.example.invalid` 改为相同的 HTTPS 应用入口。\n2. 给三个节点绑定同一个 Header Auth 凭据。名称为 `Authorization`，值在凭据库中设置，不要填写在节点正文。\n3. 修改「业务输入」中的能力 ID。每笔业务使用唯一请求号，遇到超时保留原号。\n4. `pending` 等待人工审批。仅「返回状态和任务 ID」中的 `succeeded` 可使用结果。`result_review` 需要人工核查，勿重投。超过 20 次轮询后请用原 ID 继续查询，不要另发任务。"
       },
       "id": "f94cc87e-afbc-4028-a0a0-000000000011",
       "name": "接入说明",
