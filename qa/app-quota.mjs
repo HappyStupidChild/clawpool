@@ -31,7 +31,7 @@ const count=()=>pool.sql('SELECT COUNT(*) n FROM jobs').get().n;
 async function cli(base,token,sample,command){
   // Assert the exact POSIX example. Never run browser-supplied shell text.
   const prefix="printf '%s' '"+sample.prompt+"' | ";
-  const args=['integrations/agent-cli.mjs','submit','--capability',sample.capability,'--request-id',sample.requestId];
+  const args=['integrations/agent-cli.mjs','submit','--app-id',id,'--capability',sample.capability,'--request-id',sample.requestId];
   assert.equal(command,prefix+'node '+args.join(' '));
   const child=spawn(process.execPath,args,{cwd:join(import.meta.dirname,'..'),timeout:8000,
     env:{PATH:process.env.PATH,HOME:tmp,TMPDIR:tmp,CLAWPOOL_URL:base,CLAWPOOL_APP_TOKEN:token},
@@ -114,7 +114,7 @@ try{
   assert.deepEqual(sample,{capability:'weekly',requestId:number,prompt:'仅回复「应用联调成功」，不调用工具，不访问外部系统。'});
   await mode('http');assert.deepEqual(JSON.parse(await text('#sampleBody')),sample);
   await mode('cli');const command=await text('#submitCli');
-  assert.equal(await text('#capacityCli'),'node integrations/agent-cli.mjs capacity --capability weekly');
+  assert.equal(await text('#capacityCli'),'node integrations/agent-cli.mjs capacity --app-id retail --capability weekly');
   assert.equal(count(),0);
   const submitted=apps.submit(app,sample);
   assert.equal(submitted.status,'queued');

@@ -30,15 +30,15 @@ async function test(mobile){
     const employee=account('staff','employee',{department:'运营组',agents:['writer']});
     const beat=(i,agents=['writer'],slots=6,healthy=true,cpu=8)=>fleet.heartbeat({
       id:id(i),instance:'worker-'+i,mock:false,agents,slots,cpu,tags:[],running:[],memory:23,workerVersion:releaseVersion,
-      machine:{fingerprint:String(i).repeat(64),hostname:'private-host',ready:healthy,gateway:healthy,
+      machine:{fingerprint:String(i).padStart(64,'0'),hostname:'private-host',ready:healthy,gateway:healthy,
         checkedAt:now,agents:agents.map(id=>({id,skills:[]})),skills:[]}});
     const limit=(i,agent='writer')=>fleet.agentSettings(id(i),agent,{limit:1,paused:false,roles:['brief']},master.id);
-    const occupy=i=>{
-      const j=pool.create({agent:'writer',pin:id(i),prompt:'示例任务'}).id;
+    const occupy=(i,agent='writer')=>{
+      const j=pool.create({agent,pin:id(i),prompt:'示例任务'}).id;
       const claimed=pool.claim(id(i)).job;
       assert.equal(claimed.id,j);return claimed;
     };
-    let offline=false,legacy=false;
+    let offline=false,legacy=false,invalid='';
     const errors=[];
     p.setDefaultTimeout(9000);
     p.on('pageerror',e=>errors.push(e.message));
@@ -47,6 +47,15 @@ async function test(mobile){
       if(req.method()!=='GET'||!url.startsWith(base+'/')){errors.push('unexpected request');return r.abort();}
       if(url===base+'/api/state'){
         if(offline)return r.abort();
+        if(invalid){
+          const response=await r.fetch({maxRedirects:0}),data=await response.json();
+          const editor=data.nodes.find(n=>n.id===id(2)).machine.agents.find(a=>a.id==='editor');
+          if(invalid==='missing')delete editor.dispatch;
+          else if(invalid==='policy')delete editor.policy;
+          else if(invalid==='limit')editor.dispatch.freeSlots=2;
+          else editor.dispatch.availability='busy';
+          return r.fulfill({response,json:data});
+        }
         if(legacy){
           const response=await r.fetch({maxRedirects:0}),data=await response.json();
           delete data.registeredNodes;delete data.nodes.find(n=>n.id===id(2)).freeSlots;
@@ -73,7 +82,7 @@ async function test(mobile){
         '#cnPage,#cnPage :is(button,a,div,article,h2,span,strong,summary),.summary,.alerts,.guidance,.welcome')]
         .filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+2).map(el=>[el.id||el.className,el.scrollWidth,el.clientWidth]));
       assert.deepEqual(failed,[]);
-      if(mobile)assert.deepEqual(await p.locator('#cnMode button:visible,#cnSummary button:visible,#cnLimited:visible,.cnDevice:visible')
+      if(mobile)assert.deepEqual(await p.locator('#cnMode button:visible,#cnSummary button:visible,#cnLimited:visible,#cnAgent:visible,.cnDevice:visible')
         .evaluateAll(list=>list.filter(el=>el.getBoundingClientRect().height<43.95).map(el=>el.id||el.className)),[]);
     };
     const filter=s=>'#cnSummary [data-state="'+s+'"]';
@@ -132,6 +141,69 @@ async function test(mobile){
     legacy=true;await reload();await wait('#cnNotice');await counts({all:7,missing:'—',unverified:1});
     assert.match(await text('#cnSlotTotal'),/空闲并发 4 · 1 台待确认/);
     legacy=false;await reload();await counts(initial);
+    // Fuzzy search counts both Macs' entire budgets (2 + 4). A direct
+    // request for editor can only use one of the two slots on mini-02.
+    const choose=agent=>p.selectOption('#cnAgent',agent);
+    const exact=async value=>assert.equal(await text('#cnSlotTotal'),'editor 可接 '+value);
+    await choose('editor');await rows([2,7]);await exact(5);
+    await counts({all:2,ready:2,busy:0});await fit();
+    assert.match(await text(row(2)),/成员可接 1/);
+    assert.match(await text(row(2)),/整机可接 2/);
+    assert.equal(await p.getAttribute(row(2)+' a','href'),'#nodes/mini-02/agents/editor');
+    if(mobile&&process.argv.includes('--screenshots')){
+      await p.evaluate(()=>{document.activeElement?.blur();scrollTo(0,0);});
+      await p.waitForTimeout(300);
+      await p.screenshot({path:join(import.meta.dirname,'../docs/images/agent-slots-mobile.png')});
+    }
+    await press('#cnLimited');await rows([2]);await exact(1);
+    await reload();await exact(1);
+    await press('#cnLimited');await rows([2,7]);
+    await p.fill('#cnQ','调研组');await rows([7]);await exact(4);
+    await p.fill('#cnQ','');await exact(5);
+    const editorJob=occupy(2,'editor');await reload();await exact(4);
+    await counts({busy:1,ready:1});
+    await press(filter('busy'));await rows([2]);await exact(0);
+    assert.match(await text(row(2)),/智能体并发已满/);
+    assert.match(await text(row(2)),/整机可接 1/);
+    pool.finish({id:id(2),jobId:editorJob.id,lease:editorJob.lease,ok:true,output:'done'});
+    await reload();await rows([]);await press(filter('all'));await exact(5);
+    fleet.agentSettings(id(2),'editor',{paused:true,limit:1,roles:['brief']},master.id);
+    await reload();await counts({held:1,ready:1});await exact(4);
+    assert.match(await text(row(2)),/智能体已暂停接单/);
+    limit(2,'editor');
+    fleet.settings(id(7),{allowedAgents:['research'],department:'调研组'});
+    await reload();await counts({unhealthy:1,ready:1});await exact(1);
+    assert.match(await text(row(7)),/设备授权不包含此智能体/);
+    describe(7);await reload();await exact(5);
+    for(const mode of ['missing','limit','busy','policy']){
+      invalid=mode;await reload();await exact('4 · 1 台待确认');
+      await counts({ready:1,unverified:1});
+      assert.match(await text(row(2)),/成员可接 —/);
+    }
+    await press(filter('unverified'));await exact('— · 1 台待确认');await rows([2]);
+    await press(filter('all'));
+    invalid='';await reload();await exact(5);
+    offline=true;await reload();await wait('#cnStale');await rows([]);
+    assert.equal(await p.locator('#cnAgent option').count(),0);
+    offline=false;await reload();await rows([2,7]);await exact(5);
+    assert.equal(await p.inputValue('#cnAgent'),'editor');
+    assert.ok(!p.url().includes('editor'));
+    await press(row(2)+' a');await wait('.roProfile');
+    assert.equal(new URL(p.url()).hash,'#nodes/mini-02/agents/editor');
+    assert.match(await text('.roProfile h2'),/editor/);
+    await navigate('connections/?state=capacity');await wait('#cnSlots');
+    await choose('writer');await counts({all:5,offline:1,busy:2,unhealthy:1,ready:1});
+    assert.equal(await text('#cnSlotTotal'),'writer 可接 1');
+    await press('#cnReset');await counts(initial);
+    assert.equal(await p.inputValue('#cnAgent'),'');
+    console.log('PASS',mobile?'phone':'desktop','exact agent capacity, per-Mac caps, shared slots, paused, excluded, stale and inconsistent reports, direct route');
+    const long='editor-'.padEnd(64,'m');
+    beat(7,['research','editor',long],4);await reload();await choose(long);await rows([7]);
+    await fit();
+    beat(7,['research','editor'],4);await reload();await rows([]);
+    assert.equal(await p.inputValue('#cnAgent'),long);
+    assert.match(await text('#cnRows'),/没有设备上报/);
+    await press('#cnReset');await counts(initial);
     if(mobile){
       await p.route(base+'/connections.css',async route=>{
         const response=await route.fetch({maxRedirects:0});
@@ -139,9 +211,11 @@ async function test(mobile){
       });
       await p.reload();await wait('#cnSlots');await counts(initial);
       assert.equal(await p.locator('#cnCapacity').evaluate(el=>getComputedStyle(el).fontSize),'22px');
+      beat(7,['research','editor',long],4);await reload();await choose(long);
       for(const [width,height] of [[320,568],[658,320],[768,998],[896,414],[320,640]]){
         await p.setViewportSize({width,height});await fit();
       }
+      beat(7,['research','editor'],4);await reload();
     }
     await press('#cnHealth');await wait('#cnRetention');await counts({all:8,missing:1,offline:1});
     await press('#cnCapacity');await wait('#cnSlots');await counts(initial);
@@ -154,6 +228,37 @@ async function test(mobile){
     await reload();await rows([4]);await counts({busy:1,ready:3});
     await p.evaluate(()=>signOut());await login(operator);await navigate('connections/?state=capacity');
     await wait('#cnSlots');await counts({ready:3});
+    await choose('editor');await exact(5);await fit();
+    // Add 30 synthetic Macs to the in-memory roster. Their 600 members
+    // share 150 slots, while one particular agent can use at most 90.
+    const team=Array.from({length:20},(_,i)=>'weekly-'+i);
+    for(let i=9;i<=38;i++){
+      pool.enabled.add(id(i));
+      beat(i,team,5);
+      if(i%2===0)limit(i,team[0]);
+    }
+    await reload();await exact(5);await choose('');
+    await p.fill('#cnQ','weekly-0');await counts({all:30,ready:30});
+    assert.equal(await text('#cnSlotTotal'),'已确认空闲并发 150');
+    await choose(team[0]);
+    const checkTotal=async expected=>{
+      const response=await fetch(base+'/api/dispatch/preview',{method:'POST',redirect:'error',
+        headers:{authorization:'Bearer '+operator,'content-type':'application/json'},body:JSON.stringify({agent:team[0]})});
+      assert.equal(response.status,200);
+      assert.equal((await response.json()).summary.freeSlots,expected);
+      assert.equal(await text('#cnSlotTotal'),team[0]+' 可接 '+expected);
+    };
+    await checkTotal(90);
+    await press('#cnNext');assert.equal(await p.locator('.cnRow').count(),10);
+    await reload();await checkTotal(90);
+    // Throttling, another member's claim and the same member's claim
+    // lower different budgets, and both pages must see the new total.
+    fleet.settings(id(9),{autoThrottle:true});
+    beat(9,team,5,true,95);occupy(11,team[1]);occupy(12,team[0]);
+    await reload();await checkTotal(85);await counts({busy:1,ready:29});
+    await press('#cnLimited');await counts({all:15,busy:1,ready:14});
+    assert.equal(await text('#cnSlotTotal'),team[0]+' 可接 14');
+    console.log('PASS',mobile?'phone':'desktop','30 Macs, 600 members, 150 shared slots, exact agent matches dispatch preview 90 then 85 after throttle and claims');
     for(const token of [viewer,employee]){
       await p.evaluate(()=>signOut());await login(token);await navigate('connections/?state=capacity');
       assert.equal(await p.locator('#cnPage,#cnCapacityOverview,#cnFirst,#cnMissingOverview').count(),0);

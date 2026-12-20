@@ -3,14 +3,16 @@ import {appClient,ClientFault} from './agent-client.mjs';
 
 const help=`ClawPool 应用客户端
 请先安全注入 CLAWPOOL_URL 与 CLAWPOOL_APP_TOKEN。
-  node integrations/agent-cli.mjs capabilities
-  node integrations/agent-cli.mjs capacity --capability brief
-  node integrations/agent-cli.mjs submit --capability brief --request-id order-001 < prompt.txt
-  node integrations/agent-cli.mjs get --id JOB_ID
-  node integrations/agent-cli.mjs wait --id JOB_ID [--seconds 30]
-  node integrations/agent-cli.mjs result --id JOB_ID
-  node integrations/agent-cli.mjs cancel --id JOB_ID
-  node integrations/agent-cli.mjs receipts --request-id order-001 --request-id order-002 [--include-output-warnings]
+请将示例中的 retail 替换为管理员指定的应用 ID。每个命令都可用 CLAWPOOL_EXPECT_APP_ID 代替 --app-id。
+两者同时设置时必须完全一致，区分大小写。都未设置时使用旧版通用入口。
+  node integrations/agent-cli.mjs capabilities --app-id retail
+  node integrations/agent-cli.mjs capacity --app-id retail --capability brief
+  node integrations/agent-cli.mjs submit --app-id retail --capability brief --request-id order-001 < prompt.txt
+  node integrations/agent-cli.mjs get --app-id retail --id JOB_ID
+  node integrations/agent-cli.mjs wait --app-id retail --id JOB_ID [--seconds 30]
+  node integrations/agent-cli.mjs result --app-id retail --id JOB_ID
+  node integrations/agent-cli.mjs cancel --app-id retail --id JOB_ID
+  node integrations/agent-cli.mjs receipts --app-id retail --request-id order-001 --request-id order-002 [--include-output-warnings]
 capacity 只查询新请求的设备和额度情况，请检查返回的 ready 字段。无法确认旧请求时用 receipts 核对。
 提交只读取标准输入。取消只针对待审或排队任务。等待结束后，任务可能仍在执行。
 result 只查询一次，成功且无警告才向标准输出写入原文，不追加换行。结果有警告时退出码为 4，请人工核查，勿自动重投。
@@ -39,11 +41,16 @@ async function run([action,...args]){
   let values;
   try {
     if(!keys) throw Error();
-    ({values}=parseArgs({args,options:Object.fromEntries(keys.map(k=>[k,{type:k==='include-output-warnings'?'boolean':'string',multiple:true}]))}));
+    ({values}=parseArgs({args,options:Object.fromEntries([...keys,'app-id'].map(k=>[k,{type:k==='include-output-warnings'?'boolean':'string',multiple:true}]))}));
     if(values['include-output-warnings']?.length>1)throw Error();
     if(action!=='receipts'&&keys.some(k=>values[k]?.length!==1 && (k!=='seconds'||values[k]))) throw Error();
   } catch { throw new ClientFault(help); }
-  const client=appClient();
+  const appId=values['app-id']?.[0];
+  if(values['app-id']?.length>1)throw new ClientFault('请只提供一个 --app-id');
+  const {CLAWPOOL_URL,CLAWPOOL_APP_TOKEN,CLAWPOOL_EXPECT_APP_ID}=process.env;
+  if(appId!==undefined && CLAWPOOL_EXPECT_APP_ID!==undefined && appId!==CLAWPOOL_EXPECT_APP_ID)
+    throw new ClientFault('--app-id 与 CLAWPOOL_EXPECT_APP_ID 不一致，请核对应用 ID');
+  const client=appId===undefined?appClient():appClient({CLAWPOOL_URL,CLAWPOOL_APP_TOKEN,CLAWPOOL_EXPECT_APP_ID:appId});
   const id=values.id?.[0];
   let result;
   if(action==='submit') result=await client.submit({

@@ -17,7 +17,7 @@
 2. 管理员进入「应用接入」，为每个外部系统和信任范围单独创建应用，例如 `sales-dify`。设置有效期、每日提交上限、未完成任务上限。初次联调可先限制在一台测试 Mac、一个专用 Agent、一项能力，例如 `brief`。保持逐次审批开启。
 3. 将只显示一次的专属令牌存入调用平台的凭据库。**禁止填写管理员令牌、Worker 令牌、Mac 密码或 FileVault 恢复密钥。** 不要把令牌写入模型上下文、工作流正文、请求地址、导出的配置或仓库。应用之间隔离，同一应用的令牌持有人有权读取该应用的任务。多部门共享平台时在后端校验每个用户与工单的归属，分开凭据。
 4. 确定由外部平台的服务端能访问的地址，例如 `https://apps.example.com`。控制端 `APP_URL` 指向受信任的应用入口，需另行配置 HTTPS 监听或网关和证书。只向外部开放应用 API 和按需启用的 MCP，避免暴露登录页、管理 API 和 Worker 注册入口。来自云端的应用通常无法访问内网地址，优先使用受控网关或在内网自托管调用方。容器中的 `127.0.0.1` 指向容器自身。不要关闭 TLS 或平台的内网访问保护。
-5. 先从调用平台[读取能力与额度](#读取能力与额度)。目标设备可接单且应用的两项额度都有余量时，按[应用试单步骤](apps.md#第四步--跑通一笔试单)发送一笔无副作用的任务。到「应用接入」检查发起方和正文，批准后按任务 ID 查结果。演示环境只会返回模拟结果，现场设备需另行验收。
+5. 到「应用接入 → 应用详情 → 接入示例」复制绑定入口，例如 `https://apps.example.com/api/v1/apps/sales-dify`。每个连接固定使用独立的应用 ID。先从调用平台[读取能力与额度](#读取能力与额度)。目标设备可接单且应用的两项额度都有余量时，按[应用试单步骤](apps.md#第四步--跑通一笔试单)发送一笔无副作用的任务。到「应用接入」检查发起方和正文，批准后按任务 ID 查结果。演示环境只会返回模拟结果，现场设备需另行验收。
 
 ### 能力边界
 
@@ -32,10 +32,11 @@
 
 ## 读取能力与额度
 
-通过 HTTP `GET /api/v1/capabilities`、OpenAPI `listCapabilities` 或 MCP `clawpool_capabilities` 读取同一份能力清单。MCP 调用成功时可取 `structuredContent`。下面的示例中设备有空位，但应用的一个未完成名额已被占用，**请暂停新提交**。
+使用 RC51 及以上版本。通过 HTTP `GET /api/v1/apps/sales-dify/capabilities`、OpenAPI `listCapabilities` 或 MCP `clawpool_capabilities` 读取同一份能力清单。MCP 调用成功时可取 `structuredContent`。下面的示例中设备有空位，但应用的一个未完成名额已被占用，**请暂停新提交**。
 
 ```json
 {
+  "appId": "sales-dify",
   "demo": false,
   "expiresAt": 1798934400000,
   "capabilities": [
@@ -60,6 +61,8 @@
 已有工作流请更新示例。n8n 和 Dify 的提交分支只用于新业务。Node 和 Python 客户端提供只读 `capacity` 方法，在调用方根据能力清单计算 `ready`，无需额外的 HTTP 路由或 MCP 工具。手动 `submit` 仍直接调用任务接口，服务端按原号和原内容识别重复请求。
 
 ## HTTP 契约
+
+下表列出兼容入口。新连接请把所有 HTTP 路径的 `/api/v1` 一并替换成 `/api/v1/apps/sales-dify`，并把 `sales-dify` 换成管理员指定的 ID。每次检查清单都要比对响应的 `appId`。若缺失、不匹配、认证失败或绑定接口不存在，停止联调，核对应用、控制端版本和反代。不要退回通用地址重发。
 
 所有调用通过后端发起。使用 `Authorization: Bearer <应用令牌>`。提交采用 `Content-Type: application/json`。不要添加 URL 查询参数。每次提交只允许下列三个字符串字段。
 
@@ -97,10 +100,10 @@ HTTP 400 检查字段与格式，401 检查凭据是否过期、撤销或轮换�
 
 ## 用另一套 OpenClaw 调用
 
-例如，销售团队已有一套 OpenClaw，希望查询公司的 Mac 能力。保留现有 Gateway，按 [OpenClaw MCP 指南](https://docs.openclaw.ai/tools/mcp) 连接 ClawPool 的 `/mcp`。以下示例只须在调用方准备，控制端和执行机无需重复安装。
+例如，销售团队已有一套 OpenClaw，希望查询公司的 Mac 能力。保留现有 Gateway，按 [OpenClaw MCP 指南](https://docs.openclaw.ai/tools/mcp) 连接 ClawPool 的 `/api/v1/apps/sales-dify/mcp`。以下示例只须在调用方准备，控制端和执行机无需重复安装。
 
 1. 管理员为调用方单独建立一个 ClawPool 应用。仅授权独立执行端，所有能力开启逐次审批。**不要让执行端回连本应用**。调用方不应同时属于可以接这类任务的节点、角色或工作区。只在可信用户会话中使用，禁用机器人互相转发和自动触发。
-2. 查看 [MCP 配置片段](../integrations/examples/openclaw/mcp.example.json)，将示例域名换成审核过的应用入口域名，仅合并 `mcp.servers.clawpool` 到调用方受保护的配置，保留已有配置。按 [MCP 传输与认证](https://docs.openclaw.ai/cli/mcp/transports) 使用 Streamable HTTP 和 `Bearer ${CLAWPOOL_APP_TOKEN}` 环境引用。变量由管理员的秘密管理工具提供给隔离的 Gateway 进程。不要把实际值写入配置、工作区、启动参数或模型上下文。不要为此服务启用 OAuth。
+2. 查看 [MCP 配置片段](../integrations/examples/openclaw/mcp.example.json)，将示例域名换成审核过的应用入口域名，并将路径中的 `your-app` 改为精确应用 ID，仅合并 `mcp.servers.clawpool` 到调用方受保护的配置，保留已有配置。按 [MCP 传输与认证](https://docs.openclaw.ai/cli/mcp/transports) 使用 Streamable HTTP 和 `Bearer ${CLAWPOOL_APP_TOKEN}` 环境引用。变量由管理员的秘密管理工具提供给隔离的 Gateway 进程。不要把实际值写入配置、工作区、启动参数或模型上下文。不要为此服务启用 OAuth。
 3. 调用 Agent 只能使用授权的 MCP 工具，不能读取 Gateway 进程环境、密钥文件或配置，禁止任意命令、凭据读取和其他外发工具。若环境隔离无法保证，先停用连接。按 [OpenClaw 工作区技能说明](https://docs.openclaw.ai/tools/skills) 手动将 [clawpool 目录](../integrations/examples/openclaw/clawpool) 放在调用方独立工作区的 `skills/` 下，最终路径为 `<workspace>/skills/clawpool/SKILL.md`。只复制该目录，文件不含凭据或可执行脚本。使用技能许可清单时仅向指定调用方开放。
 4. 在新会话的技能选择器中主动选择 `clawpool`，先试「只列出我可用的 Mac 能力」。示例默认仅向调用方展示 `clawpool_capabilities`、`clawpool_receipts` 和 `clawpool_get`。确需派单时由管理员在 `toolFilter.include` 中手动追加 `clawpool_submit`，使用稳定的业务请求号并在 ClawPool 单独审批。若目标客户端版本缺少受控 MCP 支持，请勿尝试通过模型执行 shell 命令替代。
 
@@ -111,9 +114,9 @@ Skill 提供操作指引，`toolFilter` 约束该客户端的工具可见性。�
 ## n8n
 
 1. 下载 [n8n.json](../integrations/examples/n8n.json)，按 [n8n 导入说明](https://docs.n8n.io/workflows/export-import/)导入 JSON。模板默认停用，只允许手动触发。需要支持示例节点版本的 n8n，尤其是 HTTP Request 4.4。
-2. 在三个 HTTP Request 节点将 `https://apps.example.invalid` 逐一替换为相同的 HTTPS 应用地址，保留路径和任务 ID 表达式。创建一个 [Header Auth 凭据](https://docs.n8n.io/integrations/builtin/credentials/httprequest/)，名称填 `Authorization`，值填 `Bearer`、一个空格和令牌，三个节点共用此凭据。确认禁用重定向和自动重试。
+2. 在「应用绑定」Code 节点第一行将 `https://apps.example.invalid/api/v1/apps/your-app` 换成实际 HTTPS 绑定前缀，末尾不加斜杠。保留三个 HTTP Request 节点的 URL 表达式。应用 ID 和地址只能由管理员配置。创建一个 [Header Auth 凭据](https://docs.n8n.io/integrations/builtin/credentials/httprequest/)，名称填 `Authorization`，值填 `Bearer`、一个空格和令牌，三个节点共用此凭据。确认禁用重定向和自动重试。
 3. 在「业务输入」核对 `capability`、`requestId` 和 `prompt`。默认仅处理一笔记录。生产使用时将请求号绑定到业务事件 ID，勿使用每次重试都会变化的执行编号。输入由可信节点构造，不把整个外部请求直接转交给 HTTP 节点。
-4. 手动运行，观察「发现授权能力 → 检查额度和目标 → 目标可接单」。能力未授权、设备未就绪、额度已满或清单异常时，流程走到「未提交，检查能力清单」，查看 `route: stop` 和 `reason`。仅在 `route` 为 `submit` 且 `availability` 为 `ready` 时，才把原始业务输入交给「提交一次」。旧模板请重新导入并重新绑定凭据。
+4. 手动运行，观察「发现授权能力 → 检查额度和目标 → 目标可接单」。清单缺少正确的 `appId`、能力未授权、设备未就绪、额度已满或清单异常时，流程走到「未提交，检查能力清单」，查看 `route: stop` 和 `reason`。仅在 `route` 为 `submit` 且 `availability` 为 `ready` 时，才把原始业务输入交给「提交一次」。旧模板请重新导入并重新绑定凭据。
 5. 已受理任务若需要审批会直接返回 ID。排队或执行中的任务经 [Wait 节点](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/)间隔 3 秒查询，最多 20 次。到达上限保留原任务快照，流程结束后仍须检查任务状态。
 6. 从「返回状态和任务 ID」Code 节点接出后续流程。它先核对原任务、业务号和能力，再拦截结果警告。仅 `succeeded` 进入正常处理，`result_review` 交人工核查。不要直接从 HTTP 节点取正文。审批较久时用另一条计划流程和业务数据库中的任务 ID 继续查询。提交响应丢失时另用 `POST /api/v1/receipts` 核对原号，勿重跑整条流程。发布前检查执行日志保留策略，不要分享含真实凭据的工作流导出物。
 
@@ -121,27 +124,28 @@ Skill 提供操作指引，`toolFilter` 约束该客户端的工具可见性。�
 
 使用 [HTTP Request 节点](https://docs.dify.ai/en/cloud/use-dify/nodes/http-request)执行网络请求，在 Bearer 认证项引用 Secret 类型变量。若选择 Bearer 类型，只传令牌本体。只把业务数据传给 [Code 节点](https://docs.dify.ai/en/cloud/use-dify/nodes/code)。下列两个 Python 转换器都只使用标准库，输入输出字段均设为 String。
 
-1. HTTP GET `/api/v1/capabilities`，确认响应为 200。将完整响应体字符串映射为 `catalog`，保留顶层字段。从可信工作流配置取得 `capability` 和 `request_id`，将用户文本映射为 `prompt`。
-2. 将 [dify_submit.py](../integrations/examples/dify_submit.py) 复制到 Code 节点。声明输出 `route`、`reason`、`body`。用条件分支仅允许 `route` 等于 `submit` 时继续。设备未就绪、额度用完或清单异常时返回 `route: stop` 和空 `body`，向业务方展示 `reason` 并结束。输入格式错误导致节点异常时也应停止。
+1. 固定应用前缀，例如 `/api/v1/apps/sales-dify`。查询、提交、取回和回执使用同一前缀。HTTP GET `/api/v1/apps/sales-dify/capabilities`，确认响应为 200。将完整响应体字符串映射为 `catalog`，保留顶层字段。从可信工作流配置取得 `capability` 和 `request_id`，将用户文本映射为 `prompt`。
+2. 将 [dify_submit.py](../integrations/examples/dify_submit.py) 复制到 Code 节点。第五个字符串输入 `expected_app_id` 设为固定的 `sales-dify` 或你的实际应用 ID。缺失或不匹配的清单会停止提交。声明输出 `route`、`reason`、`body`。用条件分支仅允许 `route` 等于 `submit` 时继续。设备未就绪、额度用完或清单异常时返回 `route: stop` 和空 `body`，向业务方展示 `reason` 并结束。输入格式错误导致节点异常时也应停止。
 3. HTTP POST 提交任务。将上一步 `body` 作为完整的原始请求体，并设置 JSON 内容类型。不要再次用引号包裹，也不要直接在 JSON 字面量里拼接用户文本。检查 200 或 201。
 4. 将 [dify_result.py](../integrations/examples/dify_result.py) 复制到第二个 Code 节点。输入 `response` 绑定提交或查询响应体，同时提供原始 `capability`、`request_id`。声明输出 `job_id`、`status`、`reason` 和 `output`。
 5. 在第二个 Code 节点后按 `status` 分支。`result_review` 只展示任务 ID 和 `reason`，`succeeded` 才可读取 `output`。记录任务 ID 与业务请求号的对应关系。异步轮询可由业务后台进行，也可另建查询工作流，用管理员配置的固定域名及原 UUID 请求 GET 详情。仅处理本业务授权的任务。不要在沙箱中保存令牌或使用无限循环等待。
 
-请用[上方能力清单样例](#读取能力与额度)单独测试第一个 Code 节点，确认即使设备为 `ready`，名额用完时也不会触发 POST。若实际提交后未收到响应，另用 HTTP Request 调用 `POST /api/v1/receipts` 查询原号，不把查询接回提交节点。
+请用[上方能力清单样例](#读取能力与额度)单独测试第一个 Code 节点，确认即使设备为 `ready`，名额用完时也不会触发 POST。若实际提交后未收到响应，另用 HTTP Request 调用 `POST /api/v1/apps/sales-dify/receipts` 查询原号，不把查询接回提交节点。
 
 ## 扣子 / Coze 和 OpenAPI
 
-1. 在已配置 `APP_URL` 的控制端从 `/api/v1/openapi.json` 取得接口文件，或下载仓库的 [OpenAPI 文件](../integrations/openapi.json)。检查 `servers[0].url`，将全部示例域名替换为企业应用入口。不要包含令牌、路径前缀或内网设备 IP。
+1. 在已配置 `APP_URL` 的控制端从 `/api/v1/apps/sales-dify/openapi.json` 取得绑定接口文件，将 `sales-dify` 换成你的应用 ID。仓库的 [OpenAPI 文件](../integrations/openapi.json) 使用通用入口。检查 `servers[0].url`，将全部示例域名替换为企业应用入口。不要包含令牌、路径前缀或内网设备 IP。
 2. 支持该功能的版本可按 [Coze 官方插件导入指南](https://www.coze.com/open/docs/guides/plugin_import) 导入 JSON。该指南要求使用域名。服务鉴权选择令牌方式，确认最终只发送一个 Bearer 前缀。不同区域和产品版本的编辑器可能不同，无法导入时使用同一份 HTTP 契约配置可用的服务端工具。
 3. 仅选所需工具。先用 `listCapabilities` [核对设备与应用额度](#读取能力与额度)，再给 `submitJob` 绑定稳定的业务请求号。用 `lookupReceipts` 核对原始请求号，用 `getJob` 按返回的任务 UUID 查询。若不允许外部撤回，请勿将 `cancelJob` 配置为模型可用工具，同时在企业访问网关限制该路由。启用前核查导入结果、域名和插件的访问范围，避免将组织凭据用于公开插件。
 
 ## Python、LangChain 与 LangGraph
 
-在可信后端使用 Python 3.9+。先由秘密管理工具向进程注入 `CLAWPOOL_APP_TOKEN`，将 `CLAWPOOL_URL` 设为管理员核对的 HTTPS 根地址。内网证书需预先验证 CA 并加入信任链。仅本机开发可用回环 HTTP。示例从标准输入读取正文，避免把敏感内容写入命令行。
+在可信后端使用 Python 3.9+。使用 `Client.from_env()` 时注入 `CLAWPOOL_EXPECT_APP_ID`，直接构造客户端时使用 `Client(url, token, expected_app_id="sales-dify")`。先由秘密管理工具向进程注入 `CLAWPOOL_APP_TOKEN`，将 `CLAWPOOL_URL` 设为管理员核对的 HTTPS 根地址。内网证书需预先验证 CA 并加入信任链。仅本机开发可用回环 HTTP。示例从标准输入读取正文，避免把敏感内容写入命令行。
 
 ```sh
 cd integrations/examples
-python3 clawpool.py capabilities
+export CLAWPOOL_EXPECT_APP_ID=sales-dify
+python3 clawpool.py capabilities --app-id sales-dify
 python3 clawpool.py capacity --capability brief
 ```
 

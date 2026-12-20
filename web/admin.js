@@ -149,7 +149,7 @@ function setupRoute() {
     events:'搜索最近 200 条日志',commands:'搜索节点、操作或发起人',users:'搜索用户、部门、智能体或岗位',
     workflows:'搜索工作流或发起人'
   })[page] || '';
-  const filters = {nodes:nodeStates,jobs:states,apps:appStatusNames,commands:commandStates,users:roles,
+  const filters = {nodes:nodeStates,jobs:states,apps:{...appStatusNames,...appChecks},commands:commandStates,users:roles,
     workflows:{running:'执行中',succeeded:'已完成',review:'待核查',failed:'失败',cancelled:'已取消'}};
   $('#status').hidden = !filters[page];
   $('#status').innerHTML = option('',page==='users'?'全部角色':'全部状态') + options(filters[page] || {});

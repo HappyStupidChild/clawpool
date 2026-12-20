@@ -1,6 +1,39 @@
 'use strict';
 
 const appStatusNames={active:'有效',expired:'已过期',revoked:'已撤销'};
+const appChecks={unread:'未读绑定清单',expiring:'7 天内到期',limited:'额度已满',waiting:'无能力可接单'};
+const boundAppId=id=>typeof id==='string'&&portalId.test(id)&&!aoSecret.test(id)&&
+  !['prototype','constructor'].includes(id.toLowerCase());
+function catalogRead(app){
+  const at=app.catalogReadAt;
+  return appStatus(app)==='active'&&Number.isSafeInteger(at)&&at>=app.createdAt&&at<=pool.now&&at<app.expiresAt;
+}
+function catalogStamp(app){
+  if(!boundAppId(app.id))return '<span class="abPending">应用 ID 不适合用于绑定地址，请新建应用。</span>';
+  if(catalogRead(app))return `<span class="abRead">已读绑定清单</span><span>首次读取 · ${esc(date(app.catalogReadAt))}</span>`;
+  return `<span class="abPending">未读绑定清单</span><span>请用当前令牌和绑定地址查询能力</span>`;
+}
+function inspectApp(app){
+  const state=appStatus(app),quota=appQuota(app),flags=[];
+  if(state==='active'){
+    if(!catalogRead(app))flags.push('unread');
+    if(app.expiresAt-pool.now<=7*86400000)flags.push('expiring');
+    if(quota?.blockers.length)flags.push('limited');
+    if(!app.capabilities.some(cap=>cap.availability==='ready'))flags.push('waiting');
+  }
+  return {app,state,quota,flags};
+}
+function checklist(items,filter){
+  const totals=Object.fromEntries(Object.keys(appChecks).map(key=>[key,0]));
+  for(const {flags} of items)for(const key of flags)totals[key]++;
+  return `<section class="panel abChecks" aria-label="应用巡检">
+    <div><h2>应用巡检</h2><small>有效应用 · ${items.filter(i=>i.state==='active').length} 个</small></div>
+    <div role="group" aria-label="按巡检结果筛选">${Object.entries(appChecks).map(([key,label])=>
+      `<button type="button" data-app-check="${key}" aria-pressed="${key===filter}">
+        <span>${label}</span><strong>${totals[key]}</strong></button>`).join('')}</div>
+    <small>按当前关键词统计，一个应用可以同时符合多项条件。再点一次取消筛选。</small>
+  </section>`;
+}
 const capStatusNames={ready:'可接单',busy:'繁忙',unavailable:'暂不可用'};
 const appStatus=app=>app.revokedAt!=null?'revoked':app.expiresAt<=pool.now?'expired':'active';
 const appById=id=>pool.apps.find(a=>a.id===id);
@@ -307,7 +340,7 @@ function serviceBar(){
       ${pool.approvalDemo&&!appById('approval-lab')?button('approvalDemo','','演练应用审批','primary'):''}
       ${coverageEntry('Apps')}
       ${action('openGuide','','查看接入方式')}
-      ${pool.appUrl||localAppOrigin()?`<a href="${esc(origin)}/api/v1/openapi.json" target="_blank" rel="noopener noreferrer">OpenAPI 描述文件 ${icon('next')}</a>`:''}</div></div>
+      ${pool.appUrl||localAppOrigin()?`<a href="${esc(origin)}/api/v1/openapi.json" target="_blank" rel="noopener noreferrer">通用 OpenAPI（未绑定） ${icon('next')}</a>`:''}</div></div>
     <div class="bridge" aria-label="应用通过 ClawPool 调用 Mac"><span>${icon('plug')}<small>第三方应用</small></span>
       <i></i><span><svg aria-hidden="true"><use href="#mark"/></svg><small>ClawPool</small></span><i></i>
       <span><svg aria-hidden="true"><use href="#mini"/></svg><small>Mac 节点</small></span></div>
@@ -403,6 +436,10 @@ function appProfile(app){
         ${status==='revoked'?'':button('appRotate',app.id,'轮换令牌')+button('appRevoke',app.id,'撤销','danger')}
       </div>
     </div>
+    ${status==='active'?`<div class="abBinding">
+      <div>${catalogStamp(app)}</div>
+      <small>仅记录当前授权下的绑定清单查询。轮换令牌或修改授权后需重新查询。实际执行请查本应用工单。</small>
+    </div>`:''}
     ${quotaPanel(app,appQuota(app))}
     <div class="grantMetrics">
       <div>今日提交（UTC）<strong>${appCount(stats.today)} / ${appCount(app.dailyLimit)}</strong><progress max="${app.dailyLimit}" value="${stats.today||0}"></progress></div>
@@ -436,28 +473,45 @@ function appsPage(){
       <li><strong>接入并验证</strong><p>保存一次性显示的应用令牌，在外部平台查询能力并提交验证任务。</p></li></ol>
     ${pool.nodes.length?button('appCreate','','接入第一个应用','primary'):button('firstConnect','','先接入一台 Mac','primary')}
     </section>`;
-  const rows=pool.apps.filter(a=>statusMatch(appStatus(a))&&match(a.name,a.id,...a.capabilities.flatMap(c=>[c.id,c.description,c.agent,c.tag,c.skill,...c.nodes])));
-  if (!rows.length) return intro+empty('没有匹配的应用。请更换关键词或清除状态筛选。');
-  const selectedId=location.hash.split('/')[1];
-  const selectedItem=rows.find(a=>a.id===selectedId)||rows[0];
-  const cards=rows.map(a=>{
-    const state=appStatus(a),q=appQuota(a);
-    return `<a href="#apps/${encodeURIComponent(a.id)}" ${a.id===selectedItem.id?'aria-current="true"':''}>
+  const filter=$('#status').value;
+  const items=pool.apps.filter(a=>match(a.name,a.id,...a.capabilities.flatMap(c=>[c.id,c.description,c.agent,c.tag,c.skill,...c.nodes]))).map(inspectApp);
+  const summary=intro+checklist(items,filter);
+  const rows=items.filter(({state,flags})=>!filter||filter===state||flags.includes(filter));
+  if(filter==='expiring')rows.sort((a,b)=>a.app.expiresAt-b.app.expiresAt);
+  if(!rows.length)return summary+empty('没有匹配的应用。请更换关键词或清除状态筛选。');
+  // A bookmarked link or the return link from an order must never substitute
+  // the first application if the requested item is missing or filtered out.
+  const parts=location.hash.split('/'),selectedId=parts.length===1?rows[0].app.id:parts.length===2?parts[1]:'';
+  const selectedItem=rows.find(({app})=>app.id===selectedId)?.app;
+  const cards=rows.map(({app:a,state,quota:q,flags})=>{
+    return `<a href="#apps/${encodeURIComponent(a.id)}" ${a.id===selectedItem?.id?'aria-current="true"':''}>
       <span>${esc(a.name)}</span><small>令牌${appStatusNames[state]}</small>
       <p>${esc(a.id)} · ${a.capabilities.length} 项能力</p>
-      ${state==='active'?`<small class="aqFlag ${q&&!q.blockers.length?'':'aqWarn'}">${quotaHeadline(q)}</small>`:''}</a>`;
+      ${state==='active'?`<small class="aqFlag ${q&&!q.blockers.length?'':'aqWarn'}">${quotaHeadline(q)}</small>
+        <p class="abFacts">${catalogRead(a)?'已读绑定清单':'未读绑定清单'}${flags.includes('expiring')?' · '+esc(date(a.expiresAt))+' 到期':''}
+        ${flags.includes('waiting')?' · 无能力可接单':''}</p>`:''}</a>`;
   }).join('');
-  return intro+`<div class="appSplit">
+  return summary+`<div class="appSplit">
     <section class="panel appList"><h2>已接入应用 <small>${rows.length}</small></h2>
-      <div data-scroll-key="apps">${cards}</div></section>
-    ${appProfile(selectedItem)}
+      <div data-scroll-key="apps-${filter}">${cards}</div></section>
+    ${selectedItem?appProfile(selectedItem):`<section class="panel inset abMissing" role="status">
+      <h2>未选中应用</h2><p>当前链接中的应用不存在或不在筛选范围。请从列表选择应用，或<a href="#apps">返回全部应用</a>。</p>
+    </section>`}
   </div>`;
 }
 
 function syncAppNavigation(){
   $('#contextAction').textContent=pool.nodes.length?'接入应用':'接入设备';
+  for(const control of document.querySelectorAll('[data-app-check]')){
+    control.onclick=()=>{
+      if(!pool||!isAdmin()||page!=='apps'||!control.isConnected||!$('#warning').hidden)return;
+      const key=control.dataset.appCheck;
+      $('#status').value=$('#status').value===key?'':key;
+      render();
+      document.querySelector('[data-app-check="'+key+'"]')?.focus({preventScroll:true});
+    };
+  }
 }
-
 
 const portalId=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const numberControl=(text,name,initial,max,min=1)=>`<label>${text}<input required type="number" min="${min}" max="${max}" name="${name}" value="${Number(initial)}"></label>`;
@@ -598,7 +652,7 @@ function appEditor(source){
     <p class="notice">匹配技能只影响调度。请使用工具和数据访问范围受限的专用智能体。独占桌面的请求必须逐次审批。</p>`,
     '签发应用令牌',async d=>{
       const id=d.get('id').trim(), name=d.get('name').trim();
-      if (!name || !portalId.test(id)) throw Error('请填写应用名称与有效 ID');
+      if (!name || !boundAppId(id)) throw Error('请填写应用名称与有效应用 ID，请勿使用凭据或保留名称');
       if (pool.apps.some(a=>a.id.toLowerCase()===id.toLowerCase())) throw Error('应用 ID 已被使用，请换一个');
       const capabilities=checkedCapabilities(true);
       const direct=capabilities.filter(c=>!c.approval).map(c=>c.id);
@@ -790,6 +844,10 @@ function apiGuide(app){
   resetApiGuide();
   const origin=apiOrigin(),owner=pool.user.id,token=activeToken,route=location.hash;
   const grant=app&&guideGrant(app);
+  if(app&&!boundAppId(app.id))return toast('此应用 ID 不适合写入地址。请新建有效的应用 ID 后联调。');
+  const id=app?.id||'your-app';
+  const api=origin+'/api/v1/apps/'+id;
+  const command=action=>'node integrations/agent-cli.mjs '+action+' --app-id '+id;
   const code=(id,title,value)=>`<div class="guideCode"><div class="tools"><strong>${title}</strong>
     ${action('copyText',id,icon('copy')+'复制')}<span data-copy-status role="status"></span></div>
     <pre id="${id}">${esc(value)}</pre></div>`;
@@ -797,10 +855,15 @@ function apiGuide(app){
   // switching back to a capability must not lose its original receipt key.
   const trials=new Map();
   const caps=app?.capabilities||[{id:'summarize'}];
-  const scope=app?`<p>已选择 <strong>${esc(app.name)}</strong>。请用该应用签发的令牌，在平台的密钥管理器中配置 Bearer 认证。</p>`:
-    '<p>先接入一个应用，单独分配一组能力和一个令牌。以下使用示例能力 summarize，请替换成实际的能力 ID。</p>';
+  const scope=app?`<p>已选择 <strong>${esc(app.name)}</strong>。在调用平台的密钥管理器中配置本应用令牌。</p>`:
+    '<p>先接入一个应用，单独分配一组能力和一个令牌。请将下方的 your-app 和 summarize 换成实际应用 ID 和能力 ID。</p>';
   info(app?'应用接入示例':'选择平台连接方式',`<div id="guideHold" role="alert" hidden></div>
     <div id="guideBody">${scope}
+    <div class="abScope">
+      <div><strong>绑定应用</strong><code id="guideAppId">${esc(id)}</code></div>
+      <p>先在调用方查询能力，确认返回的 <code>appId</code> 与上方 ID 完全一致。若不一致、缺失或请求失败，请停止派单并核对接入包与地址。</p>
+      ${app?'<div id="guideBinding" role="status"></div>':''}
+    </div>
     <div class="guideScope">
       <label>联调能力<select id="guideCapability" ${app?'':'disabled'}>${caps.map(c=>option(c.id,c.id)).join('')}</select></label>
       <label>接入方式<select id="platformMode">
@@ -818,7 +881,7 @@ function apiGuide(app){
       `未设置 APP_URL。以下 ${esc(origin)} 示例仅适合调度器本机直连，回环地址在手机上指向手机自身。跨机前请发布独立 HTTPS 应用入口并设置 APP_URL。`:
       '请使用应用专用 HTTPS 入口。核实域名和证书，禁止把管理令牌或 Worker 凭据交给外部平台。'}</p>
     <div data-mode="mcp">
-      ${code('mcpUrl','MCP 服务地址',origin+'/mcp')}
+      ${code('mcpUrl','MCP 服务地址',api+'/mcp')}
       <p>在平台的远程 MCP 服务设置中添加以上地址，选择支持 Bearer 认证的连接。平台如只支持 OAuth，请改用 HTTP 工具或本机 stdio 适配器。</p>
     </div>
     <div data-mode="stdio" hidden>
@@ -826,6 +889,8 @@ function apiGuide(app){
       ${code('mcpArgs','参数示例','/absolute/path/to/ClawPool/integrations/mcp.mjs')}
       <p>从平台密钥管理器注入环境变量 CLAWPOOL_APP_TOKEN。不要把令牌写入共享配置。</p>
       ${code('mcpRoot','环境变量 CLAWPOOL_URL',origin)}
+      ${code('mcpExpected','环境变量 CLAWPOOL_EXPECT_APP_ID',id)}
+      <p>使用 RC51 或之后的接入包。早期适配器不识别应用 ID 环境变量。</p>
     </div>
     <div data-mode="mcp stdio">
       <p>先调用 <code>clawpool_capabilities</code>，核对能力 ID 和用途。新请求请等待设备可接单且 <code>quota.blockers</code> 为空。<span data-guide-new>确认后用 <code>clawpool_submit</code> 提交。</span></p>
@@ -835,26 +900,26 @@ function apiGuide(app){
       <p>用 <code>clawpool_get</code> 查询任务，取消未执行任务使用 <code>clawpool_cancel</code>。两者都传入返回的 <code>id</code>。</p>
     </div>
     <div data-mode="http" hidden>
-      ${code('schemaUrl','导入 OpenAPI 描述',origin+'/api/v1/openapi.json')}
+      ${code('schemaUrl','导入 OpenAPI 描述',api+'/openapi.json')}
       <p>导入时将服务器根地址核对为 <strong>${esc(origin)}</strong>。如显示相对地址 /，请在验证真实入口后再填入应用令牌。HTTP 密钥管理中配置 Authorization 请求头和 Bearer 认证。正文使用 application/json。</p>
-      ${code('catalogUrl','GET · 查询授权能力',origin+'/api/v1/capabilities')}
-      ${code('submitUrl','POST · 提交任务',origin+'/api/v1/jobs')}
+      ${code('catalogUrl','GET · 查询授权能力',api+'/capabilities')}
+      ${code('submitUrl','POST · 提交任务',api+'/jobs')}
       ${code('sampleBody','JSON 请求体','')}
-      ${code('receiptUrl','POST · 用原请求号核对回执',origin+'/api/v1/receipts')}
+      ${code('receiptUrl','POST · 用原请求号核对回执',api+'/receipts')}
       ${code('receiptBody','按本次请求号核对，仅查询当前应用','')}
-      ${code('pollUrl','GET · 用返回的 id 查询结果',origin+'/api/v1/jobs/{id}')}
-      ${code('cancelUrl','POST · 取消待批或排队任务，正文为 {}',origin+'/api/v1/jobs/{id}/cancel')}
+      ${code('pollUrl','GET · 用返回的 id 查询结果',api+'/jobs/{id}')}
+      ${code('cancelUrl','POST · 取消待批或排队任务，正文为 {}',api+'/jobs/{id}/cancel')}
     </div>
     <div data-mode="cli" hidden>
       <p>在接入包根目录，将令牌通过密钥管理工具注入环境变量 CLAWPOOL_APP_TOKEN。<span data-guide-new>示例使用兼容 POSIX 的终端，验证指令与其他接入方式相同。</span></p>
       ${code('cliRoot','环境变量 CLAWPOOL_URL',origin)}
-      ${code('checkCli','先查询能力','node integrations/agent-cli.mjs capabilities')}
+      ${code('checkCli','先查询能力',command('capabilities'))}
       ${code('capacityCli','核对所选能力与额度','')}
       <p>只读检查不会预留名额。请先核对 <code>ready</code> 和 <code>reason</code>。若尚未就绪，暂缓新请求。核对原回执无需等待额度恢复。</p>
       ${code('submitCli','确认后提交','')}
       ${code('receiptCli','用本次请求号核对回执','')}
-      ${code('waitCli','替换 JOB_ID 后等待任务状态','node integrations/agent-cli.mjs wait --id JOB_ID --seconds 30')}
-      ${code('resultCli','用同一任务 ID 读取正文','node integrations/agent-cli.mjs result --id JOB_ID')}
+      ${code('waitCli','替换 JOB_ID 后等待任务状态',command('wait')+' --id JOB_ID --seconds 30')}
+      ${code('resultCli','用同一任务 ID 读取正文',command('result')+' --id JOB_ID')}
       <p><code>result</code> 只查询一次。退出码 0 时才输出正文，1 表示命令或接口错误，2 表示仍在等待，3 表示未成功或待核查，4 表示结果有警告。请勿把敏感正文写入共享日志。</p>
     </div>
     <p class="notice">批量查回执时，示例启用了 <code>includeOutputWarnings</code>。成功回执的 <code>outputWarning</code> 非空或缺失时，请暂停后续处理。空字符串表示没有已知警告，使用正文前仍要单独查询任务。</p>
@@ -906,7 +971,10 @@ function apiGuide(app){
     hold.replaceChildren();
     if(!body.isConnected)hold.after(body);
     const q=app&&appQuota(latest),available=!app||!!q&&!q.blockers.length;
-    if(app)update($('#guideQuota'),quotaPanel(latest,q));
+    if(app){
+      update($('#guideQuota'),quotaPanel(latest,q));
+      update($('#guideBinding'),catalogStamp(latest));
+    }
     const note=app?['设备'+(capStatusNames[cap.availability]||'待确认'),cap.approval?'逐次审批':'自动排队',
       cap.description].join(' · '):'示例能力，接入时请改为实际获准的能力 ID。';
     if(summary.textContent!==note)summary.textContent=note;
@@ -918,16 +986,16 @@ function apiGuide(app){
     renew.disabled=!available;
     const prompt='仅回复「应用联调成功」，不调用工具，不访问外部系统。';
     const input=JSON.stringify({capability:cap.id,requestId,prompt},null,2);
-    const cli="printf '%s' '"+prompt+"' | node integrations/agent-cli.mjs submit --capability "+cap.id+' --request-id '+requestId;
+    const cli="printf '%s' '"+prompt+"' | "+command('submit')+' --capability '+cap.id+' --request-id '+requestId;
     for(const el of body.querySelectorAll('[data-guide-new]'))el.hidden=!available;
-    for(const [id,value] of [['#mcpPayload',input],['#sampleBody',input],['#submitUrl',origin+'/api/v1/jobs'],['#submitCli',cli]]){
+    for(const [id,value] of [['#mcpPayload',input],['#sampleBody',input],['#submitUrl',api+'/jobs'],['#submitCli',cli]]){
       const field=$(id);
       field.textContent=available?value:'';
       field.closest('.guideCode').hidden=!available;
     }
     for(const id of ['#mcpReceipts','#receiptBody'])$(id).textContent=JSON.stringify({requestIds:[requestId],includeOutputWarnings:true});
-    $('#capacityCli').textContent='node integrations/agent-cli.mjs capacity --capability '+cap.id;
-    $('#receiptCli').textContent='node integrations/agent-cli.mjs receipts --include-output-warnings --request-id '+requestId;
+    $('#capacityCli').textContent=command('capacity')+' --capability '+cap.id;
+    $('#receiptCli').textContent=command('receipts')+' --include-output-warnings --request-id '+requestId;
     for(const label of body.querySelectorAll('[data-copy-status]'))label.textContent='';
   }
   choice.onchange=()=>sync();

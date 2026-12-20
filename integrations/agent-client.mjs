@@ -1,6 +1,6 @@
 // Scoped application API only. No session cookies, redirects, automatic resubmits or privileged routes.
 import {setTimeout as sleep} from 'node:timers/promises';
-import {clientError,validAppId,validSubmission,validReceiptQuery,receiptResult,submissionQuota} from '../lib/mcp.mjs';
+import {clientError,validAppId,validBoundAppId,validSubmission,validReceiptQuery,receiptResult,submissionQuota} from '../lib/mcp.mjs';
 import {outputWarning} from '../lib/protocol.mjs';
 
 export class ClientFault extends Error {
@@ -12,7 +12,8 @@ const int=x=>Number.isSafeInteger(x)&&x>=0;
 const live=['queued','pending','running'];
 const statuses=[...live,'succeeded','failed','review','cancelled'];
 
-function catalog(data) {
+function catalog(data,appId) {
+  if(appId!==undefined)valid(data.appId===appId,'能力清单未确认指定的应用 ID，请核对应用入口和控制端版本');
   const {capabilities,limits,expiresAt,demo}=data;
   valid(Array.isArray(capabilities) && obj(limits) && int(expiresAt) && typeof demo==='boolean');
   const {dailyLimit,maxActive,today,active}=limits;
@@ -28,7 +29,7 @@ function catalog(data) {
       '配额与用量不一致，请重新查询能力清单');
   }
   const ids=new Set();
-  return {capabilities:capabilities.map(c=>{
+  return {...(appId!==undefined?{appId}:{}),capabilities:capabilities.map(c=>{
     valid(obj(c));
     const {id,description,availability,approval,desktop,timeoutSec}=c;
     valid(validAppId(id)&&!ids.has(id.toLowerCase())&&typeof description==='string'&&['ready','busy','unavailable'].includes(availability)&&
@@ -52,9 +53,11 @@ function job(data,expected) {
     ...(warning?{outputWarning:warning}:{}),...(duplicate===undefined?{}:{duplicate})};
 }
 
-async function decode(response,token) {
+async function decode(response,token,bound) {
   if(!response.ok) {
     await response.body?.cancel();
+    if(bound&&response.status===403)throw new ClientFault('HTTP 403 · 请核对应用 ID、令牌归属和能力授权',403);
+    if(bound&&response.status===404)throw new ClientFault('HTTP 404 · 请核对应用绑定入口、控制端版本和任务 ID',404);
     throw new ClientFault('HTTP '+response.status+' · '+clientError(response),response.status);
   }
   if(!response.body || response.headers.get('content-type')?.split(';')[0].trim()!=='application/json') {
@@ -75,7 +78,7 @@ async function decode(response,token) {
 }
 
 export function appClient(env=process.env,signal) {
-  const {CLAWPOOL_URL:base,CLAWPOOL_APP_TOKEN:token}=env;
+  const {CLAWPOOL_URL:base,CLAWPOOL_APP_TOKEN:token,CLAWPOOL_EXPECT_APP_ID:appId}=env;
   const u=typeof base==='string'&&URL.parse(base);
   const loopback=['127.0.0.1','[::1]','localhost'].includes(u?.hostname);
   valid(u&&[u.origin,u.origin+'/'].includes(base)&&u.port!=='0'&&
@@ -84,16 +87,20 @@ export function appClient(env=process.env,signal) {
   valid(process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0' && env.NODE_TLS_REJECT_UNAUTHORIZED!=='0',
     '请启用 TLS 证书校验');
   valid(typeof token==='string' && /^cp_[A-Za-z0-9_-]{43}$/.test(token),'请配置 CLAWPOOL_APP_TOKEN 应用令牌');
+  if(appId!==undefined || Object.hasOwn(env,'CLAWPOOL_EXPECT_APP_ID'))
+    valid(validBoundAppId(appId),'请核对 CLAWPOOL_EXPECT_APP_ID 或 --app-id 指定的应用 ID');
+  // Keep reads, retries and writes on the same binding even if the environment changes.
+  const api=u.origin+'/api/v1/'+(appId===undefined?'':'apps/'+appId+'/');
   async function request(path,body,timeoutMs=10000) {
     try {
       const timeout=AbortSignal.timeout(timeoutMs);
-      const response=await fetch(u.origin+'/api/v1/'+path,{
+      const response=await fetch(api+path,{
         method:body?'POST':'GET',redirect:'error',credentials:'omit',
         signal:signal?AbortSignal.any([signal,timeout]):timeout,
         headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},
         body:body&&JSON.stringify(body)
       });
-      return await decode(response,token);
+      return await decode(response,token,appId!==undefined);
     } catch(e) {
       if(e instanceof ClientFault) throw e;
       throw new ClientFault('请求未获确认，请检查网络、地址和证书。提交超时时保留原请求号及内容，切勿换号重发');
@@ -104,13 +111,14 @@ export function appClient(env=process.env,signal) {
     requireJob(id);
     return job(await request('jobs/'+id,undefined,timeoutMs),id);
   }
+  const capabilities=async()=>catalog(await request('capabilities'),appId);
   return {
-    async capabilities(){ return catalog(await request('capabilities')); },
+    capabilities,
     // This is a read-only check for a new business request. Never gate an
     // existing receipt or an explicit same-ID recovery on the latest quota.
     async capacity(capability){
       valid(validAppId(capability),'请检查能力 ID');
-      const data=catalog(await request('capabilities'));
+      const data=await capabilities();
       const cap=data.capabilities.find(item=>item.id===capability);
       valid(cap,'请核对绑定的能力与应用授权');
       const {availability,approval}=cap;
@@ -119,7 +127,7 @@ export function appClient(env=process.env,signal) {
       if(!dailyRemaining)reasons.push('今日额度已用完，UTC 零点重置');
       if(!activeRemaining)reasons.push('未完成任务已达上限，请先核对待审批、排队和执行中的任务');
       if(availability!=='ready')reasons.push('能力繁忙或暂不可用');
-      return {capability,availability,approval,demo:data.demo,expiresAt:data.expiresAt,
+      return {...(appId!==undefined?{appId}:{}),capability,availability,approval,demo:data.demo,expiresAt:data.expiresAt,
         ready:!reasons.length,reason:reasons.join('。')||'本次检查通过，提交时将重新核对额度',
         dailyRemaining,activeRemaining,blockers,...(data.quota?{checkedAt:data.quota.checkedAt,dailyResetAt:data.quota.dailyResetAt}:{})};
     },

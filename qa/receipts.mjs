@@ -246,7 +246,7 @@ async function exercise(mobile){
   assert.deepEqual(JSON.parse(await text('#mcpReceipts')),{requestIds:[guideId],includeOutputWarnings:true});
   assert.ok((await text('#editor')).includes('clawpool_receipts'));
   await p.selectOption('#platformMode','http');await wait('#receiptUrl');
-  assert.ok((await text('#receiptUrl')).endsWith('/api/v1/receipts'));
+  assert.ok((await text('#receiptUrl')).endsWith('/api/v1/apps/'+appId+'/receipts'));
   await checkGuide('http');
   assert.equal(JSON.parse(await text('#sampleBody')).requestId,guideId);
   await p.selectOption('#guideCapability','digest');
@@ -256,9 +256,9 @@ async function exercise(mobile){
   await p.selectOption('#platformMode','cli');
   await checkGuide('cli');
   assert.ok((await text('#submitCli')).includes('--capability digest --request-id '+sample.requestId));
-  assert.equal(await text('#receiptCli'),'node integrations/agent-cli.mjs receipts --include-output-warnings --request-id '+sample.requestId);
-  assert.equal(await text('#waitCli'),'node integrations/agent-cli.mjs wait --id JOB_ID --seconds 30');
-  const resultCommand='node integrations/agent-cli.mjs result --id JOB_ID';
+  assert.equal(await text('#receiptCli'),'node integrations/agent-cli.mjs receipts --app-id '+appId+' --include-output-warnings --request-id '+sample.requestId);
+  assert.equal(await text('#waitCli'),'node integrations/agent-cli.mjs wait --app-id '+appId+' --id JOB_ID --seconds 30');
+  const resultCommand='node integrations/agent-cli.mjs result --app-id '+appId+' --id JOB_ID';
   assert.equal(await text('#resultCli'),resultCommand);
   await click('[data-action=copyText][data-id=resultCli]');
   const copied='.guideCode:has(#resultCli) [data-copy-status]';

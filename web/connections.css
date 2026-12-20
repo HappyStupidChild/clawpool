@@ -137,9 +137,13 @@
 .summary .cnStat .icon { width:14px; height:14px; }
 .summary .cnStat:hover { text-decoration:underline; }
 .welcome #cnFirst { display:inline-flex; gap:4px; color:#fff; margin-right:14px; min-height:44px; align-items:center; }
+.cnChoice,#cnAgentFilter { display:flex; align-items:center; gap:9px; }
+.cnChoice { margin-bottom:14px; }
+#cnAgentFilter { flex:1; max-width:360px; margin-left:auto; color:var(--cn-muted); }
+#cnAgent { flex:1; min-width:0; padding:8px; text-overflow:ellipsis; color:var(--ink); }
 #cnMode {
   display:inline-grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; max-width:100%;
-  background:#eef3fa; border-radius:12px; margin-bottom:14px;
+  background:#eef3fa; border-radius:12px;
 }
 #cnMode button { background:transparent; border:0; color:#476084; font-weight:600; padding-inline:22px; }
 #cnMode button[aria-pressed=true] { color:#214fc8; background:#fff; box-shadow:0 1px 4px #1d366321; }
@@ -163,9 +167,12 @@
   .summary .cnStat { font-size:13px; gap:1px; }
   #cnPage :is(a,button,summary,select,input) { min-height:44px; }
   #cnGuide summary { display:flex; align-items:center; }
-  #cnMode { margin-bottom:10px; }
+  .cnChoice { margin-bottom:10px; }
+  #cnAgent { font-size:16px; }
 }
 @media(max-width:620px){
+  .cnChoice { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; }
+  #cnAgentFilter { width:100%; max-width:none; }
   #cnMode { display:grid; }
   #cnMode button { padding-inline:5px; }
   #cnSummary.cnByCapacity button { flex-direction:column; gap:2px; padding:6px 2px; }

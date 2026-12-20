@@ -12,15 +12,16 @@ https://{$CLAWPOOL_APP_IP}:9444 {
 	tls internal
 
 	# Check the original URI. A decoded path matcher would accept encoded aliases.
+	# The controller checks the exact app ID against the authenticated app.
 	@read {
 		method GET
-		expression `{http.request.orig_uri}.matches('^/api/v1/(openapi[.]json|capabilities|jobs/[a-zA-Z0-9_-]{1,64})$')`
+		expression `{http.request.orig_uri}.matches('^/api/v1/(apps/[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}/)?(openapi[.]json|capabilities|jobs/[a-zA-Z0-9_-]{1,64})$')`
 	}
 	@write {
 		method POST
-		expression `{http.request.orig_uri}.matches('^/(mcp|api/v1/receipts|api/v1/jobs(/[a-zA-Z0-9_-]{1,64}/cancel)?)$')`
+		expression `{http.request.orig_uri}.matches('^/((api/v1/apps/[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}/)?mcp|api/v1/(apps/[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}/)?(receipts|jobs(/[a-zA-Z0-9_-]{1,64}/cancel)?))$')`
 	}
-	@mcp expression `{http.request.orig_uri} == '/mcp'`
+	@mcp expression `{http.request.orig_uri}.matches('^/(api/v1/apps/[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}/)?mcp$')`
 	handle @read {
 		reverse_proxy pool:4310
 	}

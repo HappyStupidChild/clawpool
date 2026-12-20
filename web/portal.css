@@ -277,3 +277,44 @@
   #aoGlobal,#aoApp { min-height:44px; }
   .apInboxLink .apTools:has(#aoGlobal) { flex-wrap:wrap; }
 }
+
+/* Keep application-level evidence separate from device and quota status. */
+.abChecks { padding:17px 20px; margin-block:16px; }
+.abChecks > div:first-child,.abBinding > div,#guideBinding,.abScope > div:first-child {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; min-width:0;
+}
+.abChecks small,.abBinding small { font-size:12px; color:var(--muted); line-height:1.6; }
+.abChecks [role=group] { display:grid; gap:9px; grid-template-columns:repeat(4,minmax(0,1fr)); margin:13px 0 8px; }
+.abChecks button {
+  min-width:0; display:flex; align-items:center; justify-content:space-between; gap:5px; background:#f5f7fb;
+  border:1px solid transparent; box-shadow:none; color:#465b7d; border-radius:10px; padding:11px 14px;
+  min-height:48px; font-size:13px; white-space:normal; text-align:left; overflow-wrap:anywhere;
+}
+.abChecks button strong { font-size:19px; color:#18345f; font-weight:650; }
+.abChecks button:is(:hover,[aria-pressed=true]) { background:#edf3ff; border-color:#aac7ff; color:#1649b6; }
+.abChecks button[aria-pressed=true] strong { color:#1649b6; }
+.abScope,.abBinding { border:1px solid #dae6fb; background:#f6f9ff; padding:12px 15px; border-radius:12px; min-width:0; }
+.abBinding { margin:0 23px 13px; }
+.abScope,.abBinding,#guideBinding { overflow-wrap:anywhere; color:#405778; font-size:13px; line-height:1.65; }
+#editor .abScope p { margin:6px 0; font-size:13px; }
+.abScope code { white-space:normal; overflow-wrap:anywhere; color:#183e8b; }
+.abScope > div:first-child code { font-weight:650; font-size:14px; }
+.abRead,.abPending { padding:2px 8px; border-radius:6px; font-weight:600; }
+.abRead { background:#d9f5ed; color:#076758; }
+.abPending { background:#ffefd9; color:#844c0a; }
+.abBinding small { display:block; margin-top:6px; }
+.abMissing { align-self:start; }
+.appList .abFacts { overflow-wrap:anywhere; }
+#warning:not([hidden]) ~ #content :is(.abBinding,.abChecks,.abFacts) { display:none; }
+@media(max-width:1100px) {
+  .abChecks [role=group] { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+}
+@media(max-width:820px) {
+  .abChecks { padding:13px 14px; }
+  .abChecks button { padding:8px 10px; font-size:12px; }
+  .abBinding { margin-inline:15px; }
+  .abBinding,.abScope { padding:11px; }
+}
+@media(max-width:380px) {
+  .abChecks button { flex-direction:column-reverse; gap:2px; text-align:center; }
+}

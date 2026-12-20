@@ -2,17 +2,27 @@
 import json
 import re
 
+_UNSET = object()
+
 
 # The Dify Code sandbox runs this snippet alone, without the Python client.
 def _number(value):
     return type(value) is int and 0 <= value <= 2**53-1
 
 
-def _check(result, capability):
+def _check(result, capability, expected_app_id):
     error = "能力或额度信息异常，请重新查询并核对授权"
     if (not isinstance(result, dict) or type(result.get("demo")) is not bool
             or not _number(result.get("expiresAt")) or not isinstance(result.get("capabilities"), list)):
         return None, error
+    if expected_app_id is not _UNSET:
+        if (not isinstance(expected_app_id, str)
+                or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", expected_app_id)
+                or expected_app_id.lower() in ("prototype", "constructor")
+                or re.search(r"cp_[a-z0-9_-]{43}|tk_[a-z0-9_-]{29}|^(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]{16,}",
+                             expected_app_id, re.I)
+                or result.get("appId") != expected_app_id):
+            return None, "能力清单未确认指定的应用 ID，请核对应用入口和控制端版本"
     cap, seen = None, set()
     for item in result["capabilities"]:
         if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
@@ -57,7 +67,7 @@ def _check(result, capability):
     return cap, "。".join(reasons)
 
 
-def main(catalog: str, capability: str, request_id: str, prompt: str) -> dict:
+def main(catalog: str, capability: str, request_id: str, prompt: str, expected_app_id: str = _UNSET) -> dict:
     fields = (capability, request_id)
     if (not all(isinstance(s, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", s) for s in fields)
             or re.search(r"cp_[A-Za-z0-9_-]{43}", request_id)):
@@ -65,7 +75,7 @@ def main(catalog: str, capability: str, request_id: str, prompt: str) -> dict:
     if not prompt.strip() or "\x00" in prompt or len(prompt.encode("utf-16-le")) > 32000:
         raise ValueError("请检查任务正文")
     try:
-        cap, reason = _check(json.loads(catalog), capability)
+        cap, reason = _check(json.loads(catalog), capability, expected_app_id)
     except (TypeError, ValueError, RecursionError):
         reason = "无法读取能力清单，请重新查询"
     if reason:

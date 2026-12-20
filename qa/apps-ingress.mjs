@@ -34,7 +34,8 @@ const {token}=apps.issue({id:'proxy',name:'loopback',capabilities:[
 const forwarded=[];
 server.prependListener('request',req=>forwarded.push(req.method+' '+req.url));
 const upstream=await listen(server);
-const parent=join(root,'.local/tmp');
+const qaRoot=join(root,'.local/tmp');
+const parent=process.env.TMPDIR?.startsWith(qaRoot+'/')?process.env.TMPDIR:qaRoot;
 mkdirSync(parent,{recursive:true,mode:0o700});
 const dir=mkdtempSync(join(parent,'apps-ingress-'));
 let caddy,exited;
@@ -116,7 +117,45 @@ try {
   assert.doesNotMatch(receipts.data,/private-caddy-fixture|output|prompt/);
   assert.equal((await send('POST','/api/apps/proxy/receipts',headers,{requestIds:['absent']})).status,404);
   assert.equal(forwarded.length,10);
+  const bound='/api/v1/apps/proxy';
+  const spec=await send('GET',bound+'/openapi.json');
+  assert.equal(spec.status,200);
+  const {servers,paths}=JSON.parse(spec.data);
+  assert.deepEqual(servers,[{url:appUrl}]);
+  assert.deepEqual(Object.keys(paths),Object.keys(JSON.parse(schema.data).paths)
+    .map(path=>path.replace('/api/v1',bound)));
+  const catalog=await send('GET',bound+'/capabilities',headers);
+  assert.equal(catalog.status,200);
+  assert.equal(JSON.parse(catalog.data).appId,'proxy');
+  const duplicate=await send('POST',bound+'/jobs',headers,order);
+  assert.equal(duplicate.status,200);
+  assert.equal(JSON.parse(duplicate.data).duplicate,true);
+  const id=JSON.parse(duplicate.data).id;
+  const job=bound+'/jobs/'+id;
+  assert.equal(JSON.parse((await send('GET',job,headers)).data).id,id);
+  assert.equal(JSON.parse((await send('POST',bound+'/receipts',headers,{requestIds:[order.requestId]})).data).items[0].id,id);
+  assert.equal(JSON.parse((await send('POST',job+'/cancel',headers,{})).data).status,'cancelled');
+  const mcp={...headers,accept:'application/json, text/event-stream','mcp-protocol-version':'2025-11-25'};
+  const message={jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'clawpool_capabilities',arguments:{}}};
+  const result=await send('POST',bound+'/mcp',mcp,message);
+  assert.equal(result.status,200);
+  assert.equal(JSON.parse(result.data).result.structuredContent.appId,'proxy');
+  assert.equal((await send('POST','/api/v1/apps/Proxy/mcp',mcp,message)).status,403);
+  assert.equal((await send('POST','/api/v1/apps/other/jobs',headers,order)).status,403);
+  const count=forwarded.length;
+  for(const method of ['GET','DELETE']){
+    const reply=await send(method,bound+'/mcp');
+    assert.equal(reply.status,405);
+    assert.equal(reply.allow,'POST');
+  }
+  for(const path of ['/api/v1/mcp','/api/v1/apps//jobs','/api/v1/apps/_bad/openapi.json',
+    '/api/v1/apps/'+'A'.repeat(65)+'/receipts',bound+'/mcp?query=x',bound+'/mcp/',
+    bound+'/capabilities/',bound+'/api/state',bound+'/apps/orders',bound+'/jobs?field=x']){
+    for(const method of ['GET','POST'])assert.equal((await send(method,path)).status,404,path);
+  }
+  assert.equal(forwarded.length,count,'unexpected app-specific upstream request');
   console.log('Caddy 应用入口回环验证通过，证书、OpenAPI、来源校验、应用回执与管理路由隔离正常');
+  console.log('PASS Caddy bound application paths, MCP, OpenAPI, exact app ID and shared receipts');
 } finally {
   if(caddy?.pid && caddy.exitCode===null){ caddy.kill(); await exited; }
   await new Promise(resolve=>server.close(resolve));

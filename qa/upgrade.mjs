@@ -49,7 +49,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.46':'b8cb3d72bc6f8265625cdf16191f04a611f7a095',
   'rc.47':'7950f75b6e57857827a2abf4589d2046b5e4e992',
   'rc.48':'7adaca43bef127729e7b38f83c45dac8ec20bfb1',
-  'rc.49':'44a9de26dd9c2b79b702762114ca369b530afa3a'};
+  'rc.49':'44a9de26dd9c2b79b702762114ca369b530afa3a',
+  'rc.50':'2b73f7bd2fbda8f3dcd74d15f23c610428b4bb4f'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -601,11 +602,18 @@ async function upgrade(label,previous){
     const originalApp=state.apps.find(a=>a.id==='briefs');
     assert.equal(originalApp.revision,0);
     assert.equal(originalApp.tokenVersion,1);
+    assert.equal(originalApp.catalogReadAt,null);
+    const firstRead=async c=>(await c.api('state')).apps.find(a=>a.id==='briefs').catalogReadAt;
     const upgradedCatalog=await current.api('v1/capabilities',null,app.token);
     assert.deepEqual(upgradedCatalog.quota.blockers,[]);
     assert.equal(upgradedCatalog.quota.activeRemaining,originalApp.maxActive-1);
     assert.equal(upgradedCatalog.quota.dailyRemaining,originalApp.dailyLimit-1);
     assert.equal(upgradedCatalog.tokenVersion,undefined);
+    assert.equal(upgradedCatalog.appId,undefined);
+    assert.equal(await firstRead(current),null);
+    const verifyCatalog=async c=>c.api('v1/apps/briefs/capabilities',null,app.token);
+    assert.equal((await verifyCatalog(current)).appId,'briefs');
+    assert.ok(Number.isSafeInteger(await firstRead(current)));
     assert.equal((await current.api(grantBase+'history')).total,0);
     const grant={revision:0,dailyLimit:35,maxActive:3,capabilities:originalApp.capabilities.map(({availability,...c})=>c)};
     const adjust=await current.api(grantBase+'preview',grant);
@@ -613,6 +621,10 @@ async function upgrade(label,previous){
     assert.deepEqual(adjust.impact,{pending:0,queued:0,running:0});
     const intentGrant={...grant,confirmation:adjust.confirmation,confirm:true,confirmId:'briefs',changeId:randomUUID()};
     assert.equal((await current.api(grantBase+'apply',intentGrant)).revision,1);
+    assert.equal(await firstRead(current),null);
+    assert.equal((await verifyCatalog(current)).limits.dailyLimit,35);
+    const confirmed=await firstRead(current);
+    assert.ok(Number.isSafeInteger(confirmed));
     assert.equal((await current.api('v1/jobs/'+pending.id,null,app.token)).status,'pending');
     const budget={action:'set',month:'2024-06',department:'current-office',limitUsd:20,
       limitTokens:null,warningPct:85,revision:0,confirm:true};
@@ -660,6 +672,7 @@ async function upgrade(label,previous){
     await current.api('jobs/'+titled.id+'/cancel',{expectedAttempt:0});
     await current.stop();
     const restart=await connect(createPoolServer);
+    assert.equal(await firstRead(restart),confirmed);
     await checkWarning(restart);
     assert.equal((await restart.api(guideList,guideQuery)).items[0].description,'整理周报');
     await verifyPreferences(restart);
@@ -904,7 +917,7 @@ async function upgrade(label,previous){
     assert.ok(duplicate.duplicate&&duplicate.id===copied.id);
     await reopened.api('jobs',{...revised,knowledge:[doc.id,priorDoc.id]},alice,409,'edited-copy');
     await reopened.stop();
-    console.log('PASS '+label+' upgrade and restart preserve department guides, selected passages, legacy references and file search, personal drafts and copy sources, per-agent execution history, scoped app receipts, read-only queue diagnostics, operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve bound catalog evidence, department guides, selected passages, legacy references and file search, personal drafts and copy sources, per-agent execution history, scoped app receipts, read-only queue diagnostics, operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.

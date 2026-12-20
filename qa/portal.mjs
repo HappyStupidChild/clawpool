@@ -165,7 +165,7 @@ try {
     await fits('guide '+mode);
   }
   assert.ok(!(await page.content()).includes(app.token));
-  assert.equal(await page.textContent('#mcpUrl'),'https://apps.example.com/mcp');
+  assert.equal(await page.textContent('#mcpUrl'),'https://apps.example.com/api/v1/apps/'+app.id+'/mcp');
   await close();
   console.log('PASS application grants, multiple scopes, masked secrets and four platform guides');
   const catalog=await request('v1/capabilities',undefined,app.token);

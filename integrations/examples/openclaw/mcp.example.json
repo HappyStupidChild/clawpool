@@ -2,7 +2,7 @@
   "mcp": {
     "servers": {
       "clawpool": {
-        "url": "https://apps.example.invalid/mcp",
+        "url": "https://apps.example.invalid/api/v1/apps/your-app/mcp",
         "transport": "streamable-http",
         "headers": {
           "Authorization": "Bearer ${CLAWPOOL_APP_TOKEN}"

@@ -111,17 +111,46 @@ test('OpenAPI exposes only Bearer-scoped capability, create, read, receipt and c
     assert.ok(Object.hasOwn(schema.components.schemas,name));
 });
 
+const exampleApi='https://apps.example.invalid/api/v1/apps/your-app';
+function n8nBinding(api=exampleApi){
+  const node=workflow.nodes.find(n=>n.name==='应用绑定');
+  assert.equal(node.type,'n8n-nodes-base.code');
+  assert.equal(node.parameters.mode,'runOnceForEachItem');
+  const script=node.parameters.jsCode;
+  assert.ok(script.startsWith("const api = '"+exampleApi+"';"));
+  // Resolve only a static substitution, like editing the template before import.
+  const run=new Function(script.replace("'"+exampleApi+"'",()=>JSON.stringify(api)));
+  return run().json;
+}
+
+function n8nExpression(expression,binding,job,data={}){
+  const match=expression.match(/^=\{\{ (.+) \}\}$/);
+  assert.ok(match);
+  const resolve=name=>{
+    assert.ok(['应用绑定','提交一次'].includes(name));
+    return {first:()=>({json:name==='应用绑定'?binding:job})};
+  };
+  return new Function('$','$json','$runIndex','return ('+match[1]+')')(resolve,data,0);
+}
+
 test('n8n manual template isolates credentials, gates submissions and bounds the poll loop',()=>{
   assert.equal(workflow.active,false);
   const nodes=new Map(workflow.nodes.map(n=>[n.name,n]));
   const next=name=>workflow.connections[name]?.main.flat().map(x=>x.node)??[];
   const requests=workflow.nodes.filter(n=>n.type==='n8n-nodes-base.httpRequest');
   assert.equal(requests.length,3);
+  assert.deepEqual(next('手动联调'),['应用绑定']);
+  assert.deepEqual(next('应用绑定'),['业务输入']);
+  assert.deepEqual(next('业务输入'),['发现授权能力']);
+  const binding=n8nBinding();
+  assert.deepEqual(binding,{api:exampleApi,appId:'your-app'});
+  const paths=new Map([['发现授权能力','/capabilities'],['提交一次','/jobs'],['查询原任务','/jobs/original']]);
   for(const n of requests){
     assert.equal(n.parameters.authentication,'genericCredentialType');
     assert.equal(n.parameters.genericAuthType,'httpHeaderAuth');
     assert.equal(n.parameters.options.redirect.redirect.followRedirects,false);
-    assert.ok(n.parameters.url.includes('https://apps.example.invalid/api/v1/'));
+    assert.equal(n8nExpression(n.parameters.url,binding,{id:'original'},{id:'different',appId:'other',api:'unused'}),
+      exampleApi+paths.get(n.name));
     assert.ok(!n.retryOnFail&&!n.credentials&&!n.parameters.sendHeaders);
   }
   const posts=requests.filter(n=>n.parameters.method==='POST');
@@ -133,15 +162,21 @@ test('n8n manual template isolates credentials, gates submissions and bounds the
   assert.match(nodes.get('目标可接单').parameters.conditions.conditions[0].leftValue,/availability === 'ready'/);
   const poll=next('提交一次')[0];
   assert.match(nodes.get(poll).parameters.conditions.conditions[0].leftValue,/\$runIndex < 20/);
+  const pollIf=nodes.get(poll).parameters.conditions.conditions[0].leftValue;
+  const mayPoll=(id,first='original')=>n8nExpression(pollIf,binding,{id:first},{id,status:'running'});
+  assert.equal(mayPoll('original'),true);
+  assert.equal(mayPoll('other'),false);
+  assert.equal(mayPoll('..','..'),false);
   assert.deepEqual(next(poll),['等待 3 秒','返回状态和任务 ID']);
   assert.deepEqual(next('等待 3 秒'),['查询原任务']);
   assert.deepEqual(next('查询原任务'),[poll]);
   assert.equal(nodes.get('等待 3 秒').parameters.amount,3);
-  assert.ok(!JSON.stringify(workflow).includes('cp_'));
+  // The sole permitted token prefix is part of the ID validator's regex.
+  assert.doesNotMatch(JSON.stringify(workflow),/cp_(?!\[a-z0-9_-\]\{43\})/i);
 });
 
 const trialInput={capability:'brief',requestId:'transaction-01',prompt:'原文🍏\n末尾不加换行'};
-function n8nCheck(catalog,input=trialInput){
+function n8nCheck(catalog,input=trialInput,binding=n8nBinding()){
   const step=name=>workflow.nodes.find(n=>n.name===name);
   const guard=step('检查额度和目标');
   assert.equal(guard.type,'n8n-nodes-base.code');
@@ -149,8 +184,8 @@ function n8nCheck(catalog,input=trialInput){
   // Execute the actual template's local code and IF condition with a synthetic upstream item.
   const execute=new Function('$json','$',guard.parameters.jsCode);
   const {json}=execute(catalog,name=>{
-    assert.equal(name,'业务输入');
-    return {first:()=>({json:input})};
+    assert.ok(['业务输入','应用绑定'].includes(name));
+    return {first:()=>({json:name==='应用绑定'?binding:input})};
   });
   const condition=step('目标可接单').parameters.conditions.conditions[0];
   assert.equal(condition.operator.operation,'true');
@@ -196,13 +231,33 @@ const gateCases=[
 ];
 
 test('n8n gate checks real decision code, both quota snapshots and legacy limits before creating work',()=>{
+  const withId=data=>data&&typeof data==='object'&&!Array.isArray(data)?{...data,appId:'your-app'}:data;
   for(const [data,route,hint] of gateCases){
-    const result=n8nCheck(data);
+    const result=n8nCheck(withId(data));
     assert.equal(result.route,route,JSON.stringify(data));
     assert.ok(result.reason.includes(hint),result.reason);
   }
   for(const prompt of [' ',null,'a\0','🍏'.repeat(8001)])
-    assert.equal(n8nCheck(catalog,{...trialInput,prompt}).route,'stop');
+    assert.equal(n8nCheck(withId(catalog),{...trialInput,prompt}).route,'stop');
+});
+
+test('n8n uses the configured app for every URL and stops on missing or mismatched catalog identity',()=>{
+  const prefix='https://apps.example.invalid:9444/api/v1/apps/';
+  const binding=n8nBinding(prefix+'Retail_3');
+  for(const api of [prefix,prefix+'app/',prefix+'app/jobs',prefix+'a b',prefix+'constructor',
+    prefix+exampleToken,'https://apps.example.invalid/api/v1','http://apps.example.invalid/api/v1/apps/x']){
+    assert.throws(()=>n8nBinding(api),/HTTPS/);
+  }
+  const wrong={...trialInput,appId:'different',api:prefix+'different'};
+  for(const data of [catalog,{...catalog,appId:'different'},{...catalog,appId:'retail_3'},{...catalog,appId:null}]){
+    const result=n8nCheck(data,wrong,binding);
+    assert.equal(result.route,'stop');
+    assert.match(result.reason,/应用 ID/);
+  }
+  assert.equal(n8nCheck({...catalog,appId:'Retail_3'},trialInput,binding).route,'submit');
+  const urls=workflow.nodes.filter(n=>n.type==='n8n-nodes-base.httpRequest').map(n=>
+    n8nExpression(n.parameters.url,binding,{id:'job-1'},wrong));
+  assert.deepEqual(urls,['capabilities','jobs','jobs/job-1'].map(p=>prefix+'Retail_3/'+p));
 });
 
 test('Dify and Python agree with n8n on legacy limits, new quotas and malformed snapshots',pyOpts,()=>{
@@ -422,10 +477,11 @@ test('a pending approval consumes app capacity on a ready Mac, with original rec
     assert.deepEqual(result,await client.capacity('brief'));
     return result;
   };
-  const snapshot=()=>cli(origin,key,['capabilities']);
+  const snapshot=()=>cli(origin,key,['capabilities','--app-id','external']);
+  const binding=n8nBinding(exampleApi.replace('your-app','external'));
   const submit=['submit','--capability','brief','--request-id',trialInput.requestId];
   assert.equal((await check()).ready,true);
-  assert.equal(n8nCheck(await snapshot()).route,'submit');
+  assert.equal(n8nCheck(await snapshot(),trialInput,binding).route,'submit');
   assert.equal(pool.state().jobs.length,0);
   const first=await cli(origin,key,submit,trialInput.prompt);
   assert.equal(first.status,'pending');
@@ -433,7 +489,7 @@ test('a pending approval consumes app capacity on a ready Mac, with original rec
   const catalog=await snapshot();
   assert.equal(catalog.capabilities[0].availability,'ready');
   assert.deepEqual(catalog.quota,{checkedAt,dailyResetAt,dailyRemaining:0,activeRemaining:0,blockers:['daily','active']});
-  assert.equal(n8nCheck(catalog).route,'stop');
+  assert.equal(n8nCheck(catalog,trialInput,binding).route,'stop');
   assert.equal((await check()).ready,false);
   const duplicate=await cli(origin,key,submit,trialInput.prompt);
   assert.deepEqual(duplicate,{...first,duplicate:true});
@@ -447,7 +503,7 @@ test('a pending approval consumes app capacity on a ready Mac, with original rec
   assert.equal((await cli(origin,key,['get','--id',first.id])).status,'pending');
   assert.equal((await cli(origin,key,['cancel','--id',first.id])).status,'cancelled');
   assert.equal((await check()).ready,true);
-  assert.equal(n8nCheck(await snapshot()).route,'submit');
+  assert.equal(n8nCheck(await snapshot(),trialInput,binding).route,'submit');
   assert.equal(pool.state().jobs.length,1);
 });
 
@@ -607,7 +663,7 @@ test('OpenClaw sample uses manual workspace skill and a read-first MCP connectio
   assert.match(skill,/^disable-model-invocation: true$/m);
   assert.doesNotMatch(skill,/command-dispatch|command-tool|cp_[A-Za-z0-9_-]{43}|CLAWPOOL_APP_TOKEN/);
   assert.equal(cfg.transport,'streamable-http');
-  assert.equal(cfg.url,'https://apps.example.invalid/mcp');
+  assert.equal(cfg.url,exampleApi+'/mcp');
   assert.equal(cfg.command,undefined);
   const header='Bearer '+'$'+'{CLAWPOOL_APP_TOKEN}';
   assert.equal(cfg.headers.Authorization,header);
@@ -620,7 +676,7 @@ test('OpenClaw sample uses manual workspace skill and a read-first MCP connectio
   const app=pool.apps.issue({id:'caller',name:'OpenClaw client',capabilities:[
     {id:'brief',description:'Summarize',nodes:['remote'],agent:'writer',approval:true}
   ]});
-  const endpoint=new URL(cfg.url).pathname;
+  const endpoint=new URL(cfg.url.replace('your-app',app.id)).pathname;
   const protocolVersion='2025-11-25';
   const authorization=cfg.headers.Authorization.replace(header.slice('Bearer '.length),app.token);
   let sequence=0;
@@ -648,6 +704,7 @@ test('OpenClaw sample uses manual workspace skill and a read-first MCP connectio
     return (await rpc('tools/call',{name,arguments:args})).structuredContent;
   }
   const allowed=await call('clawpool_capabilities');
+  assert.equal(allowed.appId,app.id);
   assert.equal(allowed.capabilities[0].approval,true);
   assert.equal(pool.state().jobs.length,0);
   // Simulate the administrator's optional include change in memory only.

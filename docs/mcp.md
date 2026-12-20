@@ -7,11 +7,11 @@
 1. 管理员先在 ClawPool 里核对一台节点和一个能成功试单的 Agent。进入「应用接入」，为**每个调用平台或业务系统**单独创建应用，限制可用设备、目标 Agent 或角色、技能、每日任务数、同时活跃数和有效期。第一次建议保留人工审批。只授权必要的岗位，需独占桌面的任务必须审批。
 2. 记录管理员确认的**应用入口根地址**，例如 `https://apps.example.com`。这是示例域名，请替换成调用平台能访问的实际地址。不要填 Mac 的 OpenClaw 地址或 Worker 专用入口。跨网使用受信任的 HTTPS，只有调用进程与控制端在同机时才适合本机回环地址。云端 Agent 平台无法通过其自身的 `127.0.0.1` 访问你的 Mac。
 3. 将一次性显示的 `cp_` 开头应用令牌交给平台密钥管理器。变量名为 `CLAWPOOL_APP_TOKEN`，值不含 `Bearer ` 前缀。仅授予受信任的连接进程。不要发给聊天机器人、贴进提示词或提交到 Git。管理员、员工和节点令牌都不能代替应用令牌。
-4. 根据客户端能力选择一种连接方式。无需在每台 Mac 上安装接入包。
+4. RC51 起建议在管理端「应用接入 → 接入示例」复制绑定地址。下文用 `sales-pilot` 举例，请换成实际应用 ID。调用 `clawpool_capabilities` 后精确比对 `appId`，缺失或不匹配应停止连接。通用 `/mcp` 路径仍兼容旧客户端，不能核对绑定关系。根据客户端能力选择一种连接方式。无需在每台 Mac 上安装接入包。
 
 | 客户端条件 | 选择 |
 | --- | --- |
-| 支持 MCP Streamable HTTP 和固定 Bearer 请求头 | 直接连接 `https://apps.example.com/mcp`，无需本地运行程序 |
+| 支持 MCP Streamable HTTP 和固定 Bearer 请求头 | 直接连接 `https://apps.example.com/api/v1/apps/sales-pilot/mcp`，无需本地运行程序 |
 | 支持本地 MCP stdio | 下载 `ClawPool-Apps.zip` 到运行客户端的机器，按下文启动 `integrations/mcp.mjs` |
 | 有 Node.js，想先检查网络和权限 | 同一接入包里的 `integrations/agent-cli.mjs` |
 | 支持自定义 HTTP 工具或工作流 | 查看 [OpenAPI 描述](../integrations/openapi.json)，用独立应用令牌调用 `/api/v1/` 接口 |
@@ -24,7 +24,8 @@
 
 ```sh
 export CLAWPOOL_URL=https://apps.example.com
-node integrations/agent-cli.mjs capabilities
+export CLAWPOOL_EXPECT_APP_ID=sales-pilot
+node integrations/agent-cli.mjs capabilities --app-id sales-pilot
 node integrations/agent-cli.mjs capacity --capability brief
 ```
 
@@ -88,7 +89,7 @@ node integrations/agent-cli.mjs receipts --request-id pilot-001 --request-id pil
 
 ```toml
 [mcp_servers.clawpool]
-url = "https://apps.example.com/mcp"
+url = "https://apps.example.com/api/v1/apps/sales-pilot/mcp"
 bearer_token_env_var = "CLAWPOOL_APP_TOKEN"
 enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "clawpool_receipts"]
 ```
@@ -102,7 +103,7 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
   "mcpServers": {
     "clawpool": {
       "type": "http",
-      "url": "https://apps.example.com/mcp",
+      "url": "https://apps.example.com/api/v1/apps/sales-pilot/mcp",
       "headers": { "Authorization": "Bearer ${CLAWPOOL_APP_TOKEN}" }
     }
   }
@@ -111,9 +112,9 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 
 ### Claude Desktop 等本地 stdio 客户端
 
-在客户端里配置 Node 可执行文件和接入包中 `integrations/mcp.mjs` 的绝对路径。优先让客户端密钥管理器注入 `CLAWPOOL_URL` 和 `CLAWPOOL_APP_TOKEN`。如果客户端只支持命令和参数，可由管理员准备一个仅该连接账户可读的私有环境文件，然后使用 Node 的 `--env-file` 参数。文件仅包含上述两项，放在工作区之外并限制为本人读写。不要把控制端的 `ops/server.env` 交给客户端。
+在客户端里配置 Node 可执行文件和接入包中 `integrations/mcp.mjs` 的绝对路径。优先让客户端密钥管理器注入 `CLAWPOOL_URL`、`CLAWPOOL_EXPECT_APP_ID` 和 `CLAWPOOL_APP_TOKEN`。如果客户端只支持命令和参数，可由管理员准备一个仅该连接账户可读的私有环境文件，然后使用 Node 的 `--env-file` 参数。文件仅包含上述三项，放在工作区之外并限制为本人读写。不要把控制端的 `ops/server.env` 交给客户端。
 
-下面的路径都是占位示例。若客户端已安全注入两个变量，请删除 `--env-file` 这一项。[MCP 官方本机连接示例](https://modelcontextprotocol.io/docs/develop/connect-local-servers)
+下面的路径都是占位示例。若客户端已安全注入三个变量，请删除 `--env-file` 这一项。[MCP 官方本机连接示例](https://modelcontextprotocol.io/docs/develop/connect-local-servers)
 
 ```json
 {
@@ -153,7 +154,7 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 
 ## 协议与排查
 
-- 远程 MCP 客户端向 `/mcp` 发送 POST，设置 `Authorization: Bearer <应用令牌>`、`Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。本服务使用单个 JSON 响应，无持续 SSE 连接。浏览器跨站直连可能因来源校验被拒绝，请通过受信任的后端连接。
+- 远程 MCP 客户端向 `/api/v1/apps/{appId}/mcp` 或已有的 `/mcp` 发送 POST，设置 `Authorization: Bearer <应用令牌>`、`Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。本服务使用单个 JSON 响应，无持续 SSE 连接。浏览器跨站直连可能因来源校验被拒绝，请通过受信任的后端连接。
 - 支持 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 的无状态请求与 `server/discover`，远程请求需带版本、客户端能力元数据及[对应请求头](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。兼容 [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、2025-06-18、2025-03-26 和 2024-11-05 的 `initialize` 流程。最早版本只用于本地 stdio。应用任务使用 ClawPool 的异步任务 ID，无需 MCP Tasks 扩展。
 - [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) 使用 UTF-8，每行一条 JSON-RPC 消息。每条消息最多 256 KiB，同时最多 16 个未完成 RPC。关闭客户端、终止连接或者发送 `notifications/cancelled` 只会停止本次通信。撤回已受理任务需明确调用 `clawpool_cancel`。
 - HTTP 401 时确认使用应用令牌、尚未轮换或过期。403 时核查调用来源和能力授权。404 时检查任务是否属于本应用和入口地址。406 时检查 Accept。409 时核查请求号和当前状态。429 时请看限额并降低调用频率。不要通过关闭 TLS 证书校验解决连接问题。

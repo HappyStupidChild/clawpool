@@ -18,6 +18,9 @@ _TERMINAL = {"succeeded", "failed", "cancelled", "review"}
 _JOB = re.compile(r"[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}")
 _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")
 _TOKEN = re.compile(r"cp_[A-Za-z0-9_-]{43}")
+_UNSET = object()
+_UNSAFE_APP_ID = re.compile(
+    r"cp_[a-z0-9_-]{43}|tk_[a-z0-9_-]{29}|^(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]{16,}", re.I)
 _MARKERS = {
     "\n[结果过长，已截断]": "truncated",
     "\n[仅返回文本，附件未传输]": "omitted",
@@ -44,6 +47,13 @@ def output_warning(job):
 
 def _receipt_id(value):
     return isinstance(value, str) and _NAME.fullmatch(value) and not _TOKEN.search(value)
+
+
+def _app_id(value):
+    if (not isinstance(value, str) or not _NAME.fullmatch(value) or _UNSAFE_APP_ID.search(value)
+            or value.lower() in ("prototype", "constructor")):
+        raise ClawPoolError("请核对 CLAWPOOL_EXPECT_APP_ID 或 --app-id 指定的应用 ID")
+    return value
 
 
 def _count(value):
@@ -90,6 +100,8 @@ def capacity(catalog, capability):
     if cap.get("availability") not in ("ready", "busy", "unavailable") or type(cap.get("approval")) is not bool:
         raise ClawPoolError("能力定义格式异常")
     quota = _quota(catalog)
+    if "appId" in catalog:
+        quota["appId"] = _app_id(catalog["appId"])
     reasons = []
     if "daily" in quota["blockers"]:
         reasons.append("今日额度已用完，UTC 零点重置")
@@ -104,7 +116,9 @@ def capacity(catalog, capability):
 
 
 class Client:
-    def __init__(self, url, token):
+    _app_id = None
+
+    def __init__(self, url, token, expected_app_id=_UNSET):
         try:
             base = urlsplit(url)
             host, port = base.hostname, base.port
@@ -119,10 +133,16 @@ class Client:
             raise ClawPoolError("请配置 CLAWPOOL_APP_TOKEN 应用令牌")
         self._transport = http.client.HTTPSConnection if base.scheme == "https" else http.client.HTTPConnection
         self._host, self._port, self._token = host, port, token
+        self._app_id = None if expected_app_id is _UNSET else _app_id(expected_app_id)
 
     @classmethod
-    def from_env(cls):
-        return cls(os.getenv("CLAWPOOL_URL", ""), os.getenv("CLAWPOOL_APP_TOKEN", ""))
+    def from_env(cls, expected_app_id=_UNSET):
+        configured = os.getenv("CLAWPOOL_EXPECT_APP_ID", _UNSET)
+        if expected_app_id is _UNSET:
+            expected_app_id = configured
+        elif configured is not _UNSET and expected_app_id != configured:
+            raise ClawPoolError("指定的应用 ID 与 CLAWPOOL_EXPECT_APP_ID 不一致，请核对配置")
+        return cls(os.getenv("CLAWPOOL_URL", ""), os.getenv("CLAWPOOL_APP_TOKEN", ""), expected_app_id)
 
     def _request(self, path, body=None, timeout=10):
         # Fixed paths on the configured origin. http.client does not follow redirects or retry.
@@ -132,8 +152,13 @@ class Client:
             headers = {"Authorization": "Bearer " + self._token, "Accept": "application/json"}
             if data is not None:
                 headers["Content-Type"] = "application/json"
-            conn.request("GET" if body is None else "POST", "/api/v1/" + path, data, headers)
+            prefix = "/api/v1/" if self._app_id is None else f"/api/v1/apps/{self._app_id}/"
+            conn.request("GET" if body is None else "POST", prefix + path, data, headers)
             res = conn.getresponse()
+            if self._app_id is not None and res.status == 403:
+                raise ClawPoolError("ClawPool HTTP 403 · 请核对应用 ID、令牌归属和能力授权")
+            if self._app_id is not None and res.status == 404:
+                raise ClawPoolError("ClawPool HTTP 404 · 请核对应用绑定入口、控制端版本和任务 ID")
             if res.status not in (200, 201):
                 raise ClawPoolError(f"ClawPool HTTP {res.status}，请按接入指南核对请求和状态")
             data = res.read(1024 * 1024 + 1)
@@ -174,6 +199,8 @@ class Client:
 
     def capabilities(self):
         data = self._request("capabilities")
+        if self._app_id is not None and data.get("appId") != self._app_id:
+            raise ClawPoolError("能力清单未确认指定的应用 ID，请核对应用入口和控制端版本")
         limit_keys = ("dailyLimit", "maxActive", "today", "active")
         if (not isinstance(data.get("capabilities"), list)
                 or type(data.get("demo")) is not bool or not _count(data.get("expiresAt"))):
@@ -194,6 +221,8 @@ class Client:
             items.append({k: cap[k] for k in keys})
         catalog = {"capabilities": items, "limits": {k: data["limits"][k] for k in limit_keys},
                    "demo": data["demo"], "expiresAt": data["expiresAt"]}
+        if self._app_id is not None:
+            catalog["appId"] = self._app_id
         if "quota" in data:
             catalog["quota"] = quota
         return catalog
@@ -286,7 +315,8 @@ class _Parser(argparse.ArgumentParser):
 
 
 def main():
-    parser = _Parser(description="ClawPool 应用工具，凭据从进程环境读取")
+    parser = _Parser(description="ClawPool 应用工具，凭据从进程环境读取。"
+                     "每个命令可用 --app-id 或 CLAWPOOL_EXPECT_APP_ID 指定应用。")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("capabilities")
     check = actions.add_parser("capacity", allow_abbrev=False, help="只读检查指定能力的新任务额度与设备状态",
@@ -306,9 +336,14 @@ def main():
         command.add_argument("--id", required=True)
         if name == "wait":
             command.add_argument("--seconds", type=int, default=60)
+    for command in actions.choices.values():
+        command.allow_abbrev = False
+        command.add_argument("--app-id", action="append", help="精确应用 ID，须与已设置的 CLAWPOOL_EXPECT_APP_ID 一致")
     args = parser.parse_args()
     try:
-        client = Client.from_env()
+        if args.app_id and len(args.app_id) > 1:
+            raise ClawPoolError("请只提供一个 --app-id")
+        client = Client.from_env(args.app_id[0] if args.app_id else _UNSET)
         if args.action == "submit":
             result = client.submit(args.capability, sys.stdin.read(16001), args.request_id)
         elif args.action == "capabilities":

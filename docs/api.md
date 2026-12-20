@@ -14,6 +14,17 @@
 
 ## 外部应用接口
 
+### 按应用 ID 绑定入口
+
+RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api/v1` 均可替换为 `/api/v1/apps/{appId}`，例如 `GET /api/v1/apps/sales-pilot/capabilities`、`POST /api/v1/apps/sales-pilot/jobs`。绑定远程 MCP 使用 `POST /api/v1/apps/sales-pilot/mcp`。令牌照常通过 Bearer 头提供。路径中的应用 ID 必须与令牌所属应用完全匹配，大小写不符返回 403，不创建任务。应用 ID 长 1 至 64 个字符，限英文字母、数字、下划线与短横线，以字母或数字开头。保留名称及类似凭据的字符串不能作为绑定 ID。
+
+- 绑定清单额外返回顶层 `appId`，包括 MCP 的 `clawpool_capabilities`。请核对返回值与预期完全一致。其他任务、结果、回执、额度和去重语义不变。旧入口按原格式工作。
+- `GET /api/v1/apps/{appId}/openapi.json` 按指定 ID 生成公开模板。所有操作的路径都带同一前缀，`servers` 仍指向应用根地址。模板不能证明应用已存在或授权有效。
+- 管理员的 `GET /api/state` 中，`apps[].catalogReadAt` 是当前令牌和授权下首次生成绑定清单的 Unix 毫秒时间戳。没有记录或应用已失效时为 `null`。轮换、授权或限额变更会清空。`lastUsedAt` 表示应用最近调用时间，两者含义不同。外部客户端、运维员和员工不会收到管理标记。
+- 自建代理需完整保留绑定路径。旧服务器、错误路径或代理不兼容时停止联调。用原应用查询原号，确认请求状况后再继续。请勿自动改用通用路径重试。
+
+### 通用入口
+
 所有路径都相对于调用方可访问的应用根地址，例如 `https://apps.example.com`。业务请求带 `Authorization: Bearer <应用令牌>`。发送 JSON 时使用 `Content-Type: application/json`，回执查询请求体最多 32 KiB，其余应用请求体最多 128 KiB。避免添加尾斜线、查询参数或自定义路径前缀。应用接口拒绝不受信的 `Origin`，优先在受管后端调用。
 
 | 方法与路径 | 用途 | 正常响应 |

@@ -54,18 +54,39 @@
 
 管理员可以在「节点管理 → 接入地址」复制外部 Agent 的应用根地址。在「应用接入 → 接入示例」选择要联调的具体能力，先核对说明和审批方式。切换远程 MCP、本机 stdio、HTTP 或命令行时，提交和核对回执的示例共用同一个请求号。在同一窗口切回原能力会恢复它的号码。
 
+**先绑定应用 ID。** 新接入请使用 RC51 或更高版本的控制端与客户端。假设销售与客服都发布了 `brief`，只看能力名无法确认会派给哪组 Mac。销售应用的 ID 为 `sales-pilot` 时，请使用下表地址，确认能力清单带有 `"appId":"sales-pilot"`。域名用真实应用入口替换。ID 区分大小写，可出现在网址与代理日志，使用不含敏感信息的业务代号。
+
 **先保存请求号。** 示例窗口只生成配置和命令，关闭后再次打开会生成新号。只有开始新任务时才点「生成新请求号」。同一能力的 MCP、HTTP 和命令行示例使用完全相同的验证指令。命令行用 `printf '%s'` 输入，换成自动追加换行的命令会改变正文。上次调用结果不确定时，用提交时保存的原号[核对回执](#批量核对回执)。
 
 应用详情和「接入示例」分别展示设备状态、今日剩余次数、未完成任务的可用名额及每日重置时间。已同步的应用若额度用完或额度数据异常，窗口会收起提交示例并停用「生成新请求号」，仍可复制回执查询。切到后台或断网后，先等授权重新同步。如果入口、授权或有效期变化，或令牌已轮换，窗口保留已生成的请求号，停止显示旧示例。请先保存原号，再返回应用详情重新核对。
 
 | 平台支持什么 | 怎样连接 |
 | --- | --- |
-| 远程 MCP，支持 Bearer 请求头 | 使用根地址加 `/mcp`，选择 Streamable HTTP。连接后先调用 `clawpool_capabilities` |
-| 本机 MCP stdio | 使用接入包中的 `integrations/mcp.mjs`，进程环境提供 `CLAWPOOL_URL` 与 `CLAWPOOL_APP_TOKEN` |
-| HTTP 工具、OpenAPI 插件 | 导入根地址加 `/api/v1/openapi.json` 或[离线描述文件](../integrations/openapi.json)。核对服务器地址，替换示例域名或相对地址 `/` |
+| 远程 MCP，支持 Bearer 请求头 | 使用根地址加 `/api/v1/apps/sales-pilot/mcp`，选择 Streamable HTTP。连接后先调用 `clawpool_capabilities` |
+| 本机 MCP stdio | 使用接入包中的 `integrations/mcp.mjs`，进程环境提供 `CLAWPOOL_URL`、`CLAWPOOL_APP_TOKEN` 与 `CLAWPOOL_EXPECT_APP_ID=sales-pilot` |
+| HTTP 工具、OpenAPI 插件 | 导入根地址加 `/api/v1/apps/sales-pilot/openapi.json`，导入后核对每个操作都带应用前缀。核对服务器地址，替换示例域名或相对地址 `/` |
 | 工作流、Python 服务、另一套 OpenClaw | 查看 [Dify](platforms.md#dify)、[n8n](platforms.md#n8n)、[扣子](platforms.md#扣子--coze-和-openapi)、[Python 和 LangChain](platforms.md#pythonlangchain-与-langgraph) 或 [OpenClaw](platforms.md#用另一套-openclaw-调用) 的接入示例 |
 
 `CLAWPOOL_URL` 填根地址，不附加 `/mcp`、`/api/v1` 或查询参数。`CLAWPOOL_APP_TOKEN` 填原始应用令牌。若平台要求手工配置 HTTP 请求头，填 `Authorization: Bearer <应用令牌>`，使用内置 Bearer 认证时避免重复前缀。仅给受控连接进程凭据，禁止把管理员令牌、Worker 令牌或 Mac 登录信息交给调用方。具体客户端配置和协议兼容性见 [MCP 与命令行](mcp.md)。
+
+使用 Node.js 或 Python 客户端时，在受管环境设置 `CLAWPOOL_EXPECT_APP_ID=sales-pilot`。两种命令行也可在每个子命令后指定 `--app-id sales-pilot`。同时提供时两个值必须相同。旧客户端可能忽略新增环境变量，首次联调一定要核对清单。出现 HTTP 403 时核对 ID 与令牌归属，404 时检查版本和代理。遇到不一致或缺失请停止，切勿删掉 ID 重新提交。
+
+原有通用 HTTP 和 MCP 地址按令牌选择应用，兼容旧版调用。通用地址和绑定地址共用同一应用的回执、配额与去重规则。更换应用不会迁移原工单。详见[绑定接口](api.md#按应用-id-绑定入口)。
+
+## 应用巡检
+
+管理员在「应用接入」按关键词缩小范围，再点巡检数字。一个有效应用可同时符合多项条件。再次点选可取消筛选。点列表中的应用可查看授权、额度、工单与专属接入示例。
+
+| 条件 | 怎样处理 |
+| --- | --- |
+| 未读绑定清单 | 用当前令牌从绑定地址查询能力并比对 `appId`。旧入口的日常调用不计入，升级前已在使用的应用可能仍在这里 |
+| 7 天内到期 | 含恰好 7 天，按到期先后排列。联系平台负责人安排轮换，切换后重新核对清单 |
+| 额度已满 | 核对每日次数和未完成任务上限，待审请求占用未完成名额。已有回执可以继续查询 |
+| 无能力可接单 | 全部能力都繁忙或暂不可用时，先查设备、技能、角色、智能体并发与授权范围 |
+
+「已读绑定清单」记录控制端在本次授权下首次为绑定入口生成清单的时间。成功查询 HTTP 能力清单或调用绑定的 MCP `clawpool_capabilities` 均可触发，轮换令牌或改变授权后清空。该时间不能证明哪个调用方收到了响应，不能代替实际试单、审批和结果核对。只访问公开 OpenAPI 描述文件、读取通用清单或执行管理端预检均不会点亮标记。
+
+[手机巡检](images/app-checks-mobile.png) · [手机接入示例](images/app-binding-mobile.png) · [桌面巡检](images/app-checks.png) · [现场验收](https://github.com/HappyStupidChild/clawpool/blob/main/docs/acceptance.md#验证应用绑定与巡检)
 
 ## 提交新请求前检查额度
 
@@ -87,11 +108,12 @@
 
 ```sh
 export CLAWPOOL_URL=http://127.0.0.1:4311
-node integrations/agent-cli.mjs capabilities
+export CLAWPOOL_EXPECT_APP_ID=sales-pilot
+node integrations/agent-cli.mjs capabilities --app-id sales-pilot
 node integrations/agent-cli.mjs capacity --capability brief
 ```
 
-确认试单使用的应用、能力和请求号正确。按上表配置的演示应用，首次运行 `capacity` 应显示 `demo: true`、`approval: true` 和 `ready: true`。如果设备的 `availability` 是 `ready` 但检查结果是 `ready: false`，请先核对额度。正式验收时换成正式应用令牌和对应根地址，确认 `demo: false`。真实执行可能产生费用。
+确认 `appId` 为 `sales-pilot`，核对能力与请求号。按上表配置的演示应用，首次运行 `capacity` 应显示 `demo: true`、`approval: true` 和 `ready: true`。如果设备的 `availability` 是 `ready` 但检查结果是 `ready: false`，请先核对额度。正式验收时换成正式应用令牌和对应根地址，确认 `demo: false`。真实执行可能产生费用。
 
 ```sh
 printf '%s' '仅回复「应用联调成功」，不调用工具，不访问外部系统。' | node integrations/agent-cli.mjs submit --capability brief --request-id sales-pilot-001
@@ -205,7 +227,7 @@ python3 integrations/examples/clawpool.py receipts --include-output-warnings --r
 2. 保留 `brief`，勾选两台 Mac，改为按岗位分配，填写岗位 ID 和所需技能。点「派单预检」核对可用设备和每台 Mac 的候选智能体。只需调整额度时，保留全部能力不变。
 3. 点「预览变更」，核对设备、目标、技能、审批、超时和任务影响。**原令牌的所有持有人会立即获得新授权**。检查哪些能力将自动排队。桌面任务仍须逐次审批。如果需要切换调用团队或数据边界，用「复制授权」另建独立应用。
 4. 输入区分大小写的完整应用 ID，勾选核对项，点「确认修改授权」。如提示版本、凭据、额度或任务有变，先查「变更记录」和最新状态，再重新编辑。提交后断网时点「查询本次变更」。暂未查到可能是请求仍在处理，稍后复查，避免重复提交。
-5. 在原平台用原令牌重新查能力列表。REST 调用 `GET /api/v1/capabilities`，MCP 调用 `clawpool_capabilities`。能力 ID 改名时同步更新调用参数。确认实际权限、审批与费用后，才使用新的请求号发一条无副作用试单。
+5. 在原平台用原令牌重新查能力列表。REST 调用 `GET /api/v1/apps/{appId}/capabilities`，MCP 调用 `clawpool_capabilities`。能力 ID 改名时同步更新调用参数。确认实际权限、审批与费用后，才使用新的请求号发一条无副作用试单。
 
 | 变更 | 已有工作的处理 |
 | --- | --- |

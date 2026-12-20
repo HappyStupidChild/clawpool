@@ -51,11 +51,37 @@ function connectionMetrics(filters){
   return Object.entries(filters).map(([state,label])=>
     `<button type="button" data-state="${state}" aria-pressed="false"><span>${label}</span><strong>—</strong></button>`).join('');
 }
+// Use the same direct, non-desktop assessment as dispatch preview. A Mac's
+// other agents may have room even while this specific member is full.
+function connectionCapacity(n,agent){
+  const host=nodeFilter.capacity(n);
+  if(!agent)return host;
+  const member=machineAgent(n,agent),dispatch=member?.dispatch;
+  const result={...host,host,member,agent,free:0,limited:false};
+  if(host.room===null)return result;
+  const unknown={...result,state:'unverified'};
+  if(!dispatch||!Number.isSafeInteger(dispatch.freeSlots)||dispatch.freeSlots<0)return unknown;
+  if(dispatch.availability==='unavailable'&&dispatch.freeSlots===0)
+    return {...result,state:member.policy?.paused?'held':'unhealthy'};
+  const cap=member.policy?.limit;
+  if(member.policy?.paused!==false||cap!==null&&(!Number.isSafeInteger(cap)||cap<1||cap>64))return unknown;
+  const limit=Math.min(n.slots,cap??n.slots);
+  const active=member.active,free=dispatch.freeSlots;
+  if(!n.agents.includes(agent)||
+    !Number.isSafeInteger(active)||active<0||active>n.active||free>host.free||
+    dispatch.availability!==(free?'ready':'busy')||free!==Math.max(0,Math.min(host.room,limit-active)))return unknown;
+  return {...result,state:dispatch.availability,free,limited:free<host.room,active,limit};
+}
 function capacityAdvice(row){
-  const {node:n,capacity:{state,room,limited,free}}=row;
+  const {node:n,capacity:{state,room,limited,free,member,agent}}=row;
   if(state==='missing'||state==='offline')return connectionAdvice(row);
-  if(state==='held')return n.maintenance?'正在维护。请核对运维记录，确认结果后再恢复接单。':'已暂停接单。请核对暂停原因与在途任务。';
   if(state==='unverified')return '缺少可信的并发数据。请核对控制端版本并刷新。';
+  if(agent){
+    if(state==='ready')return limited?'受成员上限约束，当前最多再接 '+free+' 个普通任务。':'本成员可以使用当前全部共享空位。';
+    const d=member?.dispatch;
+    if(d?.reason&&d.availability!=='ready')return [d.reason,d.action].filter(Boolean).join('。')+'。';
+  }
+  if(state==='held')return n.maintenance?'正在维护。请核对运维记录，确认结果后再恢复接单。':'已暂停接单。请核对暂停原因与在途任务。';
   if(state==='unhealthy'){
     if(n.delivery?.blocked)return n.delivery.fault?'回传队列异常。请先核对执行机的本地存储和回传记录。':'正在补传原结果。请等待回传完成。';
     if(!n.machine)return '未上报 OpenClaw 状态。请检查执行端版本与配置。';
@@ -72,19 +98,21 @@ function capacityAdvice(row){
   return '整机可再接 '+free+' 个普通任务。指定岗位或技能时，请另做派单预检。';
 }
 function capacityRow(row){
-  const {node:n,id,capacity:{state,free,limited}}=row;
+  const {node:n,id,capacity:{state,free,limited,agent,member,active,limit,host}}=row;
   const label=[n?.name,n?.department,n?.group].filter(Boolean).join(' · ');
   const live=n?.online;
-  const slots=live&&state!=='unverified'?'执行中 '+n.active+' / 上限 '+n.slots:'';
-  const agents=live?'派单范围 '+n.agents.length+' 个智能体':'';
+  const slots=agent?(limit?'成员占用 '+active+' / '+limit:''):
+    live&&state!=='unverified'?'执行中 '+n.active+' / 上限 '+n.slots:'';
+  const agents=agent?(host.room===null?'':'整机可接 '+host.free):
+    live?'派单范围 '+n.agents.length+' 个智能体':'';
   const reason=state==='held'?(n.maintenance?'维护中':'已暂停'):capacityFilters[state];
-  const members=live&&(limited||state==='busy'||state==='ready'||!n.agents.length);
-  const href='#nodes/'+encodeURIComponent(id)+(members?'/agents':'');
+  const members=agent?!!member:live&&(limited||state==='busy'||state==='ready'||!n.agents.length);
+  const href=member?agentRoute(n,agent):'#nodes/'+encodeURIComponent(id)+(members?'/agents':'');
   return `<article class="cnRow cnSlotRow" data-id="${esc(id)}" data-capacity="${state}" data-limited="${limited}">
     <div class="cnIdentity"><strong>${esc(id)}</strong>${label?'<small>'+esc(label)+'</small>':''}</div>
     <div class="cnPulse"><span class="cnStatus"><i class="dot"></i>${reason}</span>
       <small>${n?esc(date(n.lastSeen)):'尚无心跳'}</small></div>
-    <div class="cnWorker"><b>可用并发 ${state==='unverified'?'—':free}</b>
+    <div class="cnWorker"><b>${agent?'成员可接':'可用并发'} ${state==='unverified'?'—':free}</b>
       <small>${esc(slots)}</small><small>${esc(agents)}</small></div>
     <div class="cnAdvice">${limited?'<b class="cnCapFlag">受智能体上限影响</b>':''}
       <p class="cnHint">${esc(capacityAdvice(row))}</p></div>
@@ -101,9 +129,12 @@ function connectionLayout(scope){
     <div id="cnLive">
       ${scope?`<div class="cnScope"><b>当前设备 · ${esc(scope)}</b><a id="cnAll" href="#connections">查看全部设备 ${icon('next')}</a></div>`:''}
       <div class="panel cnPanel">
-        <div id="cnMode" role="group" aria-label="诊断视图">
-          <button type="button" id="cnHealth">接入状态</button>
-          <button type="button" id="cnCapacity">接单诊断</button>
+        <div class="cnChoice">
+          <div id="cnMode" role="group" aria-label="诊断视图">
+            <button type="button" id="cnHealth">接入状态</button>
+            <button type="button" id="cnCapacity">接单诊断</button>
+          </div>
+          <label id="cnAgentFilter" hidden>指定智能体<select id="cnAgent" autocomplete="off"></select></label>
         </div>
         <div class="cnFind">
           <label>${icon('searchIcon')}<input id="cnQ" type="search" placeholder="设备、部门或版本" autocomplete="off"
@@ -118,8 +149,8 @@ function connectionLayout(scope){
         </div>
         <div id="cnSummary" role="group"></div>
         <div id="cnSlots" hidden>
-          <div><b id="cnSlotTotal"></b><button type="button" id="cnLimited" aria-pressed="false"></button></div>
-          <p>统计所有匹配页的整机余量。按智能体查找时，同一台 Mac 的空位仍由多个成员共享。</p>
+          <div><b id="cnSlotTotal" role="status"></b><button type="button" id="cnLimited" aria-pressed="false"></button></div>
+          <p id="cnSlotNote"></p>
         </div>
         <p id="cnNotice" hidden></p>
       </div>
@@ -234,9 +265,9 @@ function renderConnections(){
   const get=s=>root.querySelector(s);
   const search=get('#cnQ'),table=get('#cnRows'),summary=get('#cnSummary'),notice=get('#cnNotice');
   const live=get('#cnLive'),stale=get('#cnStale'),controller=get('#cnController');
-  const recovery=get('#cnRecovery');
+  const recovery=get('#cnRecovery'),picker=get('#cnAgent');
   const events=new AbortController();
-  let state=preset,current=1,old=null;
+  let state=preset,current=1,old=null,agent='';
   if(unconfirmed)recovery.value='unconfirmed';
   connectionSession={sync,offline,dispose(){
     events.abort();root.remove();
@@ -250,7 +281,8 @@ function renderConnections(){
     for(const counter of summary.querySelectorAll('strong'))counter.textContent='—';
     get('#cnTotal').textContent='';
     controller.textContent='';
-    get('#cnLimited').textContent=get('#cnSlotTotal').textContent='';
+    get('#cnLimited').textContent=get('#cnSlotTotal').textContent=get('#cnSlotNote').textContent='';
+    picker.replaceChildren();
     stale.hidden=false;
     stale.textContent='等待重新同步。请恢复网络连接后再核对接入状态。';
   }
@@ -266,7 +298,7 @@ function renderConnections(){
     capacity=useCapacity;
     filters=capacity?capacityFilters:connectionFilters;
     if(!initial){
-      current=1;state='all';limited=false;
+      current=1;state='all';limited=false;agent='';
       if(!scope)history.replaceState(null,'',capacity?'#connections/?state=capacity':'#connections');
     }
     get('#cnHealth').setAttribute('aria-pressed',String(!capacity));
@@ -275,6 +307,7 @@ function renderConnections(){
     summary.classList.toggle('cnByCapacity',capacity);
     summary.setAttribute('aria-label',capacity?'按接单情况筛选':'按接入情况筛选');
     get('#cnSlots').hidden=!capacity;
+    get('#cnAgentFilter').hidden=!capacity;
     get('#cnCaption h2 span').textContent=capacity?'接单明细':'接入明细';
     search.placeholder=capacity?'设备、部门或智能体':'设备、部门或版本';
     search.setAttribute('aria-label',capacity?'搜索节点 ID、名称、部门、资源池、派单范围内的智能体 ID 或 Worker 版本':
@@ -292,12 +325,26 @@ function renderConnections(){
     const attempts=new Map((pool.workerConnections||[]).map(r=>[r.id,r]));
     const q=search.value.trim().toLowerCase();
     const scopeIds=scope?ids.filter(id=>id===scope):ids;
+    const choices=new Set();
     const rows=scopeIds.map(id=>connectionInfo(id,known.get(id),attempts.get(id))).filter(row=>{
       const n=row.node;
+      if(capacity){
+        // Include installed agents excluded by policy so their reason is
+        // visible. A recovery placeholder has no accepted report yet.
+        const members=n?.machine?.agents?.map(a=>a.id)??n?.reportedAgents??n?.agents??[];
+        for(const id of members)choices.add(id);
+        if(agent&&!members.includes(agent))return false;
+      }
       return !q||[row.id,n?.name,n?.department,n?.group,row.version,
-        ...(capacity?(n?.agents||[]):[row.attempt?.version])].join(' ').toLowerCase().includes(q);
+        ...(capacity?(agent?[agent]:n?.agents||[]):[row.attempt?.version])].join(' ').toLowerCase().includes(q);
     });
-    if(capacity)for(const row of rows)row.capacity=nodeFilter.capacity(row.node);
+    const gone=!!agent&&!choices.has(agent);
+    if(capacity){
+      update(picker,option('','整机共享并发')+[...choices].sort().map(id=>option(id,id)).join('')+
+        (gone?option(agent,agent+'（不再上报）'):''));
+      if(picker.value!==agent)picker.value=agent;
+      for(const row of rows)row.capacity=connectionCapacity(row.node,agent);
+    }
     const warnings=[];
     if(!reports&&!capacity)warnings.push('控制端未提供拒绝记录，请核对版本。');
     if(!roster)warnings.push('控制端未提供登记清单，仅显示有历史记录的设备。');
@@ -326,14 +373,20 @@ function renderConnections(){
         Number(b.capacity.limited)-Number(a.capacity.limited)||a.id.localeCompare(b.id));
       const free=matches.reduce((sum,row)=>sum+row.capacity.free,0);
       const pending=matches.filter(row=>row.capacity.state==='unverified').length;
-      get('#cnSlotTotal').textContent='已确认空闲并发 '+free+(pending?' · '+pending+' 台待确认':'');
+      const label=agent?agent+' 可接':'已确认空闲并发';
+      const confirmed=agent&&pending&&pending===matches.length?'—':free;
+      const totalLabel=label+' '+confirmed+(pending?' · '+pending+' 台待确认':'');
+      if(get('#cnSlotTotal').textContent!==totalLabel)get('#cnSlotTotal').textContent=totalLabel;
+      get('#cnSlotNote').textContent=agent?
+        '仅统计上报该智能体的设备。普通任务共用本机并发，派单前请核对技能和权限。':
+        '统计所有匹配页的整机共享空位。要查看某个成员的可用并发，请选择「指定智能体」。';
       const toggle=get('#cnLimited'),total=rows.filter(row=>row.capacity.limited).length;
       toggle.setAttribute('aria-pressed',String(limited));
       toggle.textContent=limited?'取消上限筛选':'智能体上限影响 '+total+' 台';
     }else matches.sort((a,b)=>a.rank-b.rank||a.id.localeCompare(b.id));
     const pages=Math.ceil(matches.length/20);
     current=Math.max(1,Math.min(current,pages));
-    const message=!scopeIds.length?
+    const message=gone?'当前没有设备上报该智能体，请核对设备清单或重置筛选。':!scopeIds.length?
       scope?'当前清单中找不到该设备，请核对节点 ID。':'暂无登记设备。请先在「节点管理」接入设备，完成登记后回到这里。':
       '没有匹配的设备。请重置筛选后再试。';
     const focused=table.contains(document.activeElement)&&document.activeElement.closest('.cnRow')?.dataset.id;
@@ -357,7 +410,8 @@ function renderConnections(){
     if(button)filter(button.dataset.state===state?'all':button.dataset.state);
   };
   search.oninput=recovery.onchange=()=>filter(state);
-  get('#cnReset').onclick=()=>{search.value='';limited=false;filter();};
+  picker.onchange=()=>{agent=picker.value;limited=false;filter();};
+  get('#cnReset').onclick=()=>{search.value='';agent='';limited=false;filter();};
   get('#cnHealth').onclick=()=>selectMode(false);
   get('#cnCapacity').onclick=()=>selectMode(true);
   get('#cnLimited').onclick=()=>{
