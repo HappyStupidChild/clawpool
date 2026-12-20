@@ -113,7 +113,11 @@ try {
   await wait('[data-action=firstJob]');
   await click('[data-action=firstJob]');
   await wait('#testNote');
+  assert.equal(await page.inputValue('#firstAgent'),'');
+  assert.equal(await page.inputValue('#jobForm [name=agent]'),'');
   assert.equal(await page.inputValue('#jobForm [name=pin]'),id);
+  await page.selectOption('#firstAgent','main');
+  assert.equal(await page.inputValue('#jobForm [name=agent]'),'main');
   await post('jobs','#jobForm [type=submit]',true);
   await wait('#detail[open]');
   await done('main','ClawPool 联调成功');

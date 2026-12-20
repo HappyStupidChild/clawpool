@@ -46,7 +46,29 @@ function startOnboarding(dialog){
   const active=()=>session===onboardSession && dialog.open && pool && pool.user?.id===owner && isAdmin();
   const title=$('#enrollTitle'),err=$('#enrollError');
   const pages=[form,review,results];
-  let busy=false,invalid=null;
+  let busy=false,invalid=null,issuing=0;
+  // Intercept only deliberate exits from this dialog. Programmatic cleanup
+  // on logout, loss of access or a route change must never wait for consent.
+  function leave(event,action){
+    if(demo||!active())return;
+    const destination=action==='firstJob'?'离开并准备测试任务':action==='node'?'离开并检查设备':'关闭接入窗口';
+    session.mask();
+    session.sync();
+    const remaining=session.remaining?.()||0;
+    if(!issuing&&!remaining)return;
+    const warning=issuing?
+      '正在签发 '+issuing+' 个接入码。离开后，即使签发成功也无法查看这些码。':
+      '本批还有 '+remaining+' 个接入码尚未确认兑换。离开后无法再次查看，已签发的码不会自动撤销。';
+    if(!confirm(warning+'\n确定'+destination+'吗？')){
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+  on(dialog,'cancel',event=>leave(event,'close'));
+  on(dialog,'click',event=>{
+    const action=event.target.closest('button[data-action]')?.dataset.action;
+    if(['close','node','firstJob'].includes(action))leave(event,action);
+  });
   function clearError(){
     err.textContent='';
     if(!invalid)return;
@@ -244,6 +266,7 @@ function startOnboarding(dialog){
       if(!active()||busy||blocked.length||replace&&!replace.checked)return;
       if(demo)return issued(c,items);
       lock(true);
+      issuing=c.ids.length;
       $('#obStatus').textContent='正在签发。请保持窗口打开，以便查看接入码。';
       try{
         const {invitations}=await request('invitations',{ids:c.ids,expected:c.expected,revision,replace:!!existing.length,confirm:true});
@@ -254,7 +277,7 @@ function startOnboarding(dialog){
         if(!active())return;
         lock(false);
         reconcile(c,e);
-      }
+      }finally{issuing=0;}
     };
   }
   function reconcile(c,e){
@@ -355,6 +378,9 @@ function trackOnboarding(session,c,tickets,results,active,settings){
     revealing=null;
     rows.forEach(mask);
   };
+  // Count the entire batch, including rows hidden by a filter. A temporary
+  // loss of connectivity prevents revealing a code but must not discard it.
+  session.remaining=()=>rows.filter(row=>row.ticket.code).length;
   function filterRows(){
     let n=0;
     const term=search.value.trim().toLowerCase();
@@ -464,7 +490,11 @@ function trackOnboarding(session,c,tickets,results,active,settings){
       const expired=now>=ticket.expiresAt;
       row.available=!stale&&same&&!expired&&!!ticket.code;
       if(!row.available)mask(row);
-      if(pool===initial)describe(row,'waiting','核对中','');
+      if(pool===initial){
+        // The initial status read can stay offline past the expiry deadline.
+        if(expired)ticket.code=null;
+        describe(row,expired?'lost':'waiting',expired?'已过期':'核对中','');
+      }
       else if(ticket.inviteId&&(node||draft?.claimed)&&pool.enrollmentRefs?.[id]===ticket.inviteId){
         ticket.code=null;
         row.view.textContent='已使用';

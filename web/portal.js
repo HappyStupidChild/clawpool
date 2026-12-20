@@ -68,7 +68,7 @@ function welcome(){
 
 function onboarding(){
   if (!isAdmin()) return '';
-  const ready=pool.nodes.find(hasAgent);
+  const ready=pool.nodes.find(n=>hasAgent(n)&&n.freeSlots>0)||pool.nodes.find(hasAgent);
   const verified=pool.evidence?.successes?.length || pool.counts?.succeeded;
   let prompt='';
   if (!verified) {
@@ -86,15 +86,17 @@ function onboarding(){
 
 function guidedJob(id){
   const node=findNode(id);
-  if (!node || !hasAgent(node)) return toast('该节点已不可接单，请先核对设备状态');
+  if (!isAdmin()||!node||!hasAgent(node)||!$('#warning').hidden)return toast('请先核对设备状态和连接');
+  if (submitting||!receipts.mayCompose())return;
   if ($('#enroll').open) $('#enroll').close();
   if(!compose())return;
   form.dataset.guided='1';
   form.elements.pin.value=node.id;
-  form.elements.agent.value=node.agents[0];
+  form.elements.agent.value='';
   form.elements.prompt.value='仅回复「ClawPool 联调成功」，不要调用任何工具、读写文件或发送外部消息。';
+  startFirstAgent(node);
   routeSuggestions();availability();
-  $('#testNote').hidden=false;
+  $('#firstAgent').focus();
 }
 
 // The live queue uses /state. Explicit searches and older pages are snapshots.
@@ -635,28 +637,102 @@ function showReviewText(prompt) {
   pre.after(annotated);
 }
 
+// Own only this review. An earlier detail response must not replace another
+// administrator action or reopen the original prompt after leaving the page.
+let jobResolution=null;
+function resetJobResolution(){
+  const session=jobResolution;
+  jobResolution=null;
+  if(!session)return;
+  session.events.abort();
+  if(session.source&&session.source===selected)clearScopedDetail();
+  if(!session.marker?.isConnected)return;
+  $('#fields').replaceChildren();
+  $('#editError').textContent='';
+  editHandler=null;
+  editor.close();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetJobResolution();});
+window.addEventListener('pagehide',resetJobResolution);
+window.addEventListener('storage',event=>{
+  if(event.key===tokenKey||event.key===null)resetJobResolution();
+});
+
 async function resolveJob(id){
+  if(!pool||!isAdmin()||!portalId.test(id)||document.hidden||submitting)return;
+  if(!$('#warning').hidden)return toast('连接中断，请恢复同步后再核查。');
+  resetJobResolution();
   const path='jobs/'+encodeURIComponent(id);
-  const job=await request(path);
-  if(job.status!=='review') return toast('任务状态已变化，请刷新后核对');
-  $('#detail').close();
-  edit('核查结案',`<p class="notice">仅关闭调度记录，标为「已取消」。不会停止外部操作，不会自动重试，也不计入成功统计。请先在执行节点和业务系统核实实际状态。</p>
+  const owner=pool.user.id,token=activeToken,route=location.hash;
+  const source=$('#detail').open?selected:null;
+  const session=jobResolution={events:new AbortController(),source};
+  const live=()=>jobResolution===session&&pool?.user.id===owner&&isAdmin()&&
+    activeToken===token&&sessionStorage.getItem(tokenKey)===token&&location.hash===route&&
+    !document.hidden&&$('#warning').hidden;
+  const active=()=>live()&&editor.open&&session.marker?.isConnected&&editHandler===submit;
+  const read=async()=>{try{return await request(path);}catch{return null;}};
+  // Leave the queue usable while reading. A newer interaction supersedes this one.
+  const abandon=()=>{if(jobResolution===session){session.source=null;resetJobResolution();}};
+  document.addEventListener('click',abandon,{capture:true,signal:session.events.signal});
+  const job=await read();
+  document.removeEventListener('click',abandon,true);
+  if(!live()||submitting||source&&(!$('#detail').open||selected!==source||source.id!==id)||
+    !source&&($('#detail').open||editor.open))return abandon();
+  if(job?.id!==id||job.status!=='review'||typeof job.prompt!=='string'||
+    !Number.isSafeInteger(job.attempts)||!Number.isSafeInteger(job.updatedAt)){
+    abandon();
+    return toast(job?.id===id?'任务状态已变化，请刷新后核对':'无法核对任务，请刷新后重试。');
+  }
+  if(source)clearScopedDetail();
+  session.source=null;
+  let postedNote=null;
+  edit('核查结案',`<p id="resolutionNotice" class="notice">仅关闭调度记录，标为「已取消」。不会停止外部操作，不会自动重试，也不计入成功统计。请先在执行节点和业务系统核实实际状态。</p>
     ${infoRows({'任务 ID':id,...(job.appId?{'来源应用':job.appId+' / '+job.capability}:{}),'执行节点':nodeLabel(job),'执行智能体':agentLabel(job),'本次执行':'第 '+job.attempts+' 次','状态更新':date(job.updatedAt)})}
     <h3>完整任务指令</h3><pre class="approvalText" dir="auto"></pre>
     <label>核查说明（单行 4 至 160 字，勿含敏感或隐私信息）
       <textarea name="note" rows="3" required minlength="4" maxlength="160" placeholder="简述核实结果或处置情况"></textarea></label>
     <label class="tick"><input type="checkbox" name="verified" required>我已核实实际状态，确认仅关闭调度记录</label>`,
-    '确认结案',async data=>{
-      const note=String(data.get('note')||'').trim();
-      if(/[\x00-\x1f\x7f]/.test(note)) throw Error('核查说明请使用单行文字，不要换行');
-      if(note.length<4 || note.length>160 || !data.has('verified')) throw Error('请确认已核实，并填写 4 至 160 字的核查说明');
-      const current=await request(path);
-      if(current.status!=='review' || current.attempts!==job.attempts || current.updatedAt!==job.updatedAt)
-        throw Error('执行记录已变化，请关闭并重新核查');
-      await request(path+'/resolve',{note,expectedAttempt:job.attempts});
-      return '已核查结案，调度记录已标为已取消';
-    });
+    '确认结案',submit);
+  session.marker=$('#resolutionNotice');
+  editor.addEventListener('close',()=>{if(!editor.open)abandon();},{signal:session.events.signal});
   showReviewText(job.prompt);
+
+  // After an uncertain write only read the authoritative resolution. A
+  // cancellation alone, or another administrator's note, cannot confirm ours.
+  async function checkReceipt(){
+    const record=await read();
+    if(!active())return false;
+    if(record?.id===id&&record.status==='cancelled'&&record.attempts===job.attempts&&record.resolution){
+      if(record.resolution.actor===owner&&record.resolution.note===postedNote)
+        return '已核对结案记录，调度记录已标为已取消';
+      return '该任务已有其他结案记录，请到任务详情核对';
+    }
+    throw Error('暂未确认本次结案。可再次查询，系统不会重发。请按任务 ID 核对最新记录。');
+  }
+  async function submit(data){
+    if(!active())return false;
+    if(postedNote!==null)return checkReceipt();
+    const note=String(data.get('note')||'').trim();
+    if(/[\x00-\x1f\x7f]/.test(note)) throw Error('核查说明请使用单行文字，不要换行');
+    if(note.length<4 || note.length>160 || !data.has('verified')) throw Error('请确认已核实，并填写 4 至 160 字的核查说明');
+    const current=await read();
+    if(!active())return false;
+    if(!current)throw Error('无法核对最新状态，尚未提交。请检查连接后重试。');
+    if(current.id!==id||current.status!=='review'||current.attempts!==job.attempts||
+      current.updatedAt!==job.updatedAt||current.prompt!==job.prompt)
+      throw Error('执行记录已变化，请关闭并重新核查');
+    const fields=editForm.elements;
+    if(fields.note.value.trim()!==note||!fields.verified.checked)
+      throw Error('核查内容已变化，尚未提交。请重新确认。');
+    postedNote=note;
+    fields.note.readOnly=fields.verified.disabled=true;
+    let result;
+    try{result=await request(path+'/resolve',{note,expectedAttempt:job.attempts});}catch{}
+    if(!active())return false;
+    if(result?.id===id&&result.status==='cancelled')return '已核查结案，调度记录已标为已取消';
+    $('#save').textContent='仅查询结案状态';
+    return checkReceipt();
+  }
 }
 
 const pendingAppJob=id=>pool.appApprovals.find(j=>j.id===id) || (jobHistory?.jobs||pool.jobs).find(j=>j.id===id&&j.appId&&j.status==='pending');

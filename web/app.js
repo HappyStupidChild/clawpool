@@ -66,6 +66,8 @@ function signOut(message = '') {
   $('#appCount').textContent='';
   $('#appCount').hidden=true;
   resetEmployeeComposer();
+  resetFirstAgent();
+  memberRoster.clear();
   $('#availability').replaceChildren();
   $('#formError').textContent='';
   receipts.reset();
@@ -208,6 +210,7 @@ async function refresh(includeHistory = true) {
 
 function markStale(){
   if(!pool) return;
+  resetJobResolution();
   resetReuse();
   suspendLibrary();
   resetQuick();
@@ -230,6 +233,8 @@ function markStale(){
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
   receipts.sync();
+  memberRoster.stale();
+  syncFirstAgent();
   nodeList.sync();
   $('#syncText').textContent='上次同步 · '+clock(pool.now);
   $('.sync').classList.add('stale');
@@ -257,6 +262,7 @@ function route() {
   $('#pricingOpen').hidden=page!=='usage' || !isAdmin();
   render();
   window.scrollTo(0, 0);
+  if(memberRoster.focusSelected())return;
   const profile=page==='apps' && location.hash.startsWith('#apps/') && matchMedia('(max-width:800px)').matches && $('.appProfile');
   if(profile) profile.scrollIntoView({block:'start'});
   const heading=profile?.querySelector?.('h2') || $('#title');
@@ -369,6 +375,10 @@ function render() {
     $('#create').hidden=!nodes.length;
     $('#addDevice').hidden=!nodes.length;
   }
+  if(page==='nodes'&&deviceId&&deviceTab==='agents'&&findNode(deviceId)){
+    return memberRoster.render(findNode(deviceId),nodeManagement());
+  }
+  memberRoster.clear();
   let html;
   switch (page) {
     case 'overview': html = overview(); break;
@@ -522,7 +532,7 @@ function compose(knowledge = '', targetAgent = '', employeeTarget, draft) {
   resetEmployeeComposer();
   const agents = employee ? [] : list(nodes, 'agents');
   form.reset();
-  delete form.dataset.guided;
+  resetFirstAgent();
   delete form.dataset.queueDemo;
   $('#testNote').hidden=true;
   form.dataset.requestId = crypto.randomUUID();
@@ -555,6 +565,7 @@ function compose(knowledge = '', targetAgent = '', employeeTarget, draft) {
 }
 
 function availability() {
+  syncFirstAgent();
   syncReusePin();
   if (role() === 'employee') {
     employeeComposer?.sync();
@@ -575,6 +586,11 @@ form.addEventListener('input', () => { form.dataset.requestId = crypto.randomUUI
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (submitting||!$('#composer').open||!checkReuse()) return;
+  if(form.dataset.guided&&!syncFirstAgent()){
+    $('#formError').textContent='请先核对设备状态并选择本机可用的智能体。';
+    $('#firstAgent').focus();
+    return;
+  }
   let job = Object.fromEntries(new FormData(form));
   job.safeToReplay = form.elements.safeToReplay.checked;
   job.prompt = job.prompt.trim();
@@ -718,6 +734,7 @@ $('#detail').addEventListener('close', () => {
 $('#composer').addEventListener('close',()=>{
   if(!$('#composer').open){
     $('#jobTitle').value='';
+    resetFirstAgent();
     clearKnowledge();
     resetReuse();
     resetEmployeeComposer();

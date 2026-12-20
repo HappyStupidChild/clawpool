@@ -18,7 +18,15 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.37) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.38) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Choose an agent on a specific Mac
+
+In the [mini-03 demo](http://127.0.0.1:4311/#nodes/mini-03/agents/writer), search for `brief` to compare `research` and `writer` on the same Mac. **空闲并发** shows the remaining shared capacity. Each agent can also have a lower individual limit. Use **核对标准试单** to check the selected member on this Mac. Sending a trial requires a separate selection and confirmation.
+
+The first guided task now requires an explicit choice if several agents are eligible. When enrolling several devices, finish handing over the single-use codes before leaving the dialog. Closing it discards the displayed codes without revoking them.
+
+[Phone view](docs/images/roster-mobile.png) · [Desktop view](docs/images/roster.png) · [Operator guide](docs/operations.md#核对本机智能体)
 
 ## Find a task sent from your phone
 

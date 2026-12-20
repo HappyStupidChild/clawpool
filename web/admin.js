@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetJobResolution();
   nodeList.reset();
   resetSent();
   resetLibrary();
@@ -85,6 +86,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetJobResolution();
   resetSent();
   resetLibrary();
   resetReuse();
@@ -299,7 +301,7 @@ function nodeManagement() {
   const tabs = Object.entries(deviceTabs).filter(([key])=>(key!=='commands'||canOperate()) && (key!=='power'||isAdmin())).map(([id,label])=>
     `<a href="#nodes/${encodeURIComponent(n.id)}/${id}" ${id===deviceTab?'aria-current="page"':''}>${label}</a>`).join('');
   const body = {
-    summary:()=>deviceOverview(n,m),agents:()=>deviceAgents(n,m),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
+    summary:()=>deviceOverview(n,m),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
     commands:()=>'<div id="opSlot"></div>',
     jobs:()=>(canOperate()?'<p class="exLocalNote">以下为近期关联或指定本机的任务。核对每一次领取和换机记录，请查看上方「执行记录」。</p>':'')+
       jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
@@ -322,7 +324,7 @@ function nodeManagement() {
     <div class="deviceTabs">${tabs}</div>
   </section>
   ${alertStrip(n.id)}
-  <section class="deviceBody">${body[deviceTab]()}</section>`;
+  ${deviceTab==='agents'?'':`<section class="deviceBody">${body[deviceTab]()}</section>`}`;
 }
 
 const infoRows = rows=>'<dl class="facts">'+Object.entries(rows)
@@ -665,7 +667,7 @@ async function handleWorkspaceAction(control) {
       const current = findNode(deviceId);
       return skillScopeEditor(current,machineAgent(current,id));
     }
-    case 'agentTask': return compose('',id);
+    case 'agentTask': return memberRoster.dispatch(id);
     case 'blueprints': if(canOperate())return openBlueprints({nodes:[...batch]});return;
     case 'copyBlueprint': if(isAdmin()&&deviceId)return openBlueprints({source:{node:deviceId,agent:id}});return;
     case 'profile':

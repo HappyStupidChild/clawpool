@@ -80,62 +80,55 @@ function agentQueue(n,id) {
     <p>${date(j.createdAt)}${j.desktop?' · 桌面任务':''}${j.skill?' · '+esc(j.skill):''}</p></div>
     ${pill(j.status)}</div>`).join('');
 }
-function deviceAgents(n,m) {
-  const entries = (m.agents || []).map(a=>agentView(n,a));
-  const selected = agentChoice()?entries.find(a=>a.id===agentChoice()):entries[0];
-  const add = toolsFor(n,'agent.add','添加智能体');
-  if (!selected && agentChoice()) return `<section class="panel inset"><h2>未找到指定智能体</h2>${executionLink('Agent',n.id,agentChoice())}
-    <p>请核对 ${esc(n.id)} 最新上报的清单。<a href="#nodes/${encodeURIComponent(n.id)}/agents">查看本机全部智能体</a></p></section>`;
-  if (!selected) return `<div class="panel inset"><div class="tools"><h2>本机智能体</h2>${add}</div>
-    <p>未收到智能体清单，请先刷新设备信息。</p>${toolsFor(n,'probe','刷新设备信息')}</div>`;
-  const manager = canOperate();
-  const main = selected.id;
-  const ready = n.agents.includes(main) && !selected.paused;
-  const reserved = ['main','default'].includes(main);
-  return `<div class="agentWorkspace">
-    <section class="panel agentRoster">
-      <div class="sectionHead"><h2>本机智能体 (${entries.length})</h2>${add}</div>
-      <div class="roster" data-scroll-key="agents:${esc(n.id)}">
-        ${entries.map(a=>`<a href="${agentRoute(n,a.id)}" ${a.id===main?'aria-current="page"':''}>
-          <div><strong>${esc(a.label || a.id)}</strong><small>${esc(a.statusText)}</small></div>
-          ${a.roles.length ? `<p>${esc(a.roles.join('、'))}</p>`:''}
-          ${loadBar(a.active,a.limit)}
-        </a>`).join('')}
-      </div>
-      <p>每个智能体的并发受本机总上限约束。当前设备已占用 ${n.active} / ${n.slots} 个执行位置。</p>
-    </section>
-    <div class="agentPanel">
-      <section class="panel inset">
-        <div class="tools"><h2>${esc(selected.label || selected.id)}</h2>
-          ${executionLink('Agent',n.id,main)}
-          ${manager && ready ? button('agentTask',main,'派发任务','primary'):''}
-        </div>
-        ${profileDisplay(n,selected)}
-        <div class="tools">
-          ${profileControls(n,selected)}
-          ${toolsFor(n,'model.set','设置模型',main)}
-          ${reserved?'':toolsFor(n,'agent.remove','解绑智能体',main)}
-        </div>
-      </section>
-      ${deviceSkills(n,selected)}
-      <section class="panel inset"><h2>本机近期任务</h2>
-        ${manager?'<p class="exLocalNote">此处最多显示 10 条近期关联或指定记录。查看更早的领取和重试，请点击上方「执行记录」。</p>':''}
-        ${agentQueue(n,main)}</section>
-    </div>
-  </div>`;
+function agentView(n,a,connected,trial){
+  const policy=a.policy||{},permitted=n.agents.includes(a.id)&&!policy.paused;
+  const limit=Math.min(policy.limit||n.slots,n.slots),active=a.active??0;
+  // The management endpoint shares its assessment with dispatch preview.
+  // Read-only accounts get a local explanation without diagnostic data.
+  const status=nodeStatus(n);
+  const inactive=!connected?'待同步':policy.paused?'已暂停':!permitted?'未参与调度':
+    status!=='online'?nodeStates[status]:'';
+  const capacity=Math.max(0,Math.min(limit-active,n.slots-n.active,n.freeSlots??n.slots));
+  const availability=inactive?'unavailable':a.dispatch?.availability||(capacity?'ready':'busy');
+  const free=availability==='ready'?Math.min(a.dispatch?.freeSlots??capacity,capacity):0;
+  const reason=!connected?'连接中断，请等待重新同步。':a.dispatch?.reason||inactive||
+    (n.active>=n.slots?'设备并发已满':active>=limit?'智能体并发已满':'可接单');
+  const statusText=inactive||(availability==='busy'?(n.active>=n.slots?'整机已满':'成员已满'):
+    availability==='unavailable'?'暂不可用':active?'执行中':'可接单');
+  const roles=policy.roles||[];
+  const search=[a.id,...roles,a.model||n.machine?.model,...(a.skills||[]).map(s=>s.name)].join('\n').toLowerCase();
+  return {...a,active,limit,paused:!!policy.paused,roles,permitted,trial,availability,free,reason,search,
+    label:a.isDefault?a.id+'（默认）':a.id,statusText};
 }
-
-
-function agentView(n,a) {
-  const policy = a.policy || {};
-  const permitted = n.agents.includes(a.id);
-  const limit = Math.min(policy.limit || n.slots,n.slots);
-  const active = a.active ?? 0;
-  const state = policy.paused ? '已暂停' : !permitted ? '未参与调度' :
-    nodeStatus(n)!=='online' ? nodeStates[nodeStatus(n)] :
-    active>=limit ? '已满' : active ? '执行中' : '可接单';
-  return {...a,active,limit,paused:!!policy.paused,roles:policy.roles || [],
-    label:a.isDefault ? a.id+'（默认）':a.id,statusText:state};
+function agentDetails(n,selected){
+  const manager=canOperate(),main=selected.id,reserved=['main','default'].includes(main);
+  const offered=manager&&selected.availability!=='unavailable';
+  const hint=selected.availability==='ready'?`当前可再接 ${selected.free} 个普通任务`:
+    [selected.reason,$('#warning').hidden?selected.dispatch?.action:''].filter(Boolean).join(' · ');
+  const standard=selected.trial?'标准试单匹配 · '+date(selected.trial):'近 24 小时无匹配的标准试单';
+  return `<section class="panel inset roProfile">
+    <div class="tools">
+      <h2>${esc(main)}</h2>
+      ${executionLink('Agent',n.id,main)}
+      ${offered?button('agentTask',main,'派发任务','primary'):''}
+    </div>
+    <div class="roStatus" data-availability="${selected.availability}">
+      <span class="dot"></span><span>${esc(hint)}</span>
+    </div>
+    ${manager?`<div class="roTrialLine"><span>${esc(standard)}</span>
+      <button type="button" id="roTrial" class="simple" ${$('#warning').hidden?'':'disabled'}>${icon('check')}核对标准试单</button></div>`:''}
+    ${profileDisplay(n,selected)}
+    <div class="tools">
+      ${profileControls(n,selected)}
+      ${toolsFor(n,'model.set','设置模型',main)}
+      ${reserved?'':toolsFor(n,'agent.remove','解绑智能体',main)}
+      <button id="roBack" type="button" class="simple">返回本机清单</button>
+    </div>
+  </section>
+  ${deviceSkills(n,selected)}
+  <section class="panel inset"><h2>本机近期任务</h2>
+    ${manager?'<p class="exLocalNote">此处最多显示 10 条近期关联或指定记录。查看更早的领取和重试，请点击上方「执行记录」。</p>':''}
+    ${agentQueue(n,main)}</section>`;
 }
 function profileDisplay(n,a) {
   const usage = a.usage;

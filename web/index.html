@@ -34,6 +34,8 @@
   <link rel="stylesheet" href="/approvals.css">
   <script defer src="/approvals.js"></script>
   <script defer src="/node.js"></script>
+  <link rel="stylesheet" href="/roster.css">
+  <script defer src="/roster.js"></script>
   <link rel="stylesheet" href="/connections.css">
   <script defer src="/connections.js"></script>
   <link rel="stylesheet" href="/coverage.css">
@@ -250,7 +252,12 @@
     </div>
     <form id="jobForm">
       <div id="reuseNote" hidden></div>
-      <p class="notice" hidden id="testNote">请确认使用受限的智能体，核对以下指令再提交。真实执行可能产生模型费用。</p>
+      <section id="testNote" hidden>
+        <strong>首次联调 · <span id="firstNode"></span></strong>
+        <label>本机智能体<select id="firstAgent" aria-describedby="firstHint"></select></label>
+        <p id="firstHint" role="status"></p>
+        <p>请选用工具权限受限的智能体。联调可能产生模型费用。正式验收请另做标准试单。</p>
+      </section>
       <div id="templateTools">
         <button type="button" id="pickTemplate" class="simple">我的模板</button>
         <button type="button" id="newTemplate" class="simple">存为模板</button>
@@ -261,7 +268,7 @@
         <input id="jobTitle" autocomplete="off" spellcheck="false" maxlength="40" placeholder="如 华东门店周报 · 第 2 期" aria-describedby="jobTitleTip">
         <small id="jobTitleTip">仅在你的派单记录里显示，不发送给智能体。请勿填写敏感信息。</small>
       </label>
-      <div class="pair">
+      <div class="pair" id="jobRouteFields">
         <label>派单方式<select name="byRole">
           <option value="agent">指定智能体</option>
           <option value="role">按角色自动分配</option>
@@ -270,7 +277,7 @@
       </div>
       <div class="pair">
         <label>标签要求（可选）<input name="tag" list="tagList" autocomplete="off" placeholder="不限标签"></label>
-        <label>执行节点<select name="pin"></select></label>
+        <label id="jobPinField">执行节点<select name="pin"></select></label>
       </div>
       <datalist id="agentList"></datalist><datalist id="tagList"></datalist>
       <div id="knowledgePicker" hidden></div>

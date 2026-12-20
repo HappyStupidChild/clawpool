@@ -43,7 +43,7 @@ function readinessExport(r,options){
   };
 }
 
-function openReadiness(nodes=[]){
+function openReadiness(nodes=[],member=''){
   if(!pool || page!=='nodes' || !canOperate() || readinessSession?.dialog.open)return;
   resetReadiness();
   const dialog=document.createElement('dialog');
@@ -72,6 +72,7 @@ function openReadiness(nodes=[]){
   let generation=0,timer,download,writing=false,report=null,index=0,query='',issuesOnly=false;
   let options={hours:24,allAgents:true,agent:'',requireAttempts:true,requireOutbox:true,
     requireVersion:true,requirePowerStatus:false,requireBlueprints:false,requireTrials:false};
+  if(member)Object.assign(options,{agent:member,allAgents:false,requireTrials:true});
   const selectedTargets=new Map();
   const pending=()=>sessionStorage.getItem(key);
   const clearPending=id=>{if(pending()===id)sessionStorage.removeItem(key);};

@@ -52,6 +52,22 @@ try{
     assert.equal(role.eligibleNodes,30);
     assert.equal(role.nodes,30);
   };
+  const checkMembers=async(free,busy)=>{
+    const response=await fetch(url+'state',{headers:{Authorization:'Bearer '+admin},redirect:'error'});
+    assert.equal(response.status,200);
+    const state=await response.json(),pairs=state.nodes.flatMap(n=>n.machine.agents);
+    assert.equal(pairs.length,600);
+    assert.equal(state.nodes.reduce((sum,n)=>sum+n.freeSlots,0),free);
+    assert.equal(pairs.filter(a=>a.dispatch.availability==='busy').length,busy);
+    for(const n of state.nodes){
+      for(const a of n.machine.agents){
+        const blocked=n.active>=n.slots||a.active>=a.policy.limit;
+        assert.equal(a.dispatch.freeSlots,blocked?0:1);
+        assert.equal(a.dispatch.availability,blocked?'busy':'ready');
+      }
+    }
+  };
+  await checkMembers(150,0);
   await check(false,150);
   await check(true,30);
   assert.equal((await list({department:'team-1'})).summary.freeSlots,50);
@@ -59,9 +75,12 @@ try{
     await post('jobs',{agent:'brief',byRole:true,desktop:true,pin,prompt:'fixture'});
     assert.equal(pool.claim(pin).job.agent,agents[0]);
   }
+  await checkMembers(120,30);
   await check(false,120);
   await check(true,0);
   for(const id of nodes.slice(0,10))pool.capacity(id,1);
+  await checkMembers(80,220);
+  console.log('PASS 600 per-Mac member states and shared capacity before claims, during execution and after changing 10 caps');
   await check(false,80);
   const active=await list({view:'roles',status:'single'});
   assert.deepEqual([active.total,active.summary.active,active.summary.busy,active.summary.freeSlots],[30,30,220,80]);

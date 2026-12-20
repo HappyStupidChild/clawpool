@@ -1,0 +1,82 @@
+/* Keep the real dispatch fields in the form, with a single visible picker
+   for the fixed device and direct member during the first guided task. */
+#jobForm[data-guided] :is(#jobRouteFields,#jobPinField) { display:none; }
+#jobForm[data-guided] .pair:has(#jobPinField) { grid-template-columns:minmax(0,1fr); }
+#testNote {
+  padding:14px; display:grid; gap:8px; border:1px solid #c7d8fb; background:#f2f6ff;
+  border-radius:12px; overflow-wrap:anywhere; min-width:0; grid-template-columns:minmax(0,1fr);
+}
+#testNote strong { color:#1a449f; }
+#firstHint { color:#314c7a; }
+#firstAgent,#roFilter { text-overflow:ellipsis; }
+#roHead { display:contents; }
+#roHead + .deviceBody { margin-top:16px; }
+#roAdd:empty { display:none; }
+.agentRoster .sectionHead { padding:16px 18px 10px; border:0; }
+#roSummary {
+  border-radius:12px; margin:0 14px; padding:12px 4px; background:#f1f5ff;
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); color:#3d5379;
+}
+#roSummary div { display:grid; text-align:center; gap:3px; }
+#roSummary div+div { border-left:1px solid #d4e0f9; }
+#roSummary small { font-size:12px; }
+#roSummary strong { font-size:20px; line-height:1.2; color:#203b72; }
+#roSummary div:last-child strong { color:#125e52; }
+#roFields {
+  display:grid; gap:8px; padding:14px 14px 5px; grid-template-columns:minmax(0,1fr);
+}
+#roFields label { position:relative; }
+#roFields label .icon { position:absolute; align-self:center; left:10px; color:var(--muted); pointer-events:none; }
+#roFields div { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+#roFields button { flex:none; padding:4px; }
+#roCount { font-size:12px; color:var(--muted); }
+#roSearch { padding-left:35px; }
+#roFields :is(input,select) { font-size:14px; }
+.agentRoster .roster { overscroll-behavior:contain; scroll-padding-block:4px; }
+.roster a>div { min-width:0; }
+.roster a>div:first-child { gap:8px; }
+.roster a[data-availability] small {
+  border-radius:6px; background:#f2f4f8; padding:2px 6px; color:#4b5971; font-size:12px;
+}
+.roster a[data-availability=ready] small { color:#126454; background:#e9f8f3; }
+.roster a[data-availability=busy] small { color:#8a4900; background:#fff2dd; }
+.roster a .roQueue { color:#96520d; font-size:12px; }
+.agentRoster #roCaption { font-size:12px; padding:12px 16px; }
+.roster .roEmpty { margin:20px 14px; }
+.agentPanel { scroll-margin-top:15px; }
+.agentPanel .roEmpty { margin-block:10px; }
+.roProfile h2 { margin-right:auto; }
+.roProfile .roStatus {
+  display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:9px;
+  background:#f4f6fb; color:#455571; font-size:13px; margin-top:12px; overflow-wrap:anywhere;
+}
+.roStatus .dot { background:currentColor; flex:none; }
+.roProfile .roStatus[data-availability=ready] { background:#edfaf6; color:#135e52; }
+.roProfile .roStatus[data-availability=busy] { background:#fff6e8; color:#8a4900; }
+.roTrialLine {
+  display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center;
+  gap:0 12px; margin-top:10px; color:var(--muted); font-size:13px;
+}
+#roBack { display:none; }
+@media (pointer:coarse),(max-width:740px) {
+  #roFields :is(input,select),#firstAgent { font-size:16px; min-height:44px; }
+  #roFields button,.roProfile button { min-height:44px; }
+}
+@media (max-width:950px) {
+  #roFields { padding:10px 12px 2px; gap:5px; }
+  #roSummary { margin:0 12px; }
+  #roFields input,#roFields select { padding-right:4px; }
+}
+@media (max-width:740px) {
+  #roBack { display:inline-flex; }
+  #roSummary { padding:9px 4px; }
+  #roSummary div { gap:2px; }
+  #roSummary strong { font-size:18px; }
+  .agentRoster .roster { max-height:clamp(146px,32dvh,290px); }
+  .agentRoster .sectionHead { padding:12px 14px; }
+  .agentRoster #roCaption { padding:9px 12px; }
+  .agentPanel .roProfile .tools { gap:4px 14px; }
+  .roProfile .roStatus { margin-top:6px; }
+  .roTrialLine { margin-top:8px; }
+  .roster a { padding-inline:12px; }
+}

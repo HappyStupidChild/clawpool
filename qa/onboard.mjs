@@ -49,7 +49,23 @@ try {
   const errors=[],posts=[];
   let intercept=null,demoCalls=0,dropSync=false;
   p.on('pageerror',e=>errors.push(e.name));
-  p.on('dialog',d=>d.accept());
+  const prompts=[];
+  let leave=false;
+  p.on('dialog',d=>{
+    prompts.push(d.message());
+    return leave?d.accept():d.dismiss();
+  });
+  const confirmExit=async(action,expected,yes=false)=>{
+    assert.equal(prompts.length,0);
+    leave=yes;
+    try{
+      await action();
+      assert.equal(prompts.length,1);
+      assert.match(prompts.shift(),expected);
+    }finally{leave=false;}
+  };
+  const escape=()=>p.keyboard.press('Escape');
+  const dismiss=()=>click('#enroll [data-action=close]');
   // No system clipboard is used, even if the headless browser has permission.
   await p.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{
     writeText:async value=>{window.fixtureCopy=value;}
@@ -256,15 +272,22 @@ try {
   assert.ok((await text(ticket('mini-04')+' .ticketCode'))===invitations[0].code);
   await click(ticket('mini-05')+' .obReveal');await wait(ticket('mini-05')+' .obReveal[aria-expanded=true]');
   assert.ok(!(await p.content()).includes(invitations[0].code));
+  await confirmExit(escape,/本批还有 6 个.*未确认兑换.*无法再次查看[\s\S]*关闭接入窗口/);
+  await wait('#enroll');await noCodes();
   dropSync=true;
   await refresh();await noCodes();
   assert.ok(await p.isDisabled(ticket('mini-05')+' .obReveal'));
   assert.match(await text('#obSync'),/同步中断/);
+  await confirmExit(dismiss,/本批还有 6 个/);
+  await wait('#enroll');await noCodes();
   dropSync=false;await refresh();
   await wait(ticket('mini-05')+' .obReveal:enabled');
   await click(ticket('mini-05')+' .obReveal');await wait(ticket('mini-05')+' .obReveal[aria-expanded=true]');
+  assert.ok((await text(ticket('mini-05')+' .ticketCode'))===invitations[1].code);
   await fill('#obSearch','mini-09');
   assert.equal(await p.locator('[data-ticket]:visible').count(),1);
+  await confirmExit(dismiss,/本批还有 6 个/);
+  assert.equal(await p.inputValue('#obSearch'),'mini-09');
   await noCodes();await fill('#obSearch','');
   const [replacement,replacedThenUsed]=await preIssue(['mini-04','mini-05']);
   assert.equal(replacement.expiresAt,invitations[0].expiresAt);
@@ -282,6 +305,15 @@ try {
   assert.match(await text(ticket('mini-07')),/已登记/);
   await p.selectOption('#obFilter','lost');
   assert.equal(await p.locator('[data-ticket]:visible').count(),3);
+  await p.selectOption('#obFilter','seen');
+  for(const [action,expected] of [['node',/本批还有 1 个[\s\S]*检查设备/],['firstJob',/本批还有 1 个[\s\S]*准备测试任务/]]){
+    await confirmExit(()=>click(ticket('mini-08')+' [data-action='+action+']'),expected);
+    await wait('#enroll');await hidden('#composer');
+    assert.equal(await p.inputValue('#obFilter'),'seen');
+    assert.equal(await p.locator('[data-ticket]:visible').count(),1);
+    assert.equal(await p.evaluate(()=>location.hash),'#overview');
+    assert.equal(issueCount(),2);
+  }
   await p.selectOption('#obFilter','waiting');
   assert.equal(await p.locator('[data-ticket]:visible').count(),1);
   await click(ticket('mini-09')+' .obReveal');await wait(ticket('mini-09')+' .obReveal[aria-expanded=true]');
@@ -289,6 +321,7 @@ try {
   await wait('#obEmpty');await p.selectOption('#obFilter','');
   assert.match(await text(ticket('mini-09')),/已过期/);
   await fits('320 all outcomes');await close();
+  assert.equal(prompts.length,0);
   await noCodes();
   console.log('PASS onboarding generator, six preview states, explicit conflict handling, guarded replacement, per-device config and live progress');
 
@@ -311,7 +344,11 @@ try {
     await click('#issue');await gate.enter.promise;
   };
   await delayed('slow');
-  await close();await open('another');
+  await confirmExit(escape,/正在签发 1 个接入码/);
+  await wait('#enroll');
+  assert.equal(issueCount(),4);
+  await confirmExit(close,/正在签发 1 个接入码/,true);
+  await open('another');
   gate.release.resolve();await gate.done.promise;
   await p.waitForTimeout(120);
   assert.equal(await p.inputValue(input('ids')),'another');
@@ -328,6 +365,51 @@ try {
   assert.ok(await p.evaluate(()=>document.querySelector('#enrollForm').elements.ids.value===''));
   console.log('PASS lost confirmation reconciliation, late responses after reopen and account switch');
 
+  await p.evaluate(()=>signOut());
+  await login(admin);
+  const originalIssues=issueCount();
+  for(const [i,action] of ['firstJob','node','close','escape','route','signOut'].entries()){
+    const id='arrival-'+i,pending='pending-'+i;
+    await open(id+','+pending);await preview();
+    const ready=p.waitForResponse(r=>r.url()===base+'/api/invitations'&&r.status()===201);
+    await click('#issue');
+    const {invitations:pair}=await(await ready).json();
+    const key=(await call('enroll',pair[0])).token;
+    await call('worker/heartbeat',{id,instance:'probe',mock:false,cpu:15,memory:31,running:[],agents:['main'],slots:2,tags:[],
+      machine:{fingerprint:String(i).repeat(64),ready:true,gateway:true,checkedAt:now,agents:[{id:'main',skills:[]}],skills:[]}},key);
+    await refresh();
+    await wait(ticket(id)+' [data-action=firstJob]');
+    await click(ticket(pending)+' .obReveal');
+    await wait(ticket(pending)+' [aria-expanded=true]');
+    assert.ok((await text(ticket(pending)+' .ticketCode'))===pair[1].code);
+    if(action==='route')await p.evaluate(()=>{location.hash='jobs';});
+    else if(action==='signOut')await p.evaluate(()=>signOut());
+    else{
+      const trigger=action==='escape'?escape:action==='close'?dismiss:()=>click(ticket(id)+' [data-action='+action+']');
+      await confirmExit(trigger,/本批还有 1 个.*不会自动撤销/,true);
+    }
+    await hidden('#enroll');
+    await p.waitForFunction(()=>!onboardSession&&!document.getElementById('invitations').childElementCount);
+    assert.equal(prompts.length,0);
+    assert.ok(!(await p.content()).includes(pair[1].code),'No code after leaving the wizard');
+    assert.equal(issueCount(),originalIssues+i+1);
+    const state=await call('state');
+    assert.ok(state.enrollments.some(t=>t.id===pending&&t.inviteId===pair[1].inviteId&&!t.claimed));
+    assert.equal(state.jobs.length,0);
+    if(action==='firstJob'){
+      await wait('#composer');
+      assert.equal(await p.inputValue('#jobForm [name=pin]'),id);
+      await click('#composer [data-action=close]');await hidden('#composer');
+    }
+    if(action==='node'||action==='route'){
+      await p.waitForFunction(hash=>location.hash===hash,action==='node'?'#nodes/'+id:'#jobs');
+      await p.evaluate(()=>{location.hash='overview';});
+      await p.waitForFunction(()=>page==='overview');
+    }
+    if(action==='signOut')await wait('#login');
+  }
+  console.log('PASS pending invitation guards for Esc, close, device and first task, stale filtering, forced sign-out and route cleanup');
+
   await p.goto(demoBase);
   await wait('#shell');
   await open('demo-01');await preview();
@@ -338,6 +420,7 @@ try {
   assert.equal(await p.locator('.obReveal').count(),0);
   assert.equal(demoCalls,0);
   await fits('demo');await close();
+  assert.equal(prompts.length,0);
   assert.deepEqual(errors,[]);
   console.log('PASS local demo, no invitation API calls or real codes');
 }finally{

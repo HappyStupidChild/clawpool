@@ -118,6 +118,12 @@ try {
     const node=state.nodes.find(n=>n.id==='verified');
     assert.equal(state.controllerVersion,releaseVersion);
     assert.equal(node.workerVersion,releaseVersion);
+    assert.ok(node.machine.agents.length>0);
+    for(const a of node.machine.agents){
+      assert.ok(['ready','busy','unavailable'].includes(a.dispatch.availability));
+      assert.ok(a.dispatch.freeSlots>=0&&a.dispatch.freeSlots<=node.freeSlots);
+      assert.ok(a.dispatch.reason);
+    }
     assert.deepEqual(node.delivery,{pending:0,oldestAt:null,expired:0,blocked:false,fault:false});
     assert.ok(!Object.hasOwn(node.machine,'delivery'));
     assert.deepEqual(state.attention.late,{total:0,latestAt:null});
@@ -167,7 +173,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','roster.js','roster.css','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -203,7 +209,7 @@ console.log(JSON.stringify(output[first]));
   assert.deepEqual((await api(historyUrl)).expected,expected);
   {
     const home=await (await fetch(url+'/')).text();
-    for(const name of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css'])assert.ok(home.includes('/'+name+'"'));
+    for(const name of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','roster.js','roster.css'])assert.ok(home.includes('/'+name+'"'));
     const model=runInNewContext(readFileSync(join(control,'web/node-filter.js'),'utf8')+'\nnodeFilter');
     const {nodes,controllerVersion}=await api('state');
     const matches=model.query(nodes,{worker:releaseVersion,agent:'editor',signal:'free'},controllerVersion);

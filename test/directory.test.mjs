@@ -49,6 +49,7 @@ async function fixture(t,ids=['a','b']){
   const finish=(id,job)=>worker(id,'finish',{jobId:job.id,lease:job.lease,ok:true,output:'private-output'});
   const checkRows=async(query={})=>{
     const data=await list(query);
+    const nodes=(!query.skill&&!query.desktop)?(await api('state')).nodes:null;
     for(const item of data.items){
       const {options:[n]}=await preview({agent:item.agent,pin:item.node,desktop:!!query.desktop,skill:query.skill||''});
       const [entry]=n.agents;
@@ -57,6 +58,11 @@ async function fixture(t,ids=['a','b']){
         assert.equal(item[field],entry[field],item.node+'/'+item.agent+' '+field);
       assert.equal(item.slots,n.slots);
       assert.equal(item.nodeActive,n.active);
+      if(nodes){
+        const member=nodes.find(node=>node.id===item.node).machine.agents.find(a=>a.id===item.agent);
+        const {availability,reason,action,freeSlots}=entry;
+        assert.deepEqual(member.dispatch,{availability,reason,action,freeSlots});
+      }
     }
     return data;
   };
@@ -381,4 +387,35 @@ test('invalid filters and non-directory input are rejected, while absent targets
     assert.deepEqual(result.summary,empty);
   }
   assert.equal((await list({q:'  ',status:'',view:'agents'})).total,1);
+});
+
+test('per-device member availability honors other members, role visibility and polling after completion',async t=>{
+  const {api,member,configure,beat,claim,finish,submit,node}=await fixture(t,['mini']);
+  const operator=await member('operator'),viewer=await member('viewer'),employee=await member('employee');
+  await beat('mini',[agent('main'),agent('research'),agent('writer')],{slots:2});
+  await node('mini','settings',{department:'sales'});
+  await configure('mini','main',['brief'],1);
+  const jobs=async key=>(await api('state',undefined,key)).nodes[0];
+  const read=async key=>(await jobs(key)).machine.agents;
+  const initial=await read();
+  assert.deepEqual(initial.map(a=>a.dispatch.freeSlots),[1,2,2]);
+  assert.equal((await jobs()).freeSlots,2);
+  assert.deepEqual(initial.map(a=>a.dispatch),(await read(operator)).map(a=>a.dispatch));
+  assert.ok((await read(viewer)).every(a=>!Object.hasOwn(a,'dispatch')));
+  assert.equal(await jobs(employee),undefined);
+  await submit({agent:'brief',byRole:true});
+  const first=await claim('mini');
+  assert.equal(first.agent,'main');
+  const after=await read();
+  assert.equal(after[0].dispatch.reason,'智能体并发已满');
+  assert.deepEqual(after.map(a=>a.dispatch.freeSlots),[0,1,1]);
+  await submit({agent:'research'});
+  const second=await claim('mini');
+  const full=await read(operator);
+  assert.ok(full.every(a=>a.dispatch.reason==='设备并发已满'&&a.dispatch.freeSlots===0));
+  assert.ok(full.every(a=>!JSON.stringify(a.dispatch).includes('private-')));
+  await finish('mini',second);
+  assert.equal((await read())[2].dispatch.freeSlots,1);
+  await finish('mini',first);
+  assert.deepEqual((await read()).map(a=>a.dispatch),initial.map(a=>a.dispatch));
 });
