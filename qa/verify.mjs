@@ -27,9 +27,9 @@ try{
   const revision=args.length?head():null;
   run(['--test']);
   run(['--test','checks/*.spec.mjs'],join(root,'connectors'));
-  for(const script of ['browser','node-console','portal','onboard','enroll-history','members','employee','account','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','late','readiness','schedules','ledger','budgets','preflight','maintenance','app-grants','approvals','directory','flows','operations','approval-demo','pricing','approval-load','directory-load','flows-load','operations-load','fleet-load','blueprint-load','employee-load','schedule-load','ledger-load'])run(['qa/'+script+'.mjs']);
+  for(const script of ['browser','node-console','portal','onboard','enroll-history','members','employee','account','mobile','audit','duty','history','batch','dispatch','policy-conflicts','blueprints','attempts','impact','late','readiness','schedules','ledger','budgets','preflight','maintenance','app-grants','approvals','directory','flows','operations','queue','approval-demo','pricing','approval-load','directory-load','flows-load','operations-load','queue-load','fleet-load','blueprint-load','employee-load','schedule-load','ledger-load'])run(['qa/'+script+'.mjs']);
   if(process.env.CLAWPOOL_TEST_WEBKIT==='1'){
-    for(const script of ['mobile','onboard','enroll-history','members','employee','account','schedules','ledger','budgets','preflight','maintenance','app-grants','approvals','directory','flows','operations','approval-demo','pricing'])run(['qa/'+script+'.mjs','--webkit']);
+    for(const script of ['mobile','onboard','enroll-history','members','employee','account','schedules','ledger','budgets','preflight','maintenance','app-grants','approvals','directory','flows','operations','queue','approval-demo','pricing'])run(['qa/'+script+'.mjs','--webkit']);
   }
   if(process.env.CADDY_PATH){
     run(['qa/apps-ingress.mjs',process.env.CADDY_PATH]);

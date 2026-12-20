@@ -352,12 +352,76 @@ async function exerciseOperations(base){
   await p.close();
 }
 
+// A first-time operator can try a real queue lookup without a model call.
+// Only the explicit draft submission and subsequent cancellation may write.
+async function exerciseQueue(base){
+  const p=await browser.newPage({viewport:{width:320,height:640},isMobile:true,hasTouch:true});
+  p.setDefaultTimeout(12000);
+  const errors=[],writes=[],queries=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  p.on('dialog',d=>d.type()==='confirm'&&d.message().includes('取消这条排队')?d.accept():d.dismiss());
+  await p.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(url.origin!==base){errors.push('Off-origin request');return route.abort();}
+    if(req.method()==='GET')return route.continue();
+    if(req.method()==='POST'&&!url.search){
+      if(url.pathname==='/api/queue/analysis'){
+        queries.push(req.postDataJSON());return route.continue();
+      }
+      if(url.pathname==='/api/jobs'||/^\/api\/jobs\/[\w-]+\/cancel$/.test(url.pathname)){
+        writes.push([url.pathname,req.postDataJSON()]);
+        return route.continue();
+      }
+    }
+    errors.push('Unexpected write');return route.abort();
+  });
+  const tap=s=>p.locator(s).tap();
+  await p.goto(base+'/#queue');
+  await tap('#qaDemo');
+  assert.equal(await p.inputValue('#jobForm [name=agent]'),'main');
+  assert.equal(await p.inputValue('#jobForm [name=tag]'),'demo-unmatched');
+  const prompt=await p.inputValue('#jobForm [name=prompt]');
+  assert.ok(prompt.trim());
+  assert.deepEqual(writes,[]);
+  const sent=p.waitForResponse(r=>r.url()===base+'/api/jobs'&&r.status()===201);
+  await tap('#jobForm [type=submit]');
+  const {id}=await (await sent).json();
+  const row='.qaRow[data-id="'+id+'"]';
+  await p.waitForSelector(row);
+  assert.equal(new URL(p.url()).hash,'#queue');
+  assert.equal(await p.innerText('#qaCauses [data-cause=tag] strong'),'1');
+  const lookup=p.waitForResponse(r=>r.url()===base+'/api/queue/'+id+'/inspection');
+  await tap(row+' [data-qa=inspect]');
+  const diagnostic=await (await lookup).json();
+  assert.equal(diagnostic.cause,'tag');
+  assert.equal(diagnostic.source,'manual');
+  assert.equal(diagnostic.summary.unavailable,3);
+  assert.ok(!JSON.stringify(diagnostic).includes(prompt));
+  await p.waitForSelector('#qaDetail');
+  assert.equal(await p.locator('#qaOptions .qaOption').count(),3);
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
+  assert.equal(writes.length,1);
+  await tap('#qaDetail [data-action=job]');
+  await tap('#detail [data-action=cancel]');
+  await p.waitForSelector('#qaDemo');
+  const r=await fetch(base+'/api/jobs/'+id,{redirect:'error',signal:AbortSignal.timeout(5000)});
+  const result=await r.json();
+  assert.deepEqual([result.status,result.attempts],['cancelled',0]);
+  assert.deepEqual(writes.map(([path])=>path),['/api/jobs','/api/jobs/'+id+'/cancel']);
+  assert.deepEqual(writes[1][1],{expectedAttempt:0});
+  assert.ok(queries.length>=3&&queries.every(q=>!Object.hasOwn(q,'prompt')));
+  assert.deepEqual(errors,[]);
+  await p.close();
+}
+
 try{
   const base=await origin();
   browser=await launchPhone(tmp);
   await exercise(base);
   await exerciseFlow(base);
   await exerciseOperations(base);
+  await exerciseQueue(base);
+  console.log('PASS 320px queue demo, draft only, explicit send, three simulated Macs missing a tag and guarded cancellation before dispatch');
   console.log('PASS 320px simulated operations, dismissed confirmation, one batch and three Worker receipts');
   console.log('PASS 320px two-step demo, two route-only previews, one explicit start and cross-Mac output handoff');
   console.log('PASS 320px '+(process.argv.includes('--webkit')?'WebKit':'Chrome')+' approval demo, simulated completion, rejection and both receipts');

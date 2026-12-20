@@ -231,6 +231,8 @@
 | GET /api/files/:id、POST /api/files | 有资料权限的用户 | 下载和上传文件 |
 | POST /api/files/:id/delete | 管理员或上传者 | 删除资料 |
 | GET /api/audit/history | 管理员 | 按操作人、操作、目标与时间查询审计，支持游标翻页 |
+| POST /api/queue/analysis | 管理员、运维员 | [全队列诊断](#全队列诊断)，按状态与原因统计及分页 |
+| GET /api/queue/:id/inspection | 管理员、运维员 | 查看指定排队任务授权范围内的设备、匹配智能体与空位 |
 | GET /api/queue | 管理员、运维员 | 查本轮等待超过 5 分钟的排队任务 |
 | GET /api/jobs/late | 管理员、运维员 | 补传证据列表，仅元数据 |
 | GET /api/jobs/:id/attempts/:attempt/late | 管理员 | 审计后返回指定尝试的补传原文 |
@@ -492,6 +494,48 @@ JS
 
 撤回权限与排队取消、计划暂停和审计记录一起提交。已开始的任务仍可以回传，失去原授权时无法重试。重新授权不会自动恢复计划或重派已取消任务。保留原令牌、部门资料和本人历史。员工账号停用仍使用 `POST /api/users/:id/revoke`。
 
+## 全队列诊断
+
+管理员与运维员可从本机或手机管理入口查询。两个接口均为只读，不接受 URL 查询参数。它们不会清理到期任务、发起模型请求、占用执行位置或改变队列顺序。仅分析当前 `queued` 任务。待审批的应用请求请在[审批中心](apps.md#应用审批中心)查看。
+
+### 按条件查询
+
+向 `POST /api/queue/analysis` 发送 JSON 对象，请求体最大 32 KiB。发送 `{}` 即可查看所有来源。以下示例查看需要独占桌面且资源繁忙的应用任务。
+
+```json
+{"source":"app","desktop":true,"availability":"busy","page":1}
+```
+
+| 可选字段 | 范围 |
+| --- | --- |
+| `page` | 从 1 起，最多 1000000。每页 25 项 |
+| `q` | 最长 120 个字符，在任务 ID、智能体或岗位、技能、标签、固定设备 ID、应用 ID 和能力 ID 中匹配字面子串，英文字母不区分大小写。不检索任务指令、结果或外部请求号 |
+| `pin` | 精确匹配任务明确指定的设备 ID。不会把可以自动调度到该机的任务或以前在该机执行的任务一并列出 |
+| `source` | `manual` 普通派单、`employee` 员工派单、`app` 外部应用、`integration` 集成接口、`workflow` 工作流、`schedule` 定时计划、`trial` 投产试单 |
+| `desktop`、`byRole`、`longWait` | 默认均为 `false`，即不限制。设为 `true` 分别筛选独占桌面、按岗位、本轮等待严格超过 300 秒的任务 |
+| `availability` | `ready` 有可用位置、`busy` 资源繁忙、`unavailable` 没有可接单的设备 |
+| `cause` | 下表的一个主要原因。字符串条件留空表示不限 |
+
+返回 `{now,page,pageSize,total,thresholdSeconds,counts,causes,oldestAt,longCount,items}`。各条件取交集。`counts` 按接单状态统计，`causes` 按主要原因统计，`longCount` 是超过 5 分钟的数量，`oldestAt` 是本轮最早入队的时间，无记录为 `null`。这些汇总忽略 `availability` 和 `cause` 两个条件，便于在同一范围内比较。`total` 和 `items` 应用全部条件。队列变化会影响翻页。
+
+每项含 `id,agent,byRole,skill,pin,tag,desktop,priority,attempts,since,source,appId,capability` 及 `availability,cause,reason,action,summary`。时间为 Unix 毫秒。按 `since` 从早到晚排列，同一时刻按数据库插入顺序。`since` 从本轮进入队列起算，不包含审批等待和此前执行时间。真正领取仍服从任务优先级和调度策略。
+
+| 接单状态 | 主要原因 |
+| --- | --- |
+| `ready` | `ready` 有可用位置，等待 Worker 领取 |
+| `busy` | `desktop` 独占桌面正被占用，`capacity` 设备或智能体并发已满 |
+| `unavailable` | `skill` 技能不可用，`agent` 目标或岗位不匹配，`health` Gateway 或探测未就绪，`delivery` 结果补传阻塞，`tag` 标签不符，`paused` 暂停或维护，`offline` 离线或未首报，`scope` 设备未登记或授权范围内无候选 |
+| `unavailable` | `authority` 授权已变或原任务受重试限制，`expired` 原申请或等待时限已到，尚待控制端清理 |
+
+### 核对候选设备
+
+`GET /api/queue/{id}/inspection` 返回该项的全部字段、服务器时间 `now` 和 `options`。任务不存在返回 404，已经离开排队状态返回 409。此时请重新查询或查看任务详情。
+
+- `summary` 含 `total,ready,busy,unavailable,freeSlots`。最后一项是这条任务按当前条件可使用的空闲位置，多个任务可能共享同一批位置。不能把所有任务的空位相加当成集群并发。
+- `options` 列出任务原有授权和指定范围内的设备、状态、原因、建议、占用与上限、可用位置、候选智能体和匹配的 `agents`。每个智能体可查看 `active,limit,freeSlots,availability,reason,action`。尚未登记的指定设备只显示标识和状态，不推测硬件信息。授权失效或到期的任务没有候选。
+- 一个任务只计入一个主要原因。可用设备优先，其次是资源繁忙的设备。都不可用时，选择最接近满足条件的一项建议，详见每台设备的判断。`candidate` 只代表该机的当前候选，无派单承诺。复查时重新读取心跳、策略和占用。
+- 参数有误返回 400，超出查询体积限制返回 413。无权限的管理角色返回 403。应用与执行机入口不提供后台诊断。操作步骤见[排队诊断](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#排队诊断)。
+
 ## 值班检查和审计
 
 - `GET /api/state` 的 `nodes[].freeSlots` 是计入各 Agent 上限后的剩余并发。管理员和运维员另可查看 `desktopBusy`、`attention.queue`、`attention.operations` 与 `attention.backup`，分别表示桌面占用、超时等待、待批运维与控制端定时快照。
@@ -538,7 +582,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.22`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.23`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -754,6 +798,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.22"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.23"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

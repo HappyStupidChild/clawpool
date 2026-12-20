@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -154,6 +154,7 @@ async function refresh(includeHistory = true) {
     if (!initial && includeHistory && page==='agents') await directorySession?.refresh();
     if (!initial && includeHistory && page==='workflows') await flowSession?.refresh();
     if (!initial && includeHistory) await operationsSession?.refresh();
+    if (!initial && queueSession) await queueSession.refresh(includeHistory);
   } catch (error) {
     if (ticket !== version) return;
     if (pool) {
@@ -177,6 +178,7 @@ function markStale(){
   directorySession?.offline();
   flowSession?.offline();
   operationsSession?.offline();
+  queueSession?.offline();
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
@@ -224,9 +226,9 @@ function overview() {
     ['排队任务', count('queued'), null, count('review') + ' 个待核查'],
     ['已完成任务', count('succeeded'), null, '累计失败 ' + count('failed') + ' 个']
   ];
-  if (isAdmin() && !nodes.length) return welcome()+dutyPanel();
+  if (isAdmin() && !nodes.length) return welcome()+dutyPanel()+queueEntry('Overview');
   return `<section class="capacity"><div class="summary">${stats.map(([label,n,total,note]) =>
-    `<div><span>${label}</span><div class="figure">${n}${total===null?'':`<small> / ${total}</small>`}</div><p>${note}</p></div>`).join('')}</div></section>
+    `<div>${queueStatTitle(label)}<div class="figure">${n}${total===null?'':`<small> / ${total}</small>`}</div><p>${note}</p></div>`).join('')}</div></section>
     ${dutyPanel()}
     ${onboarding()}
     ${alertStrip()}
@@ -325,7 +327,8 @@ function render() {
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();
     case 'files': html = filesPage(); break;
-    case 'jobs': html = jobQueueView(); break;
+    case 'jobs': html = queueEntry('Jobs') + jobQueueView(); break;
+    case 'queue': return renderQueueAnalysis();
     case 'usage': html = reportTable(); break;
     case 'events': {
       const logs = events.filter(e => match(e.kind, e.detail));
@@ -416,6 +419,7 @@ function compose(knowledgeId = '', targetAgent = '') {
   const agents = employee ? [] : list(nodes, 'agents');
   form.reset();
   delete form.dataset.guided;
+  delete form.dataset.queueDemo;
   $('#testNote').hidden=true;
   form.dataset.requestId = crypto.randomUUID();
   $('#scheduling').open = false;
@@ -504,6 +508,7 @@ form.addEventListener('submit', async event => {
   const button = form.querySelector('[type=submit]');
   submitting = button.disabled = form.inert = true;
   const guided=!!form.dataset.guided;
+  const queueDemo=pool.demo&&page==='queue'&&!!form.dataset.queueDemo;
   const employeeView=employeeComposer;
   try {
     const receipt=await receipts.send(job);
@@ -514,7 +519,7 @@ form.addEventListener('submit', async event => {
       resetHistory();
       $('#search').value = '';
       $('#status').value = '';
-    } else if (!guided && page !== 'overview') location.hash = 'jobs';
+    } else if (!guided && !queueDemo && page !== 'overview') location.hash = 'jobs';
     await refresh();
     if (guided && pool) {
       delete form.dataset.guided;

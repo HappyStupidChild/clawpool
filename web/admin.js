@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetQueueAnalysis();
   resetDirectory();
   resetFlows();
   resetOperations(true);
@@ -55,7 +56,7 @@ function canOpen(view) {
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
   if (['users','apps'].includes(view)) return isAdmin();
-  if (view==='files' || view==='workflows' || view==='agents') return canOperate();
+  if (view==='files' || view==='workflows' || view==='agents' || view==='queue') return canOperate();
   return true;
 }
 
@@ -70,6 +71,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetQueueAnalysis();
   resetOperations();
   resetDirectory();
   resetFlows();
@@ -105,7 +107,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = page==='overview' || page==='agents' || page==='workflows' || page==='commands' || !!deviceId;
+  $('#filters').hidden = ['overview','agents','workflows','commands','queue'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',

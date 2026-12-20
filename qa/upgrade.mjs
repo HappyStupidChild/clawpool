@@ -21,7 +21,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.18':'117e79f3893fdc959f7a8bb3fb09ad2c8f28b912',
   'rc.19':'17fe82d7c4d76c98cf67515446c1045fd4e958b9',
   'rc.20':'075a880dd1db35ee7de138f67ef08452f1645939',
-  'rc.21':'d090e2e4ddca5d8fccaea65f2d6106d294eabb8b'};
+  'rc.21':'d090e2e4ddca5d8fccaea65f2d6106d294eabb8b',
+  'rc.22':'6d847ef87a15ad695809856313b70eadb2194872'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -223,7 +224,10 @@ async function upgrade(label,previous){
       {agent:'writer',pin:'mini',prompt:'summarize the draft'}]};
     const created=await pilot.api('workflows',definition,admin,201,flowKey.requestId);
     const flowPath='workflows/'+created.id;
-    const {ids:[preUpgrade]}=await pilot.api('commands',{kind:'probe',nodes:['mini']},admin,201);
+    const previousBatch=await pilot.api('commands',{kind:'probe',nodes:['mini']},admin,201);
+    const [preUpgrade]=previousBatch.ids;
+    const preBatchId=release>=22?previousBatch.batchId:null;
+    if(release>=22)assert.ok(preBatchId);
     const prePath='commands/'+preUpgrade;
     const before=(await pilot.api('audit')).length;
     const backup=await snapshot(pilot.pool.db,credentials);
@@ -231,7 +235,7 @@ async function upgrade(label,previous){
 
     const current=await connect(createPoolServer);
     const oldOp=await current.api(prePath);
-    assert.equal(oldOp.batchId,null);
+    assert.equal(oldOp.batchId,preBatchId);
     assert.equal(oldOp.status,'queued');
     assert.deepEqual(oldOp.decisions,[]);
     assert.equal((await current.api('commands/history',{node:'mini',q:preUpgrade})).items[0].id,preUpgrade);
@@ -253,6 +257,18 @@ async function upgrade(label,previous){
     assert.deepEqual(initialFlow.steps.map(s=>[s.status,s.agent,s.byRole,s.skill,s.desktop,s.pin]),
       [['queued','pending-role',true,'review.draft',true,''],['waiting','writer',false,'',false,'mini']]);
     assert.equal((await current.api('workflows/history',{q:initialFlow.jobId})).items[0].id,created.id);
+    const queuePath='queue/analysis',queueDetail='queue/'+initialFlow.jobId+'/inspection';
+    const queueMatch={source:'workflow',desktop:true,byRole:true,q:initialFlow.jobId};
+    const beforeRead=current.pool.sql('SELECT total_changes() n').get().n;
+    const queueView=await current.api(queuePath,queueMatch);
+    assert.deepEqual(queueView.items.map(j=>[j.id,j.agent,j.skill,j.availability,j.cause]),
+      [[initialFlow.jobId,'pending-role','review.draft','unavailable','agent']]);
+    const jobView=await current.api(queueDetail);
+    assert.equal(jobView.summary.ready,0);
+    assert.equal(jobView.options.find(n=>n.id==='mini').agents.length,0);
+    assert.doesNotMatch(JSON.stringify(jobView),/summarize the draft|prompt|requestKey|fingerprint/);
+    assert.equal(current.pool.sql('SELECT total_changes() n').get().n,beforeRead);
+    await current.api(queuePath,queueMatch,employeeToken,403);
     const directory='agents/directory',office={role:'office'};
     const members=await current.api(directory,office);
     assert.deepEqual(members.items.map(m=>[m.node,m.agent,m.limit]),[['mini','writer',1]]);
@@ -448,7 +464,11 @@ async function upgrade(label,previous){
     const resumedFlow=await restart.api(flowPath);
     assert.deepEqual(resumedFlow.steps,initialFlow.steps);
     assert.ok(resumedFlow.cancelGuard);
+    assert.equal((await restart.api(queuePath,queueMatch)).total,1);
+    assert.equal((await restart.api(queueDetail)).since,jobView.since);
     await restart.api(flowPath+'/cancel',{cancelGuard:resumedFlow.cancelGuard});
+    await restart.api(queueDetail,null,admin,409);
+    assert.equal((await restart.api(queuePath,queueMatch)).total,0);
     assert.deepEqual((await restart.api(flowPath)).steps.map(s=>s.status),['cancelled','skipped']);
     const coverage=await restart.api(directory,{...office,view:'roles'});
     assert.deepEqual(coverage.items.map(r=>[r.role,r.nodes,r.agents]),[['office',1,1]]);
@@ -576,7 +596,7 @@ async function upgrade(label,previous){
       assert.equal(partial.knownCostUsd,17);
     }
     await verified.stop();
-    console.log('PASS '+label+' upgrade and restart preserve operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve read-only queue diagnostics, operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -585,7 +605,7 @@ async function upgrade(label,previous){
       const restored=await restore(backup,join(tmp,'restored-'+name),credentials);
       const incident=await connect(createPoolServer,restored.output);
       const isolated=await incident.api(prePath);
-      assert.deepEqual([isolated.status,isolated.batchId,isolated.decisions],['cancelled',null,[]]);
+      assert.deepEqual([isolated.status,isolated.batchId,isolated.decisions],['cancelled',preBatchId,[]]);
       await incident.api('commands/receipt',opKey,admin,404);
       await incident.api('state',null,alice,401);
       assert.deepEqual((await incident.api('state')).enrollments,[]);
@@ -598,6 +618,8 @@ async function upgrade(label,previous){
       assert.deepEqual((await incident.api('state')).registeredNodes,['mini']);
       assert.deepEqual(await incident.api('workflows/receipt',flowKey),created);
       const archived=await incident.api(flowPath);
+      assert.equal((await incident.api(queuePath,queueMatch)).total,0);
+      await incident.api(queueDetail,null,admin,409);
       assert.equal(archived.status,'cancelled');
       assert.equal(archived.cancelGuard,null);
       assert.equal(archived.steps[1].status,'skipped');

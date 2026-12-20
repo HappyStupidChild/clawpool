@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.22) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.23) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -78,6 +78,14 @@ A locally authorized Worker can inspect agents and skills, control the Gateway, 
 - [Worker guide](docs/worker-quickstart.md) · [Permissions and device controls](docs/worker-management.md) · [RustDesk OSS](docs/remote.md)
 - [Roles and scheduling](docs/operations.md) · [API](docs/api.md) · [Chat, Paperclip and workflows](docs/business.md)
 - [Monitoring and model gateway](observability/README.md) · [Queues](connectors/README.md) · [Backups and recovery](docs/recovery.md)
+
+### Find out why a task is waiting
+
+Administrators and operators can open **排队诊断** on desktop or under **更多** on a phone. Filter the whole queue by source, application, role, pinned Mac, skill or desktop requirement. Open **查看诊断** to see the Macs within the task's original scope. Expand a Mac to check each matching agent. Agents share the Mac's concurrency limit, and a job that needs exclusive desktop access can wait even when other slots are free.
+
+In the [local demo](http://127.0.0.1:4311/#queue), let the sample jobs finish, refresh and select **体验排队诊断**. Submit the draft manually and check why all three simulated Macs lack the required tag. Cancel the example from **任务详情**. In a live queue, use **重新检查** before acting. A snapshot reserves no capacity.
+
+[Desktop view](docs/images/queue.png) · [Mobile view](docs/images/queue-mobile.png) · [Queue API](docs/api.md#全队列诊断) · [Rollout checks](docs/acceptance.md#验证排队诊断)
 
 ### Track maintenance across a group of Macs
 
