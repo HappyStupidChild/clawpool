@@ -103,6 +103,7 @@ async function request(path, body, requestId) {
     throw Error('登录状态已改变');
   }
   const headers = token ? { Authorization: 'Bearer ' + token } : {};
+  if(path==='state')headers['X-ClawPool-Files']='recent-knowledge';
   if (body) headers['Content-Type'] = 'application/json';
   if (path === 'workflows' && body) headers['Idempotency-Key'] = body.requestId;
   if (requestId) headers['Idempotency-Key'] = requestId;
@@ -182,6 +183,7 @@ async function refresh(includeHistory = true) {
     if (!initial && progressSession) await progressSession.refresh(includeHistory);
     if (!initial && coverageSession) await coverageSession.refresh(includeHistory);
     if (!initial && resultsSession) await resultsSession.refresh(includeHistory);
+    if (!initial && librarySession) await librarySession.refresh(includeHistory);
     if (!initial && loadSession) await loadSession.refresh(includeHistory);
     if (!initial && executionsSession) await executionsSession.refresh(includeHistory);
   } catch (error) {
@@ -205,6 +207,7 @@ async function refresh(includeHistory = true) {
 function markStale(){
   if(!pool) return;
   resetReuse();
+  suspendLibrary();
   resetQuick();
   closeQuickDetail();
   ledgerSession?.offline?.();
@@ -371,7 +374,7 @@ function render() {
     case 'users': html = coverageEntry('Users') + usersPage(); break;
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();
-    case 'files': html = filesPage(); break;
+    case 'files': return renderLibrary();
     case 'jobs': html = progressEntry() + queueEntry('Jobs') + jobQueueView(); break;
     case 'results': return renderResults();
     case 'progress': return renderProgress();
@@ -698,6 +701,7 @@ $('#detail').addEventListener('close', () => {
 });
 $('#composer').addEventListener('close',()=>{
   if(!$('#composer').open){
+    clearKnowledge();
     resetReuse();
     resetEmployeeComposer();
   }
@@ -735,6 +739,7 @@ initializeOnboarding();
 initializeWorkspace();
 initializeRouting();
 initializeReuse();
+initializeLibrary();
 initializeQuick();
 window.addEventListener('hashchange', route);
 refresh();

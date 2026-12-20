@@ -1,0 +1,195 @@
+:is(#libPage,#pickDialog,#libReference,#knowledgePicker) {
+  --lib-muted:#536b8b; --lib-line:#e3ebf7;
+  min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+:is(#libPage,#pickDialog,#libReference,#knowledgePicker) :is(form,article,button,label,input,select,div,b,strong,small,span,details) { min-width:0; }
+:is(#libPage,#pickDialog,#libReference,#knowledgePicker) small { font-size:12px; color:var(--lib-muted); }
+:is(#libPage,#pickDialog,#libReference,#knowledgePicker) button { font-size:13px; }
+:is(#libPage,#pickDialog,#libReference,#knowledgePicker) .icon { width:16px; height:16px; flex:none; }
+.libIntro,.libIntro h2,.libCaption,.libMeta,.libActions,.libNotice,.libPager,.libSelectTop,.pickActions,
+.libRecent,#pickFooter,#libUsage>div,.libFind,.libDoc { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
+.libIntro,.libCaption,.libNotice,.libSelectTop,.libRecent,#libUsage>div { justify-content:space-between; }
+.libPanel {
+  display:grid; grid-template-columns:minmax(0,1fr) 254px; align-items:center; gap:14px 30px;
+  padding:17px 19px;
+}
+.libIntro h2 { color:#1d407b; gap:7px; }
+#libPage .libIntro .icon { color:#2b59be; }
+.libIntro p { margin-top:6px; color:var(--lib-muted); }
+#libUsage { padding-left:23px; border-left:1px solid var(--lib-line); font-size:13px; }
+#libUsage:empty { display:none; }
+#libUsage strong { font-weight:650; color:#1b4daa; }
+#libUsage progress { display:block; height:6px; width:100%; --bar:#447bed; margin:6px 0; }
+.libQuery {
+  display:grid; grid-template-columns:minmax(0,3fr) repeat(2,minmax(120px,1fr)) auto auto auto;
+  gap:9px 12px; align-items:center;
+}
+#libForm { grid-column:1/-1; }
+.libFind { border:1px solid #d4dfef; border-radius:9px; flex-wrap:nowrap; color:var(--lib-muted); padding-left:11px; gap:0; }
+.libFind input { border:0; color:var(--ink); background:transparent; }
+.libFind:focus-within { outline:2px solid var(--blue); outline-offset:1px; }
+.libFind input:focus { outline:none; }
+.libQuery .tick { font-size:13px; color:#3d5882; cursor:pointer; white-space:nowrap; margin:0 3px; }
+.libQuery .simple { padding-inline:7px; }
+.libHelp { grid-column:1/-1; }
+.libCaption { margin:17px 2px 10px; scroll-margin-top:86px; }
+.libCaption>div { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
+.libCaption h2 { font-size:16px; }
+.libCaption h2 small { font-weight:500; margin-left:4px; }
+.libRows:has(.libRow) { border:1px solid var(--rule); border-radius:14px; background:white; }
+.libRow {
+  display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 276px;
+  align-items:center; gap:9px 14px; font-size:13px; padding:14px 17px;
+}
+.libRow+.libRow { border-top:1px solid var(--lib-line); }
+.libRow:hover { background:#fafcff; }
+.libRow:first-child { border-radius:14px 14px 0 0; }
+.libRow:last-child { border-radius:0 0 14px 14px; }
+.libDoc { flex-wrap:nowrap; gap:11px; }
+.libSymbol { display:grid; place-items:center; width:35px; height:38px; flex:none; border-radius:9px; color:#2957b7; background:#eaf1ff; }
+.libRow[data-kind=file] .libSymbol { background:#e3f6f1; color:#047263; }
+:is(#libPage,#pickDialog) .libSymbol .icon { width:20px; height:20px; }
+.libDoc strong { font-size:14px; font-weight:600; }
+.libMeta { margin-top:4px; font-size:12px; gap:3px 10px; color:var(--lib-muted); }
+.libInfo { color:#36557d; }
+.libInfo small { display:block; margin-top:4px; }
+.libActions { justify-content:flex-end; gap:6px 12px; }
+.libActions button,.libPreview,.pickActions button { white-space:nowrap; }
+.libPreview,.libToggle { padding:6px 9px; color:#234fae; border-color:#d4e1fa; }
+.libActions .simple { min-height:33px; }
+.libActions [data-action=deleteFile] { color:#ab3950; }
+.libToggle { color:#fff; background:var(--blue); border-color:var(--blue); }
+.libToggle:hover { background:#174bc7; }
+.libToggle[aria-pressed=true] { color:#086959; background:#e7f8f2; border-color:#b6e6db; }
+.libToggle:disabled { color:#637394; background:#f4f7fb; border-color:#dfe7f4; cursor:not-allowed; }
+.libSnippet {
+  grid-row:2; grid-column:1/-1; margin-left:46px; border-radius:8px; padding:9px 12px;
+  background:#f4f7fc; color:#425c7f; font-size:13px; line-height:1.7; white-space:pre-wrap;
+}
+.libSnippet b { color:#146758; margin-right:10px; font-size:12px; font-weight:600; }
+[data-match=name] .libSnippet b { color:#2d56a0; }
+[data-match=outside] .libSnippet { background:#fff7e8; }
+[data-match=outside] .libSnippet b,#pickDialog .libOutside,#knowledgePicker .libOutside { color:#904712; }
+.libRow mark { color:#123fa4; padding:0 1px; border-radius:3px; background:#dae7ff; }
+.libPager { justify-content:center; margin:16px 0 2px; font-size:13px; }
+.libNotice { margin-top:14px; padding:14px; border-radius:12px; background:#fff4df; color:#814413; }
+.libNotice span { flex:1 1 140px; }
+#libResults .empty { margin-top:12px; }
+
+.libSelectTop strong { font-size:13px; font-weight:600; color:#354e74; }
+#libPick { color:#2153bb; border-color:#cadcfb; padding:6px 11px; }
+#knowledgePicker details { margin-top:6px; }
+#knowledgePicker details[open] { gap:8px; }
+#knowledgePicker details[open] > * { margin-top:0; }
+#knowledgePicker .picks { padding:1px 10px; max-height:182px; overscroll-behavior:contain; }
+.libRecent { padding:6px 0; gap:6px; flex-wrap:nowrap; }
+.libRecent+.libRecent { border-top:1px solid var(--lib-line); }
+.libRecent label { flex:1; min-height:38px; cursor:pointer; }
+.libRecent small,.pickItem small { display:block; margin-top:2px; }
+.libRecent .libPreview,.pickActions .libPreview { border:0; padding:5px; }
+#pickDialog {
+  width:min(94vw,865px); max-width:100%; height:min(90dvh,850px); max-height:94dvh;
+  padding:0; overflow:hidden;
+}
+#pickDialog[open] { display:flex; flex-direction:column; }
+#pickDialog .dialogHead,#pickFooter { flex:none; margin:0; padding:12px 20px; }
+#pickDialog .dialogHead { position:static; border-bottom:1px solid var(--lib-line); }
+#pickBody { flex:1; overflow:auto; overscroll-behavior:contain; padding:12px 20px; }
+#pickBody>.libCaption { margin:0 0 8px; }
+#pickForm { grid-template-columns:minmax(0,2.5fr) minmax(116px,1fr) auto auto auto; }
+#pickFooter { justify-content:flex-end; border-top:1px solid var(--lib-line); }
+#pickCount { margin-right:auto; }
+#pickSelected { margin-top:12px; background:#eef4ff; color:#2d4876; padding:10px 13px; border-radius:10px; }
+#pickSelected p { color:#3e5982; font-size:12px; }
+.pickItem { display:grid; grid-template-columns:22px minmax(0,1fr) auto; gap:3px 8px; align-items:center; margin-top:8px; }
+.pickItem b { display:grid; place-items:center; font-size:12px; color:#2153bb; background:white; border-radius:7px; height:22px; }
+.pickItem strong { font-size:13px; font-weight:600; }
+.pickActions { gap:4px; }
+.pickActions button { padding:6px; border:0; }
+.pickActions button:disabled { opacity:.5; cursor:not-allowed; }
+.pickUp .icon { transform:rotate(-90deg); }
+.pickDown .icon { transform:rotate(90deg); }
+.pickRemove { color:#9e3c50; }
+#pickDialog .libRow { grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 178px; gap:7px 10px; padding:12px; }
+#pickDialog .libActions { gap:7px; }
+#pickDialog .libCaption { scroll-margin-top:8px; }
+#libReference { width:min(94vw,720px); }
+.libRefMeta { display:grid; gap:4px; }
+.libRefMeta small:last-child { user-select:all; }
+.libRefNote,.libCaution { margin-top:10px; color:#3d5b87; }
+.libCaution { background:#fff4dd; color:#904712; border-radius:8px; padding:9px 12px; }
+#libText { overflow:auto; overscroll-behavior:contain; max-height:48dvh; line-height:1.75; white-space:pre-wrap; margin:10px 0 0; }
+@media(max-width:980px) {
+  .libPanel { gap:12px 18px; padding:15px; }
+  .libQuery { grid-template-columns:repeat(2,minmax(0,1fr)) auto auto auto; }
+  #libForm .libFind { grid-column:1/-1; }
+  .libRow { grid-template-columns:minmax(0,1fr) minmax(0,.72fr) 250px; padding:12px; gap:8px 10px; }
+  .libActions { gap:4px 9px; }
+  #libPage .libActions button,#pickDialog .libActions button { min-height:40px; }
+  #libPage .libActions .simple { min-width:36px; }
+}
+@media(max-width:800px) {
+  .libPanel { grid-template-columns:1fr 1fr; }
+  .libIntro,.libQuery { grid-column:1/-1; }
+  #libUsage { grid-column:1/-1; display:grid; grid-template-columns:1fr minmax(60px,1.2fr) 1fr; padding:0; border:none; gap:14px; align-items:center; }
+  #libUsage:empty { display:none; }
+  #libUsage>div { gap:4px 8px; }
+  #pickForm { grid-template-columns:minmax(0,1fr) auto auto auto; }
+  #pickForm .libFind { grid-column:1/-1; }
+  :is(#libPage,#pickDialog) .libRow { grid-template-columns:minmax(0,1fr) auto; gap:7px; }
+  .libInfo { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:2px 10px; margin-left:46px; }
+  .libInfo small { margin-top:0; }
+  .libActions { grid-row:1; grid-column:2; }
+  .libSnippet { grid-row:3; }
+}
+@media(max-width:650px) {
+  .libPanel { padding:12px; gap:10px; }
+  .libIntro { flex-wrap:nowrap; gap:8px; }
+  .libIntro h2 { font-size:15px; }
+  .libIntro p { font-size:12px; margin-top:4px; }
+  #libCaption { margin-block:6px; }
+  #libCaption>div { gap:8px; }
+  #libUsage { display:flex; flex-wrap:wrap; gap:4px; justify-content:space-between; font-size:12px; }
+  #libUsage progress { order:3; margin:0; width:100%; }
+  .libQuery { grid-template-columns:repeat(2,minmax(0,1fr)) auto; gap:8px; }
+  #libForm .libFind { grid-column:1/-1; }
+  #libForm .tick { grid-row:3; }
+  #libKind { grid-column:2/-1; }
+  .libQuery .tick { min-height:40px; margin:0; gap:5px; }
+  #libPage .libQuery .simple,#pickForm .simple { padding-inline:9px; }
+  :is(#libPage,#pickDialog) .libRow { grid-template-columns:minmax(0,1fr); padding:11px 12px; gap:6px; }
+  .libActions,.libInfo,.libSnippet { grid-column:1; grid-row:auto; }
+  .libActions { border-top:1px solid var(--lib-line); margin-top:2px; padding-top:3px; gap:5px 12px; justify-content:flex-start; }
+  .libActions [data-action=deleteFile] { margin-left:auto; }
+  .libInfo,.libSnippet { margin-left:0; }
+  .libSnippet { padding:8px; }
+  .libPager { margin-block:12px; }
+  #pickDialog { width:100%; height:94dvh; }
+  #pickDialog .dialogHead,#pickBody,#pickFooter { padding:8px 13px; }
+  #pickFooter { gap:7px; padding-bottom:max(10px,env(safe-area-inset-bottom)); }
+  #pickForm { grid-template-columns:minmax(0,1fr) auto auto; }
+  #pickForm .tick { grid-column:2/-1; }
+  #pickSubmit { grid-column:1/3; }
+  #pickDialog .libActions { justify-content:space-between; }
+  #pickSelected { padding:9px; }
+  .pickItem { grid-template-columns:20px minmax(0,1fr); }
+  .pickActions { grid-column:2; justify-content:flex-end; }
+  .pickActions button { min-width:39px; }
+  .libSelectTop { gap:5px; }
+  .libRecent .libPreview { padding-inline:3px; }
+  #libReference { width:100%; }
+}
+@media(max-width:380px){
+  #libCaption>div small { display:none; }
+  .libQuery select { padding-inline:6px; }
+  #libForm .tick { font-size:12px; }
+  .libActions { gap:4px 7px; }
+  .libActions .libPreview { padding-inline:5px; }
+  #pickFooter button { padding-inline:9px; }
+  .pickActions { gap:3px; }
+}
+@media(max-height:430px){
+  #pickDialog { height:96dvh; max-height:96dvh; }
+  #pickDialog .dialogHead,#pickFooter { padding-block:4px; }
+  #libText { max-height:65dvh; }
+}

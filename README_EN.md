@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.33) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.34) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Find a Mac, an agent or an older job
 
@@ -65,6 +65,12 @@ The [mobile console](docs/access.md) runs in a browser. After LAN initialization
 | 9443 | Each Mac running a Worker | Enrollment, heartbeats, assignments and results |
 
 The first two listeners are opt-in. An administrator publishes a capability for selected Macs and agents, adds approval and usage limits, and issues one application token per caller. Keep that credential in the calling service. Use [the first job walkthrough](docs/apps.md), [MCP and CLI instructions](docs/mcp.md) or [OpenClaw, Dify, n8n, Coze and Python examples](docs/platforms.md). Agents process free-form input, so enforce actual tool and data permissions in the execution environment.
+
+## Check the text an agent will receive
+
+Open the [local library demo](http://127.0.0.1:4311/#files), select **知识正文**, and search for `缺货天数`. The short retail CSV includes that field in its quote. The longer inspection log mentions it only after the cutoff. Use **预览引用** to see exactly what the task will include, then choose **引用到任务** on the CSV.
+
+On mobile or desktop, use **从全库选材** to search past the 12 recent references, select up to three documents across pages and change their order. **应用选择** updates the form. Cancelling the selection keeps the original draft. Staff can search across departments. Employees see only their own department. See the [mobile example](docs/images/library-mobile.png) and [controller API](docs/api.md#分页检索资料库).
 
 ## Edit a past task as a new job
 

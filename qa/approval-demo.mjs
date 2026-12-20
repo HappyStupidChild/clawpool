@@ -549,6 +549,69 @@ async function exerciseExecutions(base){
   console.log('PASS 320px retry demo, confirmed once, one failed then one successful claim on different Macs, read-only revisit'+(drop?', recovered after response loss':''));
 }
 
+// Rehearse the same example a first-time user sees in the README. The
+// search and draft are read-only, even when the chooser replaces references.
+async function exerciseLibrary(base){
+  const p=await browser.newPage({viewport:{width:320,height:610},isMobile:true,hasTouch:true});
+  p.setDefaultTimeout(9000);
+  const errors=[],posts=[],term='缺货天数';
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/*',async route=>{
+    const r=route.request(),u=new URL(r.url());
+    if(u.origin!==base||decodeURIComponent(u.href).includes(term)){
+      errors.push('unexpected origin or search term in URL');
+      return route.abort();
+    }
+    if(r.method()!=='GET'){
+      if(r.method()!=='POST'||u.search||!['/api/files/search','/api/jobs/knowledge'].includes(u.pathname)){
+        errors.push('unexpected write');
+        return route.abort();
+      }
+      posts.push({path:u.pathname,body:r.postDataJSON()});
+    }
+    return route.continue();
+  });
+  await p.goto(base+'/#files');
+  await p.waitForSelector('#libRows .libRow');
+  assert.equal(await p.locator('#libRows .libRow').count(),4);
+  await p.selectOption('#libMode','content');
+  await p.fill('#libQ',term);
+  await p.tap('#libSubmit');
+  const csv='#libRows [data-match="excerpt"]',log='#libRows [data-match="outside"]';
+  await p.waitForSelector(csv);
+  assert.equal(await p.locator('#libRows .libRow').count(),2);
+  const csvId=await p.getAttribute(csv,'data-id');
+  for(const [row,found] of [[log,false],[csv,true]]){
+    await p.tap(row+' .libPreview');
+    await p.waitForSelector('#libText');
+    const quote=await p.textContent('#libText');
+    assert.equal(quote.includes(term),found);
+    assert.equal(quote.includes('[仅引用开头内容]'),!found);
+    await p.tap('#libRefClose');
+  }
+  await p.tap(csv+' [data-action=cite]');
+  await p.fill('#jobForm [name=prompt]','核对周报');
+  await p.tap('#libPick');
+  await p.fill('#pickQ','本周简报要求.md');
+  await p.tap('#pickSubmit');
+  const brief='#pickRows .libRow';
+  await p.waitForSelector(brief);
+  assert.equal(await p.locator(brief).count(),1);
+  const briefId=await p.getAttribute(brief,'data-id');
+  await p.tap(brief+' .libToggle');
+  const counted=p.waitForResponse(r=>r.url()===base+'/api/jobs/knowledge'&&r.request().postDataJSON().knowledge.length===2);
+  await p.tap('#pickApply');
+  const {units,items}=await (await counted).json();
+  assert.deepEqual(items.map(f=>f.id),[csvId,briefId]);
+  await p.waitForSelector('#knowledgeBudget [data-count="'+(units+4)+'"]');
+  assert.equal(await p.inputValue('#jobForm [name=prompt]'),'核对周报');
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),320);
+  assert.equal(posts.filter(r=>r.body.q===term).length,1);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log('PASS 320px demo keyword inside and outside quotes, exact preview, scoped CSV and two ordered references without dispatch');
+}
+
 try{
   const base=await origin();
   browser=await launchPhone(tmp);
@@ -557,6 +620,7 @@ try{
   await exerciseOperations(base);
   await exerciseQueue(base);
   await exerciseExecutions(base);
+  await exerciseLibrary(base);
   console.log('PASS 320px queue demo, draft only, explicit send, three simulated Macs missing a tag and guarded cancellation before dispatch');
   console.log('PASS 320px simulated operations, dismissed confirmation, one batch and three Worker receipts');
   console.log('PASS 320px two-step demo, two route-only previews, one explicit start and cross-Mac output handoff');

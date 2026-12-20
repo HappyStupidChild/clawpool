@@ -252,7 +252,9 @@
 | POST /api/workflows、/api/workflows/:id/cancel | 管理员、运维员 | 创建工作流，核对当前步骤后取消 |
 | POST /api/workflows/history、/api/workflows/receipt | 管理员、运维员 | 只读查询工作流历史或本人启动回执 |
 | GET /api/workflows/:id | 管理员、运维员 | 查看全部步骤的派单条件、任务 ID 和实际领取者 |
-| GET /api/knowledge?q=关键词 | 有资料权限的用户 | 检索授权范围内的资料 |
+| POST /api/files/search | 管理员、运维员、员工 | [分页检索资料库](#分页检索资料库)，按文件信息或知识正文查询 |
+| GET /api/files/:id/reference | 同上 | 读取本次派单将引用的准确文本 |
+| GET /api/knowledge?q=关键词 | 同上 | 兼容旧客户端，最多 40 条。新客户端请使用 POST 检索 |
 | GET /api/files/:id、POST /api/files | 有资料权限的用户 | 下载和上传文件 |
 | POST /api/files/:id/delete | 管理员或上传者 | 删除资料 |
 | GET /api/audit/history | 管理员 | 按操作人、操作、目标与时间查询审计，支持游标翻页 |
@@ -636,6 +638,29 @@ JS
 
 无效条件、多余字段或 URL 参数返回 400，未认证返回 401，无权查询该范围返回 403，已授权账号使用 GET 返回 405，超过 32 KiB 返回 413。请避免在反向代理和访问日志中记录请求正文。
 
+## 分页检索资料库
+
+`POST /api/files/search` 查询当前身份能读取的资料。管理员和运维员可跨部门检索，员工只限本部门。只读用户和外部应用不能查询。这项操作和读取引用预览都不派单、不调用模型、不计入下载次数。请求不接受 URL 查询参数，关键词放入 JSON 请求体。
+
+```json
+{"mode":"content","q":"缺货天数","kind":"knowledge","mine":false,"offset":0}
+```
+
+| 字段 | 取值与默认行为 |
+| --- | --- |
+| `mode` | 默认 `metadata`，查文件名、部门、上传者和文件 ID。`content` 查知识资料的文件名和正文 |
+| `q` | 最多 100 个 UTF-16 单位，去掉两端空白，正文检索必填。按连续字面文本匹配，英文字母 A 到 Z 忽略大小写，`%` 和 `_` 也按普通字符匹配 |
+| `kind` | 默认空字符串，另可用 `knowledge` 或 `file`。正文检索不接受 `file` |
+| `mine` | 默认 `false`。`true` 限本人上传，仍按当前部门权限检查 |
+| `offset` | 默认 0，非负安全整数，每页 20 份。超出总数返回空列表 |
+
+结果包含 `offset、limit、total、items、usage`。`total` 是当前匹配的文件数。`usage` 返回本人上传的文件数 `count`、已用字节 `used` 和上限字节 `limit`，不随筛选变化。资料按上传时间倒序排列，时间相同则后入库的排在前面。按 `offset + limit` 取下一页。上传、删除可能使不同请求看到的列表发生变化。发生 409 时重新检索并核对文件 ID。
+
+- 每项返回 `id、name、department、owner、kind、size、type、createdAt`。文件信息检索不传正文。正文检索另外返回 `snippet` 和 `match`。`name` 表示只匹配文件名，`excerpt` 表示完整关键词出现在本次可引用正文，`outside` 表示匹配在节选之外或跨越截断边界。正文优先于同名匹配。
+- `GET /api/files/{id}/reference` 按当前权限读取单份知识资料。返回 `id、name、department、owner、createdAt、units、truncated、text`。`text` 包含前置换行、资料说明、文件名和实际引用内容，超长时包含节选提示。`units` 与该段文本的 UTF-16 长度一致。共享文件、已删除或无权读取的资料返回 404。
+- 派单时只将所选 ID 按顺序放入 `knowledge`。将预览文本粘进 `prompt` 会导致重复引用。提交之前可以[核对多份资料占用](#复用个人任务和核对引用长度)。提交时重新验证权限并读取资料。
+- `GET /api/state` 带请求头 `X-ClawPool-Files: recent-knowledge` 时，`files` 仅包含最新 12 份可读知识资料的元数据。未指定该值的旧客户端仍收到最多 500 份文件元数据。完整检索不受这两项上限影响。
+
 ## 复用个人任务和核对引用长度
 
 以下接口使用控制端个人身份，供管理员、运维员和员工调用。应用令牌不具备这些权限。获取草稿和计算引用长度均为只读操作，两个接口均拒绝 URL 查询参数。
@@ -803,7 +828,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.33`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.34`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -820,7 +845,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.33"
+  "version": "1.0.0-rc.34"
 }
 ```
 
@@ -1075,6 +1100,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.33"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.34"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

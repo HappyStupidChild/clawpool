@@ -32,7 +32,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.29':'4d6ce179e18776331ddcd57e1d4f4a3534b1f944',
   'rc.30':'91b91840ef8f4ab0b6c27ddc91ac2a31263248fd',
   'rc.31':'ebc0992ad62385560cec3880d11fe2647dad4624',
-  'rc.32':'32a2944f55a3097ccdc4dd398ad3eefa34832bb5'};
+  'rc.32':'32a2944f55a3097ccdc4dd398ad3eefa34832bb5',
+  'rc.33':'d8c81f81f4bc1c64d8daa929f9c4c4cdbe1993aa'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -158,6 +159,21 @@ async function upgrade(label,previous){
     const originalEmployee={id:'author',role:'employee',agents:['writer'],department:'editorial'};
     const employeeToken=(await pilot.api('users',originalEmployee,admin,201)).token;
     const issuedAt=clock();
+    const oldName='过往资料.md',needle='月度勘误',oldText='历史报告🌱'.repeat(850)+needle;
+    const priorDoc=await pilot.api('files',{name:oldName,kind:'knowledge',department:'editorial',
+      data:Buffer.from(oldText).toString('base64')},alice,201);
+    const legacyFiles=async(client,viewer,owner)=>{
+      const library=await client.api('files/search',{q:needle,mode:'content'},viewer);
+      assert.equal(library.total,1);
+      assert.equal(library.usage.count,owner?1:0);
+      assert.equal(library.usage.used,owner?Buffer.byteLength(oldText):0);
+      const [item]=library.items;
+      assert.deepEqual([item.id,item.name,item.owner,item.match],[priorDoc.id,oldName,'alice','outside']);
+      assert.ok(item.snippet.includes(needle));
+      const preview=await client.api('files/'+priorDoc.id+'/reference',null,viewer);
+      assert.ok(preview.truncated&&preview.text.includes(oldName)&&!preview.text.includes(needle));
+      assert.equal(preview.units,(await client.api('jobs/knowledge',{knowledge:[priorDoc.id]},viewer)).units);
+    };
     if(release>=13){
       const grants={agents:['writer'],roles:['weekly'],revision:1};
       const {confirmation}=await pilot.api('users/author/scope/preview',grants);
@@ -320,6 +336,8 @@ async function upgrade(label,previous){
     await current.api('users/bob/lifecycle',null,admin,404);
     assert.deepEqual((await current.api('state',null,employeeToken)).user,initial);
     await checkPersonal(current,employeeToken);
+    await legacyFiles(current,employeeToken,false);
+    await legacyFiles(current,alice,true);
     assert.equal((await current.api(archivePath+'/draft')).prompt,'before disaster recovery');
     assert.deepEqual(state.users.find(u=>u.id==='author'),initial);
     await current.api('jobs',{agent:'writer',byRole:true,prompt:'unapproved'},employeeToken,403);
@@ -768,6 +786,9 @@ async function upgrade(label,previous){
     const reopened=await connect(createPoolServer);
     const edited=await reopened.api(copyPath,null,alice);
     assert.deepEqual([edited.status,edited.copiedFrom,edited.reusable],['cancelled',legacy.id,true]);
+    const updatedRef=await reopened.api('files/'+doc.id+'/reference',null,alice);
+    assert.equal(edited.prompt,revised.prompt+updatedRef.text);
+    assert.equal((await reopened.api('files/search',{mine:true},alice)).total,2);
     assert.equal(edited.prompt,revised.prompt+separator+docName+'\n'+excerpt);
     assert.deepEqual(await reopened.api(copyPath+'/draft',null,alice),{...officeDraft,id:copied.id,
       attempts:0,updatedAt:edited.updatedAt,prompt:revised.prompt,
@@ -778,7 +799,7 @@ async function upgrade(label,previous){
     const duplicate=await reopened.api('jobs',revised,alice,200,'edited-copy');
     assert.ok(duplicate.duplicate&&duplicate.id===copied.id);
     await reopened.stop();
-    console.log('PASS '+label+' upgrade and restart preserve personal drafts and copy sources, per-agent execution history, scoped app receipts, read-only queue diagnostics, operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
+    console.log('PASS '+label+' upgrade and restart preserve legacy references and file search, personal drafts and copy sources, per-agent execution history, scoped app receipts, read-only queue diagnostics, operation history, receipts and decisions, workflow steps, directory memberships, approval receipts, revised application grants, receipts, app and employee preflight scopes, budget settings, audit, employee grants, rotated credentials, invitations, policies, approvals, templates, blueprints, retry guards, trace history, device impact, old and durable receipts, late evidence and '+(metered?'claim-time prices':'unpriced legacy usage')+(scheduled?' and dispatch the confirmed schedule once':''));
 
     // Test the original recovery path as well as restoring the prior
     // release's encrypted archive directly with today's recovery module.
@@ -786,6 +807,7 @@ async function upgrade(label,previous){
       offset=0; // Original invitations would still be valid if recovery missed them.
       const restored=await restore(backup,join(tmp,'restored-'+name),credentials);
       const incident=await connect(createPoolServer,restored.output);
+      await legacyFiles(incident,admin,false);
       const isolated=await incident.api(prePath);
       assert.deepEqual([isolated.status,isolated.batchId,isolated.decisions],['cancelled',preBatchId,[]]);
       await incident.api('commands/receipt',opKey,admin,404);

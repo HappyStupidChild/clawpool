@@ -101,8 +101,9 @@ try{
  const docs=(await state(staff)).files;
  assert.equal(docs.length,1);assert.equal(docs[0].id,kb);
  assert.equal(await p.locator('nav [href="#nodes"]').isVisible(),false);
- await click('[data-action=lookup]');await fill('#editor [name=q]','产品约定');await click('#save');
- await wait('section.inset [data-action=cite]');await click('section.inset [data-action=cite]');
+ await p.selectOption('#libMode','content');await fill('#libQ','产品约定');await click('#libSubmit');
+ const hit='#libRows [data-match="excerpt"] [data-action=cite]';
+ await wait(hit);await click(hit);
  await fill('#composer [name=prompt]','生成测试草稿'); const employeeJob=await submit('jobs',false,'#composer [type=submit]');
  await heartbeat();
  assert.equal(await done(/产品 A 仅限测试/,'测试草稿完成'),employeeJob.id);

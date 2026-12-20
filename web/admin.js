@@ -24,10 +24,11 @@ const usableAgents = n => n?.agents || [];
 const val = (v,unit='') => v===null || v===undefined || v==='' ? '未上报' : esc(v)+unit;
 const endpoint = (section,id,action) => `${section}/${encodeURIComponent(id)}/${action}`;
 const batch = new Set();
-let deviceId = '', deviceTab = '', editHandler = null, hits = null;
+let deviceId = '', deviceTab = '', editHandler = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetLibrary();
   resetReuse();
   resetCoverage();
   resetConnections();
@@ -50,7 +51,7 @@ function clearWorkspace() {
   resetAudit();
   resetHistory();
   batch.clear();
-  hits = editHandler = null;
+  editHandler = null;
   $('#fields').replaceChildren();
   $('#knowledgePicker').replaceChildren();
   $('#invitations').replaceChildren();
@@ -82,6 +83,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetLibrary();
   resetReuse();
   resetCoverage();
   resetConnections();
@@ -107,7 +109,7 @@ function setupRoute() {
   deviceId = page==='nodes' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id || '') ? id : '';
   deviceTab = Object.hasOwn(deviceTabs,tab) && (tab!=='commands' || canOperate()) && (tab!=='power' || isAdmin()) ? tab : 'summary';
   batch.clear();
-  hits = selected = null;
+  selected = null;
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   const title = deviceId ? '设备详情' : role()==='employee' && page==='jobs' ? '我的任务' : titles[page];
   $('#title').textContent = title;
@@ -126,19 +128,19 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','results','executions','load','connections','coverage'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','agents','workflows','commands','queue','progress','results','executions','load','connections','coverage','files'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜索节点、部门、分组、智能体或芯片',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
     events:'搜索最近 200 条日志',commands:'搜索节点、操作或发起人',users:'搜索用户、部门、智能体或岗位',
-    files:'搜索文件名、部门或上传者',workflows:'搜索工作流或发起人'
+    workflows:'搜索工作流或发起人'
   })[page] || '';
   const filters = {nodes:nodeStates,jobs:states,apps:appStatusNames,commands:commandStates,users:roles,
-    files:{file:'共享文件',knowledge:'知识资料'},workflows:{running:'执行中',succeeded:'已完成',review:'待核查',failed:'失败',cancelled:'已取消'}};
+    workflows:{running:'执行中',succeeded:'已完成',review:'待核查',failed:'失败',cancelled:'已取消'}};
   $('#status').hidden = !filters[page];
-  $('#status').innerHTML = option('',({files:'全部类型',users:'全部角色'})[page] || '全部状态') + options(filters[page] || {});
+  $('#status').innerHTML = option('',page==='users'?'全部角色':'全部状态') + options(filters[page] || {});
   if(['jobs','commands','workflows'].includes(page) && Object.hasOwn(filters[page],id))$('#status').value=id;
-  $('#status').setAttribute('aria-label',({files:'类型',users:'角色'})[page] || '状态');
+  $('#status').setAttribute('aria-label',page==='users'?'角色':'状态');
   configureJobSearch();
 }
 
@@ -586,50 +588,9 @@ function addStep() {
 
 const formatSize = size=> size>=1048576 ? (size/1048576).toFixed(2)+' MiB' :
   size>=1024 ? (size/1024).toFixed(1)+' KiB' : Number(size)+' B';
-function filesPage() {
-  const rows = pool.files.filter(f=>statusMatch(f.kind) && match(f.name,f.department,f.owner));
-  const results = hits ? `<section class="panel inset"><div class="tools">
-    <h2>“${esc(hits.q)}” 的知识检索结果</h2>${action('clearHits','','关闭结果')}</div>
-    ${hits.rows.map(hit=>`<div class="entry">
-      <div><strong>${esc(hit.name)}</strong><p>${esc(hit.snippet)}</p></div>
-      ${action('cite',hit.id,'引用到任务')}</div>`).join('')||'<p>没有找到相关知识，请更换关键词。</p>'}</section>` : '';
-  return `<div class="fleetTools"><p>${role()==='employee' ? esc(pool.user.department)+' 部门资料。' : '可查看全部部门资料。'}知识资料支持内容检索，可随任务发送给智能体。</p>
-    ${button('lookup','','检索知识内容')}</div>
-    ${results}<section>${!rows.length ? empty('暂无匹配的资料。点击「上传资料」添加第一份文件。') :
-    `<div class="records panel files">${rows.map(f=>`<div class="record">
-      <div><strong>${esc(f.name)}</strong><p>${f.kind==='knowledge'?'知识资料':'共享文件'} · ${formatSize(f.size)}</p></div>
-      <div><p>所属部门</p>${esc(f.department || '未分配')}</div>
-      <div><span>${esc(f.owner)}</span><p>${date(f.createdAt)}</p></div>
-      <div class="tools">${f.kind==='knowledge' ? action('cite',f.id,'引用到任务') : ''}
-        ${action('download',f.id,'下载')}${isAdmin()||f.owner===pool.user.id?action('deleteFile',f.id,'删除'):''}</div>
-    </div>`).join('')}</div>`}</section>`;
-}
-function lookupEditor() {
-  edit('检索知识内容',`<label>关键词<input name="q" required maxlength="100" value="${esc(hits?.q)}"></label>
-    <p>在可访问的知识文件名和正文中检索，最多显示 40 条结果。</p>`,'检索',async d=>{
-      const q = d.get('q').trim();
-      const result = await request('knowledge?q='+encodeURIComponent(q));
-      hits = {q,rows:result.hits};
-    });
-}
-function displayKnowledge(id,references=[]) {
-  // Checkbox order becomes submission order. Put the original references
-  // first, including documents outside the latest page of the file library.
-  const checked=new Set(references.map(f=>f.id));
-  if(id)checked.add(id);
-  const docs = [...references,...pool.files.filter(f=>f.kind==='knowledge'&&!references.some(r=>r.id===f.id))];
-  const selectedHit = hits?.rows.find(hit=>hit.id===id);
-  if (selectedHit && !docs.some(f=>f.id===id)) docs.push(selectedHit);
-  const picker = $('#knowledgePicker');
-  picker.hidden = !docs.length;
-  picker.innerHTML = !docs.length?'':`<details ${checked.size?'open':''}>
-    <summary>引用知识资料（最多 3 份）</summary>
-    <p>将引用每份资料开头约 4000 字，计入任务总长度。提交前请核对智能体的数据访问范围。</p>
-    <div class="picks">${docs.map(f=>`<label class="tick"><input type="checkbox" name="knowledge" value="${esc(f.id)}" ${checked.has(f.id)?'checked':''}>${esc(f.name)} ${esc(f.department)}</label>`).join('')}</div>
-  </details>`;
-  syncKnowledgeBudget();
-}
 function uploadEditor() {
+  const library=librarySession;
+  if(!library?.current())return toast('请在连接恢复后再上传。');
   edit('上传资料',`<label>资料类型<select name="kind">${option('file','共享文件')}${option('knowledge','知识资料')}</select></label>
     <label>所属部门<input name="department" maxlength="64" value="${esc(pool.user?.department)}" ${role()==='employee'?'readonly':''}></label>
     <label>选择文件<input type="file" name="document" required></label>
@@ -647,25 +608,16 @@ function uploadEditor() {
         reader.onerror = ()=>reject(Error('无法读取文件'));
         reader.readAsDataURL(file);
       });
+      if(!editor.open||!library.current())return false;
       await request('files',{name:file.name,department:d.get('department').trim(),kind,data,type:file.type});
-      $('#search').value = $('#status').value = '';
+      if(!library.current())return false;
+      library.clear();
       return '资料已上传';
     });
   editForm.elements.kind.onchange = ()=>{
     editForm.elements.document.accept = editForm.elements.kind.value==='knowledge'?'.txt,.md,.csv,.json':'';
   };
 }
-async function download(id) {
-  const result = await request('files/'+encodeURIComponent(id));
-  const bytes = Uint8Array.from(atob(result.data),c=>c.charCodeAt(0));
-  const link = document.createElement('a');
-  link.download = result.name.replace(/[\\/\u0000-\u001f\u202a-\u202e]/g,'_');
-  link.href = URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
-  link.click();
-  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-}
-
-
 async function processBatch(verb) {
   const ids = [...batch];
   const paused = verb==='pause';
@@ -756,16 +708,7 @@ async function handleWorkspaceAction(control) {
     case 'memberScope': return isAdmin() && !pool.demo && userEditor(id);
     case 'rotateUser': return openAccount(id,'rotate');
     case 'revokeUser': return openAccount(id,'revoke');
-    case 'deleteFile':
-      if (confirm(`确定永久删除「${pool.files.find(f=>f.id===id)?.name}」？`)) {
-        hits=null;
-        return change(endpoint('files',id,'delete'),{},'资料已删除');
-      }
-      return;
-    case 'download': return download(id);
-    case 'cite': return compose(id);
-    case 'lookup': return lookupEditor();
-    case 'clearHits': hits=null; return render();
+    case 'deleteFile': case 'download': case 'cite': return librarySession?.act(verb,id);
     case 'inspect': case 'approve': case 'reject': case 'cancelCommand': case 'resolve':
       return operationsSession?.act(control);
   }
