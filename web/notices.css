@@ -1,59 +1,60 @@
-#noticesDialog {
+dialog.ntfyDialog {
   width:min(94vw,496px); overflow:auto; overflow-wrap:anywhere;
   overscroll-behavior:contain; scroll-padding-block:12px;
 }
-#noticesDialog .dialogHead { gap:10px; margin-bottom:12px; }
-#noticeTitle { margin-right:auto; }
-#noticesDialog button { min-width:44px; min-height:44px; }
-#noticesDialog button:disabled { cursor:default; }
-#noticesDialog #noticeReload { width:auto; color:var(--blue); }
-#noticesDialog #noticeClose { width:44px; background:var(--wash); border-radius:12px; }
-#noticeModes { border:0; margin:0; padding:0; min-width:0; }
-#noticeModes legend { padding:0; font-size:13px; color:#52617b; }
-#noticeModes label {
+dialog.ntfyDialog .dialogHead { gap:10px; margin-bottom:12px; }
+dialog.ntfyDialog h2 { margin-right:auto; min-width:0; }
+dialog.ntfyDialog button { min-width:44px; min-height:44px; }
+dialog.ntfyDialog button:disabled { cursor:default; }
+dialog.ntfyDialog .ntfyReload { width:auto; color:var(--blue); }
+dialog.ntfyDialog .ntfyClose { width:44px; background:var(--wash); border-radius:12px; }
+.ntfyModes { border:0; margin:0; padding:0; min-width:0; }
+.ntfyModes legend { padding:0; max-width:100%; font-size:13px; color:#52617b; }
+.ntfyModes label {
   display:flex; align-items:center; gap:12px;
   padding:10px 14px; margin-top:8px; min-height:48px;
   border:1px solid var(--rule); border-radius:12px; font-size:14px;
   font-weight:650; cursor:pointer;
 }
-#noticeModes input {
+.ntfyModes label span { min-width:0; }
+.ntfyModes input {
   margin:0; flex:none; width:18px; height:18px; padding:0;
   cursor:pointer; accent-color:var(--blue);
 }
-#noticeModes small { display:block; font-weight:400; font-size:13px; color:#52617b; }
-#noticeModes label:has(:checked) { border-color:#91aff6; color:#1641a3; background:#edf4ff; }
-#noticeModes label:has(:focus-visible) { outline:2px solid #4176ec; outline-offset:2px; }
-#noticeSetup,#noticeDelivery,#noticeStatus { padding:12px 14px; border-radius:12px; }
-#noticeSetup,#noticeDelivery { background:var(--wash); }
-#noticeSetup p,#noticeDelivery p { margin-top:6px; color:#52617b; }
-#noticeSetup code { user-select:all; font-size:12px; }
-#noticeDelivery { margin-top:14px; }
-#noticeLast { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; }
-#noticeLast strong { background:#dfeaff; color:#224bad; border-radius:6px; padding:2px 7px; font-weight:600; }
-#noticeLast[data-status=accepted] strong { background:#d7f1e9; color:#146448; }
-#noticeLast:is([data-status=rejected],[data-status=unknown]) strong { background:#ffe8ba; color:#7e4707; }
-#noticeGuide { margin-top:4px; }
-#noticeGuide summary { min-height:44px; padding-block:12px; }
-#noticeGuide[open] { display:block; margin-bottom:14px; }
-#noticeGuide p { margin:0; color:#52617b; }
-#noticeGuide p + p { margin-top:8px; }
-#noticeStatus { margin-block:8px; background:#e7f4f0; color:#176852; }
-#noticeStatus.noticeWarn { background:#fff3dc; color:#864306; }
-#noticeActions { display:flex; flex-wrap:wrap; gap:10px; padding-top:12px; border-top:1px solid var(--rule); }
-#noticeActions button { flex:1 1 max-content; font-size:14px; }
-#noticeActions #noticeSave { flex-grow:2; }
+.ntfyModes small { display:block; font-weight:400; font-size:13px; color:#52617b; }
+.ntfyModes label:has(:checked) { border-color:#91aff6; color:#1641a3; background:#edf4ff; }
+.ntfyModes label:has(:focus-visible) { outline:2px solid #4176ec; outline-offset:2px; }
+.ntfySetup,.ntfyDelivery,.ntfyStatus { padding:12px 14px; border-radius:12px; }
+.ntfySetup,.ntfyDelivery { background:var(--wash); }
+.ntfySetup p,.ntfyDelivery p { margin-top:6px; color:#52617b; }
+.ntfySetup code { user-select:all; font-size:12px; }
+.ntfyDelivery { margin-top:14px; }
+.ntfyLast { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; }
+.ntfyLast strong { background:#dfeaff; color:#224bad; border-radius:6px; padding:2px 7px; font-weight:600; }
+.ntfyLast[data-status=accepted] strong { background:#d7f1e9; color:#146448; }
+.ntfyLast:is([data-status=rejected],[data-status=unknown]) strong { background:#ffe8ba; color:#7e4707; }
+.ntfyGuide { margin-top:4px; }
+.ntfyGuide summary { min-height:44px; padding-block:12px; }
+.ntfyGuide[open] { display:block; margin-bottom:14px; }
+.ntfyGuide p { margin:0; color:#52617b; }
+.ntfyGuide p + p { margin-top:8px; }
+.ntfyStatus { margin-block:8px; background:#e7f4f0; color:#176852; }
+.ntfyStatus.noticeWarn { background:#fff3dc; color:#864306; }
+.ntfyActions { display:flex; flex-wrap:wrap; gap:10px; padding-top:12px; border-top:1px solid var(--rule); }
+.ntfyActions button { flex:1 1 max-content; font-size:14px; }
+.ntfyActions .primary { flex-grow:2; }
 @media(max-width:560px){
-  #noticesDialog { width:100%; scroll-padding-top:72px; }
-  #noticeModes label { padding:8px 12px; }
-  #noticeActions button { padding-inline:8px; }
+  dialog.ntfyDialog { width:100%; scroll-padding-top:72px; }
+  .ntfyModes label { padding:8px 12px; }
+  .ntfyActions button { padding-inline:8px; }
 }
 @media(max-height:650px){
-  #noticesDialog .dialogHead { margin-bottom:8px; padding-block:3px; }
-  #noticeModes label { margin-top:5px; padding-block:6px; }
-  #noticeDelivery { margin-top:10px; padding:9px 12px; }
-  #noticeActions { padding-top:8px; }
+  dialog.ntfyDialog .dialogHead { margin-bottom:8px; padding-block:3px; }
+  .ntfyModes label { margin-top:5px; padding-block:6px; }
+  .ntfyDelivery { margin-top:10px; padding:9px 12px; }
+  .ntfyActions { padding-top:8px; }
 }
 @media(max-height:360px){
-  #noticesDialog { scroll-padding-top:12px; }
-  #noticesDialog .dialogHead { position:static; }
+  dialog.ntfyDialog { scroll-padding-top:12px; }
+  dialog.ntfyDialog .dialogHead { position:static; }
 }

@@ -42,7 +42,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.39':'9c4c02aeafea93655a47049cbf3065fbeea73c95',
   'rc.40':'68d8922c2e390c7a72c549ccee4b86bd3e4a459a',
   'rc.41':'92c95d2c650d40d2d8254e23a2e9e2b66dc68f3f',
-  'rc.42':'97fa81bdc089fe040bc5d8281b1c61e58cfbbf89'};
+  'rc.42':'97fa81bdc089fe040bc5d8281b1c61e58cfbbf89',
+  'rc.43':'83610a89ddd0ba77f8be40b3145bd8eda51c4b8c'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -309,6 +310,8 @@ async function upgrade(label,previous){
       assert.deepEqual((await client.api('follows')).items.map(x=>[x.id,x.unread]),hasFollows?[[archiveJob.id,false]]:[]);
       const settings=await client.api('follows/notifications');
       assert.deepEqual([settings.mode,settings.available,settings.last],['off',false,null]);
+      const alerts=await client.api('approval-notifications');
+      assert.deepEqual([alerts.available,alerts.apps,alerts.operations,alerts.last],[false,false,false,null]);
     };
     await verifyPreferences(current);
     const checkLegacySent=async client=>{
@@ -851,6 +854,8 @@ async function upgrade(label,previous){
       const incident=await connect(createPoolServer,restored.output);
       assert.equal((await incident.api('follows')).total,0);
       assert.equal((await incident.api('follows/notifications')).mode,'off');
+      const alerts=await incident.api('approval-notifications');
+      assert.deepEqual([alerts.apps,alerts.operations,alerts.last],[false,false,null]);
       await legacyFiles(incident,admin,false);
       const isolated=await incident.api(prePath);
       assert.deepEqual([isolated.status,isolated.batchId,isolated.decisions],['cancelled',preBatchId,[]]);

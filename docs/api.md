@@ -264,6 +264,8 @@
 | POST /api/jobs/lookup | 管理员、运维员、员工 | [快速查找任务](#快速查找任务)，员工限本人，按原请求号仅限管理员 |
 | GET /api/follows | 管理员、运维员、员工 | [任务关注](#任务关注)，读取本人清单 |
 | POST /api/follows | 管理员、运维员、员工 | 关注、取消关注或按精确版本标记已读 |
+| GET /api/approval-notifications | 管理员 | 本人[审批提醒](#审批提醒)设置和最近投递 |
+| POST /api/approval-notifications | 管理员 | 选择待审提醒类别或确认发送一次审批测试 |
 | GET /api/follows/notifications | 管理员、运维员、员工 | 本人[手机提醒](#手机提醒)设置和最近一次投递 |
 | POST /api/follows/notifications | 管理员、运维员、员工 | 保存本人提醒范围或确认发送一次测试 |
 | POST /api/jobs/sent | 管理员、运维员、员工 | [我的派单](#我的派单)，仅读取本人手动派单的摘要 |
@@ -814,6 +816,32 @@ JS
 
 重复 ID、额外字段或格式错误返回 400。任务不属于本人或不符合来源要求返回 404。版本变化、原关注已移除或名额已满返回 409，整批回滚。响应丢失时先重新读取，不自动重放。常规重启与个人令牌换发保留记录。停用和灾备恢复会清除相应记录。
 
+## 审批提醒
+
+管理控制台与手机 HTTPS 入口支持 `GET /api/approval-notifications`。仅限管理员本人。无查询参数。调用不登记订阅、不发消息、不修改任何审批决定。
+
+```json
+{"available":false,"apps":false,"operations":false,"revision":null,"last":null,"testAfter":0,"now":1800000000000}
+```
+
+- `available` 表示管理员已绑定通知主题。没有绑定时返回上面的结构。`apps` 与 `operations` 分别控制新应用请求和新运维申请，两者均默认关闭。
+- `revision` 为当前账号审批偏好的版本，已配置时是 64 位小写十六进制字符串。与任务关注、个人任务提醒的版本相互独立。
+- `last` 为 null 或 `{kind,status,at}`。`kind` 为 `test`、`apps`、`operations` 或 `both`。`status`、`at`、`now`、`testAfter` 和[手机提醒](#手机提醒)定义一致。`accepted` 表示通知服务已受理，审批决定仍需查原记录。
+
+`POST /api/approval-notifications` 仅接收 JSON，限 1,024 字节，不含查询参数。保存范围需要两个布尔值。仅在用户明确要求时发送一次测试，测试不更改偏好。示例中的版本需替换为最新读取值。
+
+```json
+{"action":"set","apps":true,"operations":false,"revision":"<审批提醒版本>"}
+```
+
+```json
+{"action":"test","revision":"<审批提醒版本>"}
+```
+
+成功时均返回完整设置和新版本。额外字段、类型错误或非法版本返回 400，非管理员或未绑定时写入返回 403，版本冲突返回 409，过于频繁的测试返回 429。写入中断先 GET 核对，避免重复测试。请勿传入账号、主题、地址或令牌。
+
+只提醒启用后新增且投递时仍有效的申请。两类审批共用每位管理员的 60 秒合并间隔，审批测试另计。停用账号或灾备恢复会清除偏好。详见[接入与核对](https://github.com/HappyStupidChild/clawpool/blob/main/docs/notifications.md#管理员审批提醒)。
+
 ## 手机提醒
 
 登录控制台后调用 `GET /api/follows/notifications`。设置属于当前个人账号。只有管理端和手机入口支持。只读账号、Worker 和外部应用不能代为设置。GET 不发送提醒。
@@ -982,7 +1010,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.43`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.44`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -999,7 +1027,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.43"
+  "version": "1.0.0-rc.44"
 }
 ```
 
@@ -1254,6 +1282,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.43"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.44"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

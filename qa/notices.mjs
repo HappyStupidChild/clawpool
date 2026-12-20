@@ -36,9 +36,10 @@ const demo=createPoolServer({...options,demo:true});
 const {pool,fleet,notices,jobInputs}=controller;
 const issue=id=>pool.access.issue({id,department,role:'employee',agents:['writer']},master).token;
 const owner=issue('retail'),peer=issue('other'),unbound=issue('unbound');
+const operator=pool.access.issue({id:'ops',role:'operator'},master).token;
 const viewer=pool.access.issue({id:'viewer',role:'viewer'},master).token;
 const actor=pool.access.identity('retail');
-const secret=['测试任务的完整指令','不应显示在提醒中的结果',...channels.values(),admin,owner,peer,unbound,viewer];
+const secret=['测试任务的完整指令','不应显示在提醒中的结果',...channels.values(),admin,owner,peer,unbound,operator,viewer];
 const phoneSize={width:414,height:896},desktop={width:1366,height:960},small={width:320,height:568};
 
 function heartbeat(){
@@ -79,14 +80,15 @@ async function client(touch,instance=controller){
     if(url.pathname===endpoint){
       if(url.search)errors.push('Unexpected parameters');
       if(method==='POST')writes.push(req.postDataJSON());else reads++;
-      if(intercept?.method===method){
-        const {invoke}=intercept;intercept=null;
-        return invoke(route);
-      }
+    }
+    if(url.pathname==='/api/approval-notifications')errors.push('Unexpected approval preferences read');
+    if(intercept?.method===method&&intercept.path===url.pathname){
+      const {invoke}=intercept;intercept=null;
+      return invoke(route);
     }
     return offline?route.abort():route.continue();
   });
-  const next=(method,invoke)=>{assert.equal(intercept,null);intercept={method,invoke};};
+  const next=(method,invoke,path=endpoint)=>{assert.equal(intercept,null);intercept={method,invoke,path};};
   const click=s=>p.locator(s)[touch?'tap':'click']();
   const wait=s=>p.locator(s).waitFor({state:'visible'});
   const hidden=s=>p.locator(s).waitFor({state:'hidden'});
@@ -169,7 +171,7 @@ async function client(touch,instance=controller){
 
 // Hold an authenticated response after the server has finished. This exercises
 // late results without assuming how long either browser takes to log in.
-async function hold(c,method,selector,whileHeld){
+async function hold(c,method,selector,whileHeld,path=endpoint){
   const started=Promise.withResolvers(),resume=Promise.withResolvers(),sent=Promise.withResolvers();
   c.next(method,async route=>{
     try{
@@ -178,7 +180,7 @@ async function hold(c,method,selector,whileHeld){
       started.resolve(route.request());await resume.promise;
       await route.fulfill({response});sent.resolve();
     }catch(e){started.resolve(e);sent.resolve(e);}
-  });
+  },path);
   let timer;
   try{
     await c.click(selector);
@@ -205,6 +207,57 @@ async function unavailable(c){
   assert.equal(c.writes.length,count);
 }
 
+async function quickNotices(c){
+  const {p,click,wait,hidden}=c;
+  const personal='[data-quick-kind="feature"][data-quick-id="followNotices"]';
+  const approval='[data-quick-kind="feature"][data-quick-id="approvalNotices"]';
+  const start=c.reads;
+  async function find(token){
+    const before=c.reads;
+    await click('#quickOpen');await wait('#quickDialog[open]');
+    await p.fill('#quickQ','手机提醒');
+    assert.equal(await p.locator(approval).count(),token===admin?1:0);
+    if(token===viewer){
+      assert.equal(await p.locator(personal).count(),0);
+      await click('#quickClose');
+    }else{
+      await wait(personal);
+      assert.equal(await p.getAttribute('#quickRows > button:first-child','data-quick-id'),'followNotices');
+      assert.match(await p.innerText(personal),/关注任务/);
+    }
+    assert.equal(c.reads,before);
+  }
+  await p.evaluate(()=>{location.hash='jobs';});await hidden('#fwNotices');
+  // The shortcut can open before the personal list finishes loading. A
+  // later reply must not reopen a dialog that the employee already closed.
+  await find(owner);
+  await hold(c,'GET',personal,async()=>{
+    await c.selected('off');await c.fit();
+    await hidden('#quickDialog');assert.equal(new URL(p.url()).hash,'#following');
+    await c.close();
+  },'/api/follows');
+  await c.cleared();assert.equal(c.reads,start+1);
+  await find(owner);
+  await hold(c,'GET',personal,async()=>{
+    await wait('#noticesDialog[open]');await hidden('#noticeModes');
+    await c.disconnect(true);await wait('#warning');await c.cleared();
+  });
+  await c.cleared();await c.ready();await c.disconnect(false);
+  await hidden('#warning');await wait('#fwNotices:enabled');await c.cleared();
+  assert.equal(c.reads,start+2);
+
+  for(const token of [operator,admin,viewer]){
+    await c.switchTo(token);await find(token);
+    if(token===viewer)continue;
+    await click(personal);await wait('#noticeSetup');await hidden('#approvalNoticesDialog');
+    await c.fit();await c.close();
+  }
+  assert.equal(c.reads,start+4);
+  assert.deepEqual(c.writes,[]);assert.deepEqual(published,[]);
+  await c.switchTo(owner);await p.evaluate(()=>{location.hash='following';});await wait('#fwNotices:enabled');
+  console.log('PASS 320px personal reminder shortcut, four role scopes, slow list after close and delayed preferences during disconnect');
+}
+
 async function exercise(){
   heartbeat();fleet.settings(node,{department});
   finish('运营周报 · 华东门店',{ok:true});
@@ -214,6 +267,7 @@ async function exercise(){
   const phone=await client(true),desk=await client(false);
   const {p,click,wait,hidden,writes}=phone;
   await p.setViewportSize(small);
+  await quickNotices(phone);
   await phone.switchTo(unbound);await unavailable(phone);
   await phone.switchTo(owner);
   await phone.open();await phone.selected('off');await phone.fit();

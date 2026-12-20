@@ -69,7 +69,8 @@ try{
     return (await res.text()).trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(x=>x.event==='message');
   };
   const admin=key(),prompt='仅保留在任务中的模拟指令';
-  controller=createPoolServer({admin,workers:{},noticeTransport:transport,accountingEnv:{},recoveryEnv:{}});
+  const node='isolated-node';
+  controller=createPoolServer({admin,workers:{[node]:key()},noticeTransport:transport,accountingEnv:{},recoveryEnv:{}});
   const {server,notices,pool}=controller;
   server.listen(0,'127.0.0.1');await once(server,'listening');
   const api=async (path,body)=>{
@@ -93,15 +94,42 @@ try{
   assert.equal(final.last.status,'accepted');assert.equal(final.last.kind,'finished');
   assert.equal((await api('follows')).unread,1);
   assert.equal(pool.get(job.id).status,'cancelled');
+  const {approvalNotices:alerts,apps,fleet}=controller;
+  const path='approval-notifications';
+  const firstApproval=await api(path);
+  assert.deepEqual([firstApproval.apps,firstApproval.operations],[false,false]);
+  const approvalTest=await api(path,{action:'test',revision:firstApproval.revision});
+  await alerts.tick();
+  for(let i=0;i<80&&(await api(path)).last?.status!=='accepted';i++)await delay(50);
+  assert.equal((await api(path)).last?.status,'accepted');
+  await api(path,{action:'set',apps:true,operations:true,revision:approvalTest.revision});
+  fleet.heartbeat({id:node,instance:'fixture',agents:['writer'],tags:[],slots:1,cpu:2,memory:20,running:[],
+    mock:false,machine:{fingerprint:key(),checkedAt:pool.clock(),gateway:true,ready:true,managed:true,
+      skills:[],agents:[{id:'writer'}]}});
+  const operator='ops-person';
+  await api('users',{id:operator,role:'operator'});
+  const issued=apps.issue({id:'isolated-app',name:'隔离应用',capabilities:[{id:'report',description:'模拟专用',
+    agent:'writer',nodes:[node],approval:true}]});
+  const requestId='isolated-request';
+  const pending=apps.submit(apps.authenticate('Bearer '+issued.token),{capability:'report',prompt,requestId});
+  const operation=pool.transaction(()=>fleet.submit({nodes:[node],kind:'backup'},pool.access.identity(operator)));
+  await alerts.tick();
+  const delivered=await api(path);
+  assert.deepEqual([delivered.last.kind,delivered.last.status],['both','accepted']);
+  assert.equal(pool.get(pending.id).status,'pending');
+  assert.equal(pool.sql('SELECT status FROM operations WHERE id=?').get(operation.ids[0]).status,'pending');
   const messages=await read();
-  assert.equal(messages.length,2);
+  assert.equal(messages.length,4);
+  assert.match(messages[2].message,/审批测试提醒/);
+  assert.match(messages[3].message,/应用请求和运维申请/);
   assert.deepEqual(await read(otherTopic,otherReader),[],'a different subscriber received a message');
   assert.match(messages[0].message,/测试提醒/);
   assert.match(messages[1].message,/已有结果/);
   for(const x of messages){
     assert.ok(x.topic===topic&&x.title==='ClawPool'&&!x.click&&!x.attachment);
-    for(const secret of [job.id,admin,token,reader,prompt,'私密任务标题'])assert.ok(!JSON.stringify(x).includes(secret));
+    for(const secret of [job.id,admin,token,reader,prompt,'私密任务标题',operator,issued.id,issued.token,node,requestId,pending.id,operation.ids[0],'隔离应用'])assert.ok(!JSON.stringify(x).includes(secret));
   }
+  console.log('PASS approval test and one combined app + operation notice, both still pending, no identifying details');
   console.log('PASS ntfy server · private topic · independent publisher and reader · test + cancelled follow · no task content');
 }finally{
   if(controller)await new Promise(done=>controller.server.close(done));

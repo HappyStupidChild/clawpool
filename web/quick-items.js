@@ -21,6 +21,8 @@ function quickFeatures(){
     add('drafts','jobs','我的草稿','继续编辑账号下保存的普通任务','file','草稿箱 继续编辑 跨设备',()=>{if(compose())personalDrafts.open();});
     add('schedules','jobs','定时派单','查看或安排周期任务','clock','日报 周报 计划 定时任务 每日',()=>openSchedules());
   }
+  if(followAvailable())add('followNotices','following','手机提醒','设置关注任务的结果与异常提醒','bell',
+    '关注提醒 任务提醒 任务通知 消息推送 ntfy',()=>$('#fwNotices')?.click());
   screen('following','跨设备跟进个人任务状态','bell','任务关注 关注任务 状态变化 提醒 未读 新动态');
   screen('sent','找回自己提交的手动任务和任务编号','jobs','我的派单 个人标题 最近提交 发出 手动派单');
   screen('results','查找、收藏、复制和下载已完成的任务结果','file','执行结果 成果 产物 保存 收藏 下载 TXT');
@@ -30,6 +32,7 @@ function quickFeatures(){
   screen('load','比较 Mac 和智能体的忙碌时长和并发峰值','usage','负载分析 利用率 闲置 资源 趋势 空闲 执行耗时');
   screen('executions','核对实际接单的设备和智能体','jobs','领取 历史 重试 补传');
   if(isAdmin()){
+    add('approvalNotices','apps','审批提醒','选择应用或运维待审请求的手机提醒','bell','审批通知 ntfy 待审 推送',()=>approvalNotices.open());
     add('approvals','apps','应用审批','核对外部平台提交的请求','check','待审批 审批中心 批准 拒绝',()=>openApprovals());
     add('guide','apps','应用接入指南','连接其他 Agent 平台','plug','接入方式 MCP OpenAPI HTTP Dify Coze n8n LangChain 外部',()=>apiGuide());
     if(!pool.demo)add('batches','nodes','接入批次','检查批量接入进度和配置差异','server','登记 上线 Worker',()=>openEnrollmentHistory());

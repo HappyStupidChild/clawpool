@@ -18,7 +18,13 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.43) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.44) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Mobile approval alerts
+
+Administrators can open **审批提醒** from **应用接入** or **运维审批**. Test your private ntfy subscription, choose external app requests, maintenance requests or both, and save. Alerts start with new requests and exclude work already decided by the time delivery starts. Open the console to review and decide. The alert contains no task text, IDs, links or action buttons. Personal task alerts remain independent. Search for **手机提醒** to find them.
+
+[Setup](docs/notifications.md#管理员审批提醒) · [Phone](docs/images/approval-notices-mobile.png) · [Desktop](docs/images/approval-notices.png) · [Verification](docs/acceptance.md#验证审批提醒)
 
 ## Check each agent across Macs
 

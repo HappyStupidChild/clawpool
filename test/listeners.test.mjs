@@ -96,8 +96,13 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const [PORT,MOBILE_PORT,APP_PORT,WORKER_PORT]=await reservePorts(4);
   const APP_URL='https://apps.example.invalid';
   const admin=token(),worker=token();
+  // Subscribe and unsubscribe on the HTTPS phone listener before any requests
+  // exist. This fixture never tests a delivery or contacts a publisher.
+  const noticeFile=join(root,'mobile-notice.json');
+  writeFileSync(noticeFile,JSON.stringify({url:'http://127.0.0.1:'+PORT,token:'tk_'+token().slice(0,29),
+    bindings:[{user:'admin',topic:'isolated-mobile'}]}),{mode:0o600});
   const child=spawn(process.execPath,[join(project,'server.mjs')],{
-    cwd:root,env:{...env,...settings('APP'),...settings('MOBILE'),...settings('WORKER'),APP_URL,
+    cwd:root,env:{...env,...settings('APP'),...settings('MOBILE'),...settings('WORKER'),APP_URL,CLAWPOOL_NTFY_FILE:noticeFile,
       PORT,MOBILE_PORT,APP_PORT,WORKER_PORT,DB_PATH:join(root,'state.db'),ADMIN_TOKEN:admin,WORKER_TOKENS:JSON.stringify({mini:worker})}
   });
   let logs='';
@@ -123,7 +128,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
   });
-  for(const file of ['/','/drafts.js','/drafts.css','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/account.js','/account.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/schedules.js','/schedules.css','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
+  for(const file of ['/','/approval-notices.js','/approval-notices.css','/drafts.js','/drafts.css','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/account.js','/account.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/schedules.js','/schedules.css','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
     assert.equal((await call(MOBILE_PORT,file)).status,200);
   }
   for(const p of ['/api/worker/hello','/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
@@ -191,6 +196,28 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const created=await call(MOBILE_PORT,'/api/users',{key:admin,body:member,origin:'https://127.0.0.1:'+MOBILE_PORT});
   assert.equal(created.status,201);
   const viewer=JSON.parse(created.raw).token;
+  const approvalPath='/api/approval-notifications';
+  const prefs=await call(MOBILE_PORT,approvalPath,{key:admin});
+  assert.equal(prefs.status,200);
+  const {available,apps:appsOn,operations:opsOn,last,revision:initial}=JSON.parse(prefs.raw);
+  assert.deepEqual([available,appsOn,opsOn,last],[true,false,false,null]);
+  const activate={action:'set',revision:initial,apps:true,operations:true};
+  const onMobile=body=>call(MOBILE_PORT,approvalPath,{key:admin,body,origin:'https://127.0.0.1:'+MOBILE_PORT});
+  const saved=await onMobile(activate);
+  assert.equal(saved.status,200);
+  const chosen=JSON.parse(saved.raw);
+  assert.ok(chosen.apps&&chosen.operations&&chosen.revision!==initial);
+  assert.equal((await onMobile(activate)).status,409);
+  const off=await onMobile({...activate,revision:chosen.revision,apps:false,operations:false});
+  assert.equal(off.status,200);
+  const cleared=JSON.parse(off.raw);
+  assert.deepEqual([cleared.apps,cleared.operations,cleared.last],[false,false,null]);
+  for(const key of [viewer,admin]){
+    for(const body of [undefined,{action:'test',revision:'b'.repeat(64)}]){
+      if(key===viewer)assert.equal((await call(MOBILE_PORT,approvalPath,{key,body})).status,403);
+      for(const port of [APP_PORT,WORKER_PORT])assert.equal((await call(port,approvalPath,{key,body})).status,404);
+    }
+  }
   const operator=await call(MOBILE_PORT,'/api/users',{key:admin,body:{id:'ops',role:'operator'}});
   assert.equal(operator.status,201);
   for(const key of [viewer,JSON.parse(operator.raw).token]){
@@ -592,7 +619,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal((await call(port,'/api/ledger/export',download)).status,404);
     assert.equal((await call(port,'/api/trials',probe)).status,404);
     assert.equal((await call(port,trialPath,{key:admin})).status,404);
-    for(const path of ['/','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics','/api/jobs/late',detail,'/late.js','/late.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/pricing.js','/pricing.css','/api/ledger','/api/pricing','/api/budgets','/api/budgets/history','/schedules.js','/schedules.css','/api/schedules','/api/schedules/receipt','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/api/readiness','/api/trials','/api/trials/mobile-trial',...tracking]) assert.equal((await call(port,path,{key:admin})).status,404);
+    for(const path of ['/','/approval-notices.js','/approval-notices.css','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/api/state','/api/users','/api/templates','/api/blueprints','/api/jobs/receipt','/api/nodes/intake','/metrics','/api/jobs/late',detail,'/late.js','/late.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/pricing.js','/pricing.css','/api/ledger','/api/pricing','/api/budgets','/api/budgets/history','/schedules.js','/schedules.css','/api/schedules','/api/schedules/receipt','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/api/readiness','/api/trials','/api/trials/mobile-trial',...tracking]) assert.equal((await call(port,path,{key:admin})).status,404);
   }
   assert.equal((await call(APP_PORT,'/api/v1/capabilities',{key:admin})).status,401);
   assert.equal((await call(APP_PORT,'/api/v1/openapi.json')).status,200);

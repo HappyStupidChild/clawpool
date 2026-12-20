@@ -130,7 +130,7 @@ function operationsLayout(node){
   const kinds={...commandNames,'agent.skills':operationName('agent.skills')};
   for(const [k,v] of Object.entries(powerNames))if(k.startsWith('power.'))kinds[k]=v;
   return `<div class="opIntro"><small>待核查和临近到期的申请优先显示。结果不明时请先核查本机状态。</small>
-    <div>${operationButton('Lookup','查回执','simple')}${operationButton('Refresh',icon('refresh')+'刷新')}</div>
+    <div>${node?'':approvalNoticesEntry()}${operationButton('Lookup','查回执','simple')}${operationButton('Refresh',icon('refresh')+'刷新')}</div>
   </div>
   <div id="opReceipt" hidden></div>
   <form id="opFind" class="panel" hidden autocomplete="off">

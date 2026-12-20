@@ -181,13 +181,14 @@ console.log(JSON.stringify(output[first]));
   assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
   // A loopback-only ntfy fixture verifies the stock packaged server. It has
   // no access to a real notification channel, account or mobile device.
+  const approvalMessages=[],approvalTopic='approval-'+randomUUID();
   const notifications=[],publishToken='tk_'+randomUUID().replaceAll('-','').slice(0,29);
   const noticeTopic='test-'+randomUUID(),noticePath='follows/notifications';
   receiver=httpServer(async(req,res)=>{
     const chunks=[];
     for await(const chunk of req)chunks.push(chunk);
     const body=JSON.parse(Buffer.concat(chunks).toString());
-    notifications.push({method:req.method,path:req.url,authorized:req.headers.authorization==='Bearer '+publishToken,body});
+    (body.topic===approvalTopic?approvalMessages:notifications).push({method:req.method,path:req.url,authorized:req.headers.authorization==='Bearer '+publishToken,body});
     res.writeHead(200,{'Content-Type':'application/json'});
     res.end(JSON.stringify({...body,event:'message',id:'testReceipt',time:Math.round(Date.now()/1000)}));
   });
@@ -195,15 +196,15 @@ console.log(JSON.stringify(output[first]));
   await once(receiver,'listening');
   assert.match(run(control,'ops/ntfy.mjs',['--check']),/未配置/);
   writeFileSync(join(control,'ops/ntfy.json'),JSON.stringify({
-    url:'http://127.0.0.1:'+receiver.address().port,token:publishToken,bindings:[{user:'author',topic:noticeTopic}]
+    url:'http://127.0.0.1:'+receiver.address().port,token:publishToken,bindings:[{user:'author',topic:noticeTopic},{user:'approver',topic:approvalTopic}]
   }),{mode:0o600});
   const checkChannel=run(control,'ops/ntfy.mjs',['--check']);
-  assert.match(checkChannel,/1 个账号/);
-  assert.ok(!checkChannel.includes(publishToken)&&!checkChannel.includes(noticeTopic));
+  assert.match(checkChannel,/2 个账号/);
+  assert.ok(!checkChannel.includes(publishToken)&&!checkChannel.includes(noticeTopic)&&!checkChannel.includes(approvalTopic));
   assert.equal(notifications.length,0);
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['trial-coverage.js','trial-coverage.css','node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['approval-notices.js','approval-notices.css','trial-coverage.js','trial-coverage.css','node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -381,6 +382,12 @@ console.log(JSON.stringify(output[first]));
   const {capabilities}=cli(['capabilities']);
   assert.equal(capabilities[0].id,'brief');
   const submit=()=>cli(['submit','--capability','brief','--request-id','demo-001'],'operator approved fixture');
+  const {token:approver}=await api('users',{id:'approver',role:'admin'});
+  const alertSettings=body=>api('approval-notifications',body,undefined,approver);
+  const initialAlerts=await alertSettings();
+  assert.deepEqual([initialAlerts.available,initialAlerts.apps,initialAlerts.operations],[true,false,false]);
+  assert.equal((await alertSettings({action:'set',apps:true,operations:false,revision:initialAlerts.revision})).apps,true);
+  assert.equal(approvalMessages.length,0);
   const pending=submit();
   assert.equal(pending.status,'pending');
   const recoverReceipt=async status=>{
@@ -399,6 +406,16 @@ console.log(JSON.stringify(output[first]));
   };
   await recoverReceipt('pending');
   assert.equal(submit().id,pending.id);
+  await waitFor(async()=>(await alertSettings()).last?.status==='accepted');
+  assert.equal(approvalMessages.length,1);
+  const notification=approvalMessages[0];
+  assert.deepEqual([notification.method,notification.path,notification.authorized],['POST','/',true]);
+  assert.deepEqual(Object.keys(notification.body).sort(),['message','title','topic']);
+  assert.equal(notification.body.title,'ClawPool');
+  assert.match(notification.body.message,/应用请求待审批/);
+  for(const value of [token,approver,pending.id,'demo-001','operator approved fixture','verified','office','brief'])
+    assert.ok(!notification.body.message.includes(value));
+  console.log('PASS archived external CLI request, one alert for original and duplicate, awaiting a human decision');
   const state=await api('state');
   assert.equal(state.appApprovalCount,1);
   assert.ok(state.attention.backup.enabled);
@@ -681,6 +698,7 @@ console.log(JSON.stringify(output[first]));
     const state=await asEmployee(noticePath);
     return state.last?.kind==='finished'&&state.last.status==='accepted';
   });
+  assert.equal(approvalMessages.length,1);
   assert.equal(notifications.length,2);
   for(const {method,path,authorized,body} of notifications){
     assert.deepEqual([method,path,authorized],['POST','/',true]);

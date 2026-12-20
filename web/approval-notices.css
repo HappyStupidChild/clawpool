@@ -1,0 +1,13 @@
+[data-action=approvalNotices] {
+  gap:6px; min-height:44px; color:#234fbd; font-weight:550;
+}
+[data-action=approvalNotices] .icon { width:16px; height:16px; flex:none; }
+.apInboxLink .apTools { gap:8px 18px; margin-left:auto; }
+#anModes input { border-radius:5px; }
+#anModes legend { line-height:1.6; }
+#anModes small { margin-top:2px; }
+#anGuide summary { color:#244aa9; font-weight:550; }
+@media(max-width:440px){
+  .opIntro>div { gap:4px 12px; }
+  .apInboxLink .apTools { gap:6px 13px; }
+}
