@@ -233,7 +233,32 @@ try{
     });
     if(issues.length)errors.push(['navigation counters',width,issues]);
   }
+  // Five labels share 310px on a narrow phone. Keep the long names for
+  // screen readers even when the visible captions use only two characters.
+  await p.setViewportSize({width:320,height:568});
+  await p.evaluate(()=>document.documentElement.style.setProperty('-webkit-text-size-adjust','150%'));
+  await p.evaluate(()=>{location.hash='following';});
+  await p.waitForSelector('#fwQ');
+  for(const [hash,full,short] of [['overview','集群概览','概览'],['nodes','节点管理','节点'],
+    ['jobs','任务队列','任务'],['apps','应用接入','应用']]){
+    const link=p.locator('nav a[href="#'+hash+'"]');
+    assert.equal(await link.locator('.navShort:visible').textContent(),short);
+    assert.equal(await link.getAttribute('href'),'#'+hash);
+    assert.equal(await p.locator('nav').getByRole('link',{name:new RegExp('^'+full)}).count(),1);
+    assert.ok(await link.evaluate(a=>a.querySelector('.navShort').offsetWidth+8<=a.clientWidth));
+  }
+  assert.ok(await p.locator('#fwQ').evaluate(q=>{
+    const style=getComputedStyle(q),placeholder=getComputedStyle(q,'::placeholder');
+    const ctx=document.createElement('canvas').getContext('2d');
+    ctx.font=placeholder.fontSize+' '+placeholder.fontFamily;
+    return ctx.measureText(q.placeholder).width+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)<=q.clientWidth;
+  }));
+  await p.evaluate(()=>document.documentElement.style.removeProperty('-webkit-text-size-adjust'));
+  await p.setViewportSize({width:431,height:870});
+  await p.waitForSelector('nav .navShort',{state:'hidden'});
+  assert.equal(await p.locator('nav .navFull:visible').count(),4);
   assert.deepEqual(errors,[]);
+  console.log('PASS 320px enlarged captions, full accessible link names and search hint');
   console.log('PASS 19 navigation widths with follow and approval counts, fully visible 44px touch targets');
   console.log('PASS 7 mobile/tablet sizes × 13 views, no horizontal page overflow or JS errors');
 }finally{

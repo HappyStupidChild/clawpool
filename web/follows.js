@@ -161,7 +161,7 @@ function renderFollowing(){
     </div>
     <section class="panel fwPanel">
       <div class="fwHeading"><h2>${icon('bell')}关注清单 <small id="fwQuota"></small></h2>
-        <label>${icon('searchIcon')}<input id="fwQ" placeholder="搜标题、任务 ID 或目标" aria-label="查找关注任务"
+        <label>${icon('searchIcon')}<input id="fwQ" placeholder="标题/ID/目标" aria-label="按标题、任务 ID 或目标查找关注任务"
           type="search" maxlength="64" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false"></label></div>
       <div id="fwTabs" role="group" aria-label="筛选关注任务">${Object.entries(fwFilters).map(([key,label])=>
         `<button type="button" data-fw-filter="${key}" aria-pressed="${key==='all'}">${label}<b>0</b></button>`).join('')}</div>
