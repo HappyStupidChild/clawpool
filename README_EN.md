@@ -18,7 +18,15 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.48) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.49) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Track a fleet operation on a phone
+
+Administrators and operators can search for **运维批次** in the console or open it from 运维审批. Each batch shows up to 50 Macs. Tap a status count to find individual devices, then open the batch to review decisions and messages. A batch can have pending approvals and failures at the same time. Each device still needs its own decision.
+
+After a disconnect, use the original account and request ID to recover the receipt. The device page flags a receipt that belongs to other Macs. The [batch API](docs/api.md#按批次查看进度) reports live member statuses. Older records without batch IDs remain in the per-device history. Back up the controller before upgrading it, then refresh the dashboard and update clients. New batches retain their original member count.
+
+[Mobile example](docs/images/operation-batches-mobile.png) · [Desktop example](docs/images/operation-batches.png) · [Rollout checks](docs/acceptance.md#验证运维批次)
 
 ## Check results on a phone
 

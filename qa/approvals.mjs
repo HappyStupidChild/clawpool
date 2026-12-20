@@ -382,6 +382,21 @@ async function exercise(mobile){
   await close();
   console.log('PASS '+(mobile?'touch':'desktop')+' approval offline consent reset, late read, filtered reopen and live withdrawal without POST');
 
+  // Another administrator wins before this browser can submit. A regular
+  // state refresh should retire the stale approval form without sending it.
+  const won={...await api('v1/jobs',{requestId:'approved-elsewhere',prompt:marker,capability:'weekly'},
+    apps.insights.token),appId:'insights'};
+  await heartbeat();await query(oneApp,{appId:'insights'});
+  await click(reviewButton(won));await wait(consent);await click(consent);
+  const winning=await decide(won,'approve');
+  await heartbeat();await wait('#apResult');await noPrompt();
+  assert.equal(writes.length,0);
+  assert.ok(await p.isHidden(approve)&&await p.isHidden(reject));
+  assert.match(await text('#apResult'),/second-admin/);
+  assert.deepEqual((await check(won)).decision,winning.decision);
+  await close();
+  console.log('PASS',mobile?'touch':'desktop','competing approval before click updates the form without a second POST');
+
   // Exercise the overview entry and page through ties in the server sort order.
   const bulk=await load(),tail=bulk.at(-1);
   const snapshot=await state();
@@ -479,7 +494,14 @@ async function exercise(mobile){
   // Do not confuse another person's approval with this browser's own decision,
   // even when both administrators chose the same action.
   await review(report);await click(consent);
-  const otherDecision=await decide(report,'approve');
+  // Let the browser issue its POST before the competing decision wins.
+  // Otherwise a regular /state poll can correctly close the first review
+  // before submit(), leaving no second request to receive the expected 409.
+  let otherDecision;
+  await p.route(endpoint(report,'approve'),async route=>{
+    otherDecision=await decide(report,'approve');
+    await route.fallback();
+  },{times:1});
   const conflict=await submit(report,'approve',409);
   const actual=await receipt(report,conflict,false);
   assert.deepEqual(actual.decision,otherDecision.decision);

@@ -26,6 +26,15 @@ function resetOperations(logout=false){
   if(logout)operationReceipt=null;
 }
 
+// Pass the batch only to the next authenticated view. No search term,
+// actor or operation ID is written to the URL or browser storage.
+function openOperationBatch(id){
+  if(!validRef(id)||!pool||!canOperate()||document.hidden||!$('#warning').hidden||
+    activeToken!==sessionStorage.getItem(tokenKey))return;
+  operationTarget={owner:pool.user.id,id};
+  location.hash='commands';
+}
+
 function operationUnconfirmed(){
   if(!pool||!canOperate())return true;
   if(!operationNumber(pool.user.id))return false;
@@ -35,33 +44,58 @@ function operationUnconfirmed(){
   return true;
 }
 
+const operationOnline=()=>!document.hidden&&$('#warning').hidden&&navigator.onLine!==false;
+function checkedOperationReceipt(result,owner,requestId,submission){
+  // A direct submission has the original targets. A recovery must identify
+  // both the request and its ordered members before we release the retry lock.
+  const {batchId,ids,status}=result||{}, nodes=submission?.nodes??result?.nodes;
+  const unique=(values,valid)=>Array.isArray(values)&&values.length>0&&values.length<=50&&
+    values.every(valid)&&new Set(values).size===values.length;
+  if(!validRef(batchId)||!unique(ids,validRef)||!unique(nodes,id=>typeof id==='string'&&portalId.test(id))||
+    nodes.length!==ids.length||!['pending','queued'].includes(status))throw Error('未收到完整回执');
+  if((!submission||result.requestId!==undefined)&&result.requestId!==requestId)throw Error('回执请求号不匹配');
+  if(submission){
+    const expected=isAdmin()||submission.kind==='probe'?'queued':'pending';
+    if(status!==expected)throw Error('回执状态不匹配');
+    if(result.nodes!==undefined&&(!Array.isArray(result.nodes)||result.nodes.length!==nodes.length||
+      result.nodes.some((id,i)=>id!==nodes[i])))throw Error('回执设备不匹配');
+  }
+  return {owner,requestId,batchId,ids,nodes,status};
+}
+
 async function submitOperation(body){
   if(operationUnconfirmed())return;
-  const owner=pool.user.id, token=activeToken, handler=editHandler;
-  const current=()=>pool?.user.id===owner&&activeToken===token&&editHandler===handler&&canOperate();
+  if(!operationOnline())throw Error('连接中断，请恢复网络后重新提交。');
+  const owner=pool.user.id, token=activeToken, handler=editHandler, hash=location.hash, access=role();
   const key=operationKey(owner), requestId=crypto.randomUUID();
+  const current=()=>pool?.user.id===owner&&activeToken===token&&sessionStorage.getItem(tokenKey)===token&&
+    role()===access&&editHandler===handler&&location.hash===hash&&operationNumber(owner)===requestId;
   sessionStorage.setItem(key,requestId);
   operationReceipt=null;
-  const forget=()=>{if(operationNumber(owner)===requestId)sessionStorage.removeItem(key);};
-  let result;
+  // The editor can also be opened outside the operations page. Invalidate a
+  // late response even if the connection or original view has since returned.
+  const events=new AbortController(), interrupt=()=>events.abort();
+  for(const event of ['offline','pagehide','hashchange','visibilitychange'])
+    window.addEventListener(event,interrupt,{signal:events.signal,capture:true});
   try{
-    result=await request('commands',{...body,requestId},requestId);
-    if(!validRef(result?.batchId)||!Array.isArray(result.ids))throw Error('未收到完整回执');
+    const result=await request('commands',{...body,requestId},requestId);
+    if(!current())return;
+    if(events.signal.aborted||!operationOnline())return void operationUnconfirmed();
+    operationReceipt=checkedOperationReceipt(result,owner,requestId,body);
+    sessionStorage.removeItem(key);
+    operationsSession?.receipt();
+    return result;
   }catch(error){
     if(!current())return;
-    if([400,403,404,409,413,422,429].includes(error.status)){
-      forget();
+    if(!events.signal.aborted&&operationOnline()&&[400,403,404,409,413,422,429].includes(error.status)){
+      sessionStorage.removeItem(key);
       operationsSession?.receipt();
       throw error;
     }
     operationUnconfirmed();
-    return;
+  }finally{
+    events.abort();
   }
-  if(!current())return;
-  forget();
-  operationReceipt={owner,requestId,nodes:body.nodes,...result};
-  operationsSession?.receipt();
-  return result;
 }
 
 function operationControls(c){
@@ -130,11 +164,11 @@ function operationsLayout(node){
   const kinds={...commandNames,'agent.skills':operationName('agent.skills')};
   for(const [k,v] of Object.entries(powerNames))if(k.startsWith('power.'))kinds[k]=v;
   return `<div class="opIntro"><small>待核查和临近到期的申请优先显示。结果不明时请先核查本机状态。</small>
-    <div>${node?'':approvalNoticesEntry()}${operationButton('Lookup','查回执','simple')}${operationButton('Refresh',icon('refresh')+'刷新')}</div>
+    <div><a id="opBatches" href="#operationBatches${node?'/'+encodeURIComponent(node):''}">${icon('controls')}运维批次</a>${node?'':approvalNoticesEntry()}${operationButton('Lookup','查回执','simple')}${operationButton('Refresh',icon('refresh')+'刷新')}</div>
   </div>
   <div id="opReceipt" hidden></div>
   <form id="opFind" class="panel" hidden autocomplete="off">
-    <label>本人发起的运维请求号<input id="opRequest" maxlength="64" required spellcheck="false" placeholder="输入完整请求号"></label>
+    <label>本人发起的运维请求号<input id="opRequest" maxlength="64" required spellcheck="false" autocapitalize="none" autocorrect="off" enterkeyhint="search" placeholder="输入完整请求号"></label>
     <button id="opLookupCheck" class="primary">查询回执</button><small id="opLookupNote" role="status"></small>
   </form>
   <form class="panel" id="opSearchForm" autocomplete="off">
@@ -220,10 +254,10 @@ function renderOperations(node=''){
     });
   }
   function hide(){
-    listSeq++; lookupSeq++; loading=false;
+    listSeq++; loading=false;
+    clearLookup();
     field('Find').reset();
     field('Find').hidden=true;
-    field('LookupCheck').disabled=false;
     if(dialog)errorDetail('页面已切到后台，请重新读取运维详情。');
   }
   function visibility(){
@@ -235,6 +269,7 @@ function renderOperations(node=''){
   }
   function offline(){
     if(!live())return;
+    clearLookup('连接中断，请恢复后重新查询回执。');
     if(!dirty)listError('连接中断，请恢复网络后重新查询。');
     if(dialog)errorDetail('连接中断。请恢复网络后读取详情，核对处理结果。');
   }
@@ -271,6 +306,13 @@ function renderOperations(node=''){
     try{
       const data=await request('commands/history',{page:target,...filter});
       if(!live()||seq!==listSeq)return;
+      // A request started before the pointer went down can also replace its
+      // target. Keep the read-only control for this click and retry on poll.
+      if(quiet&&pressingNavigation(results)){
+        signatureAtLoad='';
+        loading=false;
+        return;
+      }
       listClock={started,now:data.now};
       results.innerHTML=operationList(data,filter);
       loading=false;
@@ -288,9 +330,7 @@ function renderOperations(node=''){
     if(!validRef(id))return;
     close();
     if(node){
-      operationTarget={owner,id};
-      location.hash='commands';
-      return;
+      return openOperationBatch(id);
     }
     field('SearchForm').reset();
     field('Batch').value=id;
@@ -324,38 +364,51 @@ function renderOperations(node=''){
         return field('Results').scrollIntoView({block:'start'});
       case 'opLookup':
         field('Find').hidden=!field('Find').hidden;
-        field('LookupNote').textContent='';
+        clearLookup();
         if(!field('Find').hidden)field('Request').focus();
-        else {clearLookup();field('Find').reset();}
+        else field('Find').reset();
         return;
       case 'opCheck':return void lookup(operationNumber(owner),false);
-      case 'opInspect':return byBatch(activeBatch);
-      case 'opClear':
-        if(!confirm('放弃本次回执核对？操作可能已经提交，放弃不会撤销。请先记录请求号，避免重复发起。'))return;
-        lookupSeq++;
+      case 'opInspect':
+        if(!operationOnline())return toast('请恢复网络后再查看批次。');
+        return byBatch(activeBatch);
+      case 'opClear':{
+        const id=operationNumber(owner), seq=lookupSeq;
+        if(!operationOnline())return toast('请恢复网络后再核对回执。');
+        if(!id||!confirm('放弃本次回执核对？操作可能已经提交，放弃不会撤销。请先记录请求号，避免重复发起。'))return;
+        if(!live()||seq!==lookupSeq||!operationOnline()||activeToken!==sessionStorage.getItem(tokenKey)||operationNumber(owner)!==id)return;
         sessionStorage.removeItem(operationKey(owner));
-        field('LookupCheck').disabled=false;
         return receipt();
+      }
     }
   });
 
-  function clearLookup(){
+  function clearLookup(message=''){
     lookupSeq++;
     field('LookupCheck').disabled=false;
-    if(field('Check'))field('Check').disabled=false;
+    field('LookupNote').textContent=message;
+    if(field('Check')){
+      field('Check').disabled=false;
+      field('ReceiptNote').textContent=message;
+    }
   }
-  function receipt(scroll=false){
+  field('Request').oninput=()=>clearLookup();
+  function receipt(scroll=false,queried=false){
     clearLookup();
     const id=operationNumber(owner), bar=field('Receipt');
-    const found=operationReceipt?.owner===owner&&(!node||operationReceipt.nodes?.includes(node))?operationReceipt:null;
+    const match=operationReceipt?.owner===owner?operationReceipt:null;
+    const outside=!!(node&&match&&!match.nodes.includes(node));
+    const found=outside&&!queried?null:match;
     activeBatch=found?.batchId||'';
     if(!node)$('#contextAction').disabled=!!id;
     bar.hidden=!id&&!found;
     bar.classList.toggle('pendingReceipt',!!id);
+    bar.classList.toggle('otherReceipt',!!found&&outside);
     bar.innerHTML=id?`<div><strong>运维请求待核实</strong><p>未收到完整回执。请先查询，避免重复操作。</p>
       <small>请求号 · ${esc(id)}</small><p id="opReceiptNote" role="status"></p></div>
       <div>${operationButton('Check','查询回执','primary')}${operationButton('Clear','放弃核对','simple')}</div>`:found?
-      `<div><strong>已受理 ${found.ids.length} 台设备 · 提交时${esc(commandStates[found.status])}</strong>
+      `<div><strong>${outside?'此批次不包含当前设备 '+esc(node):'已受理 '+found.ids.length+' 台设备 · 提交时'+esc(commandStates[found.status])}</strong>
+        ${outside?`<p>该请求涉及其他 ${found.ids.length} 台设备，可查看批次核对目标。</p>`:''}
         <p>请求号 · ${esc(found.requestId)}</p><small>批次号 · ${esc(found.batchId)}</small></div>
         ${operationButton('Inspect','查看本批次'+icon('next'))}`:'';
     if(scroll)bar.scrollIntoView({block:'nearest'});
@@ -366,7 +419,11 @@ function renderOperations(node=''){
   };
   async function lookup(requestId,manual){
     const note=field(manual?'LookupNote':'ReceiptNote'), pending=operationNumber(owner);
-    if(!portalId.test(requestId)||invalid(requestId)){
+    if(!operationOnline()){
+      note.textContent='请恢复网络后再查询回执。';
+      return;
+    }
+    if(typeof requestId!=='string'||!portalId.test(requestId)||invalid(requestId)){
       note.textContent='请填写有效的运维请求号，请勿输入令牌。';
       return;
     }
@@ -374,21 +431,24 @@ function renderOperations(node=''){
       note.textContent='请先核对上方未确认的请求，再查询其他回执。';
       return;
     }
-    const seq=++lookupSeq;
+    const seq=++lookupSeq, token=activeToken, hash=location.hash;
+    const current=()=>live()&&seq===lookupSeq&&operationOnline()&&location.hash===hash&&activeToken===token&&
+      sessionStorage.getItem(tokenKey)===token&&operationNumber(owner)===pending&&
+      (!manual||(!field('Find').hidden&&field('Request').value.trim()===requestId));
+    if(!pending)field('Receipt').hidden=true;
     field('LookupCheck').disabled=true;
     if(field('Check'))field('Check').disabled=true;
     note.textContent='正在读取回执…';
     try{
-      const result=await request('commands/receipt',{requestId});
-      if(!live()||lookupSeq!==seq||operationNumber(owner)!==pending)return;
-      if(!validRef(result.batchId))throw Error('回执不完整');
+      const result=await request('commands/receipt',{requestId,includeNodes:true});
+      if(!current())return;
+      operationReceipt=checkedOperationReceipt(result,owner,requestId);
       if(pending===requestId)sessionStorage.removeItem(operationKey(owner));
-      operationReceipt={owner,requestId,nodes:[node],...result};
       field('Find').hidden=true;
       field('Find').reset();
-      receipt(true);
+      receipt(true,true);
     }catch(error){
-      if(live()&&seq===lookupSeq)note.textContent=error.status===404?'暂未查到回执，原请求仍可能到达，请稍后重新查询。':'未能读取回执，请稍后重新查询。';
+      if(current())note.textContent=error.status===404?'暂未查到回执，原请求仍可能到达，请稍后重新查询。':'未能读取完整回执，请稍后重新查询。';
     }finally{
       if(live()&&seq===lookupSeq){
         field('LookupCheck').disabled=false;

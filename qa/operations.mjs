@@ -46,9 +46,10 @@ async function fixture(){
     return result;
   };
   const advance=(seconds=1)=>{now+=seconds*1000;fleet.expire();};
+  let cpu=15;
   const beat=(i,receipt)=>{
     const id=nodes[i],agents=['main','writer'];
-    return fleet.heartbeat({id,instance:id,mock:false,agents,tags:['office'],slots:4,running:[],cpu:15,memory:33,
+    return fleet.heartbeat({id,instance:id,mock:false,agents,tags:['office'],slots:4,running:[],cpu,memory:33,
       machine:{fingerprint:String(i+1).repeat(64),hostname:'private-host-'+i,ready:true,gateway:true,managed:true,
         checkedAt:now,skills:[],agents:agents.map(id=>({id}))},receipt});
   };
@@ -96,12 +97,12 @@ async function fixture(){
     return [review,pending,queued,running,...entries,cancelled,rejected,failed,done,legacy];
   }
   return {base,admin,operator,peer,viewer,employee,clean,api,advance,stats,bulk,initial,batch,legacy,
-    review,pending,queued,running};
+    changeReading:()=>{cpu++;beat(1);},review,pending,queued,running};
 }
 
 async function exercise(mobile){
   const {base,admin,operator,peer,viewer,employee,clean,api,advance,stats,bulk,initial,batch,legacy,
-    review,pending,queued,running}=await fixture();
+    changeReading,review,pending,queued,running}=await fixture();
   const url=part=>base+'/api/'+part;
   const targets=[nodes[4],nodes[6]];
   const valid={nodes:targets,kind:'backup',args:{}};
@@ -116,7 +117,7 @@ async function exercise(mobile){
   const p=await browser.newPage({viewport:mobile?phone:desktop,hasTouch:mobile,isMobile:mobile,timezoneId:'Asia/Shanghai'});
   p.setDefaultTimeout(9700);
   const errors=[],starts=[],reads=[],decisions=[],checks=[],dialogs=[];
-  let fail='',delayed=null,intervene=null,dismiss=false;
+  let fail='',delayed=null,intervene=null,dismiss=false,alterReceipt=null;
   p.on('pageerror',e=>errors.push(e.message));
   p.on('dialog',async d=>{
     dialogs.push(d.type());
@@ -144,6 +145,11 @@ async function exercise(mobile){
       fail='';
       const reply=await route.fetch({maxRedirects:0});assert.ok(reply.ok());
       return route.abort();
+    }
+    if(alterReceipt&&(endpoint===receipt||endpoint===start)){
+      const alter=alterReceipt;alterReceipt=null;
+      const reply=await route.fetch({maxRedirects:0});assert.ok(reply.ok());
+      return route.fulfill({response:reply,json:alter(await reply.json())});
     }
     if(delayed?.endpoint===endpoint){
       const hold=delayed;delayed=null;
@@ -344,7 +350,22 @@ async function exercise(mobile){
   const single=await query(()=>navigate('nodes/'+nodes[1]+'/commands'),{node:nodes[1]});
   assert.deepEqual(single.items.map(c=>c.id),[pending]);
   await advanced();assert.ok(await p.isDisabled('#opNode'));
-  const group=await query(row(pending)+' [data-op=batch]',{batchId:batch.batchId});
+  const sameBatch=row(pending)+' [data-op=batch]';
+  // On the device view a fresh heartbeat changes the header and sparkline.
+  // A state poll and an in-flight history read must not detach the pressed
+  // button before the browser dispatches its native click.
+  if(!mobile){
+    const target=p.locator(sameBatch);
+    await target.hover();
+    await p.mouse.down();
+    changeReading();
+    await p.evaluate(()=>refresh(false));
+    await p.evaluate(()=>operationsSession.refresh());
+    assert.ok(await p.evaluate(()=>pressingNavigation(document.querySelector('#opResults'))));
+  }
+  const group=await query(mobile?sameBatch:()=>p.mouse.up(),{batchId:batch.batchId});
+  assert.equal(starts.length+decisions.length,0);
+  console.log('PASS',mobile?'touch':'desktop','same batch from device, exact scope through a state and history refresh');
   assert.equal(new URL(p.url()).hash,'#commands');assert.deepEqual(group.items.map(c=>c.id),batch.ids);
   await advanced();assert.equal(await p.inputValue('#opBatch'),batch.batchId);
   assert.equal(await p.inputValue('#opNode'),'');assert.equal(await p.isDisabled('#opNode'),false);
@@ -385,7 +406,7 @@ async function exercise(mobile){
   assert.ok((await stored()).includes(noCommit));
   assert.equal(stats(),before);await fit('unconfirmed submission');
   const missing=await response(receipt,'#opCheck',404);
-  assert.deepEqual(missing.sent,{requestId:noCommit});await ready();
+  assert.deepEqual(missing.sent,{requestId:noCommit,includeNodes:true});await ready();
   await p.waitForFunction(()=>document.querySelector('#opReceiptNote')?.textContent.includes('暂未查到'));
   assert.equal(starts.length,1);assert.equal(await p.isVisible('#opInspect'),false);
   await click('#opClear');await hidden('#opReceipt');assert.equal(await stored(),null);
@@ -398,18 +419,49 @@ async function exercise(mobile){
   await p.reload();await wait('#opReceipt');await wait('#opPage');await ready();
   assert.equal(starts.length,2);assert.equal(checks.length,1);
   assert.ok((await stored()).includes(lost));await fit('restored receipt');
-  await api(receipt,{requestId:lost},admin,404);
-  await query(()=>switchTo(admin));
+  await api(receipt,{requestId:lost,includeNodes:true},admin,404);
+  await delay(receipt,()=>click('#opCheck'),()=>query(()=>switchTo(admin)));
   assert.equal(await p.isVisible('#opReceipt'),false);
   assert.ok(!(await text('#opPage')).includes(lost));assert.ok(await p.isEnabled('#contextAction'));
   await query(()=>switchTo(operator));await wait('#opReceipt');
   assert.ok((await text('#opReceipt')).includes(lost));
-  assert.equal(starts.length,2);assert.equal(checks.length,1);
+  assert.equal(starts.length,2);assert.equal(checks.length,2);
+
+  // Even a valid response from before the outage must not release the lock.
+  const locked=async()=>{
+    await wait('#opCheck:enabled');
+    assert.equal(await stored(),lost);
+    assert.ok(await p.isDisabled('#contextAction'));
+    assert.equal(await p.isVisible('#opInspect'),false);
+  };
+  await delay(receipt,()=>click('#opCheck'),async()=>{
+    await p.evaluate(()=>window.dispatchEvent(new Event('offline')));
+    await wait('#warning');
+    const count=dialogs.length;
+    await click('#opClear');assert.equal(dialogs.length,count);
+    await p.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await hidden('#warning');await ready();
+  });
+  await locked();
+  await delay(receipt,()=>click('#opCheck'),()=>visibility(true));
+  await visibility(false);await ready();await locked();
+  // Never acknowledge a mismatched request, malformed membership or a
+  // current operation state substituted for the original submission state.
+  for(const alter of [
+    r=>({...r,requestId:noCommit}),r=>({...r,status:'done'}),r=>({...r,ids:[]}),
+    r=>({...r,ids:[r.ids[0],r.ids[0]]}),r=>({...r,nodes:[nodes[4]]}),
+    r=>({...r,nodes:[nodes[4],nodes[4]]}),r=>({...r,nodes:undefined})
+  ]){
+    alterReceipt=alter;
+    await response(receipt,'#opCheck');await locked();
+    assert.match(await text('#opReceiptNote'),/完整回执/);
+  }
   fail=receipt;
   await Promise.all([p.waitForEvent('requestfailed',r=>r.url()===url(receipt)),click('#opCheck')]);
   await wait('#opCheck:enabled');
   const found=await response(receipt,'#opCheck');
-  assert.deepEqual(found.sent,{requestId:lost});
+  assert.deepEqual(found.sent,{requestId:lost,includeNodes:true});
+  assert.equal(found.body.requestId,lost);assert.deepEqual(found.body.nodes,targets);
   await wait('#opInspect');assert.equal(await stored(),null);
   const {ids,batchId,status}=found.body;
   assert.equal(status,'pending');assert.equal(ids.length,2);
@@ -420,6 +472,15 @@ async function exercise(mobile){
   assert.equal(repeat.batchId,batchId);assert.deepEqual(repeat.ids,ids);
   assert.equal(repeat.duplicate,true);assert.equal(stats(),before+2);
   await api(start,{...valid,kind:'probe',requestId:lost},operator,409);
+
+  // Only actual members may restore this receipt on navigation. A deliberate
+  // lookup on a different Mac must explain the mismatch and link to the batch.
+  const onNode=node=>query(()=>navigate('nodes/'+node+'/commands'),{node});
+  for(const node of targets){
+    await onNode(node);await wait('#opInspect');
+    assert.ok((await text('#opReceipt')).includes(batchId));
+  }
+  await onNode(nodes[0]);await hidden('#opReceipt');
   await click('#opLookup');await wait('#opRequest');
   const lookups=checks.length;
   await p.fill('#opRequest','cp_'+'x'.repeat(43));await click('#opLookupCheck');
@@ -428,9 +489,24 @@ async function exercise(mobile){
   await response(receipt,'#opLookupCheck',404);await wait('#opLookupNote:not(:empty)');
   assert.equal(await stored(),null);assert.equal(starts.length,2);
   await p.fill('#opRequest',lost);
+  await delay(receipt,()=>click('#opLookupCheck'),()=>p.fill('#opRequest',noCommit));
+  await wait('#opLookupCheck:enabled');await hidden('#opReceipt');
+  assert.equal(await p.inputValue('#opRequest'),noCommit);
+  assert.equal(await text('#opLookupNote'),'');
+  await p.fill('#opRequest',lost);
   const manual=await response(receipt,'#opLookupCheck');
-  assert.deepEqual(manual.sent,{requestId:lost});assert.equal(manual.body.batchId,batchId);
+  assert.deepEqual(manual.sent,{requestId:lost,includeNodes:true});assert.equal(manual.body.batchId,batchId);
   await wait('#opInspect');await hidden('#opFind');assert.equal(await stored(),null);
+  assert.match(await text('#opReceipt'),/不包含当前设备 mini-01/);await fit('receipt for other devices');
+  const actual=await query('#opInspect',{batchId});
+  assert.equal(new URL(p.url()).hash,'#commands');
+  assert.deepEqual(actual.items.map(c=>c.id),ids.toReversed());
+  await onNode(nodes[0]);await hidden('#opReceipt');
+  await click('#opLookup');await p.fill('#opRequest',lost);
+  await delay(receipt,()=>click('#opLookupCheck'),()=>onNode(nodes[1]));
+  assert.equal(await p.isVisible('#opReceipt'),false);
+  await onNode(targets[0]);await wait('#opInspect');
+  await query('#opInspect',{batchId});
   assert.equal(starts.length,2);
   for(const id of ids){
     assert.equal(await p.isVisible(action(id,'approve')),false);
@@ -461,14 +537,28 @@ async function exercise(mobile){
   assert.deepEqual(timedOut.decisions,[]);assert.equal(decisions.length,7);await close();
   assert.equal(starts.length,2);assert.equal(stats(),before+2);
 
+  // A truncated first response is also unconfirmed. Recover the same two
+  // records before freeing the fixtures for a normal submission.
+  await wait(row(expired)+'[data-status=cancelled]');
+  await create();
+  alterReceipt=r=>({...r,ids:r.ids.slice(0,1)});
+  const partial=await response(start,'#save',201);
+  await hidden('#editor');await wait('#opCheck:enabled');await ready();
+  assert.equal(await stored(),requestId(2));assert.ok(await p.isDisabled('#contextAction'));
+  const recovered=await response(receipt,'#opCheck');
+  await wait('#opInspect');assert.equal(await stored(),null);
+  assert.equal(recovered.body.batchId,partial.body.batchId);
+  assert.equal(recovered.body.ids.length,2);assert.deepEqual(recovered.body.nodes,targets);
+  for(const id of recovered.body.ids)await api(path(id)+'/cancel',{expectedStatus:'pending'},operator);
+  await p.evaluate(()=>refresh());await ready();
+
   // Even after a successful submission, inspecting its new receipt must
   // show only that batch. A later sign-out cannot restore its details.
-  await wait(row(expired)+'[data-status=cancelled]');
   await create();
   const success=await response(start,'#save',201);await hidden('#editor');await wait('#opInspect');await ready();
   assert.equal(success.body.status,'pending');
-  assert.equal(await stored(),null);assert.equal(stats(),before+4);
-  assert.equal(new Set(starts.map((_,i)=>requestId(i))).size,3);
+  assert.equal(await stored(),null);assert.equal(stats(),before+6);
+  assert.equal(new Set(starts.map((_,i)=>requestId(i))).size,4);
   const accepted=await query('#opInspect',{batchId:success.body.batchId});
   assert.deepEqual(accepted.items.map(c=>c.id),success.body.ids.toReversed());
   const restricted=async token=>{
@@ -484,7 +574,7 @@ async function exercise(mobile){
   await delay(path(first),()=>click(action(first,'inspect')),()=>restricted(viewer));
   assert.equal(await p.isVisible('#opDialog'),false);assert.equal(await p.locator('.opRow').count(),0);
   await restricted(employee);
-  assert.equal(starts.length,3);assert.equal(decisions.length,7);
+  assert.equal(starts.length,4);assert.equal(decisions.length,7);
   assert.deepEqual(errors,[]);await p.close();
 }
 

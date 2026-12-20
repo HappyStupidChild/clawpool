@@ -245,7 +245,8 @@
 | POST /api/policies | 管理员 | 配置全局或分组的调度约束 |
 | POST /api/commands | 管理员、运维员 | 提交受控运维申请，可使用请求号防止重复提交 |
 | POST /api/commands/history | 管理员、运维员 | [运维历史](#运维批次与处理记录)分页、筛选与各状态计数 |
-| POST /api/commands/receipt | 管理员、运维员 | 按本人请求号查回原批次 |
+| POST /api/commands/batches | 管理员、运维员 | [按批次](#按批次查看进度)分页与整批设备状态 |
+| POST /api/commands/receipt | 管理员、运维员 | 按本人请求号查回原批次，可选原设备顺序 |
 | GET /api/commands/:id | 管理员、运维员 | 单项运维详情、期限与处理记录 |
 | POST /api/commands/:id/approve、reject、resolve | 管理员 | 批准、拒绝、核查结果后结案 |
 | POST /api/commands/:id/cancel | 管理员或提交者 | 撤销未执行的操作 |
@@ -414,7 +415,32 @@ JS
 - 可用 `Idempotency-Key` 传递请求号。两处都传时必须一致。请求号长 1 至 64 位，首位为英文字母或数字，其余允许英文字母、数字、下划线和短横线。不能用令牌作为请求号。未提供请求号的旧客户端仍可提交，但无法按号查回或去重。
 - 接收成功返回 201 和 `{batchId,ids,status}`。`ids` 是按输入节点顺序排列的操作 ID，`status` 是创建时的 `pending` 或 `queued`。同一账号凭原请求号、相同有序节点、操作和参数重试返回 200，附带 `duplicate:true`，不再创建操作或重复记录提交审计。参数对象键顺序可变，数组顺序必须相同。有效内容与旧请求不符返回 409。
 - 提交后断线，用原账号向 `POST /api/commands/receipt` 发送 `{"requestId":"check-20260615-001"}`，返回原 `{batchId,ids,status}`。404 表示当前账号暂未查到，稍后再查。**查询原始回执不能判断设备是否已执行。** 请按批次查询最新状态，尤其在控制端恢复备份之后。勿改用新号盲目重发。
+- 要核对设备归属，可在同一请求中加 `"includeNodes":true`。返回值增加原 `requestId` 和 `nodes` 数组。`nodes[i]` 对应 `ids[i]`，顺序与提交时一致。省略或传 `false` 保留原响应。只允许布尔值。先升级控制端，再启用此选项。
 - 批次只有提交时统一校验。每台设备由单独的操作 ID 跟踪、审批和结案，不提供整批批准。旧记录仍可用操作 ID 查询，`batchId` 为 `null`，不会按时间或申请人猜测分组。
+
+### 按批次查看进度
+
+管理员或运维员向 `POST /api/commands/batches` 发送不超过 32 KiB 的 JSON 对象。`{}` 返回最近提交的 10 批。按创建时间倒序，同一时刻后入库的在前。多页查询期间可能有新提交或状态变化。此接口只读，不能批准或重放操作。
+
+```json
+{"node":"mini-01","mine":true,"filter":"attention","page":1}
+```
+
+所有字段可选，条件取交集。`page` 为 1 至 1000000 的整数。`mine` 默认为 `false`，设为 `true` 仅返回本人发起的批次。`node` 和 `batchId` 分别精确匹配设备 ID 和批次号，区分大小写。`q` 最长 120 个字符，按字面子串匹配批次号、发起人、操作号或设备 ID，忽略英文字母大小写。请勿传凭据、控制字符或额外字段。同一批中，`node` 和 `q` 可以分别匹配两台设备，返回整批。
+
+| `filter` | 批次入选条件 |
+| --- | --- |
+| 省略或 `""` | 全部有批次号的记录 |
+| `active` | 至少一台 `pending`、`queued` 或 `running` |
+| `pending` | 至少一台 `pending` |
+| `attention` | 至少一台 `review`、`failed`、`rejected` 或 `cancelled` |
+| `done` | 所有设备均为 `done` |
+
+响应为 `{now,page,pageSize,total,counts,items}`。`total` 是当前筛选的批次数。`counts` 包含 `all,active,pending,attention,done`，只忽略 `filter`。同一批可以同时计入多项，不能将各项相加求总数。
+
+- 每项为 `{batchId,actor,kind,createdAt,updatedAt,members}`，更新时间取成员最新值。时间均为 Unix 毫秒。
+- `members` 按原提交顺序列出 1 至 50 项 `{id,node,status,updatedAt,deadlineAt}`。操作参数、消息和请求号不在批次列表中。按操作 ID 读取详情。
+- RC49 起新批次独立保存提交设备数。批次或回执查询发现成员缺失、重复设备或顺序断档时返回 409。请逐台核查，勿自动重发。旧批次没有独立的原始总数，无法仅凭连续序号发现末尾成员整条丢失。未记录批次号的历史操作仍在逐条历史中。
 
 ### 搜索和核对
 
@@ -1043,7 +1069,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.48`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.49`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1060,7 +1086,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.48"
+  "version": "1.0.0-rc.49"
 }
 ```
 
@@ -1315,6 +1341,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.48"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.49"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

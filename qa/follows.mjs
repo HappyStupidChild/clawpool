@@ -65,7 +65,7 @@ async function client(touch){
   const p=await browser.newPage({viewport:touch?phoneSize:desktopSize,hasTouch:touch,isMobile:touch,
     serviceWorkers:'block',timezoneId:'Asia/Shanghai'});
   p.setDefaultTimeout(8500);
-  let offline=false,intercept=null;
+  let offline=false,intercept=null,invalidList=null;
   p.on('pageerror',e=>errors.push(e.message));
   p.on('dialog',async d=>{
     if(d.type()!=='confirm'||!/关注|已读/.test(d.message()))errors.push('Unexpected dialog');
@@ -83,6 +83,7 @@ async function client(touch){
     else if(method!=='GET'&&!(method==='POST'&&['/api/jobs/knowledge','/api/jobs/lookup','/api/jobs/sent'].includes(path))){
       errors.push('Unexpected request '+method+' '+path);return route.abort();
     }
+    if(path==='/api/follows'&&method==='GET'&&invalidList)return invalidList(route);
     if(path==='/api/follows'&&intercept?.method===method){
       const {action}=intercept;intercept=null;
       return action(route);
@@ -160,7 +161,12 @@ async function client(touch){
   const close=async()=>{await click('#detail [data-action=close]');await hidden('#detail');};
   await p.goto(base+'/#jobs');await login(owner);
   return {p,click,wait,hidden,ready,login,switchTo,sync,navigate,visibility,disconnect,save,expectRows,fit,capture,privacy,close,
-    next(method,action){assert.equal(intercept,null);intercept={method,action};}};
+    next(method,action){assert.equal(intercept,null);intercept={method,action};},
+    async duringListFailure(action,inspect){
+      assert.equal(invalidList,null);
+      invalidList=action;
+      try{await inspect();}finally{invalidList=null;}
+    }};
 }
 
 async function delayed(client,method,selector,whileHeld){
@@ -310,28 +316,29 @@ async function exercise(){
   // A failed list fetch does not invalidate /state. Clear the open detail and
   // verify recovery on an ordinary poll despite an unchanged compact version.
   await click(row(first)+' .fwOpen');await wait(toggle(first));
-  phone.next('GET',route=>route.abort());
-  await p.evaluate(()=>refresh(true));
-  await hidden('#detail');await hidden('.fwRow');
-  assert.ok(!(await p.textContent('#detailBody')).includes(prompt));
-  await sync();await expectRows(initialIds);
-  phone.next('GET',async route=>{
-    const response=await route.fetch({maxRedirects:0}),json=await response.json();
-    json.items[0].prompt=prompt;
-    return route.fulfill({response,json});
+  // Keep the fault present until we observe the error. A background poll
+  // may otherwise recover the rows before the test observes their removal.
+  await phone.duringListFailure(route=>route.abort(),async()=>{
+    await p.evaluate(()=>refresh(true));
+    await wait('#fwNotice.fwError');await hidden('#detail');await hidden('.fwRow');
+    assert.ok(!(await p.textContent('#detailBody')).includes(prompt));
   });
-  await click('#fwRefresh');await hidden('.fwRow');
-  assert.ok(!(await p.textContent('#followingPage')).includes(prompt));
   await sync();await expectRows(initialIds);
-
-  for(const [id,warning] of [[done,'unknown'],[done,['empty']],[review,'truncated']]){
-    phone.next('GET',async route=>{
+  async function malformed(change){
+    await phone.duringListFailure(async route=>{
       const response=await route.fetch({maxRedirects:0}),json=await response.json();
-      json.items.find(j=>j.id===id).outputWarning=warning;
+      change(json);
       return route.fulfill({response,json});
+    },async()=>{
+      await click('#fwRefresh');await wait('#fwNotice.fwError');await hidden('.fwRow');
+      assert.ok(!(await p.textContent('#followingPage')).includes(prompt));
+      await sync();await wait('#fwNotice.fwError');await hidden('.fwRow');
     });
-    await click('#fwRefresh');await hidden('.fwRow');
     await sync();await expectRows(initialIds);
+  }
+  await malformed(json=>{json.items[0].prompt=prompt;});
+  for(const [id,warning] of [[done,'unknown'],[done,['empty']],[review,'truncated']]){
+    await malformed(json=>{json.items.find(j=>j.id===id).outputWarning=warning;});
   }
 
   // The write is committed, but the network drops its response. Recover the

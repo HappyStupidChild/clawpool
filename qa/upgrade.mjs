@@ -47,7 +47,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.44':'9a7dd02b68e96c518f4c69dc317a37b167834f61',
   'rc.45':'e772682d2cab00a37d3670c0fba29393b4844499',
   'rc.46':'b8cb3d72bc6f8265625cdf16191f04a611f7a095',
-  'rc.47':'7950f75b6e57857827a2abf4589d2046b5e4e992'};
+  'rc.47':'7950f75b6e57857827a2abf4589d2046b5e4e992',
+  'rc.48':'7adaca43bef127729e7b38f83c45dac8ec20bfb1'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -341,6 +342,15 @@ async function upgrade(label,previous){
     assert.equal(oldOp.status,'queued');
     assert.deepEqual(oldOp.decisions,[]);
     assert.equal((await current.api('commands/history',{node:'mini',q:preUpgrade})).items[0].id,preUpgrade);
+    const checkOldOperationBatch=async (client,status)=>{
+      const batches=await client.api('commands/batches',{node:'mini',q:preUpgrade});
+      assert.equal(batches.total,preBatchId?1:0);
+      if(preBatchId){
+        assert.equal(batches.items[0].batchId,preBatchId);
+        assert.deepEqual(batches.items[0].members.map(m=>[m.id,m.node,m.status]),[[preUpgrade,'mini',status]]);
+      }
+    };
+    await checkOldOperationBatch(current,'queued');
     await current.api(prePath+'/cancel',{expectedStatus:'queued'});
     if(outbox)assert.deepEqual((await current.api('state')).nodes[0].delivery,healthy);
     const maintenance='nodes/maintenance/preview',target={ids:['mini']};
@@ -656,6 +666,9 @@ async function upgrade(label,previous){
     const restoredGrants=await restart.api(coverPath,employeeCoverage);
     assert.deepEqual(restoredGrants.items.map(row=>[row.agent,row.byRole]),[['office',true]]);
     assert.deepEqual(await restart.api('commands/receipt',opKey),batchReceipt);
+    await checkOldOperationBatch(restart,'cancelled');
+    assert.deepEqual(await restart.api('commands/receipt',{...opKey,includeNodes:true}),{...opKey,...batchReceipt,nodes:['mini']});
+    assert.equal(restart.pool.sql('SELECT memberCount FROM operation_batches WHERE batchId=?').get(batchReceipt.batchId).memberCount,1);
     assert.deepEqual(await restart.api('commands',newOp),{...batchReceipt,duplicate:true});
     const newPage=await restart.api('commands/history',{batchId:batchReceipt.batchId});
     assert.deepEqual(newPage.items.map(op=>[op.id,op.status]),[[batchReceipt.ids[0],'cancelled']]);
@@ -898,6 +911,7 @@ async function upgrade(label,previous){
       const isolated=await incident.api(prePath);
       assert.deepEqual([isolated.status,isolated.batchId,isolated.decisions],['cancelled',preBatchId,[]]);
       await incident.api('commands/receipt',opKey,admin,404);
+      await checkOldOperationBatch(incident,'cancelled');
       await incident.api('state',null,alice,401);
       await incident.api(officePath+'/draft',null,alice,401);
       const readOnly=await incident.api(archivePath);

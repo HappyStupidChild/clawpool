@@ -205,7 +205,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['approval-notices.js','approval-notices.css','target-picker.js','target-picker.css','target-guides.js','target-guides.css','trial-coverage.js','trial-coverage.css','node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','operation-batches.js','operation-batches.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -693,9 +693,15 @@ console.log(JSON.stringify(output[first]));
   const probeReceipt=await api('commands',probeBody,keyProbe.requestId);
   const probePath='commands/'+probeReceipt.ids[0];
   assert.deepEqual(await api('commands/receipt',keyProbe),probeReceipt);
+  assert.deepEqual(await api('commands/receipt',{...keyProbe,includeNodes:true}),
+    {...probeReceipt,...keyProbe,nodes:['verified']});
   await waitFor(async()=>(await api(probePath)).status==='done');
   const batchPage=await api('commands/history',{batchId:probeReceipt.batchId,mine:true});
   assert.equal(batchPage.counts.done,1);
+  const tracked=await api('commands/batches',{batchId:probeReceipt.batchId,mine:true,filter:'done'});
+  assert.equal(tracked.total,1);
+  assert.deepEqual(tracked.items[0].members.map(m=>[m.node,m.id,m.status,m.deadlineAt]),[['verified',probeReceipt.ids[0],'done',null]]);
+  console.log('PASS archived operation batches and ordered device receipt match completed Worker probe');
   assert.deepEqual(batchPage.items.map(op=>[op.id,op.node,op.deadlineAt]),[[probeReceipt.ids[0],'verified',null]]);
   assert.deepEqual(await api('commands',{...probeBody,...keyProbe}),{...probeReceipt,duplicate:true});
   assert.equal((await api('state')).commandCounts.done,1);

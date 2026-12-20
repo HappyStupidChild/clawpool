@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', operationBatches:'运维批次', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -137,7 +137,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -149,8 +149,9 @@ window.addEventListener('pointercancel',event=>{
 },true);
 window.addEventListener('click',()=>{navigationPress=null;},true);
 window.addEventListener('blur',()=>{navigationPress=null;});
-function pressingNavigation(){
-  return navigationPress?.control.isConnected&&navigationPress.until>performance.now();
+function pressingNavigation(scope){
+  return navigationPress?.control.isConnected&&navigationPress.until>performance.now()&&
+    (!scope||scope.contains(navigationPress.control));
 }
 
 async function refresh(includeHistory = true) {
@@ -202,6 +203,7 @@ async function refresh(includeHistory = true) {
     if (!initial && includeHistory && page==='agents') await directorySession?.refresh();
     if (!initial && includeHistory && page==='workflows') await flowSession?.refresh();
     if (!initial && includeHistory) await operationsSession?.refresh();
+    if (!initial && operationBatchesSession) await operationBatchesSession.refresh(includeHistory);
     if (!initial && queueSession) await queueSession.refresh(includeHistory);
     if (!initial && progressSession) await progressSession.refresh(includeHistory);
     if (!initial && coverageSession) await coverageSession.refresh(includeHistory);
@@ -248,6 +250,7 @@ function markStale(){
   directorySession?.offline();
   flowSession?.offline();
   operationsSession?.offline();
+  operationBatchesSession?.offline();
   queueSession?.offline();
   progressSession?.offline();
   sentSession?.offline();
@@ -426,6 +429,7 @@ function render() {
     case 'coverage': return renderCoverage();
     case 'connections': return renderConnections();
     case 'commands': return renderOperations();
+    case 'operationBatches': return renderOperationBatches();
     case 'users': html = coverageEntry('Users') + targetGuidesEntry() + usersPage(); break;
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();

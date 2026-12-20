@@ -54,7 +54,8 @@ function quickFeatures(){
   screen('overview','查看集群状态和待处理事项','home','首页 仪表盘');
   screen('nodes','查看 Mac、设备状态和智能体','server',staff?'设备列表 维护检查 接单 OpenClaw':'设备列表 OpenClaw');
   screen('agents','按岗位和技能查看接单能力','agentsIcon','agent skills 角色 成员');
-  screen('commands','查看运维批次和操作回执','controls','升级 批量 运维记录 待审批');
+  screen('commands','查看各台 Mac 的运维记录和操作回执','controls','升级 批量 运维记录 待审批');
+  screen('operationBatches','按批次核对进度与各台 Mac 的处理结果','controls','运维进度 批量运维 同批次 升级进展 失败 异常');
   screen('jobs',employee?'查看自己的派单记录':'查看任务状态与详情','jobs','历史 结果');
   screen('workflows','查看多步任务与执行轨迹','flow','流程 步骤');
   screen('apps','查看外部应用、能力与回执','plug','MCP API 第三方 Agent Dify n8n');

@@ -395,7 +395,8 @@ test('stable same-time pagination separates review, pending, queued and running 
   const nodes=Array.from({length:50},(_,i)=>'node-'+i);
   const {api,member,beat,submit,history,decide,advance}=await fixture(t,nodes);
   const op=await member();
-  const batch=await submit({nodes,kind:'backup'},op);
+  const requestId='full-fifty',batch=await submit({nodes,kind:'backup',requestId},op);
+  assert.deepEqual(await api('commands/receipt',{requestId,includeNodes:true},op),{...batch,requestId,nodes});
   for(const id of batch.ids)await decide(id,'reject','pending');
   const {ids:[a,b]}=await submit({nodes:nodes.slice(0,2),kind:'probe'});
   await beat(nodes[0]);
@@ -553,3 +554,59 @@ for(const direct of [false,true]){
     assert.deepEqual(node.machine.agents[0].policy,policy);
   });
 }
+
+test('opt-in receipt keeps the original actor, request and member order through decisions and migration',async t=>{
+  const {api,pool,admin,member,submit,receipt,decide}=await fixture(t);
+  const op=await member(),viewer=await member('viewer');
+  const requestId='private-ordered',nodes=['b','a'];
+  const batch=await submit({nodes,kind:'backup',requestId},op);
+  const read=(key=op,status=200,includeNodes=true)=>api('commands/receipt',{requestId,includeNodes},key,status);
+  const expected={...batch,nodes,requestId};
+  assert.equal(pool.sql('SELECT memberCount FROM operation_batches WHERE batchId=?').get(batch.batchId).memberCount,2);
+  assert.deepEqual(await read(),expected);
+  assert.deepEqual(await receipt(requestId,op),batch);
+  assert.deepEqual(await read(op,200,false),batch);
+  await read(viewer,403);await read(admin,404);
+  for(const invalid of [1,'true',null,[],{}])await read(op,400,invalid);
+  await api('commands/receipt',{requestId,includeNodes:true,actor:'admin'},op,400);
+  const other=await submit({nodes:['c'],kind:'probe',requestId},admin);
+  assert.deepEqual(await read(admin),{...other,requestId,nodes:['c']});
+  await decide(batch.ids[0],'reject','pending');
+  assert.deepEqual(await read(),expected);
+  pool.sql('UPDATE operation_batches SET memberCount=NULL WHERE batchId=?').run(batch.batchId);
+  const changes=()=>pool.sql('SELECT total_changes() n').get().n;
+  const before=changes();
+  assert.deepEqual(await read(),expected);
+  assert.equal(changes(),before);
+});
+
+test('incomplete or mismatched ordered receipts cannot confirm a submission or trigger a new dispatch',async t=>{
+  const {api,pool,member,submit,receipt}=await fixture(t);
+  const op=await member(),requestId='private-batch';
+  const input={nodes:['c','a','b'],kind:'backup',requestId};
+  const batch=await submit(input,op);
+  pool.db.exec("UPDATE operations SET node='d' WHERE node='c'");
+  await submit(input,op,409);
+  pool.db.exec("UPDATE operations SET node='c' WHERE node='d'");
+  for(const sql of [
+    "UPDATE operations SET actor='admin' WHERE node='a'",
+    "UPDATE operations SET node='a' WHERE node='b'",
+    "UPDATE operations SET kind='probe' WHERE node='a'",
+    "UPDATE operations SET createdAt=createdAt+1 WHERE node='c'",
+    "DELETE FROM operations WHERE node='a'",
+    'UPDATE operation_members SET ordinal=3 WHERE ordinal=1',
+    'DELETE FROM operation_members WHERE ordinal=2'
+  ]){
+    pool.db.exec('SAVEPOINT damaged');
+    try{
+      pool.db.exec(sql);
+      const errors=[await receipt(requestId,op,409),await api('commands/receipt',{requestId,includeNodes:true},op,409)];
+      assert.doesNotMatch(JSON.stringify(errors),hidden);
+    }finally{pool.db.exec('ROLLBACK TO damaged; RELEASE damaged');}
+    assert.deepEqual(await receipt(requestId,op),batch);
+  }
+  pool.db.exec('DELETE FROM operation_members WHERE ordinal=2');
+  await submit(input,op,409);
+  assert.equal(pool.sql('SELECT count(*) n FROM operation_batches').get().n,1);
+  assert.equal(pool.sql('SELECT count(*) n FROM operations').get().n,3);
+});
