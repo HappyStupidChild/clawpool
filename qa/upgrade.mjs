@@ -28,7 +28,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.25':'8e4a550e11a44dd60a1a0df7084520e71c9f6fea',
   'rc.26':'95cffd3775bb140ac47af75e1c65ba6741f52d1b',
   'rc.27':'a09631490dc95c739e135db21e8c3196040b0c59',
-  'rc.28':'85b59b9d703b374e645f8bab7a15d107b93a9e5d'};
+  'rc.28':'85b59b9d703b374e645f8bab7a15d107b93a9e5d',
+  'rc.29':'4d6ce179e18776331ddcd57e1d4f4a3534b1f944'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -577,6 +578,11 @@ async function upgrade(label,previous){
     assert.equal(recorded.summary.priced,1);
     assert.equal(recorded.summary.costUsd,17);
     assert.equal(recorded.summary.tokens,13);
+    const rows=await restart.api('ledger/entries?zone=UTC&month=2024-06&app=&department=current-office');
+    assert.deepEqual(rows.items.map(r=>[r.jobId,r.attempt,r.tokens,r.costUsd,r.pricing,r.app,r.capability]),
+      [[retained,2,13,17,'priced',null,null]]);
+    assert.equal((await restart.api(ledgerPath+'&app=briefs&group=capability')).total,0);
+    assert.equal((await restart.api(ledgerPath+'&department=current-office&group=app')).items[0].key,null);
     const allowance=(await restart.api('budgets')).items.find(x=>x.department===budget.department);
     assert.equal(allowance.status,'warning');
     assert.deepEqual(allowance.usage,recorded.summary);

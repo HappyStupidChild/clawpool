@@ -10,6 +10,13 @@
 .welcome h2 { font-size:26px; letter-spacing:-.5px; }
 .welcome p { max-width:min(480px,60%); margin-top:8px; color:#dfecff; line-height:1.85; font-size:14px; }
 .welcome button { margin-top:19px; font-weight:600; color:#1747bb; }
+.firstSteps li code { overflow-wrap:anywhere; }
+#endpointList { display:grid; gap:12px; min-width:0; }
+#endpointList .epAddress { border:1px solid var(--rule); border-radius:13px; padding:10px 14px 14px; }
+#endpointList .epAddress strong { margin-right:auto; font-size:14px; }
+#endpointList .epAddress pre { white-space:pre-wrap; overflow-wrap:anywhere; color:#1747ad; background:#f0f5ff; padding:10px 12px; }
+#endpointList .epAddress p { margin:3px 0 0; color:#52627d; font-size:13px; }
+#endpointList .epAddress .epNone { color:#86510f; }
 .firstSteps h2, .authorizeIntro h2 { font-size:20px; }
 .firstSteps ol,.authorizeIntro ol { list-style:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:28px; padding:0; margin:24px 0 12px; counter-reset:step; }
 .firstSteps li,.authorizeIntro li { counter-increment:step; position:relative; padding:0 10px 0 38px; }
@@ -89,6 +96,19 @@
 .grantEntry .attention[data-readiness] { color:#85520b; }
 .grantChecks { display:grid; align-content:end; gap:7px; }
 .guideCode { gap:4px; }
+.guideScope { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:12px; }
+.guideScope label,.guideScope select { min-width:0; }
+.guideTrial { display:grid; gap:5px; background:#f1f6ff; border:1px solid #d6e5fb; padding:12px 15px; border-radius:12px; }
+.guideTrial > div { display:flex; align-items:center; justify-content:space-between; gap:5px; flex-wrap:wrap; font-size:13px; }
+.guideTrial code { overflow-wrap:anywhere; user-select:all; color:#214db5; font-size:13px; }
+.guideTrial small { color:#476083; line-height:1.6; }
+#editor .guideTrial p { margin:0; font-size:13px; overflow-wrap:anywhere; }
+.appProfile .routeRow :is([data-action=appPreflight],[data-action=appLedger]) { display:flex; }
+@media(max-width:560px) {
+  .guideScope { grid-template-columns:minmax(0,1fr); }
+  .guideTrial { padding:10px 12px; }
+  #guideRenew,.appProfile .routeRow button { min-height:44px; }
+}
 .guideCode pre,.approvalText { font-family:ui-monospace,Menlo,monospace; font-size:13px; margin:0; user-select:all; }
 .approvalText { user-select:text; line-height:1.9; font-family:inherit; font-size:14px; }
 .guideCode .tools { gap:7px 13px; font-size:13px; }

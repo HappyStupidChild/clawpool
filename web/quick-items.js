@@ -13,6 +13,7 @@ function quickFeatures(){
   const employee=role()==='employee',staff=canOperate();
   if(isAdmin()){
     add('enroll','nodes','接入设备','添加 Mac，核对 Worker 入口','server','首次 注册 接入码 局域网 VPN 批量编号',()=>$('#addDevice').click());
+    add('endpoints','nodes','接入地址','查看 Worker、手机管理和应用入口','plug','调度器 IP 网址 连接 手机地址 端口 域名 URL 证书',showEndpoints);
     screen('coverage','模拟移出 Mac，检查员工与应用授权','flow','备用 授权覆盖 停机 影响 岗位');
   }
   if(staff||employee){
@@ -34,7 +35,7 @@ function quickFeatures(){
     add('readiness','nodes','投产检查','检查版本、回传和标准试单','check','验收 部署 试单',()=>openReadiness());
     add('late','nodes','补传结果','核对超时后收到的执行结果','clock','逾期 租约 证据',()=>openLateList());
     add('blueprints','nodes','岗位方案','对照多台 Mac 的岗位配置','people','批量 智能体 偏差 角色',()=>openBlueprints());
-    add('ledger','usage','用量月报','按部门、设备或模型核对用量','usage','账单 成本 费用 token 导出',()=>openLedger());
+    add('ledger','usage','用量月报','按部门、设备或模型核对用量','usage','账单 成本 费用 token 导出 应用月报 能力月报 执行明细',()=>openLedger());
     add('budgets','usage','部门预算','查看本月费用和预警','usage','成本 额度 用量',()=>openBudgets());
   }
   screen('overview','查看集群状态和待处理事项','home','首页 仪表盘');

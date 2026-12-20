@@ -60,12 +60,17 @@
 .lgChecks b { font-weight:600; }
 .lgChecks button[aria-pressed=true] { background:#edf3ff; color:#1a50c6; border-color:#c0d1fd; }
 .lgChecks button:hover { border-color:#c0d1fd; }
-.lgTabs { padding:4px; gap:3px; background:#eef3fb; border-radius:10px; }
+.lgTabs { padding:4px; gap:3px; background:#eef3fb; border-radius:10px; flex-wrap:wrap; }
 .lgTabs button { border:none; padding:6px 13px; background:none; color:#516380; font-weight:550; }
 .lgTabs button[aria-pressed=true] { color:#2350bd; background:white; box-shadow:0 1px 4px #304d8930; }
 .lgOptions { margin-bottom:13px; font-size:12px; color:#5a6d8a; }
+.lgOptions > span { margin-left:auto; }
+#lgEntries { color:#1d4fc2; border-color:#ccdbfc; background:#f4f7ff; gap:6px; }
+#lgEntries:hover { background:#e7efff; }
+.lgBody .lgAllScope { margin-bottom:12px; color:#85490e; }
 .lgFilters { flex-wrap:wrap; gap:7px; margin-bottom:13px; }
 .lgFilters button:not(.simple) { border-color:#d3e2ff; background:#f2f7ff; color:#194ebb; padding:6px 10px; text-align:left; max-width:100%; }
+.lgFilters button span { overflow-wrap:anywhere; min-width:0; }
 .lgFilters .icon { width:15px; height:15px; flex:none; }
 .lgTable { border:1px solid var(--rule); border-radius:13px; overflow:hidden; }
 .lgColumns,.lgItem {
@@ -90,6 +95,51 @@ button.lgItem:focus-visible { outline-offset:-3px; }
 .lgHelp,.lgHelp[open] { display:block; border:1px solid var(--rule); border-radius:10px; padding:0 14px; }
 .lgHelp summary { font-weight:550; padding:11px 0; }
 .lgHelp p { margin:0 0 11px; }
+
+/* Attempt rows keep costs aligned even for long model names and missing usage. */
+.lgDetailHeader { margin-bottom:10px; font-size:13px; color:#405575; }
+#lgBack { margin-left:auto; width:auto; white-space:nowrap; flex:none; color:var(--blue); }
+#lgBack .icon { transform:rotate(180deg); }
+.lgScope { display:flex; gap:7px; flex-wrap:wrap; margin-bottom:14px; }
+.lgScope span { padding:5px 10px; color:#244fae; background:#edf3ff; border-radius:7px; font-size:12px; }
+.lgList { border:1px solid var(--rule); border-radius:12px; overflow:hidden; }
+.lgEntry,.lgEntry[open] { display:block; }
+.lgEntry + .lgEntry { border-top:1px solid var(--rule); }
+.lgEntry > summary {
+  display:grid; align-items:center; list-style:none; color:var(--ink); padding:14px 15px; gap:12px;
+  grid-template-columns:166px minmax(0,1fr) 78px minmax(0,139px) minmax(0,122px) 16px;
+}
+.lgEntry > summary::-webkit-details-marker { display:none; }
+.lgEntry > summary:focus-visible { outline-offset:-3px; }
+.lgEntry > summary:hover { background:#f6f9ff; }
+.lgEntry[open] > summary { background:#eff5ff; }
+.lgEntry > summary > .icon { width:16px; height:16px; color:#546f9e; }
+.lgEntry[open] > summary > .icon { transform:rotate(90deg); }
+.lgEntry small { display:block; margin-top:3px; color:#526484; font-size:12px; }
+.lgWhen { color:#374c6e; font-weight:550; }
+.lgWhen small { font-weight:400; }
+.lgWho strong { font-size:14px; font-weight:600; }
+.lgOutcome { justify-self:start; padding:3px 9px; color:#89510a; background:#fff1d6; font-size:12px; border-radius:12px; }
+.lgOutcome[data-state=succeeded] { color:#076955; background:#e3f7ef; }
+.lgOutcome[data-state=failed] { color:#af293e; background:#ffebf0; }
+.lgUsage,.lgCharge { text-align:right; }
+.lgCharge { font-weight:650; }
+.lgCharge:not([data-pricing=priced]) { color:#8c520c; font-weight:550; }
+.lgEntry .lgExtra { padding:12px 15px 16px; margin:0; background:#f8faff; }
+.lgJob { display:flex; align-items:center; gap:9px; font-size:12px; color:#536383; }
+.lgJobId { color:var(--ink); font-size:13px; user-select:all; -webkit-user-select:all; }
+.lgJob .lgCopy { margin-left:auto; flex:none; }
+.lgExtra dl,.lgBreakdown { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
+.lgExtra dl { margin:10px 0 15px; }
+.lgExtra dt,.lgBreakdown span { font-size:12px; color:#516582; }
+.lgExtra dd,.lgBreakdown strong { display:block; font-size:13px; font-weight:550; margin:3px 0 0; }
+.lgBreakdown { padding:12px 15px; background:#fff; border:1px solid var(--rule); border-radius:10px; }
+.lgBreakdown strong { font-size:16px; }
+@media(max-width:940px){
+  .lgOptions > span { display:none; }
+  .lgEntry > summary { grid-template-columns:143px minmax(0,1fr) 73px 110px 104px 15px; gap:9px; padding:12px; }
+  .lgWhen { font-size:12px; }
+}
 @media(max-width:860px){
   #ledgerDialog { --pad:16px; }
   .lgFoot { max-height:34dvh; overflow:auto; }
@@ -121,6 +171,24 @@ button.lgItem:focus-visible { outline-offset:-3px; }
   .lgTabs { width:100%; gap:1px; }
   #ledgerDialog .lgTabs button { padding:5px 7px; flex:1 0 auto; min-height:36px; }
   .lgOptions { gap:8px; margin-bottom:7px; }
+  .lgOptions > span { display:block; margin-left:0; }
+  #lgEntries { padding:7px 10px; }
+  .lgDetailHeader { gap:4px; }
+  .lgList { border:none; border-radius:0; }
+  .lgEntry { border-radius:11px; border:1px solid var(--rule); overflow:hidden; margin-bottom:10px; }
+  .lgEntry > summary { grid-template-columns:auto minmax(0,1fr) minmax(0,.9fr); gap:8px; position:relative; }
+  .lgEntry > summary > .icon { position:absolute; top:16px; right:12px; }
+  .lgWhen { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:2px 8px; align-items:center; margin-right:21px; }
+  .lgWhen small { margin:0; }
+  .lgWho { grid-column:1/-1; grid-row:2; }
+  .lgOutcome { grid-column:1; grid-row:3; padding:2px 8px; }
+  .lgUsage { text-align:left; }
+  .lgCharge { grid-column:3; grid-row:3; font-size:14px; }
+  .lgEntry .lgExtra { padding:10px 12px 13px; }
+  .lgExtra dl,.lgBreakdown { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .lgJob { display:grid; grid-template-columns:1fr auto; gap:1px; }
+  .lgJobId { grid-column:1/-1; grid-row:2; }
+  .lgBreakdown { padding:10px; }
   .lgTable { border:0; border-radius:0; }
   .lgColumns { display:none; }
   .lgItem {
@@ -147,12 +215,18 @@ button.lgItem:focus-visible { outline-offset:-3px; }
   .lgHeading { gap:10px; }
   .lgHeading p { font-size:11px; }
   #lgPeriod { margin-bottom:12px; }
+  #ledgerDialog .lgTabs button { flex-basis:22%; padding-inline:3px; }
+  #ledgerDialog .lgTabs button:nth-child(n+5) { flex-basis:30%; }
+  .lgScope { gap:5px; }
+  .lgScope span { padding:4px 8px; }
+  .lgHeading:has(+ #lgBack:not([hidden])) p { display:none; }
 }
 @media(max-width:405px){
   #openLedger .icon { display:none; }
 }
 @media(max-width:365px){
   #ledgerDialog { --pad:12px; }
+  .lgHeading:has(+ #lgBack:not([hidden])) > span { display:none; }
   .lgHeading > span { width:36px; height:36px; }
   .lgSummary { padding-inline:11px; }
   #ledgerDialog .lgTabs button { font-size:12px; padding-inline:5px; }

@@ -270,6 +270,7 @@ function nodeManagement() {
   if (!deviceId) return `<div class="fleetTools">
     <span>设备可跨网络接入，只需能访问调度服务器的 HTTPS 地址。</span>
     <div class="tools">
+      ${isAdmin()?action('endpoints','','接入地址'):''}
       ${connectionEntry()}
       ${coverageEntry('Nodes')}
       ${canOperate()?'<a class="adLink" href="#agents">'+icon('agentsIcon')+'智能体目录</a>':''}
@@ -691,10 +692,11 @@ async function handleWorkspaceAction(control) {
     case 'diagnose': return openDiagnostic(id);
     case 'snapshotInfo': return canOperate() && backupGuide();
     case 'jobHistory': return openHistory(id);
+    case 'endpoints': return showEndpoints();
     case 'resolveJob': case 'firstConnect': case 'firstJob': case 'openGuide': case 'copyText': case 'clearTicket':
     case 'approvalDemo': case 'appCreate': case 'appRotate': case 'appRevoke': case 'appReview': case 'appReject':
     case 'appEdit': case 'appGrantHistory': case 'approvals': case 'appDecision':
-    case 'appConnect': case 'appReceipts': case 'appJobs': case 'appClone': case 'capAdd': case 'capRemove':
+    case 'appConnect': case 'appLedger': case 'appReceipts': case 'appJobs': case 'appClone': case 'capAdd': case 'capRemove':
       return portalAction(control);
     case 'coverageBatch': return startCoverageBatch();
     case 'clearBatch': batch.clear(); return syncSelection();

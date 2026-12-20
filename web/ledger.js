@@ -11,11 +11,16 @@ function resetLedger(){
   current.dialog.close();
   current.dialog.remove();
 }
-function openLedger(budget){
+function openLedger(budget,scope){
   const parent=budget && document.querySelector('#budgetsDialog[open]');
-  if(!pool || !canOperate() || (!parent && page!=='usage') || ledgerSession?.dialog.open)return;
+  if(!pool || !canOperate() || document.hidden || ledgerSession?.dialog.open)return;
+  if(scope){
+    if(!isAdmin() || page!=='apps' || !appById(scope.app))return;
+    if(scope.capability && !appById(scope.app).capabilities.some(c=>scope.app+'/'+c.id===scope.capability))return;
+  }else if(!parent && page!=='usage')return;
+  if(!$('#warning').hidden)return toast('连接恢复后再读取月报。');
   resetLedger();
-  const admin=isAdmin(),owner=pool.user.id;
+  const admin=isAdmin(),owner=pool.user.id,token=activeToken;
   const dialog=document.createElement('dialog');
   dialog.id='ledgerDialog';
   dialog.setAttribute('aria-labelledby','lgTitle');
@@ -25,6 +30,7 @@ function openLedger(budget){
         <h2 id="lgTitle" tabindex="-1">用量月报</h2>
         <p>${pool.demo?'模拟环境 · 仅作演示':'按领取时的部门与单价估算 · 美元'}</p>
       </div></div>
+      <button type="button" class="simple" id="lgBack" hidden>${icon('next')}返回月报</button>
       <button type="button" class="simple" id="lgClose" aria-label="关闭用量月报">${icon('x')}</button>
     </div>
     <p id="lgError" role="alert" tabindex="-1"></p>
@@ -35,18 +41,24 @@ function openLedger(budget){
   const get=s=>dialog.querySelector(s),error=get('#lgError'),body=get('.lgBody'),foot=get('.lgFoot');
   const btn=(id,text,cls='',disabled=false)=>`<button type="button" id="lg${id}" class="${cls}" ${disabled?'disabled':''}>${text}</button>`;
   const on=(key,fn)=>{const b=get('#lg'+key);if(b)b.onclick=fn;};
-  const session=ledgerSession={dialog,release};
+  const events=new AbortController();
+  const session=ledgerSession={dialog,release,offline:resetLedger};
   let generation=0,download;
   const active=()=>ledgerSession===session && dialog.open && pool?.user.id===owner && admin===isAdmin() && canOperate() &&
-    (parent?parent.open:page==='usage');
+    token===activeToken && token===sessionStorage.getItem(tokenKey) &&
+    (parent?parent.open:page===(scope?'apps':'usage'));
   const valid=t=>active() && generation===t;
   function release(){
     generation++;
+    events.abort();
     if(download)URL.revokeObjectURL(download);
     dialog.replaceChildren();
   }
-  function screen(html,actions=''){
+  function screen(html,actions='',back=null){
     error.textContent=get('#lgStatus').textContent='';
+    get('#lgTitle').textContent=back?'执行明细':'用量月报';
+    get('#lgBack').hidden=!back;
+    on('Back',back);
     body.innerHTML=html;
     foot.hidden=false;
     foot.innerHTML=actions;
@@ -59,6 +71,14 @@ function openLedger(budget){
     error.focus({preventScroll:true});
   }
   on('Close',resetLedger);
+  window.addEventListener('offline',resetLedger,{signal:events.signal});
+  window.addEventListener('pagehide',resetLedger,{signal:events.signal});
+  window.addEventListener('storage',event=>{
+    if(!event.key || event.key===tokenKey)resetLedger();
+  },{signal:events.signal});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)resetLedger();
+  },{signal:events.signal});
   dialog.onclose=()=>{if(ledgerSession===session)resetLedger();};
   dialog.showModal();
 
@@ -74,14 +94,17 @@ function openLedger(budget){
   }
 
 
-  const groups={department:'部门',node:'设备',agent:'智能体',model:'模型',source:'任务来源'};
-  const nextGroups=['department','agent','node','model','source'];
+  const groups={department:'部门',node:'设备',agent:'智能体',model:'模型',source:'任务来源',app:'应用',capability:'能力'};
+  const nextGroups=['department','agent','node','model','source','app','capability'];
   const sourceNames={manual:'手动派单',schedule:'定时派单',trial:'验收试单',app:'应用接入',workflow:'工作流',integration:'外部集成',other:'其他'};
   const qualities={all:'全部',unpriced:'未计价',unreported:'未回传',legacy:'旧记录'};
   const defaultZone='Asia/Shanghai';
   const defaults=()=>({month:localMonth(defaultZone),zone:defaultZone,group:'department',quality:'all',filters:{},page:1});
-  const keyName=(dimension,key)=>key==null || key===''?'未记录'+groups[dimension]:
-    dimension==='source'?(sourceNames[key]||key):key;
+  function keyName(dimension,key){
+    if(key==null || key==='')return ['app','capability'].includes(dimension)?
+      '无'+groups[dimension]+'归属':'未记录'+groups[dimension];
+    return dimension==='source'?(sourceNames[key]||key):key;
+  }
   const params=(q,page=true)=>{
     const result=new URLSearchParams({month:q.month,zone:q.zone,group:q.group,...q.filters});
     if(q.quality!=='all')result.set('quality',q.quality);
@@ -93,6 +116,7 @@ function openLedger(budget){
   const help=`<details class="lgHelp">
     <summary>统计口径与配置方法</summary>
     <p>每次执行独立计数。月报按所选时区的回传时间统计，采用领取时的部门与单价。部门优先取员工授权部门，其次是设备与智能体组合、智能体配置和设备所属部门。</p>
+    <p>能力按「应用 ID / 能力 ID」区分。没有对应应用记录的执行归入「无应用归属」和「无能力归属」。申请后尚未执行的任务不产生月报记录。</p>
     <p>未计价表示已有回传，但缺少模型、单价或完整用量明细。旧记录缺少领取时的计价信息，已计入未计价。已知 Token 可含未计价记录。</p>
     <p>未回传单独按执行结束月份列出。补传后从原月份未回传移除，按收到补传的月份入账。补传不改写原执行结果。</p>
     <p>蓝条为本组在当前筛选中的执行次数占比，包含未回传次数。费用仅供估算，请与供应商账单核对。累计表按现行设置重算，搜索不会影响月报。</p>
@@ -134,18 +158,27 @@ function openLedger(budget){
         <small>成功 ${number(s.succeeded)} · 失败 ${number(s.failed)} · 不明 ${number(s.uncertain)}</small></div>
     </div>`;
   }
+  function filters(q){
+    const tags=Object.entries(q.filters).map(([key,value])=>{
+      const label=esc(keyName(key,value));
+      const extra=key==='app' && Object.hasOwn(q.filters,'capability')?'及所选能力':'';
+      return `<button type="button" data-lg-remove="${key}" aria-label="取消${groups[key]}筛选 ${label}${extra}">
+        <span>${groups[key]} · ${label}</span>${icon('x')}</button>`;
+    }).join('');
+    if(tags)return `<div class="lgFilters">${tags}${btn('Clear','清空筛选','simple')}</div>`;
+    return scope?'<p class="lgAllScope">全部来源 · 当前未限定应用范围</p>':'';
+  }
   function controls(q,s){
     const tabs=Object.entries(groups).map(([id,label])=>`<button type="button" data-lg-group="${id}" aria-pressed="${id===q.group}">${label}</button>`).join('');
     const quality=Object.entries(qualities).map(([id,label])=>{
       const count=id!=='all' && (q.quality==='all'||q.quality===id)?s[id]:null;
       return `<button type="button" data-lg-quality="${id}" aria-pressed="${id===q.quality}">${label}${count==null?'':`<b>${number(count)}</b>`}</button>`;
     }).join('');
-    const filters=Object.entries(q.filters).map(([key,value])=>`<button type="button" data-lg-remove="${key}"
-      aria-label="取消${groups[key]}筛选 ${esc(keyName(key,value))}">${groups[key]} · ${esc(keyName(key,value))}${icon('x')}</button>`).join('');
     return `<div class="lgChecks" role="group" aria-label="核对记录">${quality}</div>
       <div class="lgRow lgOptions"><div role="group" aria-label="汇总方式" class="lgTabs">${tabs}</div>
-        <span>${filters?'点击筛选项可移除':'选择一行查看构成'}</span></div>
-      ${filters?`<div class="lgFilters">${filters}${btn('Clear','清空筛选','simple')}</div>`:''}`;
+        <span>${Object.hasOwn(q.filters,q.group)?'切换分组查看构成':'选择一行查看构成'}</span>
+        ${s.reported+s.unreported?btn('Entries',icon('jobs')+'执行明细'):''}
+      </div>`;
   }
   function results(q,data){
     const {summary:s,items}=data;
@@ -180,18 +213,121 @@ function openLedger(budget){
       }).join('')}
     </div>`;
   }
-  function footer(data){
+  function footer(data,entries=false){
     const total=data.total,pages=Math.ceil(total/20);
     const pagination=pages>1?`<div class="lgPager">
       ${btn('Prev','上一页','',data.page<=1)}第 ${data.page} / ${pages} 页${btn('Next','下一页','',data.page>=pages)}
     </div>`:'';
-    const exporting=admin && total>0?`<div class="lgExport">
+    const exporting=admin && !entries && total>0?`<div class="lgExport">
       <span>${total>5000?'超过 5,000 组，请缩小范围':'导出匹配的 '+number(total)+' 组 · 记录审计'}</span>
       ${total<=5000?btn('CSV','导出 CSV')+btn('JSON','导出 JSON'):''}
     </div>`:'';
     return pagination+exporting;
   }
 
+
+  const outcomes={succeeded:'成功',failed:'失败',uncertain:'结果不明',unreported:'未回传'};
+  const prices={priced:'已计价',missing_rate:'缺少单价',incomplete_usage:'用量不完整',
+    legacy:'缺少领取快照',overflow:'超出计价精度',unreported:'等待用量回传'};
+  const tokenFields={inputTokens:'输入',outputTokens:'输出',cacheReadTokens:'读取缓存',cacheWriteTokens:'写入缓存'};
+  function entryMatches(row,q){
+    const count=n=>n===null || Number.isSafeInteger(n)&&n>=0;
+    return row && typeof row.jobId==='string' && executionId(row.jobId) &&
+      Number.isSafeInteger(row.attempt) && row.attempt>0 && Number.isFinite(row.at) &&
+      Object.hasOwn(outcomes,row.outcome) && Object.hasOwn(prices,row.pricing) &&
+      (row.pricing==='unreported')===(row.outcome==='unreported') &&
+      (q.quality==='all' || q.quality==='unpriced' && row.outcome!=='unreported' && row.costUsd===null ||
+        row.pricing===q.quality) &&
+      (row.pricing==='priced'?Number.isFinite(row.costUsd)&&row.costUsd>=0:row.costUsd===null) &&
+      count(row.tokens) && Object.keys(tokenFields).every(k=>count(row[k])) &&
+      Object.entries(q.filters).every(([key,value])=>(row[key]??'')===value);
+  }
+  function entryRow(row,time){
+    const stamp=row.outcome==='unreported'?'结束':'回传';
+    const title=row.capability || keyName('source',row.source);
+    const agent=keyName('agent',row.agent),node=keyName('node',row.node);
+    const price=prices[row.pricing];
+    const facts=[['部门',keyName('department',row.department)],['任务来源',keyName('source',row.source)],
+      ['应用',keyName('app',row.app)],['能力',keyName('capability',row.capability)],
+      ['设备',node],['执行智能体',agent],['模型',keyName('model',row.model)],['计价状态',price]];
+    return `<details class="lgEntry" data-job="${esc(row.jobId)}" data-attempt="${row.attempt}">
+      <summary>
+        <span class="lgWhen">${stamp} · ${esc(time.format(row.at))}<small>第 ${row.attempt} 次执行</small></span>
+        <span class="lgWho"><strong>${esc(title)}</strong><small>${esc(node)} · ${esc(agent)}</small></span>
+        <span class="lgOutcome" data-state="${row.outcome}">${outcomes[row.outcome]}</span>
+        <span class="lgUsage">${number(row.tokens)} Token</span>
+        <span class="lgCharge" data-pricing="${row.pricing}">${row.costUsd===null?price:money(row.costUsd)}</span>
+        ${icon('next')}
+      </summary>
+      <div class="lgExtra">
+        <div class="lgJob">
+          <span>任务 ID</span><code class="lgJobId">${esc(row.jobId)}</code>
+          <button type="button" class="lgCopy simple">${icon('copy')}复制任务 ID</button>
+        </div>
+        <dl>${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+        <div class="lgBreakdown">${Object.entries(tokenFields).map(([k,label])=>
+          `<div><span>${label} Token</span><strong>${number(row[k])}</strong></div>`).join('')}</div>
+      </div>
+    </details>`;
+  }
+  async function copyId(button,ticket){
+    const label=button.parentElement.querySelector('.lgJobId');
+    const status=get('#lgStatus');
+    if(!valid(ticket) || !label?.isConnected || document.hidden)return;
+    try{
+      await navigator.clipboard.writeText(label.textContent);
+      if(valid(ticket))status.textContent='已复制任务 ID。';
+    }catch{
+      if(!valid(ticket))return;
+      const range=document.createRange(),selection=window.getSelection();
+      range.selectNodeContents(label);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      status.textContent='已选中任务 ID，请手动复制。';
+    }
+  }
+  // Keep the originating report's page independent from the entries pager.
+  // Each read (including Back) uses the latest ledger, so a late report can
+  // change the number of entries or even remove the current page.
+  async function readEntries(q,page){
+    if(!active())return;
+    const context=Object.entries(q.filters).map(([k,v])=>groups[k]+' · '+keyName(k,v));
+    const show=(html,actions,total)=>screen(`<div class="lgRow lgDetailHeader">
+        ${total==null?'':`<h3>共 ${number(total)} 次执行</h3>`}
+        <span>${esc(q.month)} · ${esc(q.zone)}</span>
+      </div>
+      <div class="lgScope"><span>${q.quality==='all'?'全部记录':qualities[q.quality]}</span>
+        ${context.length?context.map(s=>`<span>${esc(s)}</span>`).join(''):'<span>所有来源</span>'}</div>
+      ${html}`,actions,()=>read(q));
+    const ticket=show('<p class="lgEmpty" role="status">正在读取执行明细…</p>');
+    let data;
+    try{
+      data=await request('ledger/entries?'+params({...q,page}));
+      if(data?.month!==q.month || data.zone!==q.zone || data.group!==q.group || data.page!==page ||
+        !Number.isSafeInteger(data.total) || data.total<0 || !Array.isArray(data.items) ||
+        data.items.length!==Math.min(20,Math.max(0,data.total-20*(page-1))) ||
+        new Set(data.items.map(row=>row.jobId+'/'+row.attempt)).size!==data.items.length ||
+        !data.items.every(item=>entryMatches(item,q)))throw Error();
+    }catch(e){
+      if(!valid(ticket))return;
+      show('',btn('Retry','重试读取','primary'));
+      on('Retry',()=>readEntries(q,page));
+      return fail(e.status?e.message:'未能读取有效的执行明细，请重新查询。');
+    }
+    if(!valid(ticket))return;
+    const pages=Math.max(1,Math.ceil(data.total/20));
+    if(page>pages)return readEntries(q,pages);
+    const time=new Intl.DateTimeFormat('zh-CN',{timeZone:q.zone,month:'2-digit',day:'2-digit',
+      hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+    const current=show(`<section id="lgDetails">
+      ${data.total?`<div class="lgList">${data.items.map(row=>entryRow(row,time)).join('')}</div>`:
+        '<p class="lgEmpty">当前筛选下暂无执行记录，请返回月报重新核对。</p>'}
+      <div class="lgNote"><p>每次执行单独列出，按回传或结束时间倒序。补传后按收到月份计入。横线表示没有对应的用量数据。</p></div>
+    </section>`,footer(data,true),data.total);
+    on('Prev',()=>readEntries(q,page-1));
+    on('Next',()=>readEntries(q,page+1));
+    for(const b of body.querySelectorAll('.lgCopy'))b.onclick=()=>copyId(b,current);
+  }
 
   async function read(q){
     if(!active())return;
@@ -214,6 +350,7 @@ function openLedger(budget){
     const generated=new Date(data.generatedAt).toLocaleString('zh-CN',{timeZone:q.zone,hour12:false});
     const current=screen(period(q)+`
       <div id="lgReport">
+        ${filters(q)}
         ${summary(data.summary)}
         ${controls(q,data.summary)}
         ${results(q,data)}
@@ -226,6 +363,7 @@ function openLedger(budget){
     const change=patch=>read({...q,page:1,...patch});
     const clear=()=>change({filters:{},quality:'all'});
     on('Clear',clear);on('Unfilter',clear);
+    on('Entries',()=>readEntries(q,1));
     on('Prev',()=>change({page:data.page-1}));
     on('Next',()=>change({page:data.page+1}));
     for(const b of dialog.querySelectorAll('[data-lg-group]'))b.onclick=()=>change({group:b.dataset.lgGroup});
@@ -233,11 +371,15 @@ function openLedger(budget){
     for(const b of dialog.querySelectorAll('[data-lg-remove]'))b.onclick=()=>{
       const filters={...q.filters};
       delete filters[b.dataset.lgRemove];
+      if(b.dataset.lgRemove==='app')delete filters.capability;
       change({filters});
     };
     for(const b of dialog.querySelectorAll('[data-lg-item]'))b.onclick=()=>{
       const filters={...q.filters,[q.group]:data.items[Number(b.dataset.lgItem)].key??''};
-      const group=nextGroups.find(k=>!Object.hasOwn(filters,k))||q.group;
+      const preferred=q.group==='app' && filters.app?['capability','node']:
+        q.group==='app' || q.group==='capability'?['node','agent','model']:
+        q.group==='source' && filters.source==='app'?['app','capability']:[];
+      const group=[...preferred,...nextGroups].find(k=>!Object.hasOwn(filters,k))||q.group;
       change({group,filters});
     };
     if(admin){
@@ -298,5 +440,12 @@ function openLedger(budget){
       if(valid(ticket))foot.inert=get('#lgPeriod').inert=get('#lgReport').inert=false;
     }
   }
-  read(parent?{...defaults(),month:budget.month,group:'agent',filters:{department:budget.department??''}}:defaults());
+  const initial=defaults();
+  if(parent)Object.assign(initial,{month:budget.month,group:'agent',filters:{department:budget.department??''}});
+  if(scope){
+    initial.filters.app=scope.app;
+    initial.group=scope.capability?'node':'capability';
+    if(scope.capability)initial.filters.capability=scope.capability;
+  }
+  read(initial);
 }

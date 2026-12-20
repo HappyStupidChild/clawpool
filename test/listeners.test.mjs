@@ -153,6 +153,8 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const state=await call(MOBILE_PORT,'/api/state',{key:admin});
   assert.equal(state.status,200);
   assert.equal(JSON.parse(state.raw).appUrl,'https://127.0.0.1:'+APP_PORT);
+  assert.equal(JSON.parse(state.raw).mobileUrl,'https://127.0.0.1:'+MOBILE_PORT);
+  assert.equal(JSON.parse(state.raw).workerUrl,'https://127.0.0.1:'+WORKER_PORT);
   assert.equal((await call(MOBILE_PORT,'/api/templates',{key:admin})).status,200);
   assert.equal((await call(MOBILE_PORT,'/api/templates',{key:admin,body:{name:'日报',prompt:'简单概括'}})).status,201);
   assert.equal((await call(MOBILE_PORT,'/api/jobs/receipt',{key:admin})).status,400);
@@ -165,6 +167,8 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const created=await call(MOBILE_PORT,'/api/users',{key:admin,body:member,origin:'https://127.0.0.1:'+MOBILE_PORT});
   assert.equal(created.status,201);
   const viewer=JSON.parse(created.raw).token;
+  const restricted=JSON.parse((await call(MOBILE_PORT,'/api/state',{key:viewer})).raw);
+  for(const key of ['appUrl','mobileUrl','workerUrl'])assert.ok(!Object.hasOwn(restricted,key));
   assert.equal((await call(MOBILE_PORT,previewPath,{key:viewer,body:selected})).status,403);
   assert.equal((await call(MOBILE_PORT,'/api/users',{key:viewer,body:{}})).status,403);
   const staff={id:'mobile-writer',role:'employee',department:'内容',agents:['main']};
@@ -445,7 +449,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   assert.equal(afterFinish.status,200);
   assert.deepEqual(JSON.parse(afterFinish.raw).items.map(row=>[row.id,row.outcome,row.status,row.tokens]),[[jobId,'uncertain','review',15]]);
   assert.doesNotMatch(afterFinish.raw+executing.raw,/simulated lost reply|test only|lease|prompt|output|fingerprint/);
-  for(const url of ['/api/pricing','/api/ledger','/api/budgets','/api/budgets/history']){
+  for(const url of ['/api/pricing','/api/ledger','/api/ledger/entries','/api/budgets','/api/budgets/history']){
     assert.equal((await call(MOBILE_PORT,url)).status,401);
     assert.equal((await call(MOBILE_PORT,url,{key:viewer})).status,403);
   }
@@ -465,6 +469,14 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const ledger=await call(MOBILE_PORT,'/api/ledger?group=source',{key:admin});
   assert.equal(ledger.status,200);
   assert.doesNotMatch(ledger.raw,/simulated lost reply|test only|lease/);
+  const detailsPath='/api/ledger/entries?group=capability&app=';
+  const usageDetails=await call(MOBILE_PORT,detailsPath,{key:admin});
+  assert.equal(usageDetails.status,200);
+  const cost=JSON.parse(usageDetails.raw).items.find(j=>j.jobId===jobId);
+  assert.equal(cost.tokens,15);assert.equal(cost.outcome,'uncertain');
+  assert.doesNotMatch(usageDetails.raw,/simulated lost reply|test only|lease|requestId/);
+  for(const port of [WORKER_PORT,APP_PORT])
+    assert.equal((await call(port,detailsPath,{key:admin})).status,404);
   const download={key:admin,body:{format:'csv'}};
   assert.equal((await call(MOBILE_PORT,'/api/ledger/export',{...download,key:viewer})).status,403);
   assert.equal((await call(MOBILE_PORT,'/api/ledger/export',download)).status,200);

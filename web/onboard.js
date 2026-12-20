@@ -178,6 +178,15 @@ function startOnboarding(dialog){
     const host=/^(?:\[[a-f0-9:.]+\]|[a-z0-9][a-z0-9._-]*)$/i;
     if(!host.test(u.hostname)||u.origin.length>2048 || !/^https?:\/\/[^/?#\s@'\\]+\/?$/i.test(address) || u.port==='0' || (!local&&u.protocol!=='https:'))
       return fail('请填写站点根地址，不含账号、路径和查询参数。跨设备接入必须使用 HTTPS。',f.endpoint);
+    // Compare configured origins, never reserve port numbers. Different
+    // networks may publish a Worker on any authorized HTTPS port.
+    if(!local){
+      const hint=pool.workerUrl?'请使用 Worker 入口 '+pool.workerUrl+'。':'请核对 Worker 的 HTTPS 入口。';
+      if(u.origin===pool.mobileUrl||u.origin===location.origin&&u.origin!==pool.workerUrl)
+        return fail('这是管理控制台地址。'+hint,f.endpoint);
+      if(u.origin===pool.appUrl&&u.origin!==pool.workerUrl)
+        return fail('这是外部应用地址。'+hint,f.endpoint);
+    }
     const agents=splitIds(f.agents.value),tags=splitIds(f.tags.value);
     const reserved=v=>['constructor','prototype'].includes(v.toLowerCase());
     if(agents.some(reserved))return fail('智能体不能使用保留名称 constructor 或 prototype。',f.agents);

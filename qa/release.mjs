@@ -401,6 +401,17 @@ console.log(JSON.stringify(output[first]));
   await recoverReceipt('succeeded');
   const prior=submit();
   assert.ok(prior.duplicate && prior.id===pending.id && prior.status==='succeeded');
+  const appMonth=new Date((await api('jobs/'+pending.id)).updatedAt).toISOString().slice(0,7);
+  const appQuery='?zone=UTC&month='+appMonth+'&app=demo&group=capability';
+  const appUsage=await api('ledger'+appQuery);
+  assert.deepEqual(appUsage.items.map(r=>[r.key,r.succeeded]),[['demo/brief',1]]);
+  const appEntries=await api('ledger/entries'+appQuery+'&capability=demo%2Fbrief');
+  assert.deepEqual(appEntries.items.map(r=>[r.jobId,r.attempt,r.agent,r.capability,r.outcome]),
+    [[pending.id,1,'editor','demo/brief','succeeded']]);
+  assert.doesNotMatch(JSON.stringify(appEntries),/demo-001|operator approved|archived worker|requestId|lease/);
+  const billing=JSON.parse((await api('ledger/export'+appQuery,{format:'json'})).content);
+  assert.deepEqual(billing.filters,{app:'demo'});
+  assert.deepEqual(billing.items,appUsage.items);
   const next=cli(['submit','--capability','digest','--request-id','demo-002'],'new capability fixture');
   assert.equal(next.status,'pending');
   await api('apps/demo/jobs/'+next.id+'/reject',{});
@@ -588,7 +599,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, private job and original request lookups, employee and published grant coverage before and after simulated removal, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, per-Mac and per-agent execution history, personal task progress and employee queue diagnostics across scope withdrawal and rotation, application approval inbox, durable decisions, in-place grant changes, CLI batch receipts before and after grant removal, exact history and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, private job and original request lookups, employee and published grant coverage before and after simulated removal, month ledger, per-application history after grant removal and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, per-Mac and per-agent execution history, personal task progress and employee queue diagnostics across scope withdrawal and rotation, application approval inbox, durable decisions, in-place grant changes, CLI batch receipts before and after grant removal, exact history and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

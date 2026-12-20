@@ -18,13 +18,19 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.29) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.30) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Find a Mac, an agent or an older job
 
 Tap the magnifying glass on a phone, or press **⌘ K** or **Ctrl K** on a computer. Try `mini-03 writer` in the demo to distinguish agents that share an ID across Macs. Administrators can also type `MCP` to open the integration guide. Employees can pick an authorized role or agent to prefill a new job and review it before sending.
 
 Choose **任务** and submit a job ID or the original target ID to look up older jobs. Employees can search only their own jobs. Administrators can use **应用请求号** to find an exact, case-sensitive application request ID and distinguish callers by application and capability. [Mobile screenshot](docs/images/quick-mobile.png) · [Usage guide](docs/dispatch.md#快速查找)
+
+## Connect and reconcile an external application
+
+Under **节点管理 → 接入地址**, administrators can copy the configured Worker, mobile management and application URLs separately. In **应用接入 → 接入示例**, select a capability. The MCP, HTTP and CLI examples share its trial request ID. Save it before closing the dialog to recover a missing receipt.
+
+Choose **应用月报** in the application profile, or open **用量统计 → 用量月报** as an administrator or operator. Group by application, then capability. **执行明细** lists individual attempts, actual Macs, agents, models, token breakdowns and estimated charges. Two applications using the same capability ID are accounted for separately. [Phone screenshot](docs/images/app-ledger-mobile.png) · [Reconciliation guide](docs/ledger.md#应用与能力月报)
 
 ## Enroll a batch of Macs
 
@@ -193,7 +199,7 @@ Employees can search their full job history by ID, agent or the first 320 charac
 
 ### Monthly usage and model rates
 
-On a phone open **更多 → 用量统计 → 用量月报**. Operators and administrators can group by department, Mac, agent, model or task source and compare unpriced results with missing reports. Only administrators can export the matching groups or change model rates. The [monthly report](docs/ledger.md) uses the department and rates at claim time and counts reports in the month they arrive. Historical claims without a snapshot have no monthly price estimate. The cumulative report continues to use current rates. Check estimates against provider invoices.
+On a phone open **更多 → 用量统计 → 用量月报**. Operators and administrators can group by department, Mac, agent, model, task source, application or capability and compare unpriced results with missing reports. Only administrators can export the matching groups or change model rates. The [monthly report](docs/ledger.md) uses the department and rates at claim time and counts reports in the month they arrive. Historical claims without a snapshot have no monthly price estimate. The cumulative report continues to use current rates. Check estimates against provider invoices.
 
 ### Monthly department budgets
 

@@ -29,8 +29,14 @@ async function start(){
   catch {throw Error('请检查 INTEGRATIONS 数组');}
   const plan=planListeners();
   const appUrl=process.env.APP_URL||plan.find(x=>x.kind==='APP')?.url;
+  const mobileUrl=URL.parse(plan.find(x=>x.kind==='MOBILE')?.url)?.origin;
+  const worker=plan.find(x=>x.kind==='WORKER');
+  // A wildcard bind is a listener, never a usable address to hand to a Mac.
+  const workerOrigin=URL.parse(worker?.url);
+  const workerUrl=process.env.WORKER_URL||(workerOrigin&&!['0.0.0.0','[::]','[::ffff:0:0]'].includes(workerOrigin.hostname)
+    ?workerOrigin.origin:undefined);
   const {server,pool} = createPoolServer({file:DB_PATH, workers, integration, integrations,
-    appUrl,workerUrl:process.env.WORKER_URL,admin:ADMIN_TOKEN,metrics:METRICS_TOKEN});
+    appUrl,workerUrl,mobileUrl,admin:ADMIN_TOKEN,metrics:METRICS_TOKEN});
   const dedicated=[];
   let stopSnapshots,stopping=false;
   const close=listener=>new Promise(resolve=>listener.close(resolve));

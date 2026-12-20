@@ -277,6 +277,7 @@
 | GET /api/budgets/history | 管理员、运维员 | 单一部门在指定月份最近 30 条变更 |
 | POST /api/budgets | 管理员 | 核对版本后设置或删除当月或指定月份的预算 |
 | GET /api/ledger | 管理员、运维员 | 按月分组统计，保留每次领取时的部门及价格 |
+| GET /api/ledger/entries | 管理员、运维员 | [按次查询执行明细](#按次查询执行明细)，不含任务正文和结果 |
 | POST /api/ledger/export | 管理员 | 导出所有匹配分组，记录审计 |
 | GET /api/pricing | 管理员 | 查询模型列表、单价、缺项及最近变更 |
 | POST /api/pricing | 管理员 | 确认设置或撤回控制台单价 |
@@ -724,7 +725,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.29`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.30`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -741,7 +742,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.29"
+  "version": "1.0.0-rc.30"
 }
 ```
 
@@ -947,11 +948,29 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 查询与导出
 
-- `GET /api/ledger?month=2027-03&zone=Asia%2FShanghai&group=department&page=1`。月份范围为 `2000-01` 到 `2099-12`，默认上海时区的当前月。`zone` 接受 IANA 时区，`group` 可选 `department`（默认）、`node`、`agent`、`model`、`source`。页码从 1 开始，每页最多 20 组。
+- `GET /api/ledger?month=2027-03&zone=Asia%2FShanghai&group=department&page=1`。月份范围为 `2000-01` 到 `2099-12`，默认上海时区的当前月。`zone` 接受 IANA 时区，`group` 可选 `department`（默认）、`node`、`agent`、`model`、`source`、`app`、`capability`。页码从 1 开始，每页最多 20 组。
+- `app` 按应用 ID 分组，`capability` 按 `应用 ID/能力 ID` 分组，区分大小写。同名参数可以筛选，例如 `app=sales&capability=sales%2Fbrief`。组合条件取交集。`app=` 或 `capability=` 匹配没有应用映射的执行。只按原任务关联的 ID 归集，移除授权后仍可查旧记录。
 - 同名维度参数用于精确筛选。如 `node=mini-01&agent=main`，`model=` 仅选缺少模型的记录。来源取 `manual`、`schedule`、`trial`、`app`、`workflow`、`integration`、`other`，旧记录可能为空。`quality` 可选 `unpriced`、`unreported`、`legacy`，全部记录请省略。拒绝重复或未知参数。
 - `total` 是分组数，`items` 含分组键 `key` 和各项汇总。`summary` 汇总全部匹配分组。`reported` 等于 `succeeded + failed + uncertain`，也等于 `priced + unpriced`。`legacy` 是缺领取快照的已回传记录，包含在 `unpriced` 内。`unreported` 单列已结束但无回传的执行。补传会消除原结束月份的缺口，按实际收到月份入账。
 - `tokens`、`costUsd` 在对应总量不完整时为 `null`，`knownTokens`、`knownCostUsd` 表示有依据的部分，超出安全精度时可能为 `null`。月报用领取时的部门和单价，`GET /api/report` 按当前配置重算累计用量。
 - 管理员调用 `POST /api/ledger/export`，沿用查询条件，去掉 `page`，请求体为 `{"format":"json"}` 或 `{"format":"csv"}`。成功返回 `{filename,mime,content}` 并写入审计。上限为 5,000 组，超过返回 413。JSON 的 `filters` 记录维度和质量筛选。CSV 含 UTF-8 BOM，首行标题，第二行合计，之后为各组明细。可能被识别为公式的标签会加单引号。
+
+### 按次查询执行明细
+
+`GET /api/ledger/entries?month=2027-03&zone=Asia%2FShanghai&app=sales&capability=sales%2Fbrief&page=1`。管理员和运维员可用。沿用上方月报的时间、质量和维度筛选。`group` 仅回显当前月报分组，明细始终逐次列出。拒绝未知或重复参数。
+
+返回 `{month,zone,from,until,group,page,total,generatedAt,items}`。`total` 为全部匹配的执行次数，每页 20 行，超过末页返回空数组。按 `at`、`jobId`、`attempt` 依次倒序。每次读取当前数据，补传可能改变分页。
+
+| 字段 | 含义 |
+| --- | --- |
+| `jobId,attempt` | 任务 ID 和从 1 开始的执行序号，两者共同标识一行 |
+| `at,outcome` | 回传时刻，未回传时为结束时刻。均为 Unix 毫秒。结果为 `succeeded`、`failed`、`uncertain`、`unreported` |
+| `department,source,node,agent,model` | 领取归属、来源、执行设备、实际智能体及 `provider/model`。未知为 `null` |
+| `app,capability` | 应用 ID 和应用内能力组合键。无应用关联时两项均为 `null` |
+| `tokens,inputTokens,outputTokens,cacheReadTokens,cacheWriteTokens` | 总量、输入、输出、缓存读取和写入。未采集或不完整的分项为 `null` |
+| `costUsd,pricing` | 领取时价格估算的美元金额。`priced` 表示已计价。`missing_rate`、`incomplete_usage`、`overflow`、`legacy`、`unreported` 分别表示缺少价格、用量不全、超出精度、无快照、尚未回传，金额均为 `null` |
+
+明细不包含应用原请求号、任务指令、执行结果、账号或令牌。`POST /api/ledger/export` 只导出分组统计，沿用应用及能力筛选。应用、Worker 和个人员工令牌不能读取明细。
 
 ### 管理单价
 
@@ -978,6 +997,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.29"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.30"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

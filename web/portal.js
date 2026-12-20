@@ -26,6 +26,29 @@ function pendingTickets(){
   </section>`;
 }
 
+function showEndpoints(){
+  if(!pool||!isAdmin())return;
+  const row=(id,title,purpose,url,empty)=>{
+    const local=url&&['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname);
+    return `<article class="guideCode epAddress">
+      <div class="tools"><strong>${title}</strong>
+        ${url?action('copyText',id,icon('copy')+'复制地址')+'<span role="status" data-copy-status></span>':''}</div>
+      ${url?`<pre id="${id}">${esc(url)}</pre>`:`<p class="epNone">${empty}</p>`}
+      <p>${local?'仅限调度器本机。':''}${purpose}</p>
+    </article>`;
+  };
+  info('接入地址',`<div id="endpointList">
+    ${row('epWorker','Mac 执行机 · Worker','在执行机登记时使用。每台 Mac 还需要自己的接入码。',
+      pool.workerUrl,'未设置 Worker 发布地址，请核对 WORKER_URL 或代理配置。')}
+    ${row('epMobile','手机与电脑 · 管理控制台','通过可信内网或 VPN 访问，核验证书后用个人令牌登录。',
+      pool.mobileUrl,'未启用原生手机入口。如有管理代理，请向部署人员核对网址。')}
+    ${row('epApp','外部 Agent · 应用入口','工作流或 API 使用此根地址。远程 MCP 在地址后加 /mcp，凭据使用独立应用令牌。',
+      pool.appUrl,'未设置应用发布地址，请核对 APP_URL 和应用入口。')}
+    <p class="notice">${pool.demo?'演示只在本机运行，不能用于登记真实设备。':
+      '这里显示控制端配置，不能保证其他网络可达。原生局域网部署可通过「配置远程入口.command」启用手机与应用入口，保存后在维护窗口重启调度器。'}</p>
+    </div>`);
+}
+
 function welcome(){
   return `<section class="capacity welcome">
     <h2>接入第一台 Mac</h2>
@@ -36,6 +59,7 @@ function welcome(){
   <section class="panel inset firstSteps"><h2>从设备接入到第一次调用</h2>
     <ol><li><strong>确认接入地址</strong><p>填写执行机可以访问的调度器地址。地址连接到同一个调度器，设备可以在不同网络。</p>
       ${pool.workerUrl?`<code>${esc(pool.workerUrl)}</code>`:'<p>请先确认部署方式并配置 Worker 的 HTTPS 入口。</p>'}
+      <div>${action('endpoints','','查看接入地址')}</div>
     </li><li><strong>在执行机完成登记</strong><p>安装 Node.js 24.2+ 和 OpenClaw。在执行机目录双击「接入或启动执行机.command」，先粘贴本机配置，再单独输入接入码。</p></li>
     <li><strong>验证后再开放能力</strong><p>上线后先给受限智能体派一条测试任务。确认结果后，按需为第三方 Agent 配置专用应用令牌。</p>
       <a href="#apps">了解应用接入 ${icon('next')}</a></li></ol>
@@ -329,7 +353,9 @@ function grantPreview(cap,app){
       ${cap.skill?`<p>技能 ${esc(cap.skill)}</p>`:''}${cap.tag?`<p>标签 ${esc(cap.tag)}</p>`:''}</div>
     <div>${cap.approval?'逐次审批':'自动排队'}<p>${cap.desktop?'独占桌面 · ':''}${Number(cap.timeoutSec)} 秒超时</p>
       ${appStatus(app)==='active'?`<button type="button" class="simple" data-action="appPreflight"
-        data-id="${esc(app.id)}" data-capability="${esc(cap.id)}">派单预检</button>`:''}</div>
+        data-id="${esc(app.id)}" data-capability="${esc(cap.id)}">派单预检</button>`:''}
+      <button type="button" class="simple" data-action="appLedger" data-id="${esc(app.id)}"
+        data-capability="${esc(cap.id)}">能力月报</button></div>
   </article>`;
 }
 
@@ -360,7 +386,7 @@ function appProfile(app){
       <span>最近使用　${app.lastUsedAt?date(app.lastUsedAt):'暂无记录'}</span>
       ${Number.isInteger(app.revision)?`<span>授权版本 ${app.revision}　${action('appGrantHistory',app.id,'变更记录')}</span>`:''}
       ${action('approvals',app.id,'本应用待审批')}
-      <div class="appRecords">${action('appJobs',app.id,'查看任务')}${button('appReceipts',app.id,icon('check')+'核对回执')}</div>
+      <div class="appRecords">${action('appJobs',app.id,'查看任务')}${action('appLedger',app.id,'应用月报')}${button('appReceipts',app.id,icon('check')+'核对回执')}</div>
     </div>
     <div class="scopeTitle"><h3>授权能力 · ${app.capabilities.length}</h3><p>可用性取决于当前的节点、智能体及技能状态。</p></div>
     ${app.capabilities.map(cap=>grantPreview(cap,app)).join('')}
@@ -639,19 +665,28 @@ function apiGuide(app){
   const code=(id,title,value)=>`<div class="guideCode"><div class="tools"><strong>${title}</strong>
     ${action('copyText',id,icon('copy')+'复制')}<span data-copy-status role="status"></span></div>
     <pre id="${id}">${esc(value)}</pre></div>`;
-  const cap=app?.capabilities[0]?.id||'summarize';
-  const requestId='trial-'+crypto.randomUUID();
-  const input={capability:cap,requestId,prompt:'仅回复「应用联调成功」，不调用工具，不访问外部系统。'};
-  const receiptBody=JSON.stringify({requestIds:['order-001']});
+  // Keep one trial per capability in this dialog. Changing client or
+  // switching back to a capability must not lose its original receipt key.
+  const trials=new Map();
+  const caps=app?.capabilities||[{id:'summarize'}];
   const scope=app?`<p>已选择 <strong>${esc(app.name)}</strong>。请用该应用签发的令牌，在平台的密钥管理器中配置 Bearer 认证。</p>`:
     '<p>先接入一个应用，单独分配一组能力和一个令牌。以下使用示例能力 summarize，请替换成实际的能力 ID。</p>';
   info(app?'应用接入示例':'选择平台连接方式',`${scope}
     <p class="notice">${pool.demo?'此示例仅用于本机演示，禁止提交机密资料或转发演示端口。':!pool.appUrl?
       `未设置 APP_URL。以下 ${esc(origin)} 示例仅适合调度器本机直连，回环地址在手机上指向手机自身。跨机前请发布独立 HTTPS 应用入口并设置 APP_URL。`:
       '请使用应用专用 HTTPS 入口。核实域名和证书，禁止把管理令牌或 Worker 凭据交给外部平台。'}</p>
-    <label>接入方式<select id="platformMode">
+    <div class="guideScope">
+      <label>联调能力<select id="guideCapability" ${app?'':'disabled'}>${caps.map(c=>option(c.id,c.id)).join('')}</select></label>
+      <label>接入方式<select id="platformMode">
       <option value="mcp">远程 MCP · Streamable HTTP</option><option value="stdio">本机 MCP · stdio</option>
       <option value="http">OpenAPI / HTTP 工作流</option><option value="cli">命令行联调</option></select></label>
+    </div>
+    <div class="guideTrial">
+      <p id="guideSummary"></p>
+      <div><strong>本次请求号</strong><button type="button" class="simple" id="guideRenew">生成新请求号</button></div>
+      <code id="guideRequest" aria-live="polite"></code>
+      <small>切换接入方式会沿用本次请求号。离开前请保存，未收到结果时用原号核对。此页只生成示例。</small>
+    </div>
     <div data-mode="mcp">
       ${code('mcpUrl','MCP 服务地址',origin+'/mcp')}
       <p>在平台的远程 MCP 服务设置中添加以上地址，选择支持 Bearer 认证的连接。平台如只支持 OAuth，请改用 HTTP 工具或本机 stdio 适配器。</p>
@@ -664,9 +699,9 @@ function apiGuide(app){
     </div>
     <div data-mode="mcp stdio">
       <p>连接后先调用 <code>clawpool_capabilities</code> 查询可用能力，核对 ID 和用途，再用 <code>clawpool_submit</code> 提交。</p>
-      ${code('mcpPayload','工具参数示例',JSON.stringify(input,null,2))}
-      <p>未收到任务 ID 时，调用 <code>clawpool_receipts</code>。把示例中的 order-001 换成提交时的原请求号，无需再次发送任务正文。</p>
-      ${code('mcpReceipts','核对回执 · 工具参数',receiptBody)}
+      ${code('mcpPayload','工具参数示例','')}
+      <p>未收到任务 ID 时，调用 <code>clawpool_receipts</code>。下方已填入本次请求号。核对旧任务时，请替换成提交时的原号。</p>
+      ${code('mcpReceipts','核对回执 · 工具参数','')}
       <p>用 <code>clawpool_get</code> 查询任务，取消未执行任务使用 <code>clawpool_cancel</code>。两者都传入返回的 <code>id</code>。</p>
     </div>
     <div data-mode="http" hidden>
@@ -674,9 +709,9 @@ function apiGuide(app){
       <p>导入时将服务器根地址核对为 <strong>${esc(origin)}</strong>。如显示相对地址 /，请在验证真实入口后再填入应用令牌。HTTP 密钥管理中配置 Authorization 请求头和 Bearer 认证。正文使用 application/json。</p>
       ${code('catalogUrl','GET · 查询授权能力',origin+'/api/v1/capabilities')}
       ${code('submitUrl','POST · 提交任务',origin+'/api/v1/jobs')}
-      ${code('sampleBody','JSON 请求体',JSON.stringify(input,null,2))}
+      ${code('sampleBody','JSON 请求体','')}
       ${code('receiptUrl','POST · 用原请求号核对回执',origin+'/api/v1/receipts')}
-      ${code('receiptBody','替换为原请求号，仅查询当前应用',receiptBody)}
+      ${code('receiptBody','按本次请求号核对，仅查询当前应用','')}
       ${code('pollUrl','GET · 用返回的 id 查询结果',origin+'/api/v1/jobs/{id}')}
       ${code('cancelUrl','POST · 取消待批或排队任务，正文为 {}',origin+'/api/v1/jobs/{id}/cancel')}
     </div>
@@ -684,11 +719,30 @@ function apiGuide(app){
       <p>在接入包根目录，将令牌通过密钥管理工具注入环境变量 CLAWPOOL_APP_TOKEN。将验证指令保存为 UTF-8 文件 prompt.txt。</p>
       ${code('cliRoot','环境变量 CLAWPOOL_URL',origin)}
       ${code('checkCli','先查询能力','node integrations/agent-cli.mjs capabilities')}
-      ${code('submitCli','确认后提交','node integrations/agent-cli.mjs submit --capability '+cap+' --request-id '+requestId+' < prompt.txt')}
+      ${code('submitCli','确认后提交','')}
+      ${code('receiptCli','用本次请求号核对回执','')}
       ${code('waitCli','替换 JOB_ID 后查看结果','node integrations/agent-cli.mjs wait --id JOB_ID --seconds 30')}
     </div>
     <p>每项新任务使用唯一 requestId。提交结果不明时，先用原请求号核对，也可请管理员在「应用接入 → 核对回执」中查询。每次允许 1 至 50 个不同的请求号，区分大小写。未查到回执不能证明提交失败。遇到 found 为 false 或 needsReview 为 true，请联系管理员核实，切勿自动重发。</p>
     <p>查询间隔至少两秒。待审超过一小时、排队累计 24 小时会取消。pending 时由管理员在「应用接入」审批，succeeded 后读取 output。review 时先核查实际结果。</p>`);
+  function showTrial(renew=false){
+    const cap=caps.find(c=>c.id===$('#guideCapability').value);
+    if(!cap)return;
+    if(renew||!trials.has(cap.id))trials.set(cap.id,'trial-'+crypto.randomUUID());
+    const requestId=trials.get(cap.id);
+    const input={capability:cap.id,requestId,prompt:'仅回复「应用联调成功」，不调用工具，不访问外部系统。'};
+    $('#guideRequest').textContent=requestId;
+    $('#guideSummary').textContent=app?[cap.approval?'逐次审批':'自动排队',capStatusNames[cap.availability]||'待确认',
+      cap.description].join(' · '):'示例能力，接入时请改为实际获准的能力 ID。';
+    for(const id of ['#mcpPayload','#sampleBody'])$(id).textContent=JSON.stringify(input,null,2);
+    for(const id of ['#mcpReceipts','#receiptBody'])$(id).textContent=JSON.stringify({requestIds:[requestId]});
+    $('#submitCli').textContent='node integrations/agent-cli.mjs submit --capability '+cap.id+' --request-id '+requestId+' < prompt.txt';
+    $('#receiptCli').textContent='node integrations/agent-cli.mjs receipts --request-id '+requestId;
+    for(const label of editForm.querySelectorAll('[data-copy-status]'))label.textContent='';
+  }
+  $('#guideCapability').onchange=()=>showTrial();
+  $('#guideRenew').onclick=()=>showTrial(true);
+  showTrial();
   $('#platformMode').onchange=e=>{
     for(const panel of editForm.querySelectorAll('[data-mode]')) panel.hidden=!panel.dataset.mode.split(' ').includes(e.target.value);
   };
@@ -779,6 +833,12 @@ async function portalAction(control){
     case 'appReject': return approvalSession?.reject?.(id);
     case 'appClone': return app && appEditor(app);
     case 'appReceipts': return app && openAppReceipts(app.id);
+    case 'appLedger': {
+      if(!app||page!=='apps')return;
+      const cap=control.dataset.capability;
+      if(cap && !app.capabilities.some(c=>c.id===cap))return toast('应用授权已改变，请刷新后查看月报。');
+      return openLedger(null,cap?{app:id,capability:id+'/'+cap}:{app:id});
+    }
     case 'appJobs': {
       if(!app || page!=='apps')return;
       const owner=pool.user.id,token=activeToken;

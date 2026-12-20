@@ -16,7 +16,8 @@ process.env.TMPDIR=tmp;
 const key=()=>randomBytes(32).toString('base64url');
 const admin=key(),workerUrl='https://192.168.1.50:9443';
 let now=Date.parse('2027-04-08T03:30:00Z');
-const settings={admin,clock:()=>now,file:':memory:',workers:{'mini-01':key()},workerUrl,recoveryEnv:{},accountingEnv:{}};
+const mobileUrl='https://192.168.1.50:19445',appUrl='https://agent.test.invalid:19444';
+const settings={admin,appUrl,mobileUrl,clock:()=>now,file:':memory:',workers:{'mini-01':key()},workerUrl,recoveryEnv:{},accountingEnv:{}};
 const {server,pool}=createPoolServer(settings);
 const {server:demo}=createPoolServer({...settings,demo:true});
 const listen=async s=>{
@@ -110,6 +111,20 @@ try {
   const issueCount=()=>posts.filter(r=>!r.preview).length;
   await p.goto(base);
   await login(admin);
+  await click('#quickOpen');await fill('#quickQ','接入地址');
+  await click('[data-quick-id=endpoints]');await wait('#endpointList');
+  await p.setViewportSize({width:320,height:568});
+  for(const [id,value] of Object.entries({epWorker:workerUrl,epMobile:mobileUrl,epApp:appUrl})){
+    assert.equal(await text('#'+id),value);
+    await click('#endpointList [data-id="'+id+'"]');
+    assert.equal(await p.evaluate(()=>window.fixtureCopy),value);
+  }
+  assert.ok(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('#endpointList,#endpointList *')]
+    .every(el=>!el.clientWidth||el.scrollWidth<=el.clientWidth+2)));
+  await click('#editor .dialogHead button');await hidden('#editor');
+  await p.setViewportSize(phone);
+  await p.evaluate(()=>{location.hash='overview';});
+  await p.waitForFunction(()=>page==='overview');
   await open('Camera, camera');
   assert.equal(await p.isVisible('#obHistory'),true);
   const invalid=async()=>{
@@ -124,6 +139,14 @@ try {
   await fill(input('endpoint'),'https://workers.example.org/access');
   await invalid();
   await fill(input('endpoint'),'https://wrong$host.example.org');await invalid();
+  for(const wrong of [appUrl.toUpperCase()+'/',mobileUrl+'/']){
+    await fill(input('endpoint'),wrong);await invalid();
+    assert.ok((await text('#enrollError')).includes(workerUrl));
+    assert.equal(await p.getAttribute(input('endpoint'),'aria-invalid'),'true');
+  }
+  // The role of an address comes from the configured origin, not its port.
+  await fill(input('endpoint'),'https://workers.example.org:19445');
+  await preview();await click('#obEdit');
   await fill(input('endpoint'),'https://workers.example.org');
   await fill(input('agents'),'prototype');
   await invalid();
