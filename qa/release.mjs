@@ -205,7 +205,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['approval-notices.js','approval-notices.css','target-picker.js','target-picker.css','target-guides.js','target-guides.css','trial-coverage.js','trial-coverage.css','node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','operation-batches.js','operation-batches.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','app-orders.js','app-orders.css','operation-batches.js','operation-batches.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -443,6 +443,8 @@ console.log(JSON.stringify(output[first]));
   assert.equal(inbox.total,1);
   assert.equal(inbox.items[0].id,pending.id);
   assert.equal(inbox.items[0].prompt,undefined);
+  const openOrders=await api('apps/orders',{appId:'demo',requestId:'demo-001',filter:'pending'});
+  assert.deepEqual(openOrders.items.map(j=>[j.id,j.decision]),[[pending.id,null]]);
   const detail=await api(target+'review');
   assert.equal(detail.prompt,'operator approved fixture');
   assert.equal(detail.rule.id,'brief');
@@ -453,6 +455,14 @@ console.log(JSON.stringify(output[first]));
   const done=cli(['wait','--id',pending.id,'--seconds','15']);
   assert.equal(done.status,'succeeded');
   assert.equal(done.output,'archived worker editor');
+  const orders=await api('apps/orders',{mine:true,action:'approve',decisionId,filter:'done'});
+  assert.equal(orders.total,1);
+  const [archivedOrder]=orders.items;
+  assert.deepEqual([archivedOrder.id,archivedOrder.appId,archivedOrder.requestId,archivedOrder.capability,archivedOrder.status,archivedOrder.outputWarning],
+    [pending.id,'demo','demo-001','brief','succeeded','']);
+  assert.deepEqual(archivedOrder.decision,approved.decision);
+  assert.ok(!Object.hasOwn(archivedOrder,'prompt')&&!Object.hasOwn(archivedOrder,'output'));
+  console.log('PASS archived external order from pending to approved and complete, matched by original request and decision');
   assert.equal(execFileSync(process.execPath,['integrations/agent-cli.mjs','result','--id',pending.id],{
     cwd:apps,env:{...env,CLAWPOOL_URL:url,CLAWPOOL_APP_TOKEN:token},encoding:'utf8',timeout:22000
   }),done.output);

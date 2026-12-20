@@ -1,10 +1,10 @@
 'use strict';
 
-let operationBatchesSession=null,operationBatchesReturn=null;
+let operationBatchesSession=null;
 function resetOperationBatches(logout=false){
   operationBatchesSession?.dispose();
   operationBatchesSession=null;
-  if(logout||!['#commands',operationBatchesReturn?.hash].includes(location.hash))operationBatchesReturn=null;
+  if(logout)operationViews.clear();
 }
 
 const obFilters={all:'全部',active:'进行中',pending:'待审批',attention:'需关注',done:'已完成'};
@@ -156,8 +156,7 @@ function obList(data,scope,expanded,selected){
 }
 
 
-// Keep return context only for the current, authenticated round trip to
-// #commands. A fresh page read is required even when the user presses Back.
+// Restore filters for this navigation entry, but always read fresh data.
 function renderOperationBatches(){
   if(!pool||!canOperate())return resetOperationBatches(true);
   if(operationBatchesSession)return;
@@ -169,16 +168,13 @@ function renderOperationBatches(){
   if(path[0]!=='#operationBatches'||path.length>2||path.length===2&&!obId(node)){
     root.innerHTML=empty('运维批次链接无效。<a href="#commands">返回运维审批</a>');
     history.replaceState(null,'','#operationBatches/invalid/');
-    operationBatchesReturn=null;
     operationBatchesSession={dispose:()=>root.remove(),refresh(){},offline(){}};
     return;
   }
   root.innerHTML=obTemplate(node);
   const field=name=>root.querySelector('#ob'+name);
   const owner=pool.user.id,identity=role(),token=activeToken;
-  const back=operationBatchesReturn;
-  operationBatchesReturn=null;
-  const restored=back?.owner===owner&&back.identity===identity&&back.hash===hash&&back.token===token?back:null;
+  const restored=operationView(hash);
   const q=field('Q'),mine=field('Mine'),stamp=field('Stamp'),results=field('Results');
   const events=new AbortController(),listener={signal:events.signal};
   const session=operationBatchesSession={dispose,refresh:reload,offline};
@@ -187,7 +183,7 @@ function renderOperationBatches(){
   const ready=()=>live()&&!document.hidden&&$('#warning').hidden;
   const signature=()=>JSON.stringify([pool.commandCounts,pool.commands.map(c=>[c.id,c.status,c.updatedAt])]);
   let scope=restored?.scope||{page:1,q:'',node,mine:false,filter:''},expanded=restored?.expanded||'',selected=restored?.selected||'';
-  let lastMarkup='';
+  let lastMarkup='',retryRead=false;
   let focusBatch=restored?.id||'',snapshot=null,revision=0,lastSignature='',dirty=false,resume=false,loading=false;
   q.value=scope.q;
   mine.checked=scope.mine;
@@ -224,6 +220,7 @@ function renderOperationBatches(){
       return;
     }
     if(explicit||resume)return read();
+    if(retryRead&&!loading&&!pressingNavigation())return read({retry:true});
     if(!snapshot||loading||pressingNavigation()||lastSignature===signature()&&pool.now-snapshot.now<60000)return;
     return read({quiet:true});
   }
@@ -259,14 +256,16 @@ function renderOperationBatches(){
       results.scrollIntoView({block:'start'});
     }
   }
-  async function read({quiet=false,scroll=false}={}){
+  async function read({quiet=false,scroll=false,retry=false}={}){
     if(!live())return;
     if(!ready())return offline();
     const ticket=++revision,requestScope=scope,stampAtRequest=signature();
-    loading=true;resume=false;
+    loading=true;resume=false;retryRead=false;
     if(!quiet)notice('正在核对运维批次…');
+    let received=false;
     try{
       const data=await request('commands/batches',requestScope);
+      received=true;
       if(ticket!==revision||!ready()||quiet&&pressingNavigation())return;
       if(!obValid(data,requestScope,owner))throw Error();
       snapshot=data;
@@ -281,7 +280,8 @@ function renderOperationBatches(){
         scope={...scope,q:''};
         return notice('已清除无效搜索词，请移除凭据和控制字符后再查询。');
       }
-      const message=err.status===409?'批次记录不完整，请在运维审批中核对单台设备。':
+      retryRead=!retry&&!received&&(!err.status||err.status>=500);
+      const message=retryRead?'读取中断，下次同步时将自动重试一次。':err.status===409?'批次记录不完整，请在运维审批中核对单台设备。':
         err.status===400?'请检查搜索条件，移除凭据和控制字符。':'未能核对批次，请重新查询。';
       notice(message,true);
     }finally{
@@ -345,7 +345,7 @@ function renderOperationBatches(){
     const row=snapshot.items.find(row=>row.batchId===card?.dataset.batch);
     if(!row)return;
     if(b.matches('.obInspect')){
-      operationBatchesReturn={hash,scope,owner,identity,token,id:row.batchId,expanded,selected};
+      rememberOperationView(hash,{scope,id:row.batchId,expanded,selected});
       return openOperationBatch(row.batchId);
     }
     toggle(row,b);

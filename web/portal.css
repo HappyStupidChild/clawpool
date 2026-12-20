@@ -270,3 +270,10 @@
   .aqPanel small,.aqNumbers { font-size:12px; }
   .aqNumbers b { font-size:14px; }
 }
+
+#aoGlobal,#aoApp { display:inline-flex; align-items:center; color:var(--blue); font-size:13px; font-weight:600; }
+#aoGlobal:hover,#aoApp:hover { text-decoration:underline; }
+@media(max-width:820px) {
+  #aoGlobal,#aoApp { min-height:44px; }
+  .apInboxLink .apTools:has(#aoGlobal) { flex-wrap:wrap; }
+}

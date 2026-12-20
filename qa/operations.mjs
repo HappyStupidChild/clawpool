@@ -1,6 +1,6 @@
 // End-to-end operations checks, using real controller routes, isolated synthetic
 // workers and a controllable server clock. No model, CLI or desktop is invoked.
-import {launchPhone} from './phone-browser.mjs';
+import {controllerOffline,launchPhone} from './phone-browser.mjs';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
 import {once} from 'node:events';
@@ -435,11 +435,11 @@ async function exercise(mobile){
     assert.equal(await p.isVisible('#opInspect'),false);
   };
   await delay(receipt,()=>click('#opCheck'),async()=>{
-    await p.evaluate(()=>window.dispatchEvent(new Event('offline')));
+    await controllerOffline(p,true);
     await wait('#warning');
     const count=dialogs.length;
     await click('#opClear');assert.equal(dialogs.length,count);
-    await p.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await controllerOffline(p,false);
     await hidden('#warning');await ready();
   });
   await locked();

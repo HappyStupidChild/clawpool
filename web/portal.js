@@ -315,10 +315,11 @@ function serviceBar(){
 }
 
 function approvalQueue(){
+  const orders='<a id="aoGlobal" href="#appOrders">应用工单</a>';
   if (!pool.appApprovals.length) return `<div class="apInboxLink"><span>当前没有待审批请求</span>
-    <div class="apTools">${approvalNoticesEntry()}${pool.apps.length?action('approvals','','审批中心'):''}</div></div>`;
+    <div class="apTools">${orders}${approvalNoticesEntry()}${pool.apps.length?action('approvals','','审批中心'):''}</div></div>`;
   return `<section class="panel inset approvalQueue"><div class="apInboxLink"><h2>待审批请求 <small>${approvalCount()}</small></h2>
-    <div class="apTools">${approvalNoticesEntry()}${button('approvals','','审批中心'+icon('next'))}</div></div>
+    <div class="apTools">${orders}${approvalNoticesEntry()}${button('approvals','','审批中心'+icon('next'))}</div></div>
     <p>按到期时间展示前 3 项。进入审批中心可查看全部请求，按原请求号精确查找。</p>
     <div class="appInbox" data-scroll-key="appInbox">${pool.appApprovals.slice(0,3).map(j=>`<div class="entry"><div>
       <strong>${esc((appById(j.appId)?.name||j.appId)+' / '+j.capability)}</strong>
@@ -414,6 +415,7 @@ function appProfile(app){
     <div class="appTimeline">
       <span>最近使用　${app.lastUsedAt?date(app.lastUsedAt):'暂无记录'}</span>
       ${Number.isInteger(app.revision)?`<span>授权版本 ${app.revision}　${action('appGrantHistory',app.id,'变更记录')}</span>`:''}
+      <a id="aoApp" href="#appOrders/${encodeURIComponent(app.id)}">本应用工单</a>
       ${action('approvals',app.id,'本应用待审批')}
       <div class="appRecords">${action('appJobs',app.id,'查看任务')}${action('appLedger',app.id,'应用月报')}${button('appReceipts',app.id,icon('check')+'核对回执')}</div>
     </div>

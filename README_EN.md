@@ -18,7 +18,15 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.49) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.50) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Trace an external request on a phone
+
+Administrators can search for **应用工单** in the console or open **本应用工单** on an application's page. Enter the original request ID and check the application ID before acting. Two platforms can use the same request ID. **我的审批** lists decisions you made. **需关注** includes successful jobs with a missing or incomplete result. Check the caller's own receipt log to confirm delivery.
+
+[Phone example](docs/images/app-orders-mobile.png) · [Desktop example](docs/images/app-orders.png) · [Admin API](docs/api.md#应用工单) · [Acceptance checks](docs/acceptance.md#验证应用工单)
+
+New trial batches also check the ordered list of Mac and agent pairs against the submitted tasks. Older batches have no saved digest. Run fresh trials before accepting a deployment.
 
 ## Track a fleet operation on a phone
 

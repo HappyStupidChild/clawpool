@@ -213,6 +213,60 @@ test('a failure after the first job and audit rolls back the entire batch and it
   assert.equal(create('retry',two).items.length,2);
 });
 
+test('same-Mac trial receipts reject partial, reordered or inconsistent rows without replay or disclosure',t=>{
+  const {p,create,user,preview,finish}=fixture(t);
+  const operator=user(),id='same-mac',targets=preview(body(pair(),pair('a','editor')));
+  const initial=create(id,targets,operator);
+  const read=()=>getTrial(p,operator,id);
+  assert.deepEqual(read(),initial);
+  assert.match(p.sql('SELECT targetDigest FROM trial_batches').get().targetDigest,/^[a-f0-9]{64}$/);
+  for(const sql of [
+    "DELETE FROM trial_heads WHERE agent='editor'; DELETE FROM trial_items WHERE position=1",
+    "UPDATE trial_items SET position=2 WHERE position=1",
+    "UPDATE trial_items SET position=3 WHERE position=1; UPDATE trial_items SET position=1 WHERE position=0; UPDATE trial_items SET position=0 WHERE position=3",
+    "UPDATE trial_items SET version=lower(hex(zeroblob(32))) WHERE position=1",
+    "UPDATE jobs SET agent='main' WHERE agent='editor'",
+    "UPDATE jobs SET agent='another' WHERE agent='editor'",
+    "UPDATE jobs SET pin='b' WHERE agent='editor'",
+    "UPDATE grants SET owner='user:other'",
+    "UPDATE trial_items SET matched=1 WHERE position=0",
+    "UPDATE jobs SET status='succeeded',node=pin",
+    "UPDATE trial_batches SET createdAt=createdAt+1"
+  ]){
+    p.db.exec('SAVEPOINT damage');
+    try{
+      p.db.exec(sql);
+      for(const act of [read,()=>listTrials(p,operator),()=>create(id,targets,operator)])assert.throws(act,{status:409});
+      assert.deepEqual(listTrials(p,master),{items:[],nextBefore:null});
+      assert.equal(total(p,'jobs'),2);
+      assert.equal(total(p,'audits'),2);
+    }finally{p.db.exec('ROLLBACK TO damage; RELEASE damage');}
+  }
+  finish();finish('a',{ok:false,output:'unavailable'});
+  const completed=read();
+  assert.deepEqual(completed.items.map(i=>[i.status,i.matched]),[['succeeded',true],['failed',null]]);
+  assert.deepEqual(create(id,targets,operator),{...completed,duplicate:true});
+  assert.deepEqual(listTrials(p,operator),{items:[completed],nextBefore:null});
+  assert.doesNotMatch(JSON.stringify(completed),/targetDigest|version|unavailable/);
+});
+
+test('legacy trial receipts survive schema upgrade without inferring a digest from existing members',t=>{
+  const {p,create,preview,finish}=fixture(t);
+  const targets=preview(body(pair(),pair('a','editor')));
+  create('older',targets);finish();finish();
+  const older=getTrial(p,master,'older');
+  p.db.exec('ALTER TABLE trial_batches DROP COLUMN targetDigest');
+  prepareTrials(p);prepareTrials(p);
+  assert.equal(p.sql('SELECT targetDigest FROM trial_batches').get().targetDigest,null);
+  assert.deepEqual(getTrial(p,master,'older'),older);
+  assert.deepEqual(create('older',targets),{...older,duplicate:true});
+  const recent=create('recent',targets);
+  assert.deepEqual(listTrials(p,master),{items:[recent,older],nextBefore:null});
+  p.db.exec("UPDATE trial_items SET position=2 WHERE batch=(SELECT seq FROM trial_batches WHERE id='older') AND position=1");
+  assert.throws(()=>getTrial(p,master,'older'),{status:409});
+  assert.deepEqual(getTrial(p,master,'recent'),recent);
+});
+
 test('unclaimed trials expire before claim at ten minutes, leaving regular and running jobs alone',t=>{
   const {p,create,advance,hello,access}=fixture(t);
   const {items:[running,waiting]}=create('expires',two);

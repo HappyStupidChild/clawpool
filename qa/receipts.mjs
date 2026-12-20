@@ -1,6 +1,6 @@
 // End-to-end app receipt checks, using real controller routes, isolated synthetic
 // workers and a controllable server clock. No model, CLI or desktop is invoked.
-import {launchPhone} from './phone-browser.mjs';
+import {controllerOffline,launchPhone} from './phone-browser.mjs';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
 import {once} from 'node:events';
@@ -107,6 +107,7 @@ async function exercise(mobile){
     const endpoint=address.slice((base+'/api/').length);
     if(!safe(address+' '+(req.postData()||'')))errors.push('Unexpected private field');
     if(req.method()==='POST'&&[lookup,otherLookup].includes(endpoint)){
+      assert.equal(req.headers()['x-clawpool-app-status'],'effective');
       posts.push({endpoint,body:req.postDataJSON()});
       if(malformed){
         malformed=false;
@@ -334,12 +335,12 @@ async function exercise(mobile){
   assert.equal(await p.textContent('#detailBody'),'');
   await fill(done);await lookupIds([done]);
   await click(openTask(ids[done]));await click('#detail [data-action=attempts]');await wait('#runsList .runEntry');
-  await p.evaluate(()=>window.dispatchEvent(new Event('offline')));
+  await controllerOffline(p,true);
   await hidden('#arResults');await wait('#arMessage');
   assert.equal(await p.locator('#attemptsDialog,#detail[open]').count(),0);
   assert.equal(await p.inputValue('#arInput'),done);
   assert.equal(await p.textContent('#detailBody'),'');
-  await p.evaluate(()=>window.dispatchEvent(new Event('online')));await hidden('#warning');
+  await controllerOffline(p,false);await hidden('#warning');
   await fill(done);
   await delay(lookup,()=>click('#arCheck'),async()=>{
     await fill(missing);

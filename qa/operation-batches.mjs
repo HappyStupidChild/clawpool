@@ -1,5 +1,5 @@
 // Local synthetic records only. Do not send any operations to a Mac.
-import {launchPhone} from './phone-browser.mjs';
+import {controllerOffline,launchPhone} from './phone-browser.mjs';
 import {createPoolServer} from '../lib/http.mjs';
 import {saveBatch} from '../lib/operation-history.mjs';
 import {master} from '../lib/access.mjs';
@@ -192,7 +192,25 @@ async function exercise(mobile){
   assert.equal(history.at(-1).batchId,mixed.batchId);
   assert.equal(await p.locator('.opRow').count(),6);
   assert.equal(p.url(),base+'/#commands');
+  // Walk the full browser history. Each entry must preserve its own scope,
+  // even when a single Mac has several different operations.
+  await click('.opSubject a');await wait('#opSlot #opPage .opRow');
+  assert.equal(new URL(p.url()).hash,'#nodes/mini-01/commands');
+  assert.equal(history.at(-1).node,node);
+  const exactBatch=async(direction)=>{
+    await p.evaluate(direction=>window.history.go(direction),direction);
+    await p.waitForFunction(()=>location.hash==='#commands'&&document.querySelector('#opBatch')?.value&&
+      document.querySelectorAll('.opRow').length===6);
+    assert.equal(await p.inputValue('#opBatch'),mixed.batchId);
+    assert.equal(history.at(-1).batchId,mixed.batchId);
+    assert.equal(history.at(-1).node,'');
+    assert.ok(!await p.evaluate(id=>JSON.stringify([localStorage,sessionStorage,window.history.state]).includes(id),mixed.batchId));
+  };
+  await exactBatch(-1);
   await read(()=>p.evaluate(()=>window.history.back()),{q,filter:'attention'});
+  await exactBatch(1);
+  await read(()=>p.evaluate(()=>window.history.back()),{q,filter:'attention'});
+  console.log('PASS',mobile?'touch':'desktop','browser Back and Forward retain batch scope through a device visit');
   assert.equal(await p.inputValue('#obQ'),q);
   assert.deepEqual(await members(),[['mini-05','failed']]);
   assert.equal(await p.evaluate(()=>document.activeElement.classList.contains('obInspect')),true);
@@ -253,6 +271,24 @@ async function exercise(mobile){
     await click('#obRefresh');await wait('#obRetry');await hidden('.obRow');
     await read('#obRetry');
   }
+  // The state endpoint remains available while just the batch query fails.
+  // The first network fault gets one automatic retry. Further failures must
+  // leave a working manual button, without looping on every heartbeat.
+  const batches=base+'/api/'+list;
+  await p.route(batches,r=>r.abort(),{times:1});
+  const recovered=p.waitForResponse(r=>r.url()===batches&&r.status()===200);
+  await Promise.all([p.waitForEvent('requestfailed',req=>req.url()===batches),click('#obRefresh')]);
+  await p.evaluate(()=>refresh(false));await recovered;await wait('#obList');
+  assert.equal(await p.locator('.obRow').count(),10);
+  let failures=0;
+  const unavailable=route=>{failures++;return route.fulfill({status:503,json:{error:'try later'}});};
+  await p.route(batches,unavailable);
+  await click('#obRefresh');await wait('#obRetry');
+  for(let i=0;i<3;i++){await p.evaluate(()=>refresh(false));await ready();}
+  assert.equal(failures,2);
+  await p.unroute(batches,unavailable);
+  await read('#obRetry');
+  console.log('PASS',mobile?'touch':'desktop','network-only failure recovers on poll, repeated outage stops after one automatic retry');
   const delay=async fn=>{
     const hold=slow={sent:Promise.withResolvers(),release:Promise.withResolvers(),done:Promise.withResolvers()};
     let timer;
@@ -267,11 +303,11 @@ async function exercise(mobile){
   await delay(()=>read(filter('attention'),{filter:'attention'}));
   assert.equal(await p.locator('.obRow').count(),3);
   await delay(async()=>{
-    await p.evaluate(()=>window.dispatchEvent(new Event('offline')));
+    await controllerOffline(p,true);
     await hidden('.obRow');await wait('#warning');
   });
   await hidden('.obRow');
-  await read(()=>p.evaluate(()=>window.dispatchEvent(new Event('online'))),{filter:'attention'});
+  await read(()=>controllerOffline(p,false),{filter:'attention'});
   const hiddenPage=value=>p.evaluate(hidden=>{
     Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
     document.dispatchEvent(new Event('visibilitychange'));

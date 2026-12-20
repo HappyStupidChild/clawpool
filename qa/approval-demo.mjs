@@ -57,7 +57,7 @@ async function exercise(base){
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==base){errors.push('Off-origin request');return route.abort();}
     if(req.method()!=='GET'){
-      if(req.method()==='POST'&&['/api/dispatch/coverage','/api/jobs/sent'].includes(url.pathname)&&!url.search)return route.continue();
+      if(req.method()==='POST'&&['/api/dispatch/coverage','/api/jobs/sent','/api/apps/orders'].includes(url.pathname)&&!url.search)return route.continue();
       if(req.method()==='POST'&&url.pathname==='/api/apps/'+app+'/receipts'&&!url.search){
         receipts.push(req.postDataJSON());
         return route.continue();
@@ -223,6 +223,33 @@ async function exercise(base){
   await tap('#arClose');
   assert.equal((await api('state')).apps[0].stats.today,3);
   console.log('PASS 320px three app receipts by original request ID, explicit read and unchanged quota');
+  const rows=async count=>{await p.waitForFunction(n=>document.querySelectorAll('#aoList .aoRow').length===n,count);await ready();};
+  const orders='/api/apps/orders';
+  await wait('#aoApp');const current=await send(orders,'#aoApp');await rows(3);
+  assert.equal(current.total,3);
+  assert.deepEqual(current.counts,{all:3,pending:1,done:1,active:0,attention:0,cancelled:1});
+  for(const j of batch.items){
+    const one=current.items.find(x=>x.id===j.id);
+    assert.equal(one.status,j.status);
+    assert.equal(one.appId,app);
+    assert.equal(one.requestId,j.requestId);
+    assert.deepEqual(one.decision,j.status==='pending'?null:j.status==='succeeded'?approved:rejected);
+  }
+  await send(orders,'#aoMine');await rows(2);
+  await p.fill('#aoRequest','demo-translate');
+  const mine=await send(orders,'#aoSearch');await rows(1);
+  assert.deepEqual(mine.items.map(x=>x.id),[translate.id]);
+  assert.match(await text('.aoRow'),/已拒绝/);
+  await tap('.aoIds');assert.ok((await text('.aoRefs')).includes(rejected.decisionId));
+  await tap('#aoBack');await wait('#aoApp');await ready();
+  const again=await send(orders,'#aoApp');await rows(3);
+  assert.deepEqual(again.items,current.items);
+  await p.reload();await rows(3);
+  await tap('#aoBack');await wait('#aoApp');await ready();
+  assert.equal(writes.length,3);
+  assert.equal((await api('state')).apps[0].stats.today,3);
+  assert.deepEqual(errors,[]);
+  console.log('PASS',process.argv.includes('--webkit')?'WebKit':'Chrome','320px first use, three demo requests, one approved and completed, one rejected, one pending, my decisions, exact request, reload, no repeats');
   await tap('#cvApps');
   await wait('#cvRows [data-capability="report"][data-eligible="1"]');
   assert.match(await text('#cvPractice'),/mini-03/);

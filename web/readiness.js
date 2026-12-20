@@ -79,7 +79,48 @@ function openReadiness(nodes=[],member='',showCoverage=false){
   if(member)Object.assign(options,{agent:member,allAgents:false,requireTrials:true});
   const selectedTargets=new Map();
   const pending=()=>sessionStorage.getItem(key);
-  const clearPending=id=>{if(pending()===id)sessionStorage.removeItem(key);};
+  const scopeKey='clawpoolTrialScope.'+owner;
+  const clearPending=id=>{
+    if(pending()!==id)return;
+    sessionStorage.removeItem(key);
+    sessionStorage.removeItem(scopeKey);
+  };
+  // Retain only a request-bound count and digest across a reload. The
+  // original names, model configuration and prompt stay out of storage.
+  async function targetProof(id,targets){
+    const pairs=targets.map(t=>[t.node,t.agent]);
+    const bytes=new TextEncoder().encode(JSON.stringify([owner,id,pairs]));
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    return id+'/'+pairs.length+'/'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  const trialId=x=>typeof x==='string'&&portalId.test(x);
+  const shape=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&
+    keys.every(k=>Object.hasOwn(x,k));
+  const batchFields=['id','createdAt','items'];
+  async function checkBatch(batch,id,previous,submitted=false){
+    const fields=submitted&&batch?.duplicate===true?[...batchFields,'duplicate']:batchFields;
+    if(!shape(batch,fields)||!trialId(id)||batch.id!==id||!Number.isSafeInteger(batch.createdAt)||
+      batch.createdAt<0||batch.createdAt>8.64e15||!Array.isArray(batch.items)||
+      batch.items.length<1||batch.items.length>10||
+      previous&&(previous.createdAt!==batch.createdAt||previous.items.length!==batch.items.length))throw Error();
+    const seen=new Set(),jobs=new Set();
+    for(const [i,item] of batch.items.entries()){
+      if(!shape(item,['node','agent','jobId','status','matched']))throw Error();
+      const {node,agent,jobId,status,matched}=item,expected=previous?.items[i];
+      if(!trialId(node)||!trialId(agent)||!validRef(jobId)||seen.has(node+'/'+agent)||jobs.has(jobId)||
+        submitted&&!batch.duplicate&&status!=='queued'||
+        (status==='succeeded'?typeof matched!=='boolean':
+          !['queued','running','review','failed','cancelled'].includes(status)||matched!==null)||
+        expected&&(expected.node!==node||expected.agent!==agent||expected.jobId!==jobId))throw Error();
+      seen.add(node+'/'+agent);
+      jobs.add(jobId);
+    }
+    // A pending request created by an older dashboard has no stored proof.
+    if(pending()===id){
+      const proof=sessionStorage.getItem(scopeKey);
+      if(proof!==null&&proof!==await targetProof(id,batch.items))throw Error();
+    }
+  }
   const settingLabels={
     requireAttempts:'成功执行须有轨迹',requireOutbox:'本地回传队列正常',
     requireVersion:'执行机版本与控制端一致',requireBlueprints:'检查全群岗位方案',
@@ -408,23 +449,33 @@ function openReadiness(nodes=[],member='',showCoverage=false){
     on('Send',async()=>{
       if(!valid(ticket) || writing || !consent.checked || pending())return;
       let id;
+      writing=true;
       try{
         id=crypto.randomUUID();
+        const proof=await targetProof(id,targets);
+        if(!valid(ticket))return;
+        if(!consent.checked||pending()){writing=false;return;}
+        sessionStorage.setItem(scopeKey,proof);
         sessionStorage.setItem(key,id);
-      }catch{return fail('发送需要 HTTPS 或本机回环地址和浏览器会话存储。请检查后再试。');}
-      writing=true;
+      }catch{
+        writing=false;
+        if(valid(ticket))fail('发送需要 HTTPS 或本机回环地址和浏览器会话存储。请检查后再试。');
+        return;
+      }
       for(const ctrl of dialog.querySelectorAll('button,input'))ctrl.disabled=true;
       get('#rdSend').textContent='正在发送…';
       let result,err;
       try{
         result=await request('trials',{targets,confirm:true},id);
+        if(!valid(ticket))return;
+        await checkBatch(result,id,null,true);
       }catch(e){err=e;}
       if(!valid(ticket))return;
       writing=false;
       get('#rdClose').disabled=false;
       selectedTargets.clear();
-      if(result?.id===id && Array.isArray(result.items) && result.items.length===targets.length &&
-        result.items.every((x,i)=>x?.node===targets[i].node && x.agent===targets[i].agent && typeof x.jobId==='string')){
+      if(!err && result.items.length===targets.length &&
+        result.items.every((x,i)=>x.node===targets[i].node && x.agent===targets[i].agent)){
         clearPending(id);
         cursors=[null];
         showBatch(result);
@@ -439,7 +490,7 @@ function openReadiness(nodes=[],member='',showCoverage=false){
 
 
   // No automatic resubmission. A lost POST may have completed on the server.
-  function receiptError(id,missing=false){
+  function receiptError(id,missing=false,previous){
     const isPending=pending()===id;
     screen(isPending?'试单待确认':'读取试单失败',`
       <div class="rdBox"><strong>请求号</strong><p>${esc(id)}</p></div>
@@ -448,18 +499,19 @@ function openReadiness(nodes=[],member='',showCoverage=false){
         <label class="tick"><input type="checkbox" id="rdAcknowledge">我已核对记录，了解重复发送风险</label>
         ${btn('Forget','清除此提醒','',true)}</div>`:''}`,
       btn('Trials','我的试单')+btn('Receipt','查询回执','primary'));
-    on('Receipt',()=>readBatch(id));
+    on('Receipt',()=>readBatch(id,previous));
     if(get('#rdAcknowledge')){
       get('#rdAcknowledge').onchange=e=>get('#rdForget').disabled=!e.target.checked;
       on('Forget',()=>{clearPending(id);loadReport(options);});
     }
     fail(isPending?'暂时无法确认是否已发送，请勿重复提交。':'未能读取此批次，请核对账号与连接。');
   }
-  const inProgress=x=>['queued','running','pending'].includes(x.status);
+  const inProgress=x=>['queued','running'].includes(x.status);
   function summary(items){
     const matched=items.filter(x=>x.matched===true).length,waiting=items.filter(inProgress).length;
-    const other=items.length-matched-waiting;
-    return `${items.length} 项 · ${matched} 匹配`+(waiting?' · '+waiting+' 未完成':'')+(other?' · '+other+' 未通过':'');
+    const review=items.filter(x=>x.status==='review').length,other=items.length-matched-waiting-review;
+    return `${items.length} 项 · ${matched} 匹配`+(waiting?' · '+waiting+' 未完成':'')+
+      (review?' · '+review+' 待核查':'')+(other?' · '+other+' 未通过':'');
   }
   let cursors=[null];
   async function historyView(cursor=[null]){
@@ -469,7 +521,20 @@ function openReadiness(nodes=[],member='',showCoverage=false){
     let data;
     try{
       data=await request('trials'+(before?'?before='+before:''));
-      if(!Array.isArray(data.items))throw Error();
+      if(!valid(ticket))return;
+      if(!shape(data,['items','nextBefore'])||!Array.isArray(data.items)||data.items.length>20||
+        data.nextBefore!==null&&(!Number.isSafeInteger(data.nextBefore)||data.nextBefore<=0||
+          before&&data.nextBefore>=before||data.items.length!==20))throw Error();
+      const seen=new Set(),jobs=new Set();
+      for(const batch of data.items){
+        await checkBatch(batch,batch?.id);
+        if(seen.has(batch.id))throw Error();
+        seen.add(batch.id);
+        for(const item of batch.items){
+          if(jobs.has(item.jobId))throw Error();
+          jobs.add(item.jobId);
+        }
+      }
     }catch{
       if(!valid(ticket))return;
       screen('我的试单',pendingNotice(),btn('Report','检查报告')+btn('Retry','重试读取','primary'));
@@ -492,17 +557,21 @@ function openReadiness(nodes=[],member='',showCoverage=false){
     on('Refresh',()=>historyView(cursor));
     on('Next',()=>historyView([...cursor,data.nextBefore]));
     on('Prev',()=>historyView(cursor.slice(0,-1)));
-    for(const row of dialog.querySelectorAll('[data-batch]'))row.onclick=()=>readBatch(row.dataset.batch);
+    for(const [i,row] of dialog.querySelectorAll('[data-batch]').entries()){
+      const batch=data.items[i];
+      row.onclick=()=>readBatch(batch.id,batch);
+    }
   }
-  async function readBatch(id){
+  async function readBatch(id,previous){
     if(!active() || !id)return;
     const ticket=screen('试单详情','<p class="rdEmpty" role="status">正在查询回执…</p>',btn('Trials','我的试单'));
     let data;
     try{
       data=await request('trials/'+encodeURIComponent(id));
-      if(data?.id!==id || !data.items?.length)throw Error();
+      if(!valid(ticket))return;
+      await checkBatch(data,id,previous);
     }catch(e){
-      if(valid(ticket))receiptError(id,e.status===404);
+      if(valid(ticket))receiptError(id,e.status===404,previous);
       return;
     }
     if(!valid(ticket))return;
@@ -537,7 +606,8 @@ function openReadiness(nodes=[],member='',showCoverage=false){
           x.status==='review'?'<span>结果不确定，请核查执行轨迹</span>':'');
       });
       const wait=data.items.some(inProgress);
-      get('#rdTracking').textContent=wait?'本页每 5 秒自动更新，离开后可从我的试单继续查看。':'本批已结束。';
+      get('#rdTracking').textContent=wait?'本页每 5 秒自动更新，离开后可从我的试单继续查看。':
+        data.items.some(x=>x.status==='review')?'仍有结果待核查。请先核对原任务，处理后点击刷新。':'本批已结束。';
       if(wait)timer=setTimeout(poll,5000);
     }
     async function poll(){
@@ -548,9 +618,8 @@ function openReadiness(nodes=[],member='',showCoverage=false){
       try{
         const data=await request('trials/'+encodeURIComponent(batch.id));
         if(!valid(ticket))return;
-        if(data?.id!==batch.id || data.items?.length!==batch.items.length ||
-          data.items.some((item,i)=>item.jobId!==batch.items[i].jobId || item.node!==batch.items[i].node ||
-            item.agent!==batch.items[i].agent))throw Error();
+        await checkBatch(data,batch.id,batch);
+        if(!valid(ticket))return;
         error.textContent='';
         update(data);
       }catch{

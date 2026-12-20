@@ -10,7 +10,7 @@ import {createPoolServer} from '../lib/http.mjs';
 import {releaseVersion,trialPrompt} from '../lib/protocol.mjs';
 import {launchPhone} from './phone-browser.mjs';
 
-const root=join(import.meta.dirname,'../.local/tmp/rc43-coverage-qa');
+const root=join(import.meta.dirname,'../.local/tmp');
 mkdirSync(root,{recursive:true,mode:0o700});
 const tmp=mkdtempSync(join(root,'coverage-'));
 process.env.TMPDIR=tmp;
@@ -424,10 +424,104 @@ async function exercise(touch){
   console.log('PASS '+label+' trial coverage reconnect, background clearing, incomplete report, operator switch and restricted roles');
 }
 
+// Exercise two Agents on the same Mac. A truncated response may still be
+// valid JSON and carry the right request number. Never release the lock on
+// that evidence or replace a previously verified view while polling.
+async function receiptIntegrity(touch){
+  const f=await fixture(),before=f.count();
+  const p=await browser.newPage({viewport:touch?{width:320,height:640}:{width:1440,height:960},
+    isMobile:touch,hasTouch:touch,serviceWorkers:'block'});
+  p.setDefaultTimeout(10000);
+  const errors=[],posts=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  const truncate=batch=>batch.items.pop();
+  let change=truncate,original;
+  await p.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(url.origin!==f.base){errors.push('unexpected origin');return route.abort();}
+    if(req.method()!=='GET'){
+      if(req.method()!=='POST'||url.pathname!=='/api/trials'){errors.push('unexpected write');return route.abort();}
+      posts.push(req.headers()['idempotency-key']);
+    }
+    if(change&&(url.pathname==='/api/trials'||url.pathname.startsWith('/api/trials/'))){
+      const modify=change;change=null;
+      const response=await route.fetch({maxRedirects:0}),json=await response.json();
+      if(req.method()==='POST')original=structuredClone(json);
+      modify(json);
+      return route.fulfill({response,json});
+    }
+    return route.continue();
+  });
+  const wait=s=>p.locator(s).first().waitFor({state:'visible'});
+  const click=s=>p.locator(s).first()[touch?'tap':'click']();
+  const report=async()=>{
+    await p.waitForFunction(()=>page==='nodes'&&!syncing&&pool);
+    await p.evaluate(node=>openReadiness([node]),west);
+    await wait('#rdNodes');
+  };
+  const lock=()=>p.evaluate(()=>sessionStorage.getItem('clawpoolTrial.'+pool.user.id));
+  const absent=async()=>assert.equal(await p.locator('.rdTrial,#rdProgress,[data-batch]').count(),0);
+  await p.goto(f.base+'/#nodes');await p.fill('#login [name=token]',f.admin);
+  await click('#login [type=submit]');await wait('#shell');await report();
+  for(const id of ['writer','summary'])await click('#rdNodes input[data-agent="'+id+'"]');
+  await click('#rdReview');await click('#rdConsent');await click('#rdSend');
+  await wait('#rdReceipt');await absent();
+  assert.deepEqual(posts,[original.id]);
+  assert.deepEqual(original.items.map(m=>[m.node,m.agent]),[[west,'writer'],[west,'summary']]);
+  assert.equal(f.count(),before+2);
+  assert.equal(await lock(),original.id);
+  const proof=await p.evaluate(()=>sessionStorage.getItem('clawpoolTrialScope.'+pool.user.id));
+  assert.ok(proof?.startsWith(original.id+'/2/'));
+  for(const field of [west,'writer','summary',...original.items.map(m=>m.jobId)])assert.ok(!proof.includes(field));
+  await p.evaluate(()=>window.dispatchEvent(new Event('offline')));
+  await wait('#warning');assert.equal(await p.locator('#readinessDialog').count(),0);
+  await p.reload();await wait('#shell');await report();
+  assert.ok(await p.isDisabled('input[data-agent=writer]'));
+  change=data=>truncate(data.items[0]);
+  await click('#rdTrials');await wait('#rdRetry');await absent();assert.equal(await lock(),original.id);
+  for(const mutate of [truncate,b=>b.items.reverse(),b=>b.items[0].node=east,
+    b=>b.items[0].agent='different',b=>b.items[0].jobId=b.items[1].jobId,
+    b=>b.items[1].status='unknown',b=>b.items[0].matched=true,b=>b.items[0].status='succeeded']){
+    change=mutate;
+    await click('#rdReceipt');await wait('#rdError');await wait('#rdReceipt');await absent();
+    assert.equal(change,null);assert.equal(await lock(),original.id);
+  }
+  await click('#rdReceipt');await wait('#rdProgress');
+  assert.equal(await lock(),null);
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem('clawpoolTrialScope.'+pool.user.id)),null);
+  assert.equal(await p.locator('.rdTrial').count(),2);
+  await click('#rdTrials');await wait('.rdHistory');
+  change=truncate;
+  await click('[data-batch]');await wait('#rdReceipt');await absent();
+  change=b=>b.items.reverse();
+  await click('#rdReceipt');await wait('#rdError');await wait('#rdReceipt');await absent();
+  await click('#rdReceipt');await wait('#rdProgress');
+  const summary=await p.innerText('#rdProgress');
+  f.finish(west,original.items[0].jobId);
+  f.finish(west,original.items[1].jobId,{uncertain:true,output});
+  change=b=>{b.items[1].status='failed';b.items[1].matched=true;};
+  await click('#rdRefresh');await wait('#rdError');
+  assert.equal(await p.innerText('#rdProgress'),summary);
+  assert.equal(await p.locator('.rdTrial .queued').count(),2);
+  await click('#rdRefresh');await wait('#rdState0 .rdGreen');
+  assert.match(await p.innerText('#rdProgress'),/1 匹配.*1 待核查/);
+  assert.match(await p.innerText('#rdTracking'),/待核查/);
+  change=truncate;
+  await click('#rdRefresh');await wait('#rdError');
+  assert.equal(await p.locator('.rdTrial').count(),2);
+  assert.match(await p.innerText('#rdProgress'),/1 匹配.*1 待核查/);
+  assert.deepEqual(posts,[original.id]);assert.equal(f.count(),before+2);
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log('PASS',touch?'touch':'desktop','same-Mac trial receipt, truncated POST, history and polling, offline reload, malformed states and one submission');
+}
+
 try{
   browser=await launchPhone(tmp);
   await exercise(false);
   await exercise(true);
+  await receiptIntegrity(false);
+  await receiptIntegrity(true);
 }finally{
   await browser?.close();
   for(const server of controllers){

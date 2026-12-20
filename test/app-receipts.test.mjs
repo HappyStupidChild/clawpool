@@ -397,3 +397,32 @@ test('opt-in receipt warnings are app-scoped and never imply execution review, e
   for(const includeOutputWarnings of [null,'true',1,{},[]])
     await api(endpoint,{...body,includeOutputWarnings},a.token,400);
 });
+
+test('effective manager receipts match order, approval and task detail exactly at expiry without altering the stored state',async t=>{
+  const {api,pool,admin,issue,submit,managed,advance}=await fixture(t);
+  const app=await issue(),short=await issue('Short',{days:1});
+  const wait=await submit(app.token,input('wait','proof'));
+  const active=await submit(app.token,input('active'));
+  advance(1);
+  const shortJob=await submit(short.token,input('short'));
+  async function verify(name,job,status){
+    const query={requestIds:[job.requestId],includeOutputWarnings:true};
+    await readOnly(pool,async()=>{
+      assert.deepEqual(await managed(name,query.requestIds),{items:[row(job)]});
+      const current={'X-ClawPool-App-Status':'effective'};
+      assert.deepEqual(await api(route(name),query,admin,200,current),{items:[row(job,{status})]});
+      const orders=await api('apps/orders',{appId:name,requestId:job.requestId});
+      assert.deepEqual(orders.items.map(o=>[o.id,o.status,o.decision]),[[job.id,status,null]]);
+      assert.equal((await api('apps/'+name+'/jobs/'+job.id+'/review')).status,status);
+      assert.equal((await api('jobs/'+job.id)).status,job.status);
+      assert.equal((await api('jobs/'+job.id,undefined,admin,200,current)).status,status);
+    });
+  }
+  advance(hour-2);await verify('Desk',wait,'pending');
+  advance(1);await verify('Desk',wait,'cancelled');
+  await verify('Desk',active,'queued');
+  advance(day-hour-1);await verify('Desk',active,'queued');
+  advance(1);await verify('Desk',active,'cancelled');await verify('Short',shortJob,'cancelled');
+  await api(route('Desk'),{requestIds:['active'],effectiveStatus:true},admin,400);
+  await api(endpoint,{requestIds:['active'],effectiveStatus:true},app.token,400);
+});

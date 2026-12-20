@@ -3,6 +3,26 @@
 // Only the opaque request number survives a reload. The arguments, filters,
 // batch results and decision records stay in the current authenticated view.
 let operationsSession=null, operationTarget=null, operationReceipt=null;
+// Browser entries get only a random marker. Keep applied filters, never
+// results or receipt lookups, in a small per-login map in the current tab.
+const operationViews=new Map();
+function operationView(hash){
+  const saved=operationViews.get(history.state?.operationKey);
+  return saved&&saved.hash===hash&&saved.owner===pool?.user?.id&&saved.role===role()&&
+    activeToken===sessionStorage.getItem(tokenKey)?saved.view:null;
+}
+function rememberOperationView(hash,view){
+  if(!pool||location.hash!==hash||activeToken!==sessionStorage.getItem(tokenKey))return;
+  let key=history.state?.operationKey;
+  if(!operationView(hash)){
+    key=crypto.getRandomValues(new Uint32Array(4)).join('-');
+    history.replaceState({operationKey:key},'',hash);
+  }
+  operationViews.delete(key);
+  operationViews.set(key,{hash,owner:pool.user.id,role:role(),view});
+  if(operationViews.size>16)operationViews.delete(operationViews.keys().next().value);
+}
+
 const operationKey=owner=>'clawpoolCommand.'+owner;
 const operationNumber=owner=>sessionStorage.getItem(operationKey(owner));
 const operationStates=['review','pending','queued','running','done','failed','rejected','cancelled'];
@@ -23,7 +43,7 @@ function resetOperations(logout=false){
   operationsSession?.dispose();
   operationsSession=null;
   if(logout || location.hash!=='#commands')operationTarget=null;
-  if(logout)operationReceipt=null;
+  if(logout){operationReceipt=null;operationViews.clear();}
 }
 
 // Pass the batch only to the next authenticated view. No search term,
@@ -220,9 +240,9 @@ function renderOperations(node=''){
   root.innerHTML=operationsLayout(node);
   host.replaceChildren(root);
   const field=name=>root.querySelector('#op'+name);
-  const owner=pool.user.id, access=role();
+  const owner=pool.user.id, access=role(), hash=location.hash;
   const session=operationsSession={dispose,sync,refresh:reload,offline,act,receipt};
-  const live=()=>operationsSession===session&&pool?.user.id===owner&&role()===access&&root.isConnected;
+  const live=()=>operationsSession===session&&location.hash===hash&&pool?.user.id===owner&&role()===access&&root.isConnected;
   const signature=()=>JSON.stringify([pool.commandCounts,pool.commands.map(c=>[c.id,c.status,c.updatedAt])]);
   const criteria=()=>({q:field('Q').value.trim(),node:node||field('Node').value.trim(),
     batchId:field('Batch').value.trim(),kind:field('Kind').value,status:field('Status').value,mine:field('Mine').checked});
@@ -315,6 +335,7 @@ function renderOperations(node=''){
       }
       listClock={started,now:data.now};
       results.innerHTML=operationList(data,filter);
+      if(!quiet||!operationView(hash))rememberOperationView(hash,{filter,page:target});
       loading=false;
       tick();
     }catch(error){
@@ -572,8 +593,18 @@ function renderOperations(node=''){
   }
 
   receipt();
+  const saved=operationView(hash);
   if(!node&&operationTarget?.owner===owner)field('Batch').value=operationTarget.id;
-  else if(!node)field('Status').value=$('#status').value;
+  else if(saved?.filter){
+    const {filter}=saved;
+    field('Q').value=filter.q;
+    field('Kind').value=filter.kind;
+    field('Status').value=filter.status;
+    field('Batch').value=filter.batchId;
+    field('Mine').checked=filter.mine;
+    if(!node)field('Node').value=filter.node;
+    currentPage=saved.page;
+  }else if(!node)field('Status').value=$('#status').value;
   operationTarget=null;
-  void load(1);
+  void load(currentPage);
 }

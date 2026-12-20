@@ -5,7 +5,7 @@ const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
   overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', operationBatches:'运维批次', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
-  files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入'
+  files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入', appOrders:'应用工单'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
 const nodeStates = { online:'在线', paused:'已暂停', maintenance:'维护中', unhealthy:'未就绪', offline:'离线' };
@@ -113,6 +113,8 @@ async function request(path, body, requestId) {
   }
   const headers = token ? { Authorization: 'Bearer ' + token } : {};
   if(path==='state')headers['X-ClawPool-Files']='recent-knowledge';
+  if(pool&&isAdmin()&&/^(?:jobs\/[\w-]+|apps\/[\w-]+\/receipts)$/.test(path)&&
+    (path.startsWith('apps/')||!body&&validRef(path.slice(5))))headers['X-ClawPool-App-Status']='effective';
   if (body) headers['Content-Type'] = 'application/json';
   if (path === 'workflows' && body) headers['Idempotency-Key'] = body.requestId;
   if (requestId) headers['Idempotency-Key'] = requestId;
@@ -137,7 +139,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#aoPage button,#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -203,6 +205,7 @@ async function refresh(includeHistory = true) {
     if (!initial && includeHistory && page==='agents') await directorySession?.refresh();
     if (!initial && includeHistory && page==='workflows') await flowSession?.refresh();
     if (!initial && includeHistory) await operationsSession?.refresh();
+    if (!initial && appOrdersSession) await appOrdersSession.refresh(includeHistory);
     if (!initial && operationBatchesSession) await operationBatchesSession.refresh(includeHistory);
     if (!initial && queueSession) await queueSession.refresh(includeHistory);
     if (!initial && progressSession) await progressSession.refresh(includeHistory);
@@ -251,6 +254,8 @@ function markStale(){
   flowSession?.offline();
   operationsSession?.offline();
   operationBatchesSession?.offline();
+  closeAppOrderDetail();
+  appOrdersSession?.offline();
   queueSession?.offline();
   progressSession?.offline();
   sentSession?.offline();
@@ -431,6 +436,7 @@ function render() {
     case 'commands': return renderOperations();
     case 'operationBatches': return renderOperationBatches();
     case 'users': html = coverageEntry('Users') + targetGuidesEntry() + usersPage(); break;
+    case 'appOrders': return renderAppOrders();
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();
     case 'files': return renderLibrary();
@@ -478,6 +484,23 @@ function update(element, html) {
   }
 }
 
+// Orders can share a request ID across applications. Only show content
+// from the exact job, app, capability and original request the admin chose.
+function openAppOrder(row,kind){
+  if(page!=='appOrders'||!pool||!isAdmin()||!appOrdersSession||!operationOnline()||
+    activeToken!==sessionStorage.getItem(tokenKey)||!validRef(row?.id)||
+    ![row.appId,row.requestId,row.capability].every(id=>typeof id==='string'&&portalId.test(id)))return;
+  const {id,appId,capability,requestId}=row;
+  if(kind==='decision')return openApprovals(appId,{id,appId,capability,requestId},row.status!=='pending');
+  if(kind==='detail')return openScopedDetail(id,{fromOrder:{appId,capability,requestId,session:appOrdersSession}});
+}
+function closeAppOrderDetail(){
+  if(selected?.fromOrder)clearScopedDetail();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)closeAppOrderDetail();});
+window.addEventListener('pagehide',closeAppOrderDetail);
+window.addEventListener('storage',e=>{if(e.key===tokenKey||e.key===null)closeAppOrderDetail();});
+
 // A task opened above another view can be dismissed before its read finishes.
 // Releasing the source also releases its detail, trajectory and late output.
 function openScopedDetail(id,origin){
@@ -510,7 +533,7 @@ async function showDetail(explicit=false) {
     target.reading=true;
     // Receipt lookups leave the list editable until the first read finishes.
     // A later poll must not reopen the detail after it has been dismissed.
-    const scoped=target.fromFollowing||target.fromSent||target.fromQuick||target.fromResults||target.fromLedger;
+    const scoped=target.fromOrder||target.fromFollowing||target.fromSent||target.fromQuick||target.fromResults||target.fromLedger;
     const keepOpen=scoped||(target.fromReceipt&&$('#detail').open);
     const current=()=>selected===target&&target.read===read&&(!keepOpen||$('#detail').open)&&
       (!target.fromLedger||ledgerSession===target.fromLedger&&target.fromLedger.dialog.open);
@@ -528,6 +551,14 @@ async function showDetail(explicit=false) {
     if((scoped||target.fromReceipt)&&data?.id!==id){
       clearScopedDetail();
       return toast('任务详情不匹配，请重新读取。');
+    }
+  }
+  if(target.fromOrder){
+    const origin=target.fromOrder;
+    if(origin.session!==appOrdersSession||!operationOnline()||!isAdmin()||activeToken!==sessionStorage.getItem(tokenKey)||
+      data?.appId!==origin.appId||data.appRequestId!==origin.requestId||data.capability!==origin.capability){
+      clearScopedDetail();
+      return toast('工单与任务信息不匹配，请重新查询。');
     }
   }
   if(target.fromReceipt&&!appReceiptSession?.matches(data))return clearScopedDetail();
@@ -780,7 +811,7 @@ document.addEventListener('click', async event => {
 
 $('#detail').addEventListener('close', () => {
   if($('#detail').open)return;
-  if(selected?.fromSent||selected?.fromReceipt||selected?.fromQuick||selected?.fromResults||selected?.fromLedger)return clearScopedDetail();
+  if(selected?.fromOrder||selected?.fromSent||selected?.fromReceipt||selected?.fromQuick||selected?.fromResults||selected?.fromLedger)return clearScopedDetail();
   if($('#pgDetail')||$('#pgDetailError')||$('#detailBody .resultText, #detailBody [data-reuse], #reuseUnavailable, #reuseOrigin')){
     views.delete($('#detailBody'));
     $('#detailBody').replaceChildren();

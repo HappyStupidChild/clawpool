@@ -98,7 +98,7 @@
 - RC48 起可传 `{"requestIds":["sales-001","sales-002"],"includeOutputWarnings":true}`。命中且 `status="succeeded"` 时额外返回 `outputWarning`，值为 `""` 或[四类警告](#结果完整性)之一。空字符串仅表示未发现已知警告。非空、缺字段或格式异常时暂停处理并人工核对。其余状态及未命中项不含该字段。省略参数或传 false 保持原回执格式。旧版服务会拒绝新增参数，先升级控制端。
 - `needsReview:true` 包括 `review` 和核查后人工关闭的 `cancelled`。先核对业务系统的实际结果。其他状态也不能单独证明业务写入是否发生。
 - 查询不创建或重试任务，不消耗任务名额。外部查询仍计一次应用接口访问，遵循应用的限流、使用时间更新及过期清理。轮换令牌后，新令牌可以查同一应用的旧请求。已移除的能力仍保留历史回执。
-- **管理入口**中，管理员可向 `POST /api/apps/{app}/receipts` 发送相同请求体，核对相同结构的回执。必须使用精确应用 ID，可查过期或撤销应用的历史。此接口只读数据库中已保存的状态，不触发清理，临近到期时请刷新核对。应用不存在返回 404，角色权限不足返回 403。两个接口均不接受查询参数或多余字段。
+- **管理入口**中，管理员可向 `POST /api/apps/{app}/receipts` 发送相同请求体，核对相同结构的回执。必须使用精确应用 ID，可查过期或撤销应用的历史。默认只读已保存的状态，不触发清理。管理员可用请求头 `X-ClawPool-App-Status: effective` [按到期时间核对](#应用工单)。应用不存在返回 404，角色权限不足返回 403。两个接口均不接受查询参数或多余字段。
 
 ### 应用 REST 错误
 
@@ -128,6 +128,7 @@
 | `GET /api/apps/{app}/grants/history` | 按页或按变更编号查询记录 |
 | `POST /api/apps/{app}/rotate` | 传 `{"days":30}`，200 返回新令牌及到期时间。旧令牌立即失效，可续发过期但未撤销的应用 |
 | `POST /api/apps/{app}/revoke` | 传 `{}`，返回 `{id,cancelled}`，`cancelled` 为撤销时取消的待审或排队任务数。已撤销应用不能轮换 |
+| `POST /api/apps/orders` | [应用工单](#应用工单)，按应用、请求号、审批决定和执行结果查询 |
 | `POST /api/apps/{app}/receipts` | [按原请求号核对回执](#按原请求号核对回执)，只查指定应用 |
 | `GET /api/apps/approvals` | 查询全部有效待审任务，支持筛选与分页 |
 | `GET /api/apps/{app}/jobs/{id}/review` | 单项核对、查询决定和当前状态 |
@@ -163,6 +164,30 @@
 - 每项至少提供 `id`、`description`、`nodes` 和 `agent`。`nodes` 为 1 至 256 台已登记且具有设备指纹的受管节点 ID，不可重复。`byRole` 默认 `false`，设为 `true` 时将 `agent` 作为角色匹配。可选 `tag` 限定设备标签，`skill` 要求智能体有已启用且可用的对应技能。`timeoutSec` 为 30 至 3600，默认 300。
 - `approval` 默认 `true`。`desktop` 默认 `false`，若为 `true` 则必须保留逐次审批。调度条件不能取代对实际执行端的安全限制。
 - `apps[]` 包含授权范围、可用性、时间及 `stats` 的使用量与费用估算，不返回明文令牌。`quota` 与同一时刻的能力清单口径一致。`tokenVersion` 仅供管理员识别令牌轮换，升级时已有应用从 1 起算。轮换会递增该值，即使新旧有效期相同也需重新核对。调整授权与额度使用下方接口，首次修改前 `revision` 为 0。过期或撤销会取消待审与排队任务，运行中任务需另行跟踪。
+
+### 应用工单
+
+管理员向管理入口 `POST /api/apps/orders` 提交不超过 32 KiB 的 JSON 对象，不能附加 URL 参数。仅查询已接收的外部应用请求，保留已撤销应用及已移除能力的历史。`{}` 列出最近提交的 20 条。查询不执行过期清理、不记应用调用次数、不发起审批。
+
+```json
+{"appId":"sales-pilot","period":"7d","mine":true,"filter":"attention","page":1}
+```
+
+| 可选字段 | 取值与含义 |
+| --- | --- |
+| `appId`、`capability`、`requestId`、`actor` | 分别为应用 ID、能力 ID、原请求号、处理人账号，区分大小写精确匹配 |
+| `decisionId` | 完整审批 UUID，忽略大小写。原请求号、审批号均只在各自应用内唯一 |
+| `mine` | 布尔值，默认 `false`。设为 `true` 只查本人做过决定的工单 |
+| `action` | `approve`、`reject`、`none` 或空。`none` 表示没有人工决定记录，包含待审批、自动排队或旧任务 |
+| `period` | 按提交时间取近 `24h`、`7d`、`30d`，起止时间均包含。空值查全部时间 |
+| `page` | 1 至 1000000 的整数，默认 1。按提交时间倒序，同一时刻后入库优先 |
+| `filter` | 空值查全部。`pending` 待审批，`active` 排队中或执行中，`done` 已完成，`cancelled` 已取消，`attention` 需关注 |
+
+所有条件取交集。返回 `{now,page,pageSize,total,counts,items}`。`total` 是符合全部条件的数量。`counts` 含 `all,pending,active,attention,done,cancelled`，只忽略 `filter`。「需关注」包括失败、待核查、人工核查关闭的已取消任务，以及存在内容提醒的成功任务。可与「已完成」「已取消」重叠。各页反映查询时的状态。
+
+每项为 `{id,appId,capability,requestId,status,createdAt,updatedAt,needsReview,outputWarning,decision}`，时间均为 Unix 毫秒。`decision` 是实际保存的 `{action,actor,at,decisionId}`，历史记录可能没有审批编号。无决定时为 `null`。不能从当前的取消或成功状态推断曾经拒绝或批准。`needsReview` 为待核查或人工核查关闭。`outputWarning` 为空字符串或 `empty`、`truncated`、`invalid`、`omitted`。列表不返回指令、结果正文、授权配置或核查说明。详情与审批操作仍分别校验访问权限。
+
+**到期状态**　工单与审批详情自动按控制端时间处理。应用失效、待审批已满一小时，或自提交起已满 24 小时仍在队列时，相关等待项显示为 `cancelled`。不会改变已运行的任务，也不会伪造关闭时间，`updatedAt` 仍取最后一次写入。管理员请求 `POST /api/apps/{app}/receipts` 和 `GET /api/jobs/{id}` 时可携带 `X-ClawPool-App-Status: effective` 获得同一判定。旧客户端不带该请求头仍读取数据库保存的状态。新版控制台已默认携带该头，管理代理应保留它。外部应用仍使用各自的 `/api/v1` 或 MCP 接口。
 
 ### 应用审批中心
 
@@ -1064,12 +1089,13 @@ JS
    ```
 
 2. 每批 1 至 10 对，不能重复或附加任意指令。所有目标均通过校验后才会原子建单。按本人和请求号去重。首次 HTTP 201，同号同参数同顺序返回 HTTP 200 和 `duplicate:true`。目标已变、明细预览后最新试单变化、存在同目标在途试单、最近试单待核查或同号不同参数返回 409。每次新建按目标写入审计。
-3. 断网时先 `GET /api/trials/:id`，`id` 为原请求号。404 也可能是原请求尚未完成。请勿用新编号自动补发。`GET /api/trials` 从新到旧每页最多 20 批，下一页使用 `?before=<nextBefore>`，游标为空时结束。只提供本人批次，批次 ID 不跨用户共享。
+3. RC50 起，控制端为新批次保留原始有序目标摘要。发现记录缺失、顺序不一致或状态与匹配结果矛盾时返回 409，请先核对原始任务。旧记录没有摘要，无法仅凭剩余序号识别末尾成员缺失。查询和提交的成功响应格式不变。
+4. 断网时先 `GET /api/trials/:id`，`id` 为原请求号。404 也可能是原请求尚未完成。请勿用新编号自动补发。`GET /api/trials` 从新到旧每页最多 20 批，下一页使用 `?before=<nextBefore>`，游标为空时结束。只提供本人批次，批次 ID 不跨用户共享。
 4. 批次格式为 `{id,createdAt,items:[{node,agent,jobId,status,matched}]}`。`createdAt` 为毫秒，只有 `succeeded` 的 `matched` 是布尔值，严格比较去除首尾空白的文本与 `CLAWPOOL_OK`。其他状态为 null。普通任务详情仍按原权限提供结果。每项固定设备及 Agent，任务超时设为 120 秒，排队满 10 分钟仍未领取则取消，不重派。配置变化会使原证明失效。结果不明确时须核查外部业务。
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.49`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.50`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1086,7 +1112,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.49"
+  "version": "1.0.0-rc.50"
 }
 ```
 
@@ -1341,6 +1367,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.49"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.50"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

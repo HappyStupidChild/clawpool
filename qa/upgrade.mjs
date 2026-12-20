@@ -48,7 +48,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.45':'e772682d2cab00a37d3670c0fba29393b4844499',
   'rc.46':'b8cb3d72bc6f8265625cdf16191f04a611f7a095',
   'rc.47':'7950f75b6e57857827a2abf4589d2046b5e4e992',
-  'rc.48':'7adaca43bef127729e7b38f83c45dac8ec20bfb1'};
+  'rc.48':'7adaca43bef127729e7b38f83c45dac8ec20bfb1',
+  'rc.49':'44a9de26dd9c2b79b702762114ca369b530afa3a'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');
@@ -573,6 +574,16 @@ async function upgrade(label,previous){
         {requestId:'one',found:true,id:pending.id,capability:'news',status,createdAt:pending.createdAt,
           updatedAt:row.updatedAt,needsReview:false},{requestId:'One',found:false}]);
       assert.ok(row.updatedAt>=row.createdAt);
+      const orders=await client.api('apps/orders',{appId:'briefs',requestId:'one'});
+      assert.equal(orders.total,1);
+      const [order]=orders.items;
+      assert.deepEqual([order.id,order.status,order.capability,order.requestId],[pending.id,status,'news','one']);
+      if(recovered||status==='pending')assert.equal(order.decision,null);
+      else {
+        assert.equal(order.decision.action,'reject');
+        const personal=await client.api('apps/orders',{mine:true,decisionId:order.decision.decisionId});
+        assert.deepEqual(personal.items,[order]);
+      }
       const page=await client.api('jobs?appId=briefs&appRequestId=one');
       assert.deepEqual(page.jobs.map(j=>[j.id,j.status]),[[pending.id,status]]);
     };
