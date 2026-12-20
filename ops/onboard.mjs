@@ -11,7 +11,7 @@ import { rootCertificates } from 'node:tls';
 import { isatty } from 'node:tty';
 import { parseEnv, stripVTControlCharacters } from 'node:util';
 import { cliEnvironment } from '../lib/machine.mjs';
-import { isReleaseVersion } from '../lib/protocol.mjs';
+import { isReleaseVersion, maxInventoryAgents, maxWorkerLabels } from '../lib/protocol.mjs';
 import { enroll, EnrollmentError } from './enroll.mjs';
 
 const directory = import.meta.dirname;
@@ -88,9 +88,9 @@ function parse(text) {
 function validate({ id, url, agents, tags, slots, internal }) {
   verify(validId(id), '无效或保留的节点 ID。');
   const endpoint = origin(url);
-  const list = items => Array.isArray(items) && items.length <= 256 &&
+  const list = items => Array.isArray(items) && items.length <= maxWorkerLabels &&
     items.every(label) && new Set(items).size === items.length;
-  verify(list(agents) && agents.length && list(tags), '请检查智能体和标签 ID，不能重复，最多各 256 项，至少需要一个智能体。');
+  verify(list(agents) && agents.length && list(tags), `请检查智能体和标签 ID，不能重复，最多各 ${maxWorkerLabels} 项，至少需要一个智能体。`);
   verify(Number.isInteger(slots) && slots >= 1 && slots <= 64, '并发数应为 1 到 64 的整数。');
   verify(typeof internal === 'boolean' && (!internal || endpoint.startsWith('https:')), '内部 CA 仅可用于 HTTPS，internal 应为布尔值。');
   return { id, origin: endpoint, agents, tags, slots, internal };
@@ -180,17 +180,20 @@ function localCheck(agents) {
   const missing = ['--message-file','--session-key','--timeout','--json']
     .filter(flag => !new RegExp('(?:^|[\\s,])' + flag + '(?=$|[\\s,=])').test(help));
   verify(!missing.length, '请升级 OpenClaw，agent --help 缺少 ' + missing.join('、'));
-  const listMessage = '无法核对本机智能体，请检查 openclaw agents list --json，确保 ID 唯一且不超过 256 项。';
+  const listMessage = '无法核对本机智能体，请检查 openclaw agents list --json，确保 ID 唯一且格式有效。';
   const result = probe(['agents','list','--json'], listMessage, true);
   const rows = Array.isArray(result) ? result : result.agents;
-  verify(Array.isArray(rows) && rows.length <= 256 && rows.every(x => label(x?.id)), listMessage);
+  verify(Array.isArray(rows), listMessage);
+  verify(rows.length <= maxInventoryAgents,
+    `本机发现 ${rows.length} 个智能体，超过清单上限 ${maxInventoryAgents}。请先调整 OpenClaw 清单，未提交接入码。`);
+  verify(rows.every(x => label(x?.id)), listMessage);
   const found = new Set(rows.map(row => row.id));
   verify(found.size === rows.length, listMessage);
   const absent = agents.filter(id => !found.has(id));
   verify(!absent.length, '本机未发现 ' + absent.join('、') + '。请核对 openclaw agents list 的 ID 及大小写。');
   const healthMessage = 'Gateway 健康检查未通过，请在本机检查 openclaw health --json，确认 Gateway 已启动。';
   verify(probe(['health','--timeout','5000','--json'], healthMessage, true).ok === true, healthMessage);
-  note('本机检查通过，OpenClaw ' + version + '，已核对 ' + agents.length + ' 个智能体，Gateway 正常。');
+  note(`本机检查通过，OpenClaw ${version}，已发现 ${rows.length} 个智能体，已核对 ${agents.length} 个智能体，Gateway 正常。`);
 }
 
 function hello(endpoint, ca) {

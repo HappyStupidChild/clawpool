@@ -173,7 +173,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(probeCli('incomplete fixture'),'{"status":"ok","result":');
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','roster.js','roster.css','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['node-list.js','node-list.css','node-filter.js','sent.js','sent.css','roster.js','roster.css','drafts.js','drafts.css','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -682,6 +682,21 @@ console.log(JSON.stringify(output[first]));
   const {start:begin,end:stopAt}=chosen;
   assert.deepEqual(await api(pathToExcerpt,{start:begin,end:stopAt}),{...chosen,match:null});
   const point={id:historical.id,start:begin,end:stopAt};
+  const pendingId=randomUUID();
+  const savedPath='drafts/'+pendingId;
+  const saved=await api(savedPath+'/save',{title:'复核缺货记录',agent:'main',byRole:false,pin:'',tag:'hold-fixture',
+    prompt:'只整理本次记录',knowledge:[point],skill:'',desktop:false,priority:1,timeoutSec:120,revision:0,missing:0});
+  assert.deepEqual((await api('drafts')).items,[saved]);
+  assert.equal(saved.revision,1);
+  assert.deepEqual((await api(savedPath)).knowledge,[{...point,name:'archive.md',department:''}]);
+  const sendDraft={agent:'main',byRole:false,tag:'hold-fixture',title:saved.title,prompt:'只整理本次记录',knowledge:[point],
+    fromDraft:{id:pendingId,revision:saved.revision,missing:0}};
+  const acceptedDraft=await api('jobs',sendDraft,'saved-task');
+  assert.equal((await api('jobs/'+acceptedDraft.id)).prompt,sendDraft.prompt+chosen.text);
+  assert.deepEqual((await api('drafts')).items,[]);
+  await api('jobs/'+acceptedDraft.id+'/cancel',{expectedAttempt:0});
+  assert.equal((await api('jobs',sendDraft,'saved-task')).duplicate,true);
+  console.log('PASS archived personal draft to one dispatch, excerpt, receipt recovery and cleanup');
   const sampled={...fork,knowledge:[point]};
   const follow=await api('jobs',sampled,'archive-passage');
   assert.equal((await api('jobs/'+follow.id)).prompt,sampled.prompt+chosen.text);

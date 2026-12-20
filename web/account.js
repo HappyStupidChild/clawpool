@@ -111,6 +111,7 @@ async function openAccount(id,mode){
       ['operations','待执行运维','撤回'],['runningOperations','在途运维','可继续完成'],
       ['files','资料','保留归属'],['templates','个人模板','保留归属']
     ];
+    if(impact?.drafts!==undefined)items.push(['drafts','个人草稿','清除']);
     if(items.some(([key])=>!Number.isSafeInteger(impact?.[key])||impact[key]<0))throw Error('工作统计不完整');
     const cells=items.map(([key,label,outcome])=>`
       <div data-impact="${key}"><span>${label}</span><strong>${impact[key]}</strong>

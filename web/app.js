@@ -48,6 +48,7 @@ function toast(text) {
 }
 
 function signOut(message = '') {
+  personalDrafts.reset();
   resetQuick();
   navigationPress=null;
   version++;
@@ -216,6 +217,7 @@ async function refresh(includeHistory = true) {
 
 function markStale(){
   if(!pool) return;
+  personalDrafts.suspend();
   resetJobResolution();
   resetReuse();
   suspendLibrary();
@@ -532,6 +534,7 @@ async function showDetail(explicit=false) {
 function compose(knowledge = '', targetAgent = '', employeeTarget, draft) {
   if(submitting){toast('正在同步提交结果，请稍后再新建任务');return false;}
   if(!receipts.mayCompose())return false;
+  personalDrafts.reset();
   resetReuse();
   const { nodes } = pool;
   const employee = role() === 'employee';
@@ -573,6 +576,7 @@ function compose(knowledge = '', targetAgent = '', employeeTarget, draft) {
 function availability() {
   syncFirstAgent();
   syncReusePin();
+  personalDrafts.sync();
   if (role() === 'employee') {
     employeeComposer?.sync();
     return;
@@ -591,7 +595,7 @@ function availability() {
 form.addEventListener('input', () => { form.dataset.requestId = crypto.randomUUID(); availability(); });
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  if (submitting||!$('#composer').open||!checkReuse()) return;
+  if (submitting||!$('#composer').open||!checkReuse()||!personalDrafts.canSubmit()) return;
   if(form.dataset.guided&&!syncFirstAgent()){
     $('#formError').textContent='请先核对设备状态并选择本机可用的智能体。';
     $('#firstAgent').focus();
@@ -639,6 +643,7 @@ form.addEventListener('submit', async event => {
   if (knowledge.length) job.knowledge = knowledge;
   if (!checkKnowledgeBudget()) return;
   attachReuse(job);
+  personalDrafts.attach(job);
   const button = form.querySelector('[type=submit]');
   submitting = button.disabled = form.inert = true;
   const guided=!!form.dataset.guided,origin=location.hash;
@@ -672,6 +677,7 @@ document.addEventListener('click', async event => {
   if (!button) return;
   const {action: verb, id} = button.dataset;
   if (verb === 'close' && submitting && button.closest('#editor,#composer')) return;
+  if (verb === 'close' && button.closest('#composer') && personalDrafts.preventLoss()) return;
   if (verb === 'close') return button.closest('dialog').close();
   if (verb === 'node') { location.hash = 'nodes/'+encodeURIComponent(id); return; }
   if (verb === 'attempts') return openAttempts(id);
@@ -739,6 +745,8 @@ $('#detail').addEventListener('close', () => {
 });
 $('#composer').addEventListener('close',()=>{
   if(!$('#composer').open){
+    personalDrafts.reset();
+    form.elements.prompt.value='';
     $('#jobTitle').value='';
     resetFirstAgent();
     clearKnowledge();
@@ -773,6 +781,7 @@ $('#openAudit').onclick = () => openAudit();
 $('#search').oninput = render;
 $('#status').onchange = () => { if(page==='jobs') return jobStatusChanged(); resetHistory(); render(); };
 const receipts=initializeReceipts();
+const personalDrafts=initializeDrafts();
 initializeTemplates();
 initializeOnboarding();
 initializeWorkspace();
@@ -780,6 +789,6 @@ initializeRouting();
 initializeReuse();
 initializeLibrary();
 initializeQuick();
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange',event=>{if(!personalDrafts.navigating(event))route();});
 refresh();
 setInterval(() => { if (!document.hidden && pool && !syncing && !submitting) refresh(false); }, 3000);

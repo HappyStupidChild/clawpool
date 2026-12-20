@@ -194,7 +194,9 @@ const memberRoster=(()=>{
   function render(n,head){
     if(state?.id!==n.id||state.staff!==canOperate()||!state.root.isConnected)mount(n);
     update($('#roHead'),head);
-    update($('#roAdd'),toolsFor(n,'agent.add','添加智能体'));
+    const add=toolsFor(n,'agent.add','添加智能体'),limit=n.mock?256:512;
+    const atLimit=n.machine?.inventoryOverflow||n.machine?.agents?.length>=limit;
+    update($('#roAdd'),add&&atLimit?'<small>已达 '+limit+' 名成员的发现上限，无法继续添加</small>':add);
     const connected=$('#warning').hidden,usable=connected&&nodeStatus(n)==='online';
     const trials=new Map();
     if(state.staff)for(const t of pool.evidence?.trialSuccesses||[]){

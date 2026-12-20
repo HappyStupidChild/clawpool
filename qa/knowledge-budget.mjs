@@ -112,6 +112,7 @@ async function exercise(width,height,token){
   await message(/1 份资料较长/);
   const priorForm=await delaySelection(small);
   await click('#jobForm [data-action=close]');
+  await click('#draftDiscard');
   await open();
   drop=true;
   await pick(small);

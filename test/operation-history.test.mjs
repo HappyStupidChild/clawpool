@@ -163,6 +163,35 @@ test('atomic validation of all targets leaves no partial batch or reserved reque
   assert.equal((await api('audit')).filter(a=>a.action==='commands').length,3);
 });
 
+test('a full Mac blocks the entire addition batch and cancels a queued addition before execution without pausing other work',async t=>{
+  const {api,admin,workers,submit,beat,detail,receipt,history}=await fixture(t,['a','b']);
+  const agents=[{id:'writer'},...Array.from({length:511},(_,i)=>({id:'id'+i}))];
+  const request={nodes:['a','b'],kind:'agent.add',args:{agent:'editor'},requestId:'create-editor'};
+  await beat('b',undefined,200,{agents});
+  assert.match((await submit(request,admin,409)).error,/512/);
+  await receipt(request.requestId,admin,404);
+  assert.equal((await history()).total,0);
+  await beat('b',undefined,200,{agents:agents.slice(0,-1)});
+  const issued=await submit({...request,nodes:['b']});
+  const [id]=issued.ids;
+  assert.equal((await beat('b',undefined,200,{agents})).command,undefined);
+  const cancelled=await detail(id);
+  assert.equal(cancelled.status,'cancelled');
+  assert.match(cancelled.message,/512/);
+  assert.equal((await api('state')).nodes.find(n=>n.id==='b').paused,false);
+  assert.deepEqual(await receipt(request.requestId),issued);
+  const machine={agents:[],skills:[],checkedAt:start,inventoryOverflow:true,ready:false,gateway:true,managed:true,
+    fingerprint:createHash('sha256').update('b').digest('hex'),error:'超过 512 个'};
+  await api('worker/heartbeat',{id:'b',instance:'private-instance-b',machine,agents:[],cpu:12,memory:8,slots:2,tags:[],running:[],mock:false},workers.b);
+  const blocked=(await api('state')).nodes.find(n=>n.id==='b');
+  assert.equal(blocked.machine.inventoryOverflow,true);
+  assert.equal(blocked.ready,false);
+  await submit({...request,requestId:'after-overflow'},admin,409);
+  await beat('b');
+  assert.equal((await api('state')).nodes.find(n=>n.id==='b').machine.inventoryOverflow,undefined);
+  assert.equal((await submit({...request,requestId:'after-overflow'})).ids.length,2);
+});
+
 test('only permitted actors can decide a single current operation; completed transitions retain ordered human decisions',async t=>{
   const {api,admin,member,submit,detail,history,decide}=await fixture(t);
   const op=await member(),other=await member('operator','West'),boss=await member('admin','Boss');

@@ -18,9 +18,19 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.38) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.39) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Start on a phone and finish on a computer
+
+In [the queue](http://127.0.0.1:4311/#jobs), open **新建任务 → 我的草稿** and select the store follow-up example. Review the two references and the target Mac before editing. Use **更新草稿** to save. In a real deployment, sign in to the same controller with the same account on another device. A stale version cannot overwrite the latest one. A successful dispatch consumes the draft in the transaction that accepts the task.
+
+The controller keeps up to 20 private drafts per account. Saving is explicit. Reopening a draft resets retries, checks access to its references and requires a new choice if a pinned Mac has been retired. Restarting the controller keeps drafts. Disaster recovery clears their contents to prevent duplicate dispatches.
+
+[Phone view](docs/images/drafts-mobile.png) · [Desktop view](docs/images/drafts.png) · [Operator guide](docs/dispatch.md#换设备继续编辑草稿)
 
 ## Choose an agent on a specific Mac
+
+Upgrade the controller first, then each Worker. The Worker now discovers up to 512 local agents and accepts a list of up to 256 authorized IDs. A larger inventory suspends new work until the list is back within the discovery limit. Existing leases can still finish.
 
 In the [mini-03 demo](http://127.0.0.1:4311/#nodes/mini-03/agents/writer), search for `brief` to compare `research` and `writer` on the same Mac. **空闲并发** shows the remaining shared capacity. Each agent can also have a lower individual limit. Use **核对标准试单** to check the selected member on this Mac. Sending a trial requires a separate selection and confirmation.
 

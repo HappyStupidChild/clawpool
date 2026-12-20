@@ -58,6 +58,8 @@ test('worker rejects insecure endpoints, ambiguous identity and excessive concur
   for (const invalid of [
     { url: 'http://example.org' }, { url: 'https://user:password@example.org' },
     { token: 'missing' }, { id: 'bad id' }, { agents: [] }, { agents: ['--bad'] },
+    { agents: Array.from({length:257},(_,i)=>'member'+i) },
+    { tags: Array.from({length:257},(_,i)=>'tag'+i) },
     { slots: 0 }, { slots: 65 }, { slots: 2.5 },
   ]) assert.throws(() => startWorker({ ...config, ...invalid }));
 });

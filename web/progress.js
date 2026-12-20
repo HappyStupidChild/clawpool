@@ -151,7 +151,9 @@ function renderProgress(){
       if(live()&&ticket===version)notice('无法读取任务进度，请检查连接和登录状态。',true);
     }
   }
-  form.oninput=form.onchange=edit;
+  // A text field can emit change on blur after a successful search.
+  form.oninput=edit;
+  form.onchange=e=>{if(e.target!==field('Q'))edit();};
   form.onsubmit=e=>{e.preventDefault();void load(1);};
   root.addEventListener('click',e=>{
     const b=e.target.closest('button');

@@ -205,8 +205,9 @@ async function exercise(mobile){
   };
   const query=async(trigger,filter={})=>{
     const expected={page:1,q:'',status:'',node:'',kind:'',batchId:'',mine:false,...filter};
+    // A background refresh of the preceding batch can finish during Reset.
     const {body,sent}=await response(history,trigger,200,request=>
-      request.page===expected.page&&request.status===expected.status&&request.q===expected.q);
+      Object.entries(expected).every(([k,v])=>request[k]===v));
     assert.deepEqual(sent,expected);assert.equal(body.page,expected.page);assert.equal(body.pageSize,25);
     assert.ok(clean(JSON.stringify(body)));
     assert.ok(body.items.every(r=>!('requestId' in r)&&!('instance' in r)));
@@ -322,8 +323,15 @@ async function exercise(mobile){
   assert.equal(await p.isVisible('#opDetail [data-op=batch]'),false);await close();
   assert.equal((await search({q:'OPERATIONS'})).total,5);
   assert.equal((await search({q:'备份主配置'})).total,4);
-  const request=await search({q:pending});
+  await p.fill('#opQ',pending);
+  // Also exercise activation without a focus transfer. The field can
+  // commit its change after the results have already arrived.
+  const submitQuery=mobile?()=>p.locator('#opSearch').evaluate(b=>b.click()):()=>p.press('#opQ','Enter');
+  const request=await query(submitQuery,{q:pending});
   assert.deepEqual(request.items.map(c=>c.id),[pending]);
+  await p.locator('#opQ').blur();
+  assert.ok(await p.isVisible(action(pending,'inspect')),'operation result survives keyboard dismissal');
+  await detail(pending);await close();
   const scoped=await search({node:nodes[5],kind:'probe',status:'cancelled',mine:true});
   assert.equal(scoped.total,503);
   const done=await search({status:'done'});

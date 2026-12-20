@@ -303,7 +303,8 @@ function renderOperations(node=''){
   }
   field('Toggle').setAttribute('aria-controls','opFilters');
   toggleFilters(false);
-  field('SearchForm').oninput=field('SearchForm').onchange=editCriteria;
+  field('SearchForm').oninput=editCriteria;
+  field('SearchForm').onchange=e=>{if(e.target.matches('select,input[type=checkbox]'))editCriteria();};
   field('SearchForm').onsubmit=event=>{event.preventDefault();void load(1);};
   root.addEventListener('click',event=>{
     const b=event.target.closest('button');

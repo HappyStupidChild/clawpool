@@ -370,7 +370,14 @@ async function exercise(mobile){
   assert.deepEqual(seen,ids);assert.ok(await p.isDisabled('#qaNext'));await fit('last page');
   const max=await detail(edge);assert.equal(max.agent.length,64);assert.equal(max.skill.length,100);await close();
   await query('#qaPrev',{page:8});await query('#qaFirst');assert.ok(await p.isDisabled('#qaPrev'));
-  assert.deepEqual(resultIds(await search({q:first})),[first]);
+  await p.fill('#qaQ',first);
+  // Also exercise activation without a focus transfer. The field can
+  // commit its change after the results have already arrived.
+  const submitQuery=mobile?()=>p.locator('#qaSearch').evaluate(b=>b.click()):()=>p.press('#qaQ','Enter');
+  assert.deepEqual(resultIds(await query(submitQuery,{q:first})),[first]);
+  await p.locator('#qaQ').blur();
+  assert.ok(await p.isVisible(inspect(first)),'queue result survives keyboard dismissal');
+  await detail(first);await close();
   assert.deepEqual(resultIds(await search({q:appId})),[sources.app]);
   assert.deepEqual(resultIds(await search({q:capability})),[sources.app]);
   assert.equal((await search({source:'manual'})).total,204);

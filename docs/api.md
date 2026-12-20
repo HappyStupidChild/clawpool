@@ -351,6 +351,7 @@ JS
 | `plans`、`workflows` | 未归档的计划数、仍在运行或待核查的工作流数 |
 | `operations`、`runningOperations` | 待审批或排队中的运维数、已经下发的运维数 |
 | `files`、`templates` | 原账号上传的资料数、个人模板数。停用保留原归属 |
+| `drafts` | 有未提交草稿时返回数量。换发令牌保留，停用后清除草稿内容 |
 
 **换发**　向 `POST /api/users/lin-01/rotate` 提交以下字段。返回 200 和 `{token,version,issuedAt}`。原令牌立即失效。新令牌只在此次响应中出现，持有人仍使用原账号权限和原任务回执。相同版本不能重复换发。此操作不改变排队、执行或计划状态。
 
@@ -744,6 +745,37 @@ JS
 
 保留原 Worker 协议。控制端识别文本末尾换行后的完整标记，原文如恰好以该标记结尾也会提示复核。多种情况并存时只报告末尾标记，截断优先。旧 Worker 未标记的附件或替换字符无法从历史文本推断。未出现警告也不能据此推断业务已经完成。平台不会跟随媒体链接，也不会回传执行机上的附件文件。
 
+## 个人派单草稿
+
+本机控制台和手机管理入口允许管理员、运维员、员工操作本人的手动任务草稿。无查询参数。使用小写 UUID v4 作草稿 ID，由客户端为每份新草稿生成一次。管理员也无法从这些接口读取其他人的草稿。每个账号最多 20 份。
+
+| 请求 | 语义 |
+| --- | --- |
+| `GET /api/drafts` | 返回 `{items,limit}`，按最近保存时间倒序。每项只含 `id,revision,updatedAt,title,agent,byRole,referenceCount` |
+| `GET /api/drafts/{id}` | 返回版本元数据、原始指令、目标和 `targetAllowed`。`knowledge` 仅含当前有权使用的资料元数据及可选范围。`missing` 为失效资料数。非员工还会收到调度字段和 `pinAvailable` |
+| `POST /api/drafts/{id}/save` | 新建返回 201，更新返回 200，正文均为单项元数据。使用相同 ID、原版本和同样内容重复保存当前版本，返回 200 和已有记录 |
+| `POST /api/drafts/{id}/delete` | 发送 `{"revision":1}` 并确认当前版本。成功返回 `{"ok":true}` |
+
+员工首次保存示例
+
+```json
+{
+  "revision": 0,
+  "missing": 0,
+  "title": "华东回访",
+  "prompt": "整理需要优先跟进的问题。",
+  "agent": "brief",
+  "byRole": true,
+  "knowledge": []
+}
+```
+
+管理员和运维员还需提交 `pin,tag,skill,desktop,priority,timeoutSec`，空值和默认值分别为 `"","","",false,0,300`。员工不得附加这些字段。`title` 可空，最多 40 个 UTF-16 码元。`prompt` 须为有效非空文字，最多 16,000 个码元。`agent` 允许空字符串。`knowledge` 按顺序提交最多三份不同资料的编号或 `{id,start,end}`，范围规则同[引用长度核对](#复用个人任务和核对引用长度)。草稿不保存自动重试、失联重派、派单请求号或资料正文。
+
+更新使用最近读取的 `revision` 和经用户确认的 `missing`。提交任务时在普通 `POST /api/jobs` 正文中增加 `"fromDraft":{"id":"…","revision":1,"missing":0}`，并提供独立的 `Idempotency-Key`。提交的是最终编辑过的任务字段，权限和资料会重新核对。不得同时使用 `copyOf` 或 `acknowledgeMissing`。受理和清除同版草稿在同一事务中完成。原请求号与相同正文仍可找回原回执。
+
+冲突返回 409，请重新核对版本和「我的派单」。读取不存在、已关闭或其他人的草稿返回 404。删除、提交、账号停用和灾备恢复会清除相应草稿内容，保留已用编号及归属、版本和时间，防止迟到写入重新创建。审计记录 `drafts/create`、`drafts/update`、`drafts/delete` 只记录动作和操作人，派单沿用 `jobs`。
+
 ## 我的派单
 
 `POST /api/jobs` 可选填 `title`。标题为单行字符串，最多 40 个 UTF-16 代码单元，去除首尾空白，省略或全空白均按无标题处理。它单独存储在控制库中，随备份保存。调度指令、执行机任务、回执、通用任务详情和复用草稿均不含标题。相同 `Idempotency-Key` 对应的标题若改变，返回 409。先查询原回执，修改内容另建任务。
@@ -881,7 +913,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.38`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.39`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -898,7 +930,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.38"
+  "version": "1.0.0-rc.39"
 }
 ```
 
@@ -1153,6 +1185,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.38"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.39"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

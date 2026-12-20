@@ -18,6 +18,7 @@ function quickFeatures(){
   }
   if(staff||employee){
     add('compose','jobs','新建任务','选择派单目标，填写指令','add','派单 模板 创建 提交 发送',()=>compose());
+    add('drafts','jobs','我的草稿','继续编辑账号下保存的普通任务','file','草稿箱 继续编辑 跨设备',()=>{if(compose())personalDrafts.open();});
     add('schedules','jobs','定时派单','查看或安排周期任务','clock','日报 周报 计划 定时任务 每日',()=>openSchedules());
   }
   screen('sent','找回自己提交的手动任务和任务编号','jobs','我的派单 个人标题 最近提交 发出 手动派单');

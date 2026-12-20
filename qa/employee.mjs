@@ -189,6 +189,7 @@ try{
   assert.ok(await p.isVisible(mode));
   assert.equal(await p.inputValue(mode),'agent');
   await click('#composer .dialogHead button');
+  await click('#draftDiscard');
   console.log('PASS explicit reselection after recovered draft and live grant revocation, no implicit dispatch');
 
   await p.setViewportSize(desktop);

@@ -64,15 +64,17 @@ function resetReuse(){
 }
 
 function validateReuse(d,source){
-  if(d.id!==source.id||d.updatedAt!==source.updatedAt||d.attempts!==source.attempts||
-    !reuseId(d.agent)||typeof d.byRole!=='boolean'||typeof d.targetAllowed!=='boolean'||
+  return d.id===source.id&&d.updatedAt===source.updatedAt&&d.attempts===source.attempts&&validComposerDraft(d);
+}
+function validComposerDraft(d,unfinished=false){
+  if(!(unfinished&&d.agent===''||reuseId(d.agent))||typeof d.byRole!=='boolean'||typeof d.targetAllowed!=='boolean'||
     typeof d.prompt!=='string'||!d.prompt.trim()||d.prompt.length>16000||d.prompt.includes('\0')||!d.prompt.isWellFormed()||
     !Array.isArray(d.knowledge)||!reuseCount(d.missing)||d.knowledge.length+d.missing>3||
     !d.knowledge.every(f=>reuseId(f.id)&&typeof f.name==='string'&&typeof f.department==='string'&&
       ((!Object.hasOwn(f,'start')&&!Object.hasOwn(f,'end'))||
         libHasRange(f)&&d.knowledge.filter(other=>other.id===f.id).length===1)))return false;
   if(role()==='employee')return !['pin','tag','skill','desktop','pinAvailable','priority','timeoutSec'].some(k=>Object.hasOwn(d,k));
-  return d.targetAllowed&&typeof d.desktop==='boolean'&&typeof d.pinAvailable==='boolean'&&
+  return (d.targetAllowed||unfinished&&!d.agent)&&typeof d.desktop==='boolean'&&typeof d.pinAvailable==='boolean'&&
     (d.pin===''||reuseId(d.pin))&&(d.tag===''||reuseId(d.tag))&&typeof d.skill==='string'&&
     (d.skill===''||/^[a-zA-Z0-9][\w.-]{0,99}$/.test(d.skill)&&!d.skill.includes('..'))&&
     reuseCount(d.priority)&&d.priority<=9&&reuseCount(d.timeoutSec)&&d.timeoutSec>=30&&d.timeoutSec<=3600;
@@ -148,16 +150,19 @@ function syncReusePin(initial){
     if(note)note.hidden=!!form.elements.agent.value;
     return;
   }
-  const pin=form.elements.pin,notice=$('#reusePinNotice');
+  syncSavedPin(reuseDraft,$('#reusePinNotice'),initial);
+}
+function syncSavedPin(source,notice,initial){
+  const pin=form.elements.pin;
   const wanted=initial??pin.value;
-  if(reuseDraft.roster!==pool.registeredNodes){
+  if(source.roster!==pool.registeredNodes){
     const ids=new Set(pool.registeredNodes);
-    reuseDraft.roster=pool.registeredNodes;
-    reuseDraft.available=new Set(pool.nodes.filter(n=>ids.has(n.id)&&n.id!==reuseDraft.unavailable).map(n=>n.id));
-    for(const opt of pin.options)if(opt.value)opt.disabled=!reuseDraft.available.has(opt.value);
+    source.roster=pool.registeredNodes;
+    source.available=new Set(pool.nodes.filter(n=>ids.has(n.id)&&n.id!==source.unavailable).map(n=>n.id));
+    for(const opt of pin.options)if(opt.value)opt.disabled=!source.available.has(opt.value);
   }
   if(wanted===reusePinPlaceholder)return;
-  if(wanted&&!reuseDraft.available?.has(wanted)){
+  if(wanted&&!source.available?.has(wanted)){
     if(!pin.querySelector('[data-reselect]')){
       const placeholder=new Option('请重新选择执行节点',reusePinPlaceholder);
       placeholder.dataset.reselect='1';

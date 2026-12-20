@@ -312,6 +312,30 @@ test('large rosters rotate a bounded sample and require matching model readback'
   assert.equal((await send('model.set',{agent:'main',model:'demo/large'})).ok, false);
 });
 
+test('adding the 512th member is verifiable, adding the 513th is refused before a backup or any configuration change', async t => {
+  const { machine, state, calls, send } = fixture(t);
+  const add = () => send('agent.add', {agent:'editor',model:'demo/large'});
+  state.agents = Array.from({length:512}, (_,i) => ({id:i ? 'id'+i : 'main',isDefault:!i}));
+  const full = await add();
+  assert.equal(full.ok,false);
+  assert.match(full.message,/512/);
+  assert.ok(calls.every(([cmd,verb]) => cmd !== 'config' && verb !== 'add'));
+  assert.equal(machine.snapshot.agents.length,512);
+  state.agents.pop();
+  assert.equal((await add()).ok,true);
+  assert.equal(machine.snapshot.agents.length,512);
+  assert.equal(machine.snapshot.agents.at(-1).id,'editor');
+  assert.deepEqual(machine.roster,['main','editor']);
+  assert.equal((await send('agent.remove',{agent:'editor'})).ok,true);
+  assert.equal(machine.snapshot.agents.length,511);
+  assert.deepEqual(machine.roster,['main']);
+  const demo = createMachine({id:'demo',agents:state.agents.slice(0,256).map(a=>a.id),mock:true});
+  const refused = await demo.command({id:randomUUID(),kind:'agent.add',args:{agent:'editor'}});
+  assert.equal(refused.ok,false);
+  assert.match(refused.message,/256/);
+  assert.equal(demo.roster.length,256);
+});
+
 test('mock scopes and global switches vary independently across agents', async () => {
   const machine = createMachine({ id: 'demo', agents: ['writer','reviewer'], mock: true });
   const set = (kind, args) => machine.command({ id: randomUUID(), kind, args });

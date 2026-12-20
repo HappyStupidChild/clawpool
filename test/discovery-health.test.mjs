@@ -99,6 +99,40 @@ test('a sole local agent at the end of forty discoveries keeps its skills across
   assert.equal(new Set(calls.filter(a=>a[2]==='--agent').map(a=>a[3])).size,40);
 });
 
+test('the 512th discovery gets a bounded priority probe and overflow withdraws the entire roster until rechecked',async t=>{
+  const last='z'.repeat(64);
+  const {machine,state,calls,peak}=fixture(t,[last]);
+  const launch=()=>executeAssignment(machine,{agent:last,skill:'copy.edit'},()=>true);
+  const probes=()=>calls.filter(args=>args[2]==='--agent');
+  state.list=[...Array.from({length:511},(_,i)=>({id:'other'+i})),{id:last}];
+  const found=await machine.refresh();
+  assert.equal(found.agents.length,512);
+  assert.equal(probes().length,8);
+  assert.equal(probes()[0][3],last);
+  assert.equal(peak(),2);
+  assert.deepEqual(machine.roster,[last]);
+  assert.equal(launch(),true);
+  state.list.push({id:last});
+  const overflow=await machine.refresh();
+  assert.equal(overflow.inventoryOverflow,true);
+  assert.match(overflow.error,/超过 512/);
+  assert.equal(overflow.ready,false);
+  assert.deepEqual(overflow.agents,[]);
+  assert.deepEqual(machine.roster,[]);
+  assert.equal(probes().length,8);
+  assert.throws(launch,/允许列表/);
+  state.list.pop();
+  state.scope=id=>({agentId:id,skills:[]});
+  const recovered=await machine.refresh();
+  assert.equal(recovered.inventoryOverflow,undefined);
+  assert.equal(recovered.ready,true);
+  assert.equal(probes().length,16);
+  assert.equal(probes()[8][3],last);
+  assert.deepEqual(machine.roster,[last]);
+  assert.throws(launch,/技能/);
+  assert.equal(executeAssignment(machine,{agent:last},()=>true),true);
+});
+
 test('large rosters favor recently used IDs, explicit targets and local grants while rotating other discoveries',async t=>{
   const agents=Array.from({length:80},(_,i)=>'local'+i);
   const extra=Array.from({length:32},(_,i)=>'other'+i);

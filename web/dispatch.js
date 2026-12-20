@@ -1,6 +1,6 @@
 'use strict';
 
-// Keep draft text only in the open composer. Templates are loaded on explicit user action.
+// Templates contain instruction text only. Personal drafts use their own explicit save path.
 function initializeTemplates(){
   const dialog=$('#templates'), panel=$('#templateFields'), error=$('#templateError');
   const apply=$('#templateApply'), status=$('#templateStatus'), back=$('#templateBack');
@@ -171,7 +171,7 @@ function initializeReceipts(){
     inspect.hidden=!confirmed;
     lookup.hidden=confirmed;
     repeat.hidden=confirmed||!item.job||!!item.refusal;
-    restore.hidden=confirmed||!item.job||!item.missing;
+    restore.hidden=confirmed||!item.job||!item.missing||!!item.job.fromDraft;
     restore.disabled=repeat.disabled=lookup.disabled=clear.disabled=!!item.busy;
   }
   function resolved(item,receipt,recovered=true){
@@ -199,7 +199,7 @@ function initializeReceipts(){
         // the very same request ID and body, even if the first POST is still in flight.
         if(err.status!==404||pending!==item)throw err;
         item.missing=true;
-        if(recover && !submitting){
+        if(recover && !item.job?.fromDraft && !submitting){
           const prompt=item.job.prompt;
           // A missing receipt does not make a copied job an ordinary draft.
           // Recheck the original and its references before releasing the key.
@@ -248,7 +248,8 @@ function initializeReceipts(){
       const note=item.refusal?'重发未通过。'+item.refusal+'。可取回指令重新编辑。':err.status===404&&!resend?
         '暂时未查到回执。'+(item.job?'请稍后再查，或用原请求号重发同一任务。':'页面已重新加载，未保留指令。请核对任务队列后再决定是否新建。'):
         err.status?'尚未确认，请核对队列。'+err.message:'网络连接中断。请在恢复连接后查询回执。';
-      draw(item,note);
+      draw(item,item.job?.fromDraft&&item.missing?
+        '尚未确认草稿派单。请核对原请求和我的派单。确认未受理后，可关闭提醒并重新打开原草稿。':note);
     }
   }
   lookup.onclick=()=>checkReceipt();
@@ -257,6 +258,7 @@ function initializeReceipts(){
   };
   restore.onclick=()=>{
     if(submitting)return toast('正在同步，请稍后再试');
+    if(pending?.job?.fromDraft)return;
     const note=pending?.job?.copyOf?'取回指令，按原任务重新核对资料和派单设置':'仅取回指令';
     if(confirm('请先核对原任务没有生效。将再次查询回执，若仍查不到，'+note+'并清除本地提醒。下次提交会使用新请求号，可能重复执行。继续吗？'))checkReceipt(false,true);
   };

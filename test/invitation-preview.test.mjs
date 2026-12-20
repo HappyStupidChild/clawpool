@@ -136,6 +136,53 @@ test('expiration while confirming forces a fresh preview. One hundred device cod
   assert.deepEqual(report.items.map(i=>i.id),body.ids);
 });
 
+test('registration tracks the 256 granted IDs independently of all 512 discoveries, including the last member',async t=>{
+  const {call,issue,pool}=await fixture(t);
+  const [id]=order.ids;
+  const ids=Array.from({length:512},(_,i)=>'id'+String(i).padStart(3,'0')+'x'.repeat(59));
+  const agents=ids.slice(-256),tags=agents.map(v=>'t'+v.slice(1));
+  const expected={agents,tags,slots:4};
+  const extra=[...agents,ids[0]];
+  await call(preview,{ids:[id],expected:{...expected,agents:extra}},400);
+  const batch=await issue({ids:[id],expected});
+  const {token}=await call('enroll',batch.invitations[0]);
+  const {now}=await call('state');
+  const machine={fingerprint:'c'.repeat(64),ready:true,gateway:true,managed:true,checkedAt:now,
+    agents:ids.map(id=>({id,model:'fixture/model',skills:null})),skills:[]};
+  const report={id,instance:'fixture',workerVersion:releaseVersion,machine,...expected,running:[],cpu:8,memory:20,mock:false};
+  const beat=(changes,status=200)=>call('worker/heartbeat',{...report,...changes},status,token);
+  await beat({});
+  const {items}=await call('invitations/batches/'+batch.batchId);
+  assert.equal(items[0].state,'ready');
+  assert.equal(items[0].mismatch,false);
+  await beat({agents:extra},400);
+  await beat({tags:[...tags,'another']},400);
+  await beat({machine:{...machine,agents:[...machine.agents,{id:'one-more'}]}},400);
+  const [node]=(await call('state')).nodes;
+  assert.equal(node.machine.agents.length,512);
+  assert.deepEqual(node.reportedAgents,agents);
+  assert.deepEqual(node.agents,agents);
+  assert.equal(node.machine.agents.at(-1).dispatch.availability,'ready');
+  assert.equal(node.machine.agents[0].dispatch.availability,'unavailable');
+  assert.equal(node.freeSlots,4);
+
+  // The Worker can renew an active lease while new claims are suspended.
+  const target={pin:id,agent:agents.at(-1),tag:tags.at(-1),prompt:'fixture'};
+  pool.create(target);
+  const identity={id,instance:report.instance};
+  const {job}=await call('worker/claim',identity,200,token);
+  assert.equal(job.agent,target.agent);
+  pool.create(target);
+  const held=await beat({agents:[],running:[{id:job.id,lease:job.lease}],
+    machine:{...machine,inventoryOverflow:true,ready:false,agents:[]}});
+  assert.ok(!held.invalidated?.length);
+  assert.equal((await call('worker/claim',identity,200,token)).job,null);
+  await call('worker/finish',{...identity,jobId:job.id,lease:job.lease,ok:true,output:'fixture'},200,token);
+  await beat({});
+  assert.equal((await call('state')).counts.succeeded,1);
+  assert.equal((await call('worker/claim',identity,200,token)).job.agent,target.agent);
+});
+
 test('audit failure rolls back both the issued batch and replacement of existing codes',async t=>{
   const {call,pool,issue}=await fixture(t);
   const {invitations}=await issue();

@@ -242,7 +242,7 @@ try{
       'manual',[ids[2]]);
     assert.equal(unavailable.availability,'unavailable');
     assert.match(await text('#pfResult'),/技能/);
-    await close();await click('#composer .dialogHead button');await hidden('#composer');
+    await close();await click('#composer .dialogHead button');await click('#draftDiscard');await hidden('#composer');
 
     await go('apps');await wait('.appProfile');
     await click('#contextAction');await wait('#grantEditor');

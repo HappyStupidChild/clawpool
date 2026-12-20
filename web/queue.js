@@ -297,7 +297,8 @@ function renderQueueAnalysis(){
       if(live()&&ticket===version)listError(error.status?error.message:'无法读取队列，请检查连接后重试。');
     }
   }
-  field('Form').oninput=field('Form').onchange=edit;
+  field('Form').oninput=edit;
+  field('Form').onchange=e=>{if(e.target.matches('select,input[type=checkbox]'))edit();};
   field('Form').onsubmit=event=>{event.preventDefault();void load(1);};
   field('Toggle').onclick=()=>{
     const expanded=field('Filters').classList.toggle('expanded');

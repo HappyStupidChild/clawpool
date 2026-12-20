@@ -1,0 +1,42 @@
+#jobForm:is([data-reusing],[data-guided],[data-queue-demo]) :is(#draftSave,#draftOpen) { display:none; }
+#jobForm[data-personal-draft] :is(select,#knowledgePicker,.tick) { min-width:0; max-width:100%; overflow-wrap:anywhere; text-overflow:ellipsis; }
+#draftSave,#draftShelf button { min-height:44px; }
+#draftShelf { overflow-wrap:anywhere; overscroll-behavior:contain; }
+#draftShelf .dialogHead { margin-bottom:8px; }
+#draftShelf .dialogHead button { min-width:44px; }
+#draftContent { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+#draftContent[inert] { opacity:.68; }
+#draftContent p,#draftNote p { font-size:13px; line-height:1.6; color:var(--muted); }
+#draftNote,.drReview { border:1px solid #d6e2ff; padding:12px 14px; border-radius:12px; background:#f5f8ff; overflow-wrap:anywhere; }
+#draftNote .tick { margin-top:6px; min-height:44px; }
+#draftNote strong,.drHead,.drSearch,.drControls,.drRow { display:flex; align-items:center; gap:8px; }
+.drHead { justify-content:space-between; font-size:13px; }
+.drHead strong,.drReview strong { color:#153469; font-size:14px; }
+.drHead strong .icon { color:var(--blue); }
+#draftState { color:#006653; font-weight:600; }
+#draftContent .drWarn,#draftNote .drWarn { color:#8b4706; }
+#draftNote p { margin-top:4px; }
+.drSearch { position:relative; }
+.drSearch .icon { position:absolute; left:12px; color:var(--muted); pointer-events:none; }
+.drSearch input { padding-left:38px; min-height:44px; }
+#draftRows { display:grid; gap:8px; max-height:min(48dvh,480px); overflow:auto; scroll-padding:6px; padding:2px; }
+.drRow { padding:4px 8px 4px 4px; border:1px solid var(--rule); border-radius:12px; min-width:0; gap:2px; }
+.drRow [data-continue] { border:0; gap:4px; flex-direction:column; align-items:flex-start; color:var(--ink); flex:1; min-width:0; text-align:left; padding:9px 10px; white-space:normal; overflow-wrap:anywhere; }
+.drRow [data-continue] strong { color:#214bbc; }
+.drRow [data-continue] .icon { width:14px; height:14px; vertical-align:-2px; }
+.drRow [data-continue]:hover { background:var(--wash); }
+.drRow span,.drRow small { color:var(--muted); font-size:12px; font-weight:400; }
+.drRow [data-drop],#draftDiscard { color:#98404a; padding:6px 8px; min-width:46px; }
+.drEmpty { padding:24px 16px; border-radius:10px; background:var(--wash); }
+.drEmpty strong,.drReview strong { display:block; margin-bottom:5px; }
+.drControls { flex-wrap:wrap; justify-content:flex-end; margin-top:4px; }
+#draftError:empty { display:none; }
+#draftError { margin-top:10px; }
+@media (max-width:540px),(pointer:coarse) {
+  .drControls button { flex:auto; }
+  #templateTools button { white-space:nowrap; min-height:44px; padding:5px 2px; }
+  #jobForm .dialogFoot:has(#draftSave) { gap:6px; }
+  #jobForm .dialogFoot button { padding:7px; }
+  #draftShelf input { font-size:16px; }
+  #draftRows { max-height:none; overflow:visible; }
+}

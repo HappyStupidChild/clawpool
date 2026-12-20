@@ -337,7 +337,16 @@ async function exercise(mobile){
   assert.deepEqual(pairs(await search({...scope,target:'agent'})),[[manual,1]]);
   assert.deepEqual(pairs(await search({target:'role',q:'EDITORIAL'})),[[running,1],[auto,2],[auto,1]]);
   assert.deepEqual(pairs(await search({agent:'editor'})),[[auto,2]]);
-  assert.deepEqual(pairs(await search({q:manual.toUpperCase()})),[[manual,2],[manual,1]]);
+  await reset();
+  const uppercase=manual.toUpperCase();
+  await p.fill('#exQ',uppercase);
+  // Also exercise activation without a focus transfer. The field can
+  // commit its change after the results have already arrived.
+  const submitQuery=mobile?()=>p.locator('#exSearch').evaluate(b=>b.click()):()=>p.press('#exQ','Enter');
+  assert.deepEqual(pairs(await query(submitQuery,{q:uppercase})),[[manual,2],[manual,1]]);
+  await p.locator('#exQ').blur();
+  assert.ok(await p.isVisible(row(manual,2)),'execution result survives keyboard dismissal');
+  await trace(manual,2);await closeTrace();
   for(const filters of [{agent:'Writer'},{node:'MINI-01'},{q:'%_'},{q:'访谈整理'}])
     assert.equal((await search(filters)).total,0);
   const share={...scope,filter:'late',target:'role',period:'24h'};

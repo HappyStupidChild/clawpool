@@ -374,7 +374,8 @@ function renderExecutions(){
     field('Toggle').setAttribute('aria-expanded',String(show));
     field('Fields').dataset.expanded=String(show);
   }
-  query.oninput=query.onchange=edit;
+  query.oninput=edit;
+  query.onchange=e=>{if(e.target.matches('select'))edit();};
   query.onsubmit=e=>{e.preventDefault();void load(1);};
   field('Toggle').onclick=()=>expand(field('Toggle').getAttribute('aria-expanded')!=='true');
   field('Reset').onclick=()=>{

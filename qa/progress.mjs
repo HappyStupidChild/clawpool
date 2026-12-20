@@ -358,7 +358,14 @@ async function exercise(mobile){
   assert.equal(old.progress.totalRuns,12);
   await attempts([12,11,10,9,8,7,6,5,4,3]);await fit('last ten attempts');await close();
   await query('#pgPrev',{page:10});await query('#pgFirst');
-  assert.deepEqual(ids(await search({q:done})),[done]);
+  await p.fill('#pgQ',done);
+  // Also exercise activation without a focus transfer. The field can
+  // commit its change after the results have already arrived.
+  const submitQuery=mobile?()=>p.locator('#pgSearch').evaluate(b=>b.click()):()=>p.press('#pgQ','Enter');
+  assert.deepEqual(ids(await query(submitQuery,{q:done})),[done]);
+  await p.locator('#pgQ').blur();
+  assert.ok(await p.isVisible(inspect(done)),'progress result survives keyboard dismissal');
+  await show(done);await close();
 
   // Offline and stale reads cannot restore actionable detail or replace
   // a newer search. Returning from background refreshes one snapshot.

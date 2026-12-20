@@ -156,6 +156,35 @@ test('manual ID entry retains defaults and also requires consent and a successfu
 });
 
 
+test('onboarding accepts 512 discovered members while authorizing only the requested 256 and rejects ambiguous or excessive lists before hello',async t=>{
+  const w=workspace(t),s=await site(t);
+  const rows=Array.from({length:512},(_,i)=>({id:'a'+String(i).padStart(3,'0')+'x'.repeat(60),workspace:'private-unreported'}));
+  const agents=rows.slice(-256).map(a=>a.id);
+  const tags=agents.map(id=>'t'+id.slice(1));
+  const input=s.text({agents,tags},'yes\n'+code+'\n');
+  for(const [bad,message] of [
+    [[...rows,{id:'extra'}],/513.*512/],
+    [[...rows.slice(0,-1),rows[0]],/唯一/],
+  ]){
+    w.write('list',JSON.stringify({agents:bad}));
+    const blocked=await w.run(input,[]);
+    safe(blocked);
+    assert.equal(blocked.status,1);
+    assert.match(blocked.err,message);
+    assert.deepEqual(s.requests,[]);
+    assert.ok(!existsSync(w.path('ops/Mini-01.env')));
+  }
+  w.write('list',JSON.stringify(rows));
+  const result=await w.run(input,[]);
+  safe(result);
+  assert.equal(result.status,0,result.err);
+  assert.match(result.err,/发现 512.*核对 256/);
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
+  const settings=parseEnv(w.read('ops/Mini-01.env'));
+  assert.deepEqual(settings.AGENTS.split(','),agents);
+  assert.deepEqual(settings.TAGS.split(','),tags);
+});
+
 test('strict single-line format rejects extra fields, duplicate keys, invalid routing and non-local HTTP',async t=>{
   const w=workspace(t),s=await site(t);
   const invalid=[
@@ -165,6 +194,7 @@ test('strict single-line format rejects extra fields, duplicate keys, invalid ro
     {internal:1}, {internal:true}, {url:s.item.url+'/?'}, {url:s.item.url+'/#'}, {url:s.item.url+'/a/..'},
     {url:s.item.url.replace('://','://user@')}, {url:'http://example.invalid'}, {url:'http://127.1:1280'},
     {url:'https://127.0.0.1:0'}, {tags:Array.from({length:257},(_,i)=>'key'+i)},
+    {agents:Array.from({length:257},(_,i)=>'id'+i)},
   ];
   const raw=[...invalid.map(patch=>s.text(patch)),' '.repeat(49_153)+'\n','{}\n',
     s.text().replace('{','{"slots":2,'),s.text().replace('{','{"sl\\u006fts":2,'),

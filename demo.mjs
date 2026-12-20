@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes,randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createPoolServer } from './lib/http.mjs';
 import { master } from './lib/access.mjs';
@@ -77,6 +77,7 @@ for(const [department,limitUsd,limitTokens] of [['调研组',0.05,9000],['运营
 // Let first-time users compare a body hit outside the actual quote with a
 // short extract they can send, without uploading any real business data.
 const stores=['门店,本周客流,上周客流,缺货天数','星桥,2470,2200,2','湖滨,1920,2180,0','南园,3430,3150,1'];
+const storeRefs=[];
 for(const [name,department,plain] of [
   ['华东门店巡检记录.md','门店运营',Array.from({length:180},(_,i)=>
     '巡检 '+(i+1)+' · 核对货架、盘点余量，确认当班交接记录。').join('\n')+'\n附表\n'+stores.join('\n')+
@@ -84,7 +85,16 @@ for(const [name,department,plain] of [
   ['华东门店周报.csv','门店运营',stores.join('\n')],
   ['华东门店周报.csv','客户服务','门店,咨询量,退换货\n星桥,104,3\n湖滨,82,1\n南园,141,4'],
   ['本周简报要求.md','门店运营','对比各店本周和上周客流，列出影响最大的两项变化。请单列缺货风险与补货建议。'],
-])pool.access.upload(master,{name,department,kind:'knowledge',data:Buffer.from(plain).toString('base64')});
+]){
+  const {id}=pool.access.upload(master,{name,department,kind:'knowledge',data:Buffer.from(plain).toString('base64')});
+  if(department==='门店运营'&&name!=='华东门店巡检记录.md')storeRefs.push(id);
+}
+// An in-memory example to reopen on first use. This does not enqueue any work.
+jobInputs.drafts.save(master,randomUUID(),{
+  title:'华东门店回访 · 待补充',prompt:'结合两份资料，按门店列出客流变化，标记需要跟进的缺货问题。',
+  agent:'brief',byRole:true,knowledge:storeRefs,tag:'',pin:'mini-03',skill:'',desktop:false,
+  priority:0,timeoutSec:300,revision:0,missing:0
+});
 for (const [agent,prompt,title] of [
   ['research','汇总本周公开产品更新，列出信息来源','产品动态 · 本周更新'],
   ['writer','整理产品周会纪要，提取负责人和截止日期','产品周会 · 行动清单'],

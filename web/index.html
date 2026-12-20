@@ -54,6 +54,8 @@
   <link rel="stylesheet" href="/sent.css">
   <script defer src="/sent.js"></script>
   <script defer src="/dispatch.js"></script>
+  <link rel="stylesheet" href="/drafts.css">
+  <script defer src="/drafts.js"></script>
   <link rel="stylesheet" href="/knowledge-budget.css">
   <script defer src="/knowledge-budget.js"></script>
   <link rel="stylesheet" href="/library.css">
@@ -250,7 +252,7 @@
     <div class="dialogHead"><h2 id="composerTitle">新建任务</h2>
       <button class="simple" type="button" data-action="close" aria-label="关闭"><svg class="icon"><use href="#x"/></svg></button>
     </div>
-    <form id="jobForm">
+    <form id="jobForm" autocomplete="off">
       <div id="reuseNote" hidden></div>
       <section id="testNote" hidden>
         <strong>首次联调 · <span id="firstNode"></span></strong>
@@ -259,14 +261,16 @@
         <p>请选用工具权限受限的智能体。联调可能产生模型费用。正式验收请另做标准试单。</p>
       </section>
       <div id="templateTools">
+        <button type="button" id="draftOpen" class="simple">我的草稿</button>
         <button type="button" id="pickTemplate" class="simple">我的模板</button>
         <button type="button" id="newTemplate" class="simple">存为模板</button>
         <span id="templateStatus" role="status"></span>
       </div>
+      <section id="draftNote" hidden></section>
       <label>任务指令<textarea name="prompt" rows="5" required placeholder="描述任务、所需信息和交付格式…" autofocus></textarea></label>
       <label id="jobTitleField">个人标题（可选）
         <input id="jobTitle" autocomplete="off" spellcheck="false" maxlength="40" placeholder="如 华东门店周报 · 第 2 期" aria-describedby="jobTitleTip">
-        <small id="jobTitleTip">仅在你的派单记录里显示，不发送给智能体。请勿填写敏感信息。</small>
+        <small id="jobTitleTip">保存在你的草稿和派单记录中，不发送给智能体。请勿填写敏感信息。</small>
       </label>
       <div class="pair" id="jobRouteFields">
         <label>派单方式<select name="byRole">
@@ -305,10 +309,20 @@
       <p class="error" id="formError" role="alert"></p>
       <div class="dialogFoot">
         <button type="button" data-action="close">取消</button>
+        <button type="button" id="draftSave">存草稿</button>
         <button type="submit" class="primary">提交任务</button>
       </div>
     </form>
   </dialog>
+  <dialog id="draftShelf" aria-labelledby="draftHeading">
+    <div class="dialogHead">
+      <h2 id="draftHeading">我的草稿</h2>
+      <button type="button" id="draftBack" aria-label="返回任务" class="simple"><svg class="icon"><use href="#x"/></svg></button>
+    </div>
+    <div id="draftContent"></div>
+    <p class="error" role="alert" id="draftError"></p>
+  </dialog>
+
   <dialog id="templates" aria-labelledby="templatesTitle">
     <div class="dialogHead">
       <h2 id="templatesTitle">我的模板</h2>
