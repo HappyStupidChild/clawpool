@@ -50,7 +50,7 @@
       "post": {
         "operationId": "submitJob",
         "summary": "向已授权的 Mac 能力提交一项任务",
-        "description": "提交前确认调用者授权。响应仅代表受理，使用 getJob 取得最终状态。网络中断后只允许以完全相同的请求号和内容重试。",
+        "description": "提交前确认调用者授权。响应仅代表受理，使用 getJob 取得最终状态。提交结果不确定时，先用原请求号调用 lookupReceipts 核对，禁止自动重投。",
         "requestBody": {
           "required": true,
           "content": {
@@ -84,7 +84,10 @@
                     "minLength": 1,
                     "maxLength": 64,
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
-                    "example": "pilot-001"
+                    "example": "pilot-001",
+                    "not": {
+                      "pattern": "cp_[A-Za-z0-9_-]{43}"
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -193,6 +196,71 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "HTTP 400 参数无效，401/403 缺少权限，404 任务不可见，409 请求冲突或状态变化，429 配额或频率超限。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts": {
+      "post": {
+        "operationId": "lookupReceipts",
+        "summary": "按原请求号查询本应用回执",
+        "description": "只读核对本应用 1 至 50 个不同的原请求号，区分大小写。按输入顺序返回，不包含任务指令或执行结果。未查到不代表未提交。found 为 false 或 needsReview 为 true 时请人工核对，禁止自动重投。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "requestIds"
+                ],
+                "properties": {
+                  "requestIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "description": "调用方生成的幂等请求号",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                      "not": {
+                        "pattern": "cp_[A-Za-z0-9_-]{43}"
+                      }
+                    },
+                    "example": [
+                      "pilot-001",
+                      "pilot-002"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "查询完成。分别查看每项的 found、status 和 needsReview。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipts"
                 }
               }
             }
@@ -411,6 +479,129 @@
             "description": "错误说明"
           }
         }
+      },
+      "Receipts": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MissingReceipt"
+                },
+                {
+                  "$ref": "#/components/schemas/FoundReceipt"
+                }
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "MissingReceipt": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "found"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "description": "调用方生成的幂等请求号",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "not": {
+              "pattern": "cp_[A-Za-z0-9_-]{43}"
+            }
+          },
+          "found": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "FoundReceipt": {
+        "type": "object",
+        "required": [
+          "requestId",
+          "found",
+          "id",
+          "capability",
+          "status",
+          "createdAt",
+          "updatedAt",
+          "needsReview"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "description": "调用方生成的幂等请求号",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "not": {
+              "pattern": "cp_[A-Za-z0-9_-]{43}"
+            }
+          },
+          "found": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "由 ClawPool 返回的任务 ID",
+            "format": "uuid"
+          },
+          "capability": {
+            "type": "string",
+            "description": "应用的能力标识",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+          },
+          "status": {
+            "type": "string",
+            "description": "只有 succeeded 代表执行成功。pending 等待审批，review 需人工核查。",
+            "enum": [
+              "pending",
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "review"
+            ]
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "创建时间，Unix 毫秒"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "最后更新时间，Unix 毫秒"
+          },
+          "needsReview": {
+            "type": "boolean",
+            "description": "结果待核查或已经人工关闭，外部操作可能已发生。不要自动重投。"
+          }
+        },
+        "additionalProperties": false
       }
     }
   }

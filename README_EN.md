@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.23) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.24) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Enroll a batch of Macs
 
@@ -39,6 +39,14 @@ The [mobile console](docs/access.md) runs in a browser. After LAN initialization
 | 9443 | Each Mac running a Worker | Enrollment, heartbeats, assignments and results |
 
 The first two listeners are opt-in. An administrator publishes a capability for selected Macs and agents, adds approval and usage limits, and issues one application token per caller. Keep that credential in the calling service. Use [the first job walkthrough](docs/apps.md), [MCP and CLI instructions](docs/mcp.md) or [OpenClaw, Dify, n8n, Coze and Python examples](docs/platforms.md). Agents process free-form input, so enforce actual tool and data permissions in the execution environment.
+
+## Recover a missing job ID
+
+If an external platform loses the submission response, use the original business request ID. With an application token, call `clawpool_receipts` over MCP or `POST /api/v1/receipts` with `{"requestIds":["order-001","order-002"]}`. Pass 1–50 distinct, case-sensitive IDs. Results follow the input order and contain only metadata from that application. A missing receipt can mean the submission is still in transit. Check the original transaction before retrying, especially if `needsReview` is true.
+
+Administrators can open **应用接入 → 核对回执** on a phone or desktop. In the [local demo](http://127.0.0.1:4311/#apps), create the three simulated requests in **演练应用审批**, close the approval dialog and choose **核对回执 → 填入 3 个演练请求号 → 核对回执**. Selecting **查看任务** now filters the full history by the exact app ID.
+
+[Mobile view](docs/images/receipts-mobile.png) · [Desktop view](docs/images/receipts.png) · [Receipt API](docs/api.md#按原请求号核对回执) · [Rollout checks](docs/acceptance.md#验证应用回执)
 
 ## Approve external requests on a phone or desktop
 

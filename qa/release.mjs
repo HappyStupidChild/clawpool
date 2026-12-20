@@ -167,7 +167,7 @@ console.log(JSON.stringify(output[first]));
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
   for(const path of ['audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
-    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
+    'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
     assert.ok((await asset.text()).length);
@@ -308,6 +308,18 @@ console.log(JSON.stringify(output[first]));
   const submit=()=>cli(['submit','--capability','brief','--request-id','demo-001'],'operator approved fixture');
   const pending=submit();
   assert.equal(pending.status,'pending');
+  const recoverReceipt=async status=>{
+    const requestIds=['absent','demo-001'];
+    const report=cli(['receipts','--request-id','absent','--request-id','demo-001']);
+    assert.deepEqual(report,await api('apps/demo/receipts',{requestIds}));
+    assert.deepEqual(report.items,[{requestId:'absent',found:false},
+      {requestId:'demo-001',found:true,id:pending.id,capability:'brief',status,needsReview:false,
+        createdAt:pending.createdAt,updatedAt:report.items[1].updatedAt}]);
+    assert.ok(report.items[1].updatedAt>=pending.createdAt);
+    const exact=await api('jobs?appId=demo&appRequestId=demo-001');
+    assert.deepEqual(exact.jobs.map(j=>j.id),[pending.id]);
+  };
+  await recoverReceipt('pending');
   assert.equal(submit().id,pending.id);
   const state=await api('state');
   assert.equal(state.appApprovalCount,1);
@@ -362,11 +374,15 @@ console.log(JSON.stringify(output[first]));
   assert.deepEqual(refreshed.capabilities.map(c=>c.id),['digest']);
   assert.equal(refreshed.limits.today,1);
   assert.equal(refreshed.limits.dailyLimit,25);
+  await recoverReceipt('succeeded');
   const prior=submit();
   assert.ok(prior.duplicate && prior.id===pending.id && prior.status==='succeeded');
   const next=cli(['submit','--capability','digest','--request-id','demo-002'],'new capability fixture');
   assert.equal(next.status,'pending');
   await api('apps/demo/jobs/'+next.id+'/reject',{});
+  const combined=cli(['receipts','--request-id','demo-002','--request-id','demo-001']);
+  assert.deepEqual(combined.items.map(row=>[row.id,row.status]),[[next.id,'cancelled'],[pending.id,'succeeded']]);
+  assert.deepEqual((await api('jobs?appId=demo')).jobs.map(j=>j.id),[next.id,pending.id]);
   const legacyResponse=await api('apps/demo/jobs/'+next.id+'/review');
   assert.equal(legacyResponse.decision.action,'reject');
   assert.equal(legacyResponse.decision.decisionId,null);
@@ -506,7 +522,7 @@ console.log(JSON.stringify(output[first]));
   assert.ok(files.length);
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
-  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, employee queue diagnostics before and after scope withdrawal, application approval inbox, durable decisions, in-place grant changes, CLI receipt recovery after removal and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
+  console.log('Controller, Worker and Apps ZIPs verified: SHA256, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, month ledger and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, employee queue diagnostics before and after scope withdrawal, application approval inbox, durable decisions, in-place grant changes, CLI batch receipts before and after grant removal, exact history and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

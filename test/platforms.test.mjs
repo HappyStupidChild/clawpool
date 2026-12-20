@@ -15,7 +15,7 @@ const workflow=read('examples/n8n.json');
 const token=()=>randomBytes(32).toString('base64url');
 const exampleToken='cp_'+token();
 const tmp=file('../.local/tmp');
-const pythonEnv={PATH:process.env.PATH, HOME:tmp, TMPDIR:tmp};
+const pythonEnv={PATH:process.env.PATH, HOME:tmp, TMPDIR:tmp,PYTHONDONTWRITEBYTECODE:'1'};
 const python=spawnSync('python3',['-I','-B','-c','import sys; assert sys.version_info >= (3,9)'],{env:pythonEnv});
 const pyOpts={skip:python.status===0?false:'Optional platform sample needs Python 3.9+'};
 
@@ -45,7 +45,7 @@ async function cli(origin,key,args=[],input='',expected=0) {
   return JSON.parse(out);
 }
 
-test('OpenAPI exposes only Bearer-scoped capability, create, read and cancel operations',()=>{
+test('OpenAPI exposes only Bearer-scoped capability, create, read, receipt and cancel operations',()=>{
   assert.equal(schema.openapi,'3.0.3');
   assert.equal(schema.servers[0].url,'https://apps.example.com');
   assert.deepEqual(schema.security,[{applicationBearer:[]}]);
@@ -58,7 +58,7 @@ test('OpenAPI exposes only Bearer-scoped capability, create, read and cancel ope
   }));
   assert.deepEqual(entries.sort(),[
     'get /api/v1/capabilities listCapabilities','get /api/v1/jobs/{id} getJob',
-    'post /api/v1/jobs submitJob','post /api/v1/jobs/{id}/cancel cancelJob'
+    'post /api/v1/jobs submitJob','post /api/v1/jobs/{id}/cancel cancelJob','post /api/v1/receipts lookupReceipts'
   ]);
   const submit=schema.paths['/api/v1/jobs'].post;
   assert.ok(submit.responses['201']);
@@ -66,6 +66,24 @@ test('OpenAPI exposes only Bearer-scoped capability, create, read and cancel ope
   assert.equal(body.additionalProperties,false);
   assert.deepEqual(body.required,['capability','prompt','requestId']);
   assert.equal(body.properties.prompt.maxLength,16000);
+  const lookup=schema.paths['/api/v1/receipts'].post;
+  const query=lookup.requestBody.content['application/json'].schema;
+  assert.deepEqual(query.required,['requestIds']);
+  assert.equal(query.additionalProperties,false);
+  const ids=query.properties.requestIds;
+  assert.deepEqual([ids.type,ids.minItems,ids.maxItems,ids.uniqueItems],['array',1,50,true]);
+  assert.ok(new RegExp(ids.items.not.pattern).test('prefix'+exampleToken));
+  assert.deepEqual(body.properties.requestId.not,ids.items.not);
+  const {MissingReceipt,FoundReceipt,Receipts}=schema.components.schemas;
+  assert.equal(lookup.responses['200'].content['application/json'].schema.$ref,'#/components/schemas/Receipts');
+  assert.deepEqual(Receipts.properties.items.items.oneOf.map(r=>r.$ref),['#/components/schemas/MissingReceipt','#/components/schemas/FoundReceipt']);
+  for(const row of [MissingReceipt,FoundReceipt]){
+    assert.equal(row.additionalProperties,false);
+    assert.deepEqual(row.required,Object.keys(row.properties));
+    assert.deepEqual(row.properties.found.enum,[row===FoundReceipt]);
+  }
+  assert.deepEqual(MissingReceipt.required,['requestId','found']);
+  assert.deepEqual(FoundReceipt.required,['requestId','found','id','capability','status','createdAt','updatedAt','needsReview']);
   for(const [,name] of JSON.stringify(schema).matchAll(/"#\/components\/schemas\/(\w+)"/g))
     assert.ok(Object.hasOwn(schema.components.schemas,name));
 });
@@ -124,8 +142,72 @@ test('Python client on a loopback controller discovers, submits once, reads and 
   assert.equal((await run(['wait','--id',job.id])).status,'succeeded');
   const pending=await run(['submit','--capability','guarded','--request-id','python-002'],'needs review');
   assert.equal(pending.status,'pending');
-  assert.equal((await run(['cancel','--id',pending.id])).status,'cancelled');
+  const cancelled=await run(['cancel','--id',pending.id]);
+  assert.equal(cancelled.status,'cancelled');
+  const batch=await run(['receipts','--request-id','python-002','--request-id','PYTHON-002','--request-id','python-001']);
+  const item=({requestId,id,capability,status,createdAt,updatedAt})=>
+    ({requestId,id,capability,status,createdAt,updatedAt,found:true,needsReview:false});
+  assert.deepEqual(batch.items,[item(cancelled),{requestId:'PYTHON-002',found:false},item(await run(['get','--id',job.id]))]);
   assert.equal(pool.state().jobs.length,2);
+});
+
+test('Python validates receipt scope, size, state, order and redaction without automatic writes',pyOpts,async t=>{
+  let reply;
+  const hits=[];
+  const url=await listen(t,createServer((req,res)=>{
+    hits.push(req.method+' '+req.url);
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(reply));
+  }));
+  const lookup=ids=>cli(url,exampleToken,['receipts',...ids.flatMap(v=>['--request-id',v])],'',1);
+  const embedded='pre-cp_'+'a'.repeat(43);
+  for(const ids of [[],['a','a'],[embedded],['bad_name.'],['x'.repeat(65)],Array.from({length:51},(_,i)=>String(i))])
+    await lookup(ids);
+  await cli(url,exampleToken,['submit','--request-id',embedded,'--capability','brief'],'only text',1);
+  assert.deepEqual(hits,[]);
+  const found={requestId:'one',id:'ef07c60b-7546-4a21-bdb8-e5efdc5a2c06',found:true,
+    capability:'brief',createdAt:1,updatedAt:2,status:'review',needsReview:true};
+  const missing={requestId:'two',found:false};
+  for(const rows of [[missing,found],[found],[{...found,needsReview:false},missing],
+    [{...found,createdAt:true},missing],[found,{...missing,output:'sensitive'}],
+    [{...found,prompt:'sensitive'},missing],[{...found,capability:embedded},missing]]){
+    reply={items:rows};
+    await lookup(['one','two']);
+  }
+  assert.deepEqual(hits,Array(7).fill('POST /api/v1/receipts'));
+});
+
+test('optional LangChain receipt tool stays bound to one business request and capability',pyOpts,()=>{
+  // Stand in for the decorator only. Never load a model, tools or provider credentials.
+  const driver=String.raw`
+import sys, types
+sys.path.insert(0, sys.argv[1])
+sys.modules["langchain.tools"] = types.SimpleNamespace(tool=lambda fn: fn)
+from langchain_tools import bind_tools, ClawPoolError
+class API:
+    def __init__(self):
+        self.calls = []
+    def receipts(self, ids):
+        self.calls.append(ids)
+        return {"items": [self.row]}
+client = API()
+assert len(bind_tools("brief", "one", client)) == 2
+tools = bind_tools("brief", "one", client, include_receipt=True)
+assert [tool.__name__ for tool in tools] == ["submit_mac_task", "get_mac_task", "check_mac_receipt"]
+for value in [dict(requestId="one",found=False),dict(requestId="one",found=True,capability="brief")]:
+    client.row = value
+    assert tools[-1]() == value
+for value in [dict(requestId="other",found=False),dict(requestId="one",found=True,capability="other")]:
+    client.row = value
+    try:
+        tools[-1]()
+    except ClawPoolError:
+        pass
+    else:
+        raise AssertionError("wrong receipt")
+assert client.calls == [["one"]] * 4
+`;
+  const run=spawnSync('python3',['-I','-B','-X','utf8','-c',driver,file('examples')],{env:pythonEnv,encoding:'utf8'});
+  assert.equal(run.status,0,run.stderr);
 });
 
 test('Python refuses unsafe addresses, path injection, token echoes and redirects without automatic repeats',pyOpts,async t=>{
@@ -160,6 +242,12 @@ result = dify_submit.main(catalog(), 'brief', 'one', prompt)
 assert result['route']=='submit'
 assert json.loads(result['body']) == dict(prompt=prompt, capability='brief', requestId='one')
 assert dify_submit.main(catalog(), 'other', 'one', prompt)['route']=='stop'
+try:
+    dify_submit.main(catalog(), 'brief', 'prefix-cp_' + 'x' * 43, prompt)
+except ValueError:
+    pass
+else:
+    raise AssertionError("token-shaped request ID")
 record['availability']='busy'
 assert dify_submit.main(catalog(), 'brief', 'one', prompt)['body']==''
 job = dict(id='b01eb559-a57c-416b-994e-a2f8c64f53fd',requestId='one',capability='brief',reason='',output='answer')
@@ -190,7 +278,7 @@ test('OpenClaw sample uses manual workspace skill and a read-first MCP connectio
   assert.equal(cfg.command,undefined);
   const header='Bearer '+'$'+'{CLAWPOOL_APP_TOKEN}';
   assert.equal(cfg.headers.Authorization,header);
-  assert.deepEqual(cfg.toolFilter.include,['clawpool_capabilities','clawpool_get']);
+  assert.deepEqual(cfg.toolFilter.include,['clawpool_capabilities','clawpool_get','clawpool_receipts']);
   const {server,pool,fleet}=createPoolServer({admin:token(),workers:{remote:token()},demo:true});
   const origin=await listen(t,server);
   fleet.heartbeat({id:'remote',instance:'stub',mock:true,agents:['writer'],tags:[],slots:1,
@@ -232,6 +320,10 @@ test('OpenClaw sample uses manual workspace skill and a read-first MCP connectio
   // Simulate the administrator's optional include change in memory only.
   tools.add('clawpool_submit');
   const job=await call('clawpool_submit',{capability:'brief',requestId:'pilot-001',prompt:'sample'});
+  const receipts=await call('clawpool_receipts',{requestIds:['pilot-001','pilot-002']});
+  assert.equal(receipts.items[0].id,job.id);
+  assert.equal(receipts.items[0].found,true);
+  assert.deepEqual(receipts.items[1],{requestId:'pilot-002',found:false});
   assert.equal((await call('clawpool_get',{id:job.id})).status,'pending');
   assert.equal(pool.claim('remote').job,null);
 });

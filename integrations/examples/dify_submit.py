@@ -5,7 +5,8 @@ import re
 
 def main(catalog: str, capability: str, request_id: str, prompt: str) -> dict:
     fields = (capability, request_id)
-    if not all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", s) for s in fields):
+    if (not all(isinstance(s, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", s) for s in fields)
+            or re.search(r"cp_[A-Za-z0-9_-]{43}", request_id)):
         raise ValueError("无效的能力 ID 或请求号")
     if not prompt.strip() or "\x00" in prompt or len(prompt.encode("utf-16-le")) > 32000:
         raise ValueError("请检查任务正文")

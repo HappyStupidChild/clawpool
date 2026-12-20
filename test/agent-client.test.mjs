@@ -6,7 +6,7 @@ import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {appClient} from '../integrations/agent-client.mjs';
-import {dispatchMcp,versions} from '../lib/mcp.mjs';
+import {dispatchMcp,validReceiptQuery,validSubmission,versions} from '../lib/mcp.mjs';
 
 const key='cp_'+randomBytes(32).toString('base64url');
 const baseEnv={CLAWPOOL_URL:'http://127.0.0.1',CLAWPOOL_APP_TOKEN:key};
@@ -14,13 +14,18 @@ const args={capability:'brief',requestId:'test_1',prompt:'生成简报\n核对�
 const now=Date.now();
 const job={id:'job-1',capability:'brief',requestId:'test_1',status:'pending',
   createdAt:now,updatedAt:now,output:'',reason:'需审批'};
+const receipt={id:job.id,capability:job.capability,requestId:job.requestId,status:job.status,
+  found:true,createdAt:now,updatedAt:now,needsReview:false};
+const query={requestIds:['Test_1',job.requestId]};
+const receipts={items:[{requestId:'Test_1',found:false},receipt]};
+const receiptCall=body=>rpc(12,'tools/call',{name:'clawpool_receipts',arguments:body});
 const catalog={demo:true,expiresAt:now+3600000,limits:{dailyLimit:10,maxActive:2,today:0,active:0},
   capabilities:[{id:'brief',description:'简报',approval:true,desktop:false,timeoutSec:60,availability:'ready'}]};
 const rpc=(id,method,params)=>({id,jsonrpc:'2.0',method,params});
 const init=version=>rpc('i','initialize',{protocolVersion:version,clientInfo:{name:'fixture',version:'1'},capabilities:{}});
 const meta={'io.modelcontextprotocol/protocolVersion':versions[0],'io.modelcontextprotocol/clientCapabilities':{}};
 
-async function fixture(t) {
+async function fixture(t,lookup=()=>receipts) {
   const calls=[];
   const server=createServer(async(req,res)=>{
     if(req.headers.authorization!=='Bearer '+key) { res.writeHead(401).end(); return; }
@@ -33,6 +38,7 @@ async function fixture(t) {
     switch(req.url){
       case '/api/v1/capabilities': return send({...catalog,private:'redact',capabilities:[{...catalog.capabilities[0],node:'private'}]});
       case '/api/v1/jobs': return send({...job,prompt:args.prompt,worker:'redact'},201);
+      case '/api/v1/receipts': return send(lookup(body));
       case '/api/v1/jobs/job-1': return send(job);
       case '/api/v1/jobs/job-1/cancel': return send({...job,status:'cancelled'});
       case '/api/v1/jobs/done': return send({...job,id:'done',status:'succeeded',output:'brief'});
@@ -99,6 +105,88 @@ test('app client enforces response ownership and projections, never follows redi
   }
   assert.ok(!calls.some(c=>c.path==='/untrusted'));
   assert.equal(calls.length,10);
+});
+
+test('receipt queries validate exact fields, size, IDs and uniqueness before client or MCP I/O',async t=>{
+  const {calls,client,env}=await fixture(t);
+  const max=Array.from({length:50},(_,i)=>String(i).padStart(64,'X'));
+  assert.equal(validReceiptQuery({requestIds:max}),true);
+  assert.equal(validReceiptQuery(query),true);
+  const embedded='pre-cp_'+'Y'.repeat(43)+'tail';
+  for(const body of [{},{...query,appId:'foreign'},{...query,prompt:'private'},...[
+    [],[...max,'one-more'],[''],['x','x'],['a'.repeat(65)],['/jobs'],['a.b'],['a b'],['-abc'],
+    [key],[embedded],[42],[{}],[false],[null],Array(1),'one',{},null
+  ].map(requestIds=>({requestIds}))]){
+    assert.equal(validReceiptQuery(body),false);
+    await assert.rejects(client.receipts(body),e=>!String(e).includes('cp_'));
+    const result=await dispatchMcp(receiptCall(body),client);
+    assert.ok(result.result.isError);
+    assert.doesNotMatch(JSON.stringify(result),/private|cp_|foreign/);
+  }
+  for(const value of [null,[],true,undefined])assert.equal(validReceiptQuery(value),false);
+  assert.equal(validSubmission({...args,requestId:embedded}),false);
+  await assert.rejects(client.submit({...args,requestId:embedded}));
+  for(const argv of [[],['--request-id',key],['--request-id','a','--request-id','a'],['--id','extra']])
+    assert.equal((await processRun(env,'agent-cli.mjs',['receipts',...argv])).code,1);
+  assert.deepEqual(calls,[]);
+});
+
+test('receipt responses require exact request order, safe metadata and unambiguous review state',async t=>{
+  let value=receipts;
+  const {calls,client,env}=await fixture(t,()=>value);
+  const original=structuredClone(query);
+  const pending=client.receipts(original);
+  original.requestIds.reverse(); // Caller changes must not alter the in-flight lookup.
+  assert.deepEqual(await pending,receipts);
+  const argv=query.requestIds.flatMap(v=>['--request-id',v]);
+  const answer=await processRun(env,'agent-cli.mjs',['receipts',...argv]);
+  assert.equal(answer.code,0);
+  assert.deepEqual(JSON.parse(answer.stdout),receipts);
+  assert.equal(calls.length,2);
+  for(const {path,method,body} of calls)assert.deepEqual({path,method,body},{method:'POST',path:'/api/v1/receipts',body:query});
+  const first=receipts.items[0];
+  const bad=[
+    null,{}, {items:[first]}, {items:[receipt,first]}, {...receipts,output:'private'},
+    {items:[{...first,prompt:'private'},receipt]}, {items:[{...receipt,requestId:first.requestId},receipt]},
+    ...[{status:'other'},{found:1},{found:false},{status:'review'},{status:'queued',needsReview:true},
+      {needsReview:0},{createdAt:-1},{updatedAt:1.2},{updatedAt:2**54},{id:'unknown/path'},
+      {capability:'cp_'+'Y'.repeat(43)},{output:'private'},{reason:'private'},{requestId:'wrong'}]
+      .map(change=>({items:[first,{...receipt,...change}]}))
+  ];
+  for(value of bad){
+    await assert.rejects(client.receipts(query),e=>!/(private|cp_)/.test(String(e)));
+    const reply=await dispatchMcp(receiptCall(query),{receipts:()=>value});
+    assert.equal(reply.result.isError,true);
+    assert.doesNotMatch(JSON.stringify(reply),/private|cp_/);
+  }
+  for(const status of ['review','cancelled']){
+    value={items:[first,{...receipt,status,needsReview:true}]};
+    assert.deepEqual(await client.receipts(query),value);
+  }
+  assert.equal(calls.length,4+bad.length);
+  assert.ok(calls.every(c=>c.path==='/api/v1/receipts'));
+});
+
+test('one full receipt batch travels in one POST, and a dropped reply never triggers a submission or retry',async t=>{
+  const paths=[];
+  const body={requestIds:Array.from({length:50},(_,i)=>String(i).padStart(64,'Q'))};
+  const server=createServer(async(req,res)=>{
+    let input='';
+    for await(const part of req)input+=part;
+    paths.push({method:req.method,path:req.url,input:JSON.parse(input)});
+    if(paths.length!==1)return req.socket.destroy();
+    res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({
+      items:body.requestIds.map(requestId=>({requestId,found:false}))
+    }));
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const client=appClient({...baseEnv,CLAWPOOL_URL:'http://127.0.0.1:'+server.address().port});
+  const {items}=await client.receipts(body);
+  assert.deepEqual(items,body.requestIds.map(requestId=>({requestId,found:false})));
+  await assert.rejects(client.receipts(body),e=>!String(e).includes(key));
+  assert.deepEqual(paths,Array(2).fill({method:'POST',path:'/api/v1/receipts',input:body}));
 });
 
 test('CLI reads confidential prompts only from stdin and reports pending, terminal or invalid outcomes distinctly',async t=>{
@@ -178,7 +266,8 @@ test('stdio uses only JSON-RPC frames, survives invalid/oversized input, support
     rpc(4,'tools/call',{name:'clawpool_get',arguments:{id:'slow'}}),
     rpc(undefined,'notifications/cancelled',{requestId:4}),
     rpc(5,'tools/call',{name:'clawpool_submit',arguments:args}),
-    rpc(6,'tools/call',{name:'clawpool_cancel',arguments:{id:'job-1'}})
+    rpc(6,'tools/call',{name:'clawpool_cancel',arguments:{id:'job-1'}}),
+    receiptCall(query)
   ];
   const run=msg=>processRun(env,'mcp.mjs',[],msg.map(m=>typeof m==='string'?m:JSON.stringify(m)).join('\n')+'\n');
   const out=await run(lines);
@@ -189,14 +278,18 @@ test('stdio uses only JSON-RPC frames, survives invalid/oversized input, support
   assert.equal(messages[0].error.code,-32700);
   assert.equal(messages[1].error.code,-32600);
   assert.equal(find(1).error.code,-32000);
-  assert.deepEqual(find(2).result.tools.map(tool=>tool.name),['clawpool_capabilities','clawpool_submit','clawpool_get','clawpool_cancel']);
+  assert.deepEqual(find(2).result.tools.map(tool=>tool.name),['clawpool_capabilities','clawpool_submit','clawpool_get','clawpool_cancel','clawpool_receipts']);
+  assert.deepEqual(find(12).result.structuredContent,receipts);
+  assert.deepEqual(JSON.parse(find(12).result.content[0].text),receipts);
   assert.deepEqual(find(3).result.structuredContent,catalog);
   assert.ok(!find(4));
   assert.deepEqual(find(5).result.structuredContent,job);
   assert.equal(find(6).result.structuredContent.status,'cancelled');
   assert.equal(calls.filter(c=>c.path==='/api/v1/jobs').length,1);
-  const modern=await run([rpc(1,'server/discover',{_meta:meta}),rpc(2,'tools/list',{_meta:meta})]);
+  const modern=await run([rpc(1,'server/discover',{_meta:meta}),rpc(2,'tools/list',{_meta:meta}),
+    rpc(3,'tools/call',{...receiptCall(query).params,_meta:meta})]);
   const data=modern.stdout.trim().split('\n').map(JSON.parse);
-  assert.equal(data.length,2);
+  assert.equal(data.length,3);
+  assert.deepEqual(data.find(x=>x.id===3).result.structuredContent,receipts);
   assert.ok(data.every(item=>item.result.resultType==='complete'));
 });

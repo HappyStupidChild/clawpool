@@ -8,7 +8,9 @@ const help=`ClawPool 应用客户端
   node integrations/agent-cli.mjs get --id JOB_ID
   node integrations/agent-cli.mjs wait --id JOB_ID [--seconds 30]
   node integrations/agent-cli.mjs cancel --id JOB_ID
-提交只读取标准输入。取消只针对待审或排队任务。等待结束后，任务可能仍在执行。`;
+  node integrations/agent-cli.mjs receipts --request-id order-001 --request-id order-002
+提交只读取标准输入。取消只针对待审或排队任务。等待结束后，任务可能仍在执行。
+回执按原请求号顺序返回，区分大小写，每次 1 至 50 个。未查到不代表未提交，缺失或需核查时请人工确认，勿自动重投。`;
 
 async function promptText() {
   const chunks=[];
@@ -25,14 +27,15 @@ async function promptText() {
 async function run([action,...args]){
   if(!action || action==='--help'||action==='-h'){ console.log(help); return; }
   const options=new Map([
-    ['capabilities',[]],['submit',['capability','request-id']],['get',['id']],['wait',['id','seconds']],['cancel',['id']]
+    ['capabilities',[]],['submit',['capability','request-id']],['get',['id']],['wait',['id','seconds']],['cancel',['id']],
+    ['receipts',['request-id']]
   ]);
   const keys=options.get(action);
   let values;
   try {
     if(!keys) throw Error();
     ({values}=parseArgs({args,options:Object.fromEntries(keys.map(k=>[k,{type:'string',multiple:true}]))}));
-    if(keys.some(k=>values[k]?.length!==1 && (k!=='seconds'||values[k]))) throw Error();
+    if(action!=='receipts'&&keys.some(k=>values[k]?.length!==1 && (k!=='seconds'||values[k]))) throw Error();
   } catch { throw new ClientFault(help); }
   const client=appClient();
   const id=values.id?.[0];
@@ -40,6 +43,7 @@ async function run([action,...args]){
   if(action==='submit') result=await client.submit({
     capability:values.capability[0],requestId:values['request-id'][0],prompt:await promptText()
   });
+  else if(action==='receipts')result=await client.receipts({requestIds:values['request-id']});
   else if(action==='wait'){
     const raw=values.seconds?.[0]??'30';
     result=await client.wait(id,/^[1-9]\d{0,2}$/.test(raw)?Number(raw):NaN);

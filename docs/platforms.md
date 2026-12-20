@@ -28,7 +28,7 @@
 | 执行本地文件转换 | 在受控工作区提前部署并验证相关技能，传入批准的资料编号或文本。接口不传输文件，外部系统路径不会在 Mac 上自动生效 |
 | 需要操作 macOS 图形界面 | 选择独占桌面和逐次审批，确认用户已登录且本机已授权必需的系统权限。其他程序和人工远程控制仍可能争用桌面 |
 
-能力描述和技能匹配用于路由。**真正能访问哪些工具、账号和目录由 Mac 上的 OpenClaw、操作系统和沙箱共同决定。** 不应将具有任意命令执行、全盘读写、发信或付款能力的通用智能体直接提供给外部系统。以下四个接口均不提供任意 Shell、远程桌面、电源管理或密码读取。它们接收任务文本，成功时返回文本。把模型输出作为未经信任的数据，禁止直接执行其中的命令或据此扩大权限。
+能力描述和技能匹配用于路由。**真正能访问哪些工具、账号和目录由 Mac 上的 OpenClaw、操作系统和沙箱共同决定。** 不应将具有任意命令执行、全盘读写、发信或付款能力的通用智能体直接提供给外部系统。以下五个接口均不提供任意 Shell、远程桌面、电源管理或密码读取。它们接收任务文本，成功时返回文本。把模型输出作为未经信任的数据，禁止直接执行其中的命令或据此扩大权限。
 
 ## HTTP 契约
 
@@ -46,10 +46,11 @@
 | --- | --- |
 | `GET /api/v1/capabilities` | 本应用获准调用的能力、可用性、审批要求、额度、到期时间与演示标记 |
 | `POST /api/v1/jobs` | 首次受理 HTTP 201，完全相同的重复请求 HTTP 200 并带 `duplicate: true`。从返回 JSON 保存 `id` |
+| `POST /api/v1/receipts` | 发送 `{"requestIds":["sales-20261219-001"]}`。按输入顺序核对 1 至 50 个原请求号，先检查 `found` 和 `needsReview`，再取 `id` |
 | `GET /api/v1/jobs/{id}` | 读取本应用任务的 `status`、`reason` 和 `output`。时间戳为 Unix 毫秒 |
 | `POST /api/v1/jobs/{id}/cancel` | 用户确认后传空对象 `{}`，只取消待审或排队任务，不强制中断运行中的工作 |
 
-能力 ID 和业务请求号均以英文字母或数字开头，允许字母、数字、短横线与下划线，最多 64 个字符。正文 1 至 16000 个 UTF-16 码元。让可信业务系统在提交前生成并保存稳定的 `requestId`。网络超时、响应丢失或进程重启后，沿用原能力、原请求号和完全相同的正文，包括空格和换行。切勿为同一操作换号重发。
+能力 ID 和业务请求号均以英文字母或数字开头，允许字母、数字、短横线与下划线，最多 64 个字符。正文 1 至 16000 个 UTF-16 码元。让可信业务系统在提交前生成并保存稳定的 `requestId`。网络超时、响应丢失或进程重启后先[按原号核对回执](apps.md#批量核对回执)。未查到或需核实的请求要停下并交给业务人员。确认有必要重试时，沿用原能力、原请求号和完全相同的正文，包括空格和换行。
 
 | 状态 | 建议动作 |
 | --- | --- |
@@ -68,7 +69,7 @@ HTTP 400 检查字段与格式，401 检查凭据是否过期、撤销或轮换�
 1. 管理员为调用方单独建立一个 ClawPool 应用。仅授权独立执行端，所有能力开启逐次审批。**不要让执行端回连本应用**。调用方不应同时属于可以接这类任务的节点、角色或工作区。只在可信用户会话中使用，禁用机器人互相转发和自动触发。
 2. 查看 [MCP 配置片段](../integrations/examples/openclaw/mcp.example.json)，将示例域名换成审核过的应用入口域名，仅合并 `mcp.servers.clawpool` 到调用方受保护的配置，保留已有配置。按 [MCP 传输与认证](https://docs.openclaw.ai/cli/mcp/transports) 使用 Streamable HTTP 和 `Bearer ${CLAWPOOL_APP_TOKEN}` 环境引用。变量由管理员的秘密管理工具提供给隔离的 Gateway 进程。不要把实际值写入配置、工作区、启动参数或模型上下文。不要为此服务启用 OAuth。
 3. 调用 Agent 只能使用授权的 MCP 工具，不能读取 Gateway 进程环境、密钥文件或配置，禁止任意命令、凭据读取和其他外发工具。若环境隔离无法保证，先停用连接。按 [OpenClaw 工作区技能说明](https://docs.openclaw.ai/tools/skills) 手动将 [clawpool 目录](../integrations/examples/openclaw/clawpool) 放在调用方独立工作区的 `skills/` 下，最终路径为 `<workspace>/skills/clawpool/SKILL.md`。只复制该目录，文件不含凭据或可执行脚本。使用技能许可清单时仅向指定调用方开放。
-4. 在新会话的技能选择器中主动选择 `clawpool`，先试「只列出我可用的 Mac 能力」。示例默认仅向调用方展示 `clawpool_capabilities` 和 `clawpool_get`。确需派单时由管理员在 `toolFilter.include` 中手动追加 `clawpool_submit`，使用稳定的业务请求号并在 ClawPool 单独审批。若目标客户端版本缺少受控 MCP 支持，请勿尝试通过模型执行 shell 命令替代。
+4. 在新会话的技能选择器中主动选择 `clawpool`，先试「只列出我可用的 Mac 能力」。示例默认仅向调用方展示 `clawpool_capabilities`、`clawpool_receipts` 和 `clawpool_get`。确需派单时由管理员在 `toolFilter.include` 中手动追加 `clawpool_submit`，使用稳定的业务请求号并在 ClawPool 单独审批。若目标客户端版本缺少受控 MCP 支持，请勿尝试通过模型执行 shell 命令替代。
 
 工作区 Skill 提供操作指引，`toolFilter` 约束该客户端的工具可见性。应用令牌本身仍具有所授权能力的提交权限。管理员必须用独立账号和应用范围隔离调用端与执行端，避免任务循环。回环测试仅检查示例配置、MCP 服务发现和权限流程，未修改或连接现有 OpenClaw。
 
@@ -94,7 +95,7 @@ HTTP 400 检查字段与格式，401 检查凭据是否过期、撤销或轮换�
 
 1. 在已配置 `APP_URL` 的控制端从 `/api/v1/openapi.json` 取得接口文件，或下载仓库的 [OpenAPI 文件](../integrations/openapi.json)。检查 `servers[0].url`，将全部示例域名替换为企业应用入口。不要包含令牌、路径前缀或内网设备 IP。
 2. 支持该功能的版本可按 [Coze 官方插件导入指南](https://www.coze.com/open/docs/guides/plugin_import) 导入 JSON。该指南要求使用域名。服务鉴权选择令牌方式，确认最终只发送一个 Bearer 前缀。不同区域和产品版本的编辑器可能不同，无法导入时使用同一份 HTTP 契约配置可用的服务端工具。
-3. 仅选所需工具。`listCapabilities` 用于查询能力，`submitJob` 必须绑定稳定的业务请求号，`getJob` 按返回的任务 UUID 查询。若不允许外部撤回，请勿将 `cancelJob` 配置为模型可用工具，同时在企业访问网关限制该路由。启用前核查导入结果、域名和插件的访问范围，避免将组织凭据用于公开插件。
+3. 仅选所需工具。`listCapabilities` 用于查询能力，`submitJob` 必须绑定稳定的业务请求号，`lookupReceipts` 核对原始请求号，`getJob` 按返回的任务 UUID 查询。若不允许外部撤回，请勿将 `cancelJob` 配置为模型可用工具，同时在企业访问网关限制该路由。启用前核查导入结果、域名和插件的访问范围，避免将组织凭据用于公开插件。
 
 ## Python、LangChain 与 LangGraph
 
@@ -105,6 +106,7 @@ cd integrations/examples
 python3 clawpool.py capabilities
 printf '%s' '只回复联调成功，不使用工具。' | python3 clawpool.py submit --capability brief --request-id pilot-001
 JOB_ID="替换为上一步返回的 UUID"
+python3 clawpool.py receipts --request-id pilot-001 --request-id pilot-002
 python3 clawpool.py wait --id "$JOB_ID" --seconds 60
 python3 clawpool.py get --id "$JOB_ID"
 ```
@@ -121,6 +123,8 @@ tools = bind_tools(capability="brief", request_id="sales-20261219-001")
 from langgraph.prebuilt import ToolNode
 mac_tools = ToolNode(tools)
 ```
+
+使用 `bind_tools(capability="brief", request_id="sales-20261219-001", include_receipt=True)` 可添加只查这一笔业务的 `check_mac_receipt()`。工具无需模型传入请求号。Python 客户端批量查询用 `Client.from_env().receipts(["pilot-001","pilot-002"])`，读取返回的 `items` 数组。原请求号需区分大小写，不得重复或含令牌特征。
 
 在 [LangGraph 工作流](https://docs.langchain.com/oss/python/langgraph/workflows-agents) 中将工单 ID 和任务 ID 保存到持久化状态。恢复执行时用同一业务 ID 重新绑定工具。调用前由业务服务审核授权，查询和提交使用不同步骤，尤其不要把自动重试策略套在有副作用的业务动作上。
 

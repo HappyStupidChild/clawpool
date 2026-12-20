@@ -50,13 +50,17 @@ async function exercise(base){
   assert.equal(start.apps.length,0);
   const p=await browser.newPage({viewport:{width:320,height:659},isMobile:true,hasTouch:true,timezoneId:'Asia/Shanghai'});
   p.setDefaultTimeout(10000);
-  const writes=[],errors=[],questions=[];
+  const writes=[],errors=[],questions=[],receipts=[];
   p.on('pageerror',err=>errors.push(err.message));
   p.on('dialog',async d=>{questions.push(d.message());await d.accept();});
   await p.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     if(url.origin!==base){errors.push('Off-origin request');return route.abort();}
     if(req.method()!=='GET'){
+      if(req.method()==='POST'&&url.pathname==='/api/apps/'+app+'/receipts'&&!url.search){
+        receipts.push(req.postDataJSON());
+        return route.continue();
+      }
       if(req.method()!=='POST'||url.search||
         (url.pathname!==demoPath&&!/^\/api\/apps\/approval-lab\/jobs\/[\w-]+\/(approve|reject)$/.test(url.pathname))){
         errors.push('Unexpected write');return route.abort();
@@ -71,7 +75,7 @@ async function exercise(base){
   const ready=()=>p.waitForFunction(()=>!syncing&&!submitting);
   const fit=async label=>{
     const bad=await p.evaluate(()=>[document.documentElement,...document.querySelectorAll(
-      '#workspace,#editor[open],#detail[open],#practiceApproval,#apList,#apReview,#apResult,.apRow,.apBox,.approvalText')]
+      '#workspace,#editor[open],#detail[open],#practiceApproval,#apList,#apReview,#apResult,.apRow,.apBox,.approvalText,#receiptsDialog,#arRows,.arRow')]
       .filter(e=>e.clientWidth && e.scrollWidth>e.clientWidth+2).map(e=>[e.id||e.className||e.tagName,e.scrollWidth,e.clientWidth]));
     assert.deepEqual(bad,[],label+' overflows at 320px');
   };
@@ -167,6 +171,21 @@ async function exercise(base){
   assert.equal(untouched.decision,null);
   assert.deepEqual(untouched.rule.nodes,['mini-01']);
   await fit('reloaded app');
+  await tap('[data-action=appReceipts]');
+  await tap('#arDemo');
+  assert.equal(receipts.length,0);
+  const batch=await send('/api/apps/'+app+'/receipts','#arCheck');
+  await wait('#arRows .arRow:nth-child(3)');
+  assert.deepEqual(await p.locator('#arRows .arRow').evaluateAll(rows=>rows.map(row=>row.dataset.state)),
+    ['succeeded','cancelled','pending']);
+  assert.deepEqual(receipts,[{requestIds:['demo-report','demo-translate','demo-layout']}]);
+  assert.deepEqual(batch.items.map(r=>[r.id,r.status,r.needsReview]),
+    [[report.id,'succeeded',false],[translate.id,'cancelled',false],[layout.id,'pending',false]]);
+  assert.doesNotMatch(JSON.stringify(batch),/prompt|output|模拟执行|仅供演练|mini-0/);
+  await fit('three scoped receipts');
+  await tap('#arClose');
+  assert.equal((await api('state')).apps[0].stats.today,3);
+  console.log('PASS 320px three app receipts by original request ID, explicit read and unchanged quota');
   await p.goto(base+'/#jobs');
   for(const [job,decision,status] of [[report,approved,'succeeded'],[translate,rejected,'cancelled']]){
     const detail=await api('jobs/'+job.id);

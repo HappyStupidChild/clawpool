@@ -17,6 +17,11 @@ _ACTIVE = {"pending", "queued", "running"}
 _TERMINAL = {"succeeded", "failed", "cancelled", "review"}
 _JOB = re.compile(r"[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}")
 _NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")
+_TOKEN = re.compile(r"cp_[A-Za-z0-9_-]{43}")
+
+
+def _receipt_id(value):
+    return isinstance(value, str) and _NAME.fullmatch(value) and not _TOKEN.search(value)
 
 
 class Client:
@@ -104,7 +109,7 @@ class Client:
                 "demo": data["demo"], "expiresAt": data["expiresAt"]}
 
     def submit(self, capability, prompt, request_id):
-        if any(not isinstance(s, str) or not _NAME.fullmatch(s) for s in (capability, request_id)):
+        if not isinstance(capability, str) or not _NAME.fullmatch(capability) or not _receipt_id(request_id):
             raise ClawPoolError("请检查能力 ID 和业务请求号")
         if (not isinstance(prompt, str) or not prompt.strip() or "\x00" in prompt
                 or re.search(r"[\ud800-\udfff]", prompt) or len(prompt.encode("utf-16-le")) > 32000):
@@ -124,6 +129,36 @@ class Client:
     def cancel(self, job_id):
         return self._job(self._request(self._path(job_id) + "/cancel", {}), job_id)
 
+    def receipts(self, request_ids):
+        """Read only the current app's metadata. Missing receipts never authorize a resubmission."""
+        if (not isinstance(request_ids, list) or not 1 <= len(request_ids) <= 50
+                or not all(_receipt_id(i) for i in request_ids) or len(set(request_ids)) != len(request_ids)):
+            raise ClawPoolError("请提供 1 至 50 个不同的原请求号，区分大小写，请勿包含令牌")
+        ids = list(request_ids)
+        data = self._request("receipts", {"requestIds": ids})
+        rows = data.get("items")
+        error = "回执与请求不符，请核对原请求，勿自动重投"
+        if set(data) != {"items"} or not isinstance(rows, list) or len(rows) != len(ids):
+            raise ClawPoolError(error)
+        fields = {"requestId", "found", "id", "capability", "status", "createdAt", "updatedAt", "needsReview"}
+        jobs = set()
+        for key, row in zip(ids, rows):
+            if not isinstance(row, dict) or row.get("requestId") != key or type(row.get("found")) is not bool:
+                raise ClawPoolError(error)
+            if not row["found"]:
+                if set(row) != {"requestId", "found"}:
+                    raise ClawPoolError(error)
+                continue
+            if (set(row) != fields or not isinstance(row["id"], str) or not _JOB.fullmatch(row["id"])
+                    or row["id"] in jobs or not _receipt_id(row["capability"])
+                    or any(type(row[k]) is not int or not 0 <= row[k] <= 2**53-1 for k in ("createdAt", "updatedAt"))
+                    or not isinstance(row["status"], str) or row["status"] not in _ACTIVE | _TERMINAL
+                    or type(row["needsReview"]) is not bool
+                    or row["status"] != "cancelled" and row["needsReview"] != (row["status"] == "review")):
+                raise ClawPoolError(error)
+            jobs.add(row["id"])
+        return data
+
     def wait(self, job_id, seconds=60):
         """Poll within a fixed time budget. On expiry return the last snapshot, never resubmit."""
         if type(seconds) is not int or not 1 <= seconds <= 3600:
@@ -140,13 +175,22 @@ class Client:
                 return job
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # Never echo unrecognized arguments, as they may contain credentials.
+        super().error("请核对参数名称和格式，使用 --help 查看帮助")
+
+
 def main():
-    parser = argparse.ArgumentParser(description="ClawPool 应用工具，凭据从进程环境读取")
+    parser = _Parser(description="ClawPool 应用工具，凭据从进程环境读取")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("capabilities")
     create = actions.add_parser("submit", help="从标准输入读取任务正文")
     create.add_argument("--capability", required=True)
     create.add_argument("--request-id", required=True)
+    lookup = actions.add_parser("receipts", allow_abbrev=False, help="按原请求号查询回执",
+                                description="未查到不代表未提交。缺失或需核查时请人工确认，勿自动重投。")
+    lookup.add_argument("--request-id", action="append", default=[], help="重复传入 1 至 50 个不同请求号，区分大小写")
     for name in ("get", "wait", "cancel"):
         command = actions.add_parser(name)
         command.add_argument("--id", required=True)
@@ -159,6 +203,8 @@ def main():
             result = client.submit(args.capability, sys.stdin.read(16001), args.request_id)
         elif args.action == "capabilities":
             result = client.capabilities()
+        elif args.action == "receipts":
+            result = client.receipts(args.request_id)
         elif args.action == "wait":
             result = client.wait(args.id, args.seconds)
         elif args.action == "get":

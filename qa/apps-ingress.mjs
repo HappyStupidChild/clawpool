@@ -25,7 +25,12 @@ async function listen(server) {
 const free=createServer(),port=await listen(free);
 await new Promise(resolve=>free.close(resolve));
 const appUrl='https://'+ip+':'+port;
-const {server}=createPoolServer({admin:randomBytes(32).toString('hex'),workers:{},appUrl});
+const {server,apps,fleet}=createPoolServer({admin:randomBytes(32).toString('hex'),
+  workers:{fixture:randomBytes(32).toString('hex')},appUrl,accountingEnv:{},recoveryEnv:{}});
+fleet.heartbeat({id:'fixture',instance:'loopback',agents:['writer'],tags:[],slots:1,cpu:2,memory:4,running:[],mock:false,
+  machine:{agents:[{id:'writer'}],skills:[],gateway:true,ready:true,checkedAt:Date.now(),fingerprint:'c'.repeat(64)}});
+const {token}=apps.issue({id:'proxy',name:'loopback',capabilities:[
+  {id:'summary',description:'test',agent:'writer',approval:true,nodes:['fixture']}]});
 const forwarded=[];
 server.prependListener('request',req=>forwarded.push(req.method+' '+req.url));
 const upstream=await listen(server);
@@ -45,7 +50,7 @@ try {
   let log='';
   caddy.stderr.on('data',line=>{log+=line;});
   exited=once(caddy,'exit');
-  function send(method,path,headers={}) {
+  function send(method,path,headers={},body) {
     return new Promise((resolve,reject)=>{
       // Connect without TLS SNI, as a client accessing an IP literal would. Verify the external IP SAN.
       const req=request({hostname:loopback,port,agent:false,servername:'',method,path,
@@ -57,7 +62,7 @@ try {
         res.on('end',()=>resolve({status:res.statusCode,data,allow:res.headers.allow}));
       });
       req.on('error',reject);
-      req.end();
+      req.end(body&&JSON.stringify(body));
     });
   }
   let ready=false;
@@ -75,12 +80,12 @@ try {
   assert.equal((await send('GET','/api/v1/openapi.json',{origin:'https://other.invalid'})).status,403);
   for(const [method,path] of [
     ['GET','/api/v1/capabilities'],['GET','/api/v1/jobs/a_1-F'],['POST','/api/v1/jobs'],
-    ['POST','/api/v1/jobs/a_1-F/cancel'],['POST','/mcp']
+    ['POST','/api/v1/receipts'],['POST','/api/v1/jobs/a_1-F/cancel'],['POST','/mcp']
   ]){
     assert.equal((await send(method,path)).status,401,path);
     assert.equal(forwarded.at(-1),method+' '+path);
   }
-  assert.equal(forwarded.length,7);
+  assert.equal(forwarded.length,8);
   for(const method of ['GET','DELETE']) {
     const res=await send(method,'/mcp');
     assert.equal(res.status,405);
@@ -89,14 +94,29 @@ try {
   for(const path of ['/','/api/state','/api/apps','/api/worker/claim','/api/integration','/metrics',
     '/healthz','/api/enroll','/api/v1/jobs/../../state','/api/v1/%2e%2e/state','/api/v1/%63apabilities',
     '/api%2fv1/jobs','//api/v1/jobs','/api/v1/jobs?extra','/api/v1/jobs/'+'a'.repeat(65),
+    '/api/v1/receipts?requestIds=a','/api/v1/receipts/','/api/apps/demo/receipts',
     '/api/v1/jobs/id%2Fcancel','/%6dcp','/mcp?token=x','/mcp/','/api/v1/unknown']) {
     for(const method of ['GET','POST']) assert.equal((await send(method,path)).status,404,method+' '+path);
   }
   assert.equal((await send('GET','/api/v1/openapi.json',{host:'other.invalid'})).status,404);
   assert.equal((await send('GET','/api/v1/jobs')).status,404);
   assert.equal((await send('POST','/api/v1/openapi.json')).status,404);
-  assert.equal(forwarded.length,7,'unexpected upstream request');
-  console.log('Caddy 应用入口回环验证通过，证书、OpenAPI、来源校验、鉴权和路由隔离正常');
+  assert.equal((await send('GET','/api/v1/receipts')).status,404);
+  assert.equal(forwarded.length,8,'unexpected upstream request');
+  const headers={origin:appUrl,authorization:'Bearer '+token,'content-type':'application/json'};
+  const order={requestId:'caddy-1',capability:'summary',prompt:'private-caddy-fixture'};
+  const created=await send('POST','/api/v1/jobs',headers,order);
+  assert.equal(created.status,201);
+  const receipts=await send('POST','/api/v1/receipts',headers,{requestIds:['absent',order.requestId]});
+  assert.equal(receipts.status,200);
+  const {items}=JSON.parse(receipts.data);
+  assert.deepEqual(items[0],{requestId:'absent',found:false});
+  assert.equal(items[1].id,JSON.parse(created.data).id);
+  assert.equal(items[1].status,'pending');
+  assert.doesNotMatch(receipts.data,/private-caddy-fixture|output|prompt/);
+  assert.equal((await send('POST','/api/apps/proxy/receipts',headers,{requestIds:['absent']})).status,404);
+  assert.equal(forwarded.length,10);
+  console.log('Caddy 应用入口回环验证通过，证书、OpenAPI、来源校验、应用回执与管理路由隔离正常');
 } finally {
   if(caddy?.pid && caddy.exitCode===null){ caddy.kill(); await exited; }
   await new Promise(resolve=>server.close(resolve));

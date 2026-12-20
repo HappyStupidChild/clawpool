@@ -76,6 +76,7 @@ function guidedJob(id){
 // The live queue uses /state. Explicit searches and older pages are snapshots.
 // Keep the controls outside the polling region so typing and IME composition survive refreshes.
 let jobHistory=null, historyRequest=null, historyFailure=null;
+const jobScope=()=>pool&&page==='jobs'&&isAdmin()&&$('#jobAppScope')?.dataset.app||'';
 const maySearchJobs=()=>pool && page==='jobs' && (canOperate() || role()==='employee');
 function resetHistory(){
   jobHistory=historyRequest=historyFailure=null;
@@ -109,17 +110,24 @@ function configureJobSearch(){
     <button type="button" data-job-filter class="simple" id="clearHistory">重置</button>
     <div data-job-filter id="jobSearchHint">
       ${isAdmin()?'<label class="tick"><input id="requestLookup" type="checkbox">精确查原请求号</label>':''}
-      <span>${scope}指令仅检索前 320 个字符，执行结果不参与搜索。请勿输入敏感信息。</span>
+      <span id="jobSearchHelp">${scope}指令仅检索前 320 个字符，执行结果不参与搜索。请勿输入敏感信息。</span>
+      ${isAdmin()?'<div id="jobAppScope" hidden><span>仅看应用</span><strong></strong><button type="button" class="simple" id="jobClearApp">清除应用筛选</button></div>':''}
     </div>`);
   const mode=$('#requestLookup');
   if(mode){
-    const initial=search.placeholder,hint=$('#jobSearchHint span'),normal=hint.textContent;
+    const initial=search.placeholder,hint=$('#jobSearchHelp'),normal=hint.textContent;
     mode.onchange=()=>{
       resetHistory();
       search.placeholder=mode.checked?'粘贴完整原请求号，区分大小写':initial;
-      hint.textContent=mode.checked?'仅查询应用任务。相同请求号可来自不同应用，请核对来源。':normal;
+      hint.textContent=mode.checked?(jobScope()?'只核对下方应用的完整请求号，区分大小写。':
+        '仅查询应用任务。相同请求号可来自不同应用，请核对来源。'):normal;
       $('#searchHistory').textContent=mode.checked?'查询请求':'搜索历史';
       render();
+    };
+    $('#jobClearApp').onclick=()=>{
+      setJobScope();
+      mode.onchange();
+      if(search.value.trim() || $('#status').value)openHistory('search');
     };
   }
   search.oninput=()=>{resetHistory();render();};
@@ -132,11 +140,19 @@ function configureJobSearch(){
   $('#clearHistory').onclick=()=>openHistory('clear');
 }
 
+function setJobScope(app){
+  const chip=$('#jobAppScope');
+  if(!chip)return;
+  chip.hidden=!app;
+  chip.dataset.app=app?.id||'';
+  chip.querySelector('strong').textContent=app?app.name+' · '+app.id:'';
+}
+
 function jobStatusChanged(){
   if(location.hash.startsWith('#jobs/')) history.replaceState(null,'','#jobs');
   const searched=(historyRequest || historyFailure || jobHistory)?.search;
   resetHistory();
-  if(searched && maySearchJobs()) return openHistory('search');
+  if((searched || jobScope()) && maySearchJobs()) return openHistory('search');
   render();
 }
 
@@ -144,10 +160,14 @@ const requestLookupEnabled=()=>isAdmin()&&!!$('#requestLookup')?.checked;
 const invalidRequestLookup=value=>requestLookupEnabled()&&!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(value.trim());
 const invalidHistoryInput=value=>(!!activeToken&&value.includes(activeToken)) || value.length>120 || /[\x00-\x1f\x7f]/.test(value) ||
   /\b(?:bearer\s+\S+|cp_[a-z0-9_-]{43})/i.test(value);
+const invalidJobSearch=value=>requestLookupEnabled()?
+  (!!activeToken&&value.includes(activeToken))||/cp_[a-zA-Z0-9_-]{43}|[\x00-\x1f\x7f]/.test(value):
+  invalidHistoryInput(value);
 async function openHistory(direction){
   if(!maySearchJobs()) return;
   if(['latest','clear','review'].includes(direction)){
     resetHistory();
+    setJobScope();
     $('#search').value='';
     if(requestLookupEnabled()){
       $('#requestLookup').checked=false;
@@ -162,7 +182,7 @@ async function openHistory(direction){
     window.scrollTo(0,0);
     return;
   }
-  if(direction==='search' && (invalidHistoryInput($('#search').value)||invalidRequestLookup($('#search').value))) return render();
+  if(direction==='search' && (invalidJobSearch($('#search').value)||invalidRequestLookup($('#search').value))) return render();
   if(direction==='search') resetHistory();
   if(historyRequest) return;
   const previous=direction==='retryPage'?historyFailure:jobHistory;
@@ -180,6 +200,7 @@ async function openHistory(direction){
   if(trail.length) query.set('before',trail.at(-1));
   if(status) query.set('status',status);
   const exact=direction==='search'?requestLookupEnabled():previous?.exact;
+  if(jobScope())query.set('appId',jobScope());
   if(q)query.set(exact?'appRequestId':'q',q);
   const ticket=historyRequest={search,trail,q,exact};
   historyFailure=null;
@@ -218,18 +239,19 @@ function jobQueueView(){
     <p>无法加载任务记录。请检查网络或返回最新列表，再重新查询。</p>
     <div class="tools">${control('retryPage','重试查询')}${control('latest','返回最新')}</div></div>`;
   const keyword=foldKeyword($('#search').value.trim());
-  const invalid=invalidHistoryInput($('#search').value);
+  const invalid=invalidJobSearch($('#search').value);
   $('#searchHistory').disabled=invalid||invalidRequestLookup($('#search').value);
   if(requestLookupEnabled()&&!jobHistory&&!invalid){
     const message=invalidRequestLookup($('#search').value)?'请输入 1 至 64 位完整请求号，以字母或数字开头，只支持字母、数字、短横线和下划线。':'点击「查询请求」查找所有状态下匹配的应用任务，也可按状态筛选。';
     return '<div class="panel historyMessage" role="status">'+message+'</div>';
   }
   if(invalid) return '<div class="panel historyMessage" role="alert">搜索词最多 120 个字符，请勿输入令牌或控制字符。</div>';
-  const filtered=(jobHistory?.jobs || pool.jobs).filter(j=>statusMatch(j.status));
+  const appId=jobScope();
+  const filtered=(jobHistory?.jobs || pool.jobs).filter(j=>statusMatch(j.status)&&(!appId||j.appId===appId));
   const ids=new Set(filtered.map(j=>j.id));
   const supplemental=canOperate() && status==='review' && !jobHistory && !keyword
-    ? (pool.reviewJobs||[]).filter(j=>!ids.has(j.id)) : [];
-  if(!jobHistory && keyword){
+    ? (pool.reviewJobs||[]).filter(j=>!ids.has(j.id)&&(!appId||j.appId===appId)) : [];
+  if(!jobHistory && (keyword||appId)){
     const preview=filtered.filter(j=>quickJobMatch(j,keyword));
     return `<div class="jobPaging" role="status">最近任务中匹配 ${preview.length} 条 · 点击「搜索历史」查找全部</div>`+
       (preview.length?jobTable(preview):empty('最近任务中没有匹配项。可查询更早的记录。'));
@@ -337,7 +359,7 @@ function appProfile(app){
       <span>最近使用　${app.lastUsedAt?date(app.lastUsedAt):'暂无记录'}</span>
       ${Number.isInteger(app.revision)?`<span>授权版本 ${app.revision}　${action('appGrantHistory',app.id,'变更记录')}</span>`:''}
       ${action('approvals',app.id,'本应用待审批')}
-      ${action('appJobs',app.id,'查看任务')}
+      <div class="appRecords">${action('appJobs',app.id,'查看任务')}${button('appReceipts',app.id,icon('check')+'核对回执')}</div>
     </div>
     <div class="scopeTitle"><h3>授权能力 · ${app.capabilities.length}</h3><p>可用性取决于当前的节点、智能体及技能状态。</p></div>
     ${app.capabilities.map(cap=>grantPreview(cap,app)).join('')}
@@ -619,6 +641,7 @@ function apiGuide(app){
   const cap=app?.capabilities[0]?.id||'summarize';
   const requestId='trial-'+crypto.randomUUID();
   const input={capability:cap,requestId,prompt:'仅回复「应用联调成功」，不调用工具，不访问外部系统。'};
+  const receiptBody=JSON.stringify({requestIds:['order-001']});
   const scope=app?`<p>已选择 <strong>${esc(app.name)}</strong>。请用该应用签发的令牌，在平台的密钥管理器中配置 Bearer 认证。</p>`:
     '<p>先接入一个应用，单独分配一组能力和一个令牌。以下使用示例能力 summarize，请替换成实际的能力 ID。</p>';
   info(app?'应用接入示例':'选择平台连接方式',`${scope}
@@ -641,6 +664,8 @@ function apiGuide(app){
     <div data-mode="mcp stdio">
       <p>连接后先调用 <code>clawpool_capabilities</code> 查询可用能力，核对 ID 和用途，再用 <code>clawpool_submit</code> 提交。</p>
       ${code('mcpPayload','工具参数示例',JSON.stringify(input,null,2))}
+      <p>未收到任务 ID 时，调用 <code>clawpool_receipts</code>。把示例中的 order-001 换成提交时的原请求号，无需再次发送任务正文。</p>
+      ${code('mcpReceipts','核对回执 · 工具参数',receiptBody)}
       <p>用 <code>clawpool_get</code> 查询任务，取消未执行任务使用 <code>clawpool_cancel</code>。两者都传入返回的 <code>id</code>。</p>
     </div>
     <div data-mode="http" hidden>
@@ -649,6 +674,8 @@ function apiGuide(app){
       ${code('catalogUrl','GET · 查询授权能力',origin+'/api/v1/capabilities')}
       ${code('submitUrl','POST · 提交任务',origin+'/api/v1/jobs')}
       ${code('sampleBody','JSON 请求体',JSON.stringify(input,null,2))}
+      ${code('receiptUrl','POST · 用原请求号核对回执',origin+'/api/v1/receipts')}
+      ${code('receiptBody','替换为原请求号，仅查询当前应用',receiptBody)}
       ${code('pollUrl','GET · 用返回的 id 查询结果',origin+'/api/v1/jobs/{id}')}
       ${code('cancelUrl','POST · 取消待批或排队任务，正文为 {}',origin+'/api/v1/jobs/{id}/cancel')}
     </div>
@@ -659,7 +686,8 @@ function apiGuide(app){
       ${code('submitCli','确认后提交','node integrations/agent-cli.mjs submit --capability '+cap+' --request-id '+requestId+' < prompt.txt')}
       ${code('waitCli','替换 JOB_ID 后查看结果','node integrations/agent-cli.mjs wait --id JOB_ID --seconds 30')}
     </div>
-    <p>每项新任务使用唯一 requestId。若提交结果不明，保持请求号和正文一致。查询间隔至少两秒。待审超过一小时、排队累计 24 小时会取消。pending 时由管理员在「应用接入」审批，succeeded 后读取 output。review 时先核查实际结果。</p>`);
+    <p>每项新任务使用唯一 requestId。提交结果不明时，先用原请求号核对，也可请管理员在「应用接入 → 核对回执」中查询。每次允许 1 至 50 个不同的请求号，区分大小写。未查到回执不能证明提交失败。遇到 found 为 false 或 needsReview 为 true，请联系管理员核实，切勿自动重发。</p>
+    <p>查询间隔至少两秒。待审超过一小时、排队累计 24 小时会取消。pending 时由管理员在「应用接入」审批，succeeded 后读取 output。review 时先核查实际结果。</p>`);
   $('#platformMode').onchange=e=>{
     for(const panel of editForm.querySelectorAll('[data-mode]')) panel.hidden=!panel.dataset.mode.split(' ').includes(e.target.value);
   };
@@ -747,15 +775,18 @@ async function portalAction(control){
     case 'appReview': return control.closest('#apList')?approvalSession?.review(id):reviewApplicationJob(id);
     case 'appReject': return approvalSession?.reject?.(id);
     case 'appClone': return app && appEditor(app);
-    case 'appJobs':
-      if (!app) return;
+    case 'appReceipts': return app && openAppReceipts(app.id);
+    case 'appJobs': {
+      if(!app || page!=='apps')return;
+      const owner=pool.user.id,token=activeToken;
       location.hash='jobs';
       window.addEventListener('hashchange',()=>{
-        if (!pool || page!=='jobs' || !isAdmin()) return;
-        $('#search').value=app.id;
+        if(pool?.user.id!==owner || token!==activeToken || page!=='jobs' || !isAdmin() || !appById(id))return;
+        setJobScope(app);
         openHistory('search');
       },{once:true});
       return;
+    }
     case 'appConnect': return app && apiGuide(app);
     case 'appRotate': return app && rotateApplication(app);
     case 'appRevoke': return app && revokeApplication(app);

@@ -2,7 +2,7 @@
 from clawpool import Client, ClawPoolError
 
 
-def bind_tools(capability, request_id, client=None):
+def bind_tools(capability, request_id, client=None, *, include_receipt=False):
     """Bind to a server-side business ID and one capability. Import LangChain only when requested."""
     from langchain.tools import tool
 
@@ -23,4 +23,15 @@ def bind_tools(capability, request_id, client=None):
         return {"status": job["status"], "reason": job["reason"],
                 "output": job["output"] if job["status"] == "succeeded" else ""}
 
-    return [submit_mac_task, get_mac_task]
+    tools = [submit_mac_task, get_mac_task]
+    if include_receipt:
+        @tool
+        def check_mac_receipt() -> dict:
+            """Read this business request's receipt. Missing or needsReview requires human verification. Never resubmit automatically."""
+            row = api.receipts([request_id])["items"][0]
+            if row["requestId"] != request_id or (row["found"] and row["capability"] != capability):
+                raise ClawPoolError("回执不属于这笔业务")
+            return row
+
+        tools.append(check_mac_receipt)
+    return tools

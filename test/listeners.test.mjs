@@ -236,6 +236,33 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const submission=await call(APP_PORT,'/api/v1/jobs',{key:appAuth,body:inbound});
   assert.equal(submission.status,201);
   const external=JSON.parse(submission.raw);
+  const receiptBody={requestIds:['unmatched',inbound.requestId]};
+  const externalPath='/api/v1/receipts',controlPath='/api/apps/touch/receipts';
+  for(const port of [WORKER_PORT,MOBILE_PORT])
+    assert.equal((await call(port,externalPath,{key:appAuth,body:receiptBody})).status,404);
+  for(const port of [APP_PORT,WORKER_PORT])
+    assert.equal((await call(port,controlPath,{key:admin,body:receiptBody})).status,404);
+  for(const [key,status] of [[viewer,403],[appAuth,401],[worker,401]])
+    assert.equal((await call(MOBILE_PORT,controlPath,{key,body:receiptBody})).status,status);
+  assert.equal((await call(MOBILE_PORT,controlPath,{key:admin,body:receiptBody,origin:'https://outside.invalid'})).status,403);
+  assert.equal((await call(APP_PORT,externalPath,{key:admin,body:receiptBody})).status,401);
+  for(const url of ['/receipts.css','/receipts.js']){
+    assert.equal((await call(MOBILE_PORT,url)).status,200);
+    for(const port of [APP_PORT,WORKER_PORT])assert.equal((await call(port,url)).status,404);
+  }
+  const verifyReceipts=async status=>{
+    const result=await call(APP_PORT,externalPath,{key:appAuth,body:receiptBody});
+    assert.equal(result.status,200);
+    const mobile=await call(MOBILE_PORT,controlPath,{key:admin,body:receiptBody});
+    assert.equal(mobile.status,200);
+    const {items}=JSON.parse(result.raw);
+    assert.deepEqual(JSON.parse(mobile.raw),{items});
+    assert.deepEqual(items[0],{requestId:'unmatched',found:false});
+    assert.deepEqual(items[1],{requestId:inbound.requestId,found:true,id:external.id,capability:inbound.capability,
+      status,createdAt:external.createdAt,updatedAt:items[1].updatedAt,needsReview:false});
+    assert.ok(items[1].updatedAt>=external.createdAt);
+  };
+  await verifyReceipts('pending');
   const inbox='/api/apps/approvals?requestId='+inbound.requestId;
   for(const port of [APP_PORT,WORKER_PORT,MOBILE_PORT])
     assert.equal((await call(port,'/api/apps/approvals/demo',{key:admin,body:{}})).status,404);
@@ -259,6 +286,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   const caller=JSON.parse((await call(APP_PORT,'/api/v1/jobs/'+external.id,{key:appAuth})).raw);
   assert.equal(caller.decision,undefined);
   assert.equal(caller.status,'cancelled');
+  await verifyReceipts('cancelled');
   const checkMaintenance='/api/nodes/maintenance/preview';
   const stopIntake='/api/nodes/maintenance/confirm-pause';
   const body={ids:['mini']},mobile={key:admin,body,origin:'https://127.0.0.1:'+MOBILE_PORT};

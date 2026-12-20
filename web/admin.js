@@ -33,6 +33,7 @@ function clearWorkspace() {
   resetFlows();
   resetOperations(true);
   clearPersonalToken();
+  resetAppReceipts();
   resetAppGrants();
   resetApprovals();
   resetReadiness();
@@ -76,6 +77,7 @@ function setupRoute() {
   resetDirectory();
   resetFlows();
   clearPersonalToken();
+  resetAppReceipts();
   resetAppGrants();
   resetApprovals();
   resetReadiness();
@@ -678,7 +680,7 @@ async function handleWorkspaceAction(control) {
     case 'resolveJob': case 'firstConnect': case 'firstJob': case 'openGuide': case 'copyText': case 'clearTicket':
     case 'approvalDemo': case 'appCreate': case 'appRotate': case 'appRevoke': case 'appReview': case 'appReject':
     case 'appEdit': case 'appGrantHistory': case 'approvals': case 'appDecision':
-    case 'appConnect': case 'appJobs': case 'appClone': case 'capAdd': case 'capRemove':
+    case 'appConnect': case 'appReceipts': case 'appJobs': case 'appClone': case 'capAdd': case 'capRemove':
       return portalAction(control);
     case 'clearBatch': batch.clear(); return syncSelection();
     case 'batchPause': return processBatch('pause');

@@ -11,7 +11,7 @@
         "connectionTimeoutMs": 5000,
         "requestTimeoutMs": 15000,
         "toolFilter": {
-          "include": ["clawpool_capabilities", "clawpool_get"]
+          "include": ["clawpool_capabilities", "clawpool_get", "clawpool_receipts"]
         }
       }
     }

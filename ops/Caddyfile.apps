@@ -18,7 +18,7 @@ https://{$CLAWPOOL_APP_IP}:9444 {
 	}
 	@write {
 		method POST
-		expression `{http.request.orig_uri}.matches('^/(mcp|api/v1/jobs(/[a-zA-Z0-9_-]{1,64}/cancel)?)$')`
+		expression `{http.request.orig_uri}.matches('^/(mcp|api/v1/receipts|api/v1/jobs(/[a-zA-Z0-9_-]{1,64}/cancel)?)$')`
 	}
 	@mcp expression `{http.request.orig_uri} == '/mcp'`
 	handle @read {

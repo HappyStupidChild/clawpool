@@ -375,6 +375,13 @@ async function showDetail() {
     catch (err) { if (selected===target && err.message) toast(err.message); return; }
     if (selected !== target) return;
   }
+  if(target.fromReceipt&&!appReceiptSession?.matches(data)){
+    selected=null;
+    $('#detail').close();
+    views.delete($('#detailBody'));
+    $('#detailBody').replaceChildren();
+    return;
+  }
   if (!data) return $('#detail').close();
   const rows = fields => '<dl>' + Object.entries(fields)
     .map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join('') + '</dl>';
@@ -516,9 +523,7 @@ form.addEventListener('submit', async event => {
     $('#composer').close();
     toast('任务已提交');
     if (page === 'jobs') {
-      resetHistory();
-      $('#search').value = '';
-      $('#status').value = '';
+      openHistory('clear');
     } else if (!guided && !queueDemo && page !== 'overview') location.hash = 'jobs';
     await refresh();
     if (guided && pool) {
@@ -558,7 +563,8 @@ document.addEventListener('click', async event => {
     return openSchedules(id);
   }
   if (verb === 'job') {
-    selected = {type: verb, id, fromSchedule:!!button.closest('#schedulesDialog'),fromFlow:!!button.closest('#flowDialog')};
+    selected = {type: verb, id, fromSchedule:!!button.closest('#schedulesDialog'),fromFlow:!!button.closest('#flowDialog'),
+      fromReceipt:!!button.closest('#receiptsDialog')};
     return showDetail();
   }
   if (submitting) return;
@@ -585,7 +591,14 @@ document.addEventListener('click', async event => {
   }
 });
 
-$('#detail').addEventListener('close', () => { selected = null; });
+$('#detail').addEventListener('close', () => {
+  if($('#detail').open)return;
+  if(selected?.fromReceipt){
+    views.delete($('#detailBody'));
+    $('#detailBody').replaceChildren();
+  }
+  selected = null;
+});
 $('#composer').addEventListener('close',()=>{if(!$('#composer').open)resetEmployeeComposer();});
 $('#login').addEventListener('submit', async event => {
   event.preventDefault();

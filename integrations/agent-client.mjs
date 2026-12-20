@@ -1,6 +1,6 @@
 // Scoped application API only. No session cookies, redirects, automatic resubmits or privileged routes.
 import {setTimeout as sleep} from 'node:timers/promises';
-import {clientError,validAppId,validSubmission} from '../lib/mcp.mjs';
+import {clientError,validAppId,validSubmission,validReceiptQuery,receiptResult} from '../lib/mcp.mjs';
 
 export class ClientFault extends Error {
   constructor(message,status) { super(message); this.status=status; }
@@ -95,6 +95,13 @@ export function appClient(env=process.env,signal) {
     },
     async get(id){ return read(id); },
     async cancel(id){ requireJob(id); return job(await request('jobs/'+id+'/cancel',{}),id); },
+    async receipts(body){
+      valid(validReceiptQuery(body),'只接受 1 至 50 个不同的原请求号，区分大小写，请勿包含令牌');
+      const requestIds=[...body.requestIds];
+      const result=receiptResult(await request('receipts',{requestIds}),requestIds);
+      valid(result,'回执与请求不匹配，请核对原请求，勿自动重投');
+      return result;
+    },
     async wait(id,seconds=30){
       valid(int(seconds)&&seconds>=1&&seconds<=120,'等待时长仅限 1 到 120 秒的整数');
       const until=performance.now()+seconds*1000;

@@ -71,7 +71,7 @@ test('MCP endpoint rejects non-app credentials, unrelated origins, missing Accep
   assert.equal((await mcp(rpc('unknown',{_meta:meta}),{expected:404,extra:headers('unknown')})).error.code,-32601);
 });
 
-test('legacy initialize and stateless discovery expose the same four app tools and no device administration',async t=>{
+test('legacy initialize and stateless discovery expose the same five app tools and no device administration',async t=>{
   const {mcp,tool}=await setup(t);
   const greeting=await mcp(init,{extra:{origin:'https://apps.example.invalid'}});
   assert.equal(greeting.result.protocolVersion,legacy);
@@ -79,7 +79,13 @@ test('legacy initialize and stateless discovery expose the same four app tools a
   const opts={extra:{'mcp-protocol-version':legacy}};
   await mcp({jsonrpc:'2.0',method:'notifications/initialized'},{...opts,expected:202});
   const list=await mcp(rpc('tools/list'),opts);
-  assert.deepEqual(list.result.tools.map(x=>x.name),['clawpool_capabilities','clawpool_submit','clawpool_get','clawpool_cancel']);
+  assert.deepEqual(list.result.tools.map(x=>x.name),['clawpool_capabilities','clawpool_submit','clawpool_get','clawpool_cancel','clawpool_receipts']);
+  const {inputSchema,annotations}=list.result.tools.at(-1);
+  assert.equal(annotations.readOnlyHint,true);
+  assert.equal(inputSchema.additionalProperties,false);
+  assert.deepEqual(inputSchema.required,['requestIds']);
+  const ids=inputSchema.properties.requestIds;
+  assert.deepEqual([ids.minItems,ids.maxItems,ids.uniqueItems],[1,50,true]);
   const first=await mcp(rpc('server/discover',{_meta:meta}),{extra:headers('server/discover')});
   assert.equal(first.result.resultType,'complete');
   assert.ok(first.result.supportedVersions.includes(legacy));
@@ -91,6 +97,54 @@ test('legacy initialize and stateless discovery expose the same four app tools a
   assert.ok(!view.capabilities[0].nodes&&!view.capabilities[0].agent);
   assert.ok((await tool('submit',{...task,pin:'mini'})).isError);
   assert.equal((await mcp(rpc('tools/call',{name:'power.restart',arguments:{}}),{...opts,expected:400})).error.code,-32602);
+});
+
+test('MCP and REST receipts retain exact app boundaries, uncertainty and ordered metadata only',async t=>{
+  const {admin,worker,token,other,post,tool}=await setup(t);
+  const job=(await tool('submit',task)).structuredContent;
+  const another=(await tool('submit',{...task,prompt:'private other text'},other)).structuredContent;
+  const query={requestIds:['Work-1',task.requestId]};
+  const missing={requestId:'Work-1',found:false};
+  const lookup=async(expected,auth=token)=>{
+    const data={items:[missing,expected]};
+    assert.deepEqual(await post('v1/receipts',query,auth),data);
+    for(const old of [true,false]){
+      const result=await tool('receipts',query,auth,old);
+      assert.equal(result.isError,false);
+      assert.deepEqual(result.structuredContent,data);
+      assert.deepEqual(JSON.parse(result.content[0].text),data);
+    }
+  };
+  const row=({id,capability,requestId,status,createdAt,updatedAt},needsReview=false)=>
+    ({id,capability,requestId,status,createdAt,updatedAt,found:true,needsReview});
+  assert.notEqual(another.id,job.id);
+  await lookup(row(job));
+  await lookup(row(another),other);
+  for(const body of [{requestIds:[]},{requestIds:['x','x']},{...query,appId:'second'},{requestIds:['pre-cp_'+'x'.repeat(43)]}]){
+    assert.equal((await tool('receipts',body)).isError,true);
+    await post('v1/receipts',body,token,400);
+  }
+  const invalid={...task,requestId:'pre-cp_'+'a'.repeat(43)};
+  assert.equal((await tool('submit',invalid)).isError,true);
+  await post('v1/jobs',invalid,token,400);
+  assert.equal((await tool('capabilities')).structuredContent.limits.today,1);
+  const {id}=job;
+  await post('apps/first/jobs/'+id+'/approve',{},admin);
+  const active=(await post('worker/claim',agent,worker)).job;
+  const get=async()=>(await tool('get',{id})).structuredContent;
+  assert.equal(active.id,id);
+  await lookup(row(await get()));
+  await post('worker/finish',{...agent,jobId:id,lease:active.lease,uncertain:true,output:'private result'},worker);
+  const pending=await get();
+  assert.equal(pending.status,'review');
+  await lookup(row(pending,true));
+  await post('jobs/'+id+'/resolve',{expectedAttempt:1,note:'private operator note'});
+  const closed=await get();
+  assert.equal(closed.status,'cancelled');
+  await lookup(row(closed,true));
+  await lookup(row(another),other);
+  await post('apps/first/revoke',{});
+  await post('v1/receipts',query,token,401);
 });
 
 test('MCP obeys approval, idempotency, ownership, lease, cancellation and revocation across transports',async t=>{
