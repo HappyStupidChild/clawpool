@@ -57,6 +57,7 @@
   <script defer src="/queue.js"></script>
   <script defer src="/audit.js"></script>
   <script defer src="/duty.js"></script>
+  <script defer src="/outage-history.js"></script>
   <link rel="stylesheet" href="/dispatch.css">
   <link rel="stylesheet" href="/sent.css">
   <script defer src="/sent.js"></script>
@@ -573,6 +574,54 @@
     <div class="dialogFoot ntfyActions" id="enActions" hidden>
       <button id="enTest" type="button" disabled>发送测试</button>
       <button id="enSave" type="button" class="primary" disabled>保存设置</button>
+    </div>
+  </dialog>
+  <dialog id="outageNoticesDialog" class="ntfyDialog" aria-labelledby="onTitle">
+    <div class="dialogHead">
+      <h2 id="onTitle">离线提醒</h2>
+      <button type="button" id="onReload" class="simple ntfyReload" disabled>
+        <svg class="icon" aria-hidden="true"><use href="#refresh"/></svg>刷新
+      </button>
+      <button type="button" id="onClose" class="simple ntfyClose" aria-label="关闭离线提醒" autofocus>
+        <svg class="icon" aria-hidden="true"><use href="#x"/></svg>
+      </button>
+    </div>
+    <div class="enHeading">
+      <h3>Mac 心跳监测</h3>
+      <a id="onReview" href="#connections/?state=outages">离线巡检<svg class="icon" aria-hidden="true"><use href="#next"/></svg></a>
+    </div>
+    <div class="onRule">
+      <svg class="icon" aria-hidden="true"><use href="#events"/></svg>
+      <div><strong>连续 2 分钟未收到心跳</strong>
+        <p>未报到、已暂停或维护中的设备不触发新提醒。</p>
+      </div>
+    </div>
+    <div id="onSetup" class="ntfySetup" hidden>
+      <h3></h3>
+      <p>请联系管理员在正式调度器上双击「配置手机提醒.command」，把你的账号绑定到企业自建 ntfy 的私有主题。重启调度器后重新登录核对。</p>
+      <p>已接收其他提醒的账号可沿用原绑定。配置说明见 <code>docs/notifications.md</code>。</p>
+    </div>
+    <fieldset id="onModes" class="ntfyModes" aria-label="设备离线提醒设置" hidden disabled>
+      <label><input type="checkbox" id="onEnabled">
+        <span>接收手机提醒<small>包括当前仍离线的设备。每次中断最多提醒一次，多台合并发送。</small></span>
+      </label>
+    </fieldset>
+    <section id="onDelivery" class="ntfyDelivery" aria-label="最近投递" hidden>
+      <h3>最近投递</h3>
+      <p id="onLast" class="ntfyLast" aria-live="polite" aria-atomic="true" hidden></p>
+      <p id="onHint"></p>
+    </section>
+    <details id="onGuide" class="ntfyGuide" hidden>
+      <summary>如何接收和处理离线提醒？</summary>
+      <p>用只读权限在手机 ntfy 应用中订阅自己的企业私有主题，允许系统通知。iOS 即时提醒还需企业配置上游推送。</p>
+      <p>点「发送测试」，切到 ntfy 核对收件。回到 ClawPool 后重新打开「离线提醒」，勾选并保存。测试与离线提醒各自每 60 秒最多一次。</p>
+      <p>按调度器最后一次接收心跳的时间计算。调度器重启后也会等待 2 分钟再记录新的中断。关闭提醒无法撤回已开始的投递。</p>
+      <p>提醒不含设备名、账号或链接。点「离线巡检」核对设备、电源、网络和 Worker。恢复心跳后，请继续检查 OpenClaw 能否接单。</p>
+    </details>
+    <p id="onStatus" class="ntfyStatus" role="status" aria-atomic="true" hidden></p>
+    <div class="dialogFoot ntfyActions" id="onActions" hidden>
+      <button id="onTest" type="button" disabled>发送测试</button>
+      <button id="onSave" type="button" class="primary" disabled>保存设置</button>
     </div>
   </dialog>
   <dialog id="moreMenu" aria-labelledby="moreTitle">

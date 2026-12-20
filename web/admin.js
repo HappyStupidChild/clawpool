@@ -334,6 +334,7 @@ function nodeManagement() {
     </div>
     <div class="deviceTabs">${tabs}</div>
   </section>
+  ${outageEntry(n.id)}
   ${alertStrip(n.id)}
   ${deviceTab==='agents'?'':`<section class="deviceBody">${body[deviceTab]()}</section>`}`;
 }
@@ -647,6 +648,8 @@ async function handleWorkspaceAction(control) {
     case 'targetGuides': return isAdmin() && openTargetGuides();
     case 'approvalNotices': return approvalNotices.open();
     case 'expiryNotices': return expiryNotices.open();
+    case 'outageNotices': return outageNotices.open();
+    case 'outageHistory': return openOutageHistory(id);
     case 'readiness': if(canOperate())return openReadiness(id?[id]:[...batch]);return;
     case 'maintenance': return openMaintenance(id?[id]:[...batch]);
     case 'lateList': return openLateList();

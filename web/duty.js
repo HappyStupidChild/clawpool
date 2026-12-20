@@ -21,6 +21,11 @@ function dutyPanel(missing=0){
   if(pool.counts.review)add(pool.counts.review+' 项任务结果待核查','先核对实际执行情况，避免重复操作',link('jobs/review','核查任务'),true);
   if(missing)add(missing+' 台已登记设备未报到','请先核对原机的 Worker 启动情况，无需重复登记。',
     '<a id="cnMissingOverview" href="#connections/?state=missing">未报到设备 '+icon('next')+'</a>');
+  const outages=outageRows()||[],down=outages.filter(r=>r.active).length;
+  const repeating=outages.filter(r=>r.occurrences>1).length;
+  if(down||repeating)add(down?down+' 台设备持续离线':repeating+' 台设备反复中断',
+    [down&&'至少两分钟没有收到有效心跳',repeating&&'近 24 小时重复中断 '+repeating+' 台','请核对设备与任务影响'].filter(Boolean).join(' · '),
+    '<a id="outageOverview" href="#connections/?state=outages">离线巡检 '+icon('next')+'</a>',!!down);
   const unconfirmed=pool.workerConnections?.filter(row=>row.recoveredAt===null).length;
   if(unconfirmed)add(unconfirmed+' 台设备近期心跳被拒，恢复未确认','请核对被拒的 Worker。其他实例仍可能在线。',
     '<a id="cnOverview" href="#connections/?state=unconfirmed">接入诊断 '+icon('next')+'</a>');

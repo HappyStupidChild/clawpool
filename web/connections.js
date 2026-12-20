@@ -6,6 +6,7 @@ let connectionSession=null;
 function resetConnections(){
   connectionSession?.dispose();
   connectionSession=null;
+  if(!pool)outageViews.clear();
 }
 const connectionFilters={
   all:'全部设备',rejected:'近期拒绝',missing:'未报到',offline:'离线',different:'版本不同',unknown:'版本未知'
@@ -123,6 +124,7 @@ function capacityRow(row){
 function connectionLayout(scope){
   return `<div class="cnTop">
       <a id="cnBack" href="#nodes${scope?'/'+scope:''}">${icon('next')}返回${scope?'设备详情':'节点管理'}</a>
+      <a id="cnOutages" href="#connections/?state=outages">${icon('clock')}离线巡检</a>
       <span id="cnController"></span>
     </div>
     <p id="cnStale" role="status" hidden></p>
@@ -246,6 +248,7 @@ function renderConnections(){
   root.id='cnPage';
   host.replaceChildren(root);
   const path=location.hash;
+  if(path==='#connections/?state=outages')return renderOutages(root);
   const unconfirmed=path==='#connections/?state=unconfirmed';
   const preset=unconfirmed||path==='#connections/?state=rejected'?'rejected':
     path==='#connections/?state=missing'?'missing':'all';
@@ -428,4 +431,172 @@ function renderConnections(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden)offline();},{signal:events.signal});
   window.addEventListener('pagehide',offline,{signal:events.signal});
   selectMode(capacity,true);
+}
+
+// Outages are confirmed by the controller. The instantaneous offline flag
+// also covers brief gaps and never implies that a recorded outage exists.
+const outageViews=new Map();
+const outageFilters={all:'涉及设备',active:'持续离线',recovered:'已恢复',repeated:'反复中断'};
+
+function outageRows(){
+  const {workerOutages,now}=pool;
+  if(!Array.isArray(workerOutages)||!Array.isArray(pool.registeredNodes)||
+    !Number.isSafeInteger(now)||now<1||now>8640000000000000)return null;
+  const {known,ids}=connectionRoster();
+  const allowed=new Set(ids),rows=[];
+  for(const record of workerOutages){
+    if(!record)return null;
+    const {id,lastSeen,detectedAt,recoveredAt,occurrences}=record,n=known.get(id);
+    const active=recoveredAt===null;
+    // A missing registration or a pre-recovery placeholder cannot supply
+    // a valid identity. Avoid showing a reassuring zero on malformed data.
+    if(typeof id!=='string'||!executionId(id)||!allowed.delete(id)||!n||
+      !Number.isSafeInteger(lastSeen)||lastSeen<1||
+      !Number.isSafeInteger(detectedAt)||detectedAt-lastSeen<120000||detectedAt>now||
+      !Number.isSafeInteger(occurrences)||occurrences<1||
+      !Number.isSafeInteger(n.lastSeen)||n.lastSeen>now||
+      (active?n.online||n.lastSeen!==lastSeen||n.paused||n.maintenance:
+        !Number.isSafeInteger(recoveredAt)||recoveredAt<detectedAt||recoveredAt>n.lastSeen||
+        recoveredAt<=now-86400000))return null;
+    rows.push({id,n,lastSeen,detectedAt,recoveredAt,occurrences,active,recovered:!active,repeated:occurrences>1});
+  }
+  return rows.sort((a,b)=>Number(b.active)-Number(a.active)||
+    (a.active?a.lastSeen-b.lastSeen:b.recoveredAt-a.recoveredAt)||a.id.localeCompare(b.id));
+}
+
+function outageRow({id,n,lastSeen,detectedAt,recoveredAt,active,occurrences,repeated}){
+  const label=[n.name,n.department,n.group].filter(Boolean).join(' · ');
+  const capacity=nodeFilter.capacity(n);
+  const ability=capacity.state==='ready'?'可接 '+capacity.free+' 单':
+    capacity.state==='held'?(n.maintenance?'维护中':'已暂停'):capacityFilters[capacity.state];
+  const status=active?'持续离线':n.online?'心跳已恢复':'上次已恢复';
+  return `<article class="ouRow" data-id="${esc(id)}" data-active="${active}">
+    <div class="ouIdentity"><strong>${esc(id)}</strong>${label?`<small>${esc(label)}</small>`:''}</div>
+    <div class="ouState"><span class="cnStatus"><i class="dot"></i>${status}</span>
+      <small class="${repeated?'ouRepeat':''}">中断 ${occurrences} 次</small></div>
+    <div class="ouTime"><b>${active?'已无心跳':'心跳间隔'} ${elapsedLabel(recoveredAt??pool.now,lastSeen)}</b>
+      <small>中断前 ${connectionTime(lastSeen)} · ${active?'发现':'恢复'} ${connectionTime(recoveredAt??detectedAt)}</small></div>
+    <div class="ouCurrent"><span>当前</span><b>${ability}</b></div>
+    <div class="ouActions">${action('outageHistory',id,'中断记录')}${action('impact',id,'任务影响')}
+      <a href="#connections/${encodeURIComponent(id)}">接入诊断</a>
+      <a href="#nodes/${encodeURIComponent(id)}">设备详情</a></div>
+  </article>`;
+}
+
+function renderOutages(root){
+  $('#title').textContent='离线巡检';
+  document.title='离线巡检 · ClawPool';
+  root.id='ouPage';
+  root.innerHTML=`<div class="cnTop">
+      <a class="ouBack" href="#connections">${icon('next')}返回接入诊断</a>
+      ${outageNoticesEntry()}
+    </div>
+    <p id="ouStale" role="status" hidden>等待重新同步。请恢复网络连接后再核对中断记录。</p>
+    <div id="ouLive">
+      <section class="panel ouPanel">
+        <div class="ouHeading"><h2>中断概览</h2>
+          <details id="ouGuide"><summary>如何判定</summary>
+            <p>距最后一次有效心跳满 2 分钟才记中断。调度器启动后先等待 2 分钟。未报到、暂停接单或处于运维中的设备不会新增中断记录。</p>
+            <p>暂停或运维时暂不显示持续离线的事件。只有再次收到有效心跳才算恢复。心跳间隔从中断前的最后一次心跳算起，时间按本机时区显示。</p>
+            <p>每台设备显示最近一次中断。持续离线和近 24 小时恢复记录合计至少两次，计入反复中断。点数字按设备筛选，再点一次取消。请通过接单诊断确认可用并发。</p>
+          </details>
+        </div>
+        <p>持续离线与近 24 小时恢复记录。心跳恢复后仍需核对接单状态。</p>
+        <div id="ouSummary" role="group" aria-label="按中断状态筛选">${connectionMetrics(outageFilters)}</div>
+        <div class="cnFind">
+          <label>${icon('searchIcon')}<input id="ouQ" type="search" placeholder="设备、部门或资源池" autocomplete="off"
+            spellcheck="false" autocapitalize="off" maxlength="120" aria-label="搜索节点 ID、名称、部门或资源池"></label>
+          <button type="button" id="ouReset" class="simple">重置</button>
+        </div>
+      </section>
+      <h2 id="ouCaption" tabindex="-1">设备明细 <small id="ouTotal" role="status"></small></h2>
+      <div id="ouRows"></div>
+      <div class="cnPager" hidden><small id="ouNumber"></small>
+        <div><button id="ouPrev" type="button">上一页</button><button id="ouNext" type="button">下一页</button></div>
+      </div>
+    </div>`;
+  const get=s=>root.querySelector(s);
+  const summary=get('#ouSummary'),table=get('#ouRows'),search=get('#ouQ');
+  const live=get('#ouLive'),stale=get('#ouStale'),pager=get('.cnPager');
+  const events=new AbortController();
+  let state='all',current=1,old=null;
+  const previous=outageViews.get(history.state?.outageKey);
+  if(previous&&previous.owner===pool.user.id&&previous.role===role()){
+    state=previous.state;
+    current=previous.current;
+    search.value=previous.q;
+  }
+  // Only an opaque marker enters history. Searching never makes a request,
+  // and returning from a device detail restores the same tab's filters.
+  root.addEventListener('click',event=>{
+    if(!event.target.closest('a[href^="#"]')||!pool||!canOperate()||
+      activeToken!==sessionStorage.getItem(tokenKey))return;
+    const outageKey=crypto.getRandomValues(new Uint32Array(4)).join('-');
+    const q=invalidHistoryInput(search.value)?'':search.value;
+    outageViews.set(outageKey,{owner:pool.user.id,role:role(),state,current,q});
+    if(outageViews.size>16)outageViews.delete(outageViews.keys().next().value);
+    history.replaceState({outageKey},'',location.hash);
+  });
+  connectionSession={sync,offline,dispose(){events.abort();root.remove();}};
+  function offline(){
+    old=pool;
+    live.hidden=true;stale.hidden=false;
+    table.replaceChildren();
+    views.delete(table);
+    get('#ouTotal').textContent=get('#ouNumber').textContent='';
+    for(const counter of summary.querySelectorAll('strong'))counter.textContent='—';
+  }
+  function sync(){
+    if(document.hidden||!$('#warning').hidden||pool===old)return offline();
+    old=null;
+    live.hidden=false;stale.hidden=true;
+    const rows=outageRows();
+    const q=search.value.trim().toLowerCase();
+    const subset=(rows||[]).filter(({id,n})=>!q||[id,n.name,n.department,n.group].join(' ').toLowerCase().includes(q));
+    const includes=(item,key)=>key==='all'||item[key];
+    for(const button of summary.children){
+      const key=button.dataset.state;
+      button.disabled=!rows;
+      button.setAttribute('aria-pressed',String(key===state));
+      button.querySelector('strong').textContent=rows?String(subset.filter(row=>includes(row,key)).length):'—';
+    }
+    const matches=subset.filter(row=>includes(row,state));
+    const pages=Math.ceil(matches.length/20);
+    current=Math.max(1,Math.min(current,pages));
+    const count=get('#ouTotal'),text=rows?matches.length+' 台 · '+outageFilters[state]:'待核对';
+    if(count.textContent!==text)count.textContent=text;
+    const focused=table.contains(document.activeElement)&&document.activeElement.getAttribute('href');
+    const message=!rows?'中断记录缺失或与设备状态不一致。请刷新并核对控制端版本。':
+      !rows.length?'当前没有持续离线或近 24 小时恢复的记录。短时离线和未报到设备可在接入诊断中查看。':
+      '没有匹配的设备。请更换关键词或重置筛选。';
+    update(table,!matches.length?empty(message):`<div class="panel ouTable">
+      <div class="ouHeader"><span>设备 / 归属</span><span>最近中断</span><span>心跳时间</span><span>当前接单</span><span>核对</span></div>
+      ${matches.slice((current-1)*20,current*20).map(outageRow).join('')}
+    </div>`);
+    if(focused&&document.activeElement===document.body)
+      [...table.querySelectorAll('a')].find(a=>a.hash===focused)?.focus({preventScroll:true});
+    pager.hidden=pages<=1;
+    get('#ouNumber').textContent=`第 ${current} / ${pages} 页`;
+    get('#ouPrev').disabled=current===1;
+    get('#ouNext').disabled=current>=pages;
+  }
+  function filter(next){
+    state=next;current=1;sync();
+  }
+  summary.onclick=e=>{
+    const next=e.target.closest('button')?.dataset.state;
+    if(next)filter(next===state?'all':next);
+  };
+  search.oninput=()=>filter(state);
+  get('#ouReset').onclick=()=>{search.value='';filter('all');};
+  function move(delta){
+    current+=delta;sync();
+    get('#ouCaption').focus({preventScroll:true});
+    get('#ouCaption').scrollIntoView({block:'start'});
+  }
+  get('#ouPrev').onclick=()=>move(-1);
+  get('#ouNext').onclick=()=>move(1);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)offline();},{signal:events.signal});
+  window.addEventListener('pagehide',offline,{signal:events.signal});
+  sync();
 }

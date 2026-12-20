@@ -71,9 +71,9 @@ try{
     return (await res.text()).trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(x=>x.event==='message');
   };
   const admin=key(),prompt='仅保留在任务中的模拟指令';
-  const node='isolated-node';
+  const node='isolated-node',monitored=['mini-qa1','mini-qa2'];
   let now=Date.now();
-  controller=createPoolServer({admin,workers:{[node]:key()},noticeTransport:transport,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
+  controller=createPoolServer({admin,workers:{[node]:key(),...Object.fromEntries(monitored.map(id=>[id,key()]))},noticeTransport:transport,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
   const {server,notices,pool,expiryNotices}=controller;
   server.listen(0,'127.0.0.1');await once(server,'listening');
   const api=async (path,body,actor=admin)=>{
@@ -169,13 +169,58 @@ try{
   now=rotated.expiresAt;
   pool.expire();
   await expiryNotices.tick();
+  assert.equal((await read()).length,9);
+  const outage='outage-notifications',watch=controller.outageNotices;
+  pool.sql('UPDATE nodes SET paused=1 WHERE id=?').run(node);
+  const off=await api(outage);
+  assert.deepEqual([off.available,off.enabled,off.last],[true,false,null]);
+  const test=await api(outage,{action:'test',revision:off.revision});
+  await watch.tick();
+  assert.equal((await api(outage)).last?.status,'accepted');
+  const on=await api(outage,{action:'set',enabled:true,revision:test.revision});
+  const machines=monitored.map(id=>({id,fingerprint:key()}));
+  function beat(){
+    for(const {id,fingerprint} of machines)fleet.heartbeat({id,instance:'fixture',agents:['writer'],tags:[],
+      slots:1,cpu:2,memory:20,running:[],mock:false,machine:{fingerprint,checkedAt:now,gateway:true,
+        ready:true,managed:true,skills:[],agents:[{id:'writer'}]}});
+  }
+  beat();
+  now+=119_999;
+  await watch.tick();
+  assert.equal((await read()).length,10);
+  now+=1;
+  // Let the periodic sweep discover and combine both outages.
+  for(let i=0;i<120&&(await api(outage)).last?.kind!=='outage';i++)await delay(50);
+  for(let i=0;i<120&&(await api(outage)).last?.status!=='accepted';i++)await delay(50);
+  const firstOutage=(await api(outage)).last;
+  assert.deepEqual([firstOutage?.kind,firstOutage?.at,firstOutage?.status],['outage',now,'accepted']);
+  assert.equal((await read()).length,11);
+  assert.deepEqual((await api('state')).workerOutages.map(e=>e.id).sort(),monitored);
+  now+=120_000;
+  await watch.tick();
+  assert.equal((await read()).length,11);
+  beat();
+  now+=120_000;
+  await watch.tick();
+  for(const id of monitored){
+    const history=await api('nodes/'+id+'/outages');
+    assert.equal(history.total,2);
+    assert.deepEqual(history.events.map(e=>e.recoveredAt),[null,now-120_000]);
+  }
+  await api(outage,{action:'set',enabled:false,revision:on.revision});
+  beat();
+  now+=120_000;
+  await watch.tick();
   const messages=await read();
-  assert.equal(messages.length,9);
+  assert.equal(messages.length,12);
+  assert.match(messages[9].message,/离线测试提醒/);
+  assert.match(messages[10].message,/有设备持续离线/);
+  assert.equal(messages[11].message,messages[10].message);
   assert.match(messages[2].message,/审批测试提醒/);
   assert.match(messages[3].message,/应用请求和运维申请/);
   assert.match(messages[4].message,/到期测试提醒/);
   assert.equal(messages[5].message,'有应用令牌即将到期或刚刚到期，请打开 ClawPool 的「应用接入」，查看「到期巡检」。');
-  for(const event of messages.slice(6))assert.equal(event.message,messages[5].message);
+  for(const event of messages.slice(6,9))assert.equal(event.message,messages[5].message);
   assert.deepEqual(await read(otherTopic,otherReader),[],'a different subscriber received a message');
   const other=await api(expiry,undefined,colleague.token);
   assert.deepEqual([other.revision,other.enabled,other.last],[untouched.revision,false,null]);
@@ -184,9 +229,10 @@ try{
   for(const x of messages){
     assert.ok(x.topic===topic&&x.title==='ClawPool'&&!x.click&&!x.attachment&&!x.actions?.length);
     for(const secret of [job.id,admin,token,reader,colleague.token,prompt,'私密任务标题',operator,issued.id,issued.token,node,
-      requestId,pending.id,operation.ids[0],'隔离应用','即将失效的私有应用','仅供内部汇总',rotated.token,
+      requestId,pending.id,operation.ids[0],'隔离应用','即将失效的私有应用','仅供内部汇总',rotated.token,...monitored,...machines.map(m=>m.fingerprint),
       ...expiring.flatMap(item=>[item.id,item.token,String(item.expiresAt)])])assert.ok(!JSON.stringify(x).includes(secret));
   }
+  console.log('PASS scheduled outage notice · two devices · repeat after recovery · unsubscribe · private topic');
   console.log('PASS scheduled expiry notice · two applications · one per phase · rotation · unsubscribe · no identifying details');
   console.log('PASS approval test and one combined app + operation notice, both pending at receipt, no identifying details');
   console.log('PASS ntfy server · private topic · independent publisher and reader · test + cancelled follow · no task content');

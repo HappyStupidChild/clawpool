@@ -1,16 +1,23 @@
-:is([data-action=approvalNotices],[data-action=expiryNotices]) {
+button:is([data-action=approvalNotices],[data-action=expiryNotices],[data-action=outageNotices]) {
   gap:6px; min-height:44px; color:#234fbd; font-weight:550;
 }
-:is([data-action=approvalNotices],[data-action=expiryNotices]) .icon { width:16px; height:16px; flex:none; }
+:is([data-action=approvalNotices],[data-action=expiryNotices],[data-action=outageNotices]) .icon { width:16px; height:16px; flex:none; }
 .apInboxLink .apTools { gap:8px 18px; margin-left:auto; }
-:is(#anModes,#enModes) input { border-radius:5px; }
+:is(#anModes,#enModes,#onModes) input { border-radius:5px; }
 #anModes legend { line-height:1.6; }
-:is(#anModes,#enModes) small { margin-top:2px; }
-:is(#anGuide,#enGuide) summary { color:#244aa9; font-weight:550; }
+:is(#anModes,#enModes,#onModes) small { margin-top:2px; }
+:is(#anGuide,#enGuide,#onGuide) summary { color:#244aa9; font-weight:550; }
 .enHeading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:-6px; }
-#enReview { min-height:44px; gap:2px; font-size:13px; font-weight:600; }
-#enReview .icon { width:15px; }
-#expiryNoticesDialog:has(#enReload:disabled):has(#enSave:disabled) #enReview { visibility:hidden; }
+:is(#enReview,#onReview) { min-height:44px; gap:2px; font-size:13px; font-weight:600; }
+:is(#enReview,#onReview) .icon { width:15px; }
+#expiryNoticesDialog:has(#enReload:disabled):has(#enSave:disabled) #enReview,
+#outageNoticesDialog:has(#onReload:disabled):has(#onSave:disabled) #onReview { visibility:hidden; }
+.onRule {
+  display:flex; align-items:flex-start; gap:10px; padding:12px 14px; margin:0 0 12px;
+  color:#2450aa; background:#eef4ff; border-radius:12px; font-size:14px;
+}
+.onRule .icon { width:19px; height:19px; flex:none; margin-top:1px; }
+.onRule p { margin-top:3px; font-size:13px; line-height:1.55; color:#455e84; }
 .enStages {
   display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
   margin:0 0 12px; padding:0; list-style:none;

@@ -100,7 +100,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   // exist. This fixture never tests a delivery or contacts a publisher.
   const noticeFile=join(root,'mobile-notice.json');
   writeFileSync(noticeFile,JSON.stringify({url:'http://127.0.0.1:'+PORT,token:'tk_'+token().slice(0,29),
-    bindings:[{user:'admin',topic:'isolated-mobile'}]}),{mode:0o600});
+    bindings:[{user:'admin',topic:'isolated-mobile'},{user:'ops',topic:'isolated-ops'}]}),{mode:0o600});
   const child=spawn(process.execPath,[join(project,'server.mjs')],{
     cwd:root,env:{...env,...settings('APP'),...settings('MOBILE'),...settings('WORKER'),APP_URL,CLAWPOOL_NTFY_FILE:noticeFile,
       PORT,MOBILE_PORT,APP_PORT,WORKER_PORT,DB_PATH:join(root,'state.db'),ADMIN_TOKEN:admin,WORKER_TOKENS:JSON.stringify({mini:worker})}
@@ -128,7 +128,7 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     q.on('error',reject);
     q.end(body?JSON.stringify(body):undefined);
   });
-  for(const file of ['/','/approval-notices.js','/approval-notices.css','/target-picker.js','/target-picker.css','/target-guides.js','/target-guides.css','/drafts.js','/drafts.css','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/account.js','/account.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/schedules.js','/schedules.css','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
+  for(const file of ['/','/outage-history.js','/approval-notices.js','/approval-notices.css','/target-picker.js','/target-picker.css','/target-guides.js','/target-guides.css','/drafts.js','/drafts.css','/node-list.js','/node-list.css','/node-filter.js','/sent.js','/sent.css','/roster.js','/roster.css','/mobile.css','/mobile.js','/dispatch.css','/dispatch.js','/blueprints.css','/blueprints.js','/attempts.css','/attempts.js','/impact.css','/impact.js','/late.js','/late.css','/account.js','/account.css','/members.js','/members.css','/employee.js','/employee.css','/enroll-history.js','/enroll-history.css','/onboard.js','/onboard.css','/pricing.js','/pricing.css','/ledger.js','/ledger.css','/budgets.js','/budgets.css','/preflight.js','/preflight.css','/maintenance.js','/maintenance.css','/app-grants.js','/app-grants.css','/queue.js','/queue.css','/operations.js','/operations.css','/flows.js','/flows.css','/directory.js','/directory.css','/approvals.js','/approvals.css','/schedules.js','/schedules.css','/trial-coverage.js','/trial-coverage.css','/readiness.js','/readiness.css','/touch.png','/manifest.webmanifest']) {
     assert.equal((await call(MOBILE_PORT,file)).status,200);
   }
   for(const p of ['/api/worker/hello','/api/worker/claim','/api/integration/jobs','/api/v1/jobs','/api/enroll','/mcp','/metrics','/healthz','/api/v1/openapi.json','/api/%2e%2e/enroll']){
@@ -268,6 +268,41 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
     assert.equal(JSON.parse((await onMobile()).raw).revision,cleared.revision);
   }
   {
+    const path='/api/outage-notifications',origin='https://127.0.0.1:'+MOBILE_PORT;
+    const operatorKey=JSON.parse(operator.raw).token;
+    const pref=async(key,body)=>JSON.parse((await call(MOBILE_PORT,path,{key,body,origin})).raw);
+    const first=await pref(operatorKey),initial=await pref(admin);
+    assert.equal(first.available,true);
+    assert.notEqual(first.revision,initial.revision);
+    const enable={action:'set',revision:first.revision,enabled:true};
+    for(const body of [undefined,enable]){
+      for(const port of [WORKER_PORT,APP_PORT])
+        assert.equal((await call(port,path,{key:admin,body})).status,404);
+      for(const key of [viewer,employeeToken])
+        assert.equal((await call(MOBILE_PORT,path,{key,body})).status,403);
+      assert.equal((await call(MOBILE_PORT,path,{key:operatorKey,body,origin:'https://outside.invalid'})).status,403);
+      assert.equal((await call(MOBILE_PORT,path+'?owner=ops',{key:operatorKey,body})).status,400);
+    }
+    assert.equal((await call(MOBILE_PORT,path,{key:admin,body:enable})).status,409);
+    const saved=await pref(operatorKey,enable);
+    assert.equal(saved.enabled,true);
+    assert.equal((await pref(admin)).enabled,false);
+    const desk=await fetch('http://127.0.0.1:'+PORT+path,{headers:{Authorization:'Bearer '+operatorKey}});
+    assert.equal((await desk.json()).revision,saved.revision);
+    assert.equal((await pref(operatorKey,{...enable,revision:saved.revision,enabled:false})).enabled,false);
+    const history='/api/nodes/mini/outages';
+    for(const key of [admin,operatorKey,viewer,employeeToken]){
+      const staff=key===admin||key===operatorKey;
+      const state=JSON.parse((await call(MOBILE_PORT,'/api/state',{key})).raw);
+      assert.deepEqual(state.workerOutages,staff?[]:undefined);
+      const reply=await call(MOBILE_PORT,history,{key});
+      assert.equal(reply.status,staff?200:403);
+      if(staff)assert.deepEqual(JSON.parse(reply.raw).events,[]);
+    }
+    for(const port of [APP_PORT,WORKER_PORT])
+      assert.equal((await call(port,history,{key:admin})).status,404);
+  }
+  {
     const list='/api/users/target-guides/list',save='/api/users/target-guides/save';
     const query={department:staff.department,q:'main',page:1,filter:'agent'};
     const target={agent:'main',byRole:false};
@@ -400,6 +435,8 @@ test('real process binds three isolated HTTPS listeners on loopback, uses authen
   assert.equal((await lookup(worker)).status,401);
   for(const body of [undefined,{action:'test',revision:'a'.repeat(64)}])
     assert.equal((await call(MOBILE_PORT,'/api/expiry-notifications',{key:appAuth,body})).status,401);
+  for(const path of ['/api/nodes/mini/outages','/api/outage-notifications'])
+    assert.equal((await call(MOBILE_PORT,path,{key:appAuth})).status,401);
   const coveragePath='/api/dispatch/coverage';
   for(const port of [WORKER_PORT,APP_PORT]){
     assert.equal((await call(port,coveragePath,{key:admin,body:{}})).status,404);

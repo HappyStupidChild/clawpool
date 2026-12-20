@@ -51,7 +51,8 @@ function signOut(message = '') {
   resetTargetPicker();
   resetTargetGuides();
   resetApiGuide();
-  approvalNotices.close(); expiryNotices.close();
+  approvalNotices.close(); expiryNotices.close(); outageNotices.close();
+  resetOutageHistory();
   appSearches.clear();
   personalDrafts.reset();
   resetFollowAccount();
@@ -140,7 +141,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#aoPage button,[data-app-check],#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=expiryNotices],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#aoPage button,[data-app-check],#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=expiryNotices],[data-action=outageNotices],[data-action=outageHistory],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -241,7 +242,8 @@ function markStale(){
   if(!pool) return;
   resetTargetPicker();
   resetTargetGuides();
-  approvalNotices.close(); expiryNotices.close();
+  approvalNotices.close(); expiryNotices.close(); outageNotices.close();
+  resetOutageHistory();
   resetReadiness();
   personalDrafts.suspend();
   resetJobResolution();
@@ -290,7 +292,8 @@ function route() {
   resetTargetPicker();
   resetTargetGuides();
   resetApiGuide();
-  approvalNotices.close(); expiryNotices.close();
+  approvalNotices.close(); expiryNotices.close(); outageNotices.close();
+  resetOutageHistory();
   resetQuick();
   closeQuickDetail();
   $('#detail').close();
@@ -858,6 +861,7 @@ $('#search').oninput = render;
 $('#status').onchange = () => { if(page==='jobs') return jobStatusChanged(); if(page==='apps')return filterApps(); resetHistory(); render(); };
 const approvalNotices=initializeApprovalNotices();
 const expiryNotices=initializeExpiryNotices();
+const outageNotices=initializeOutageNotices();
 const receipts=initializeReceipts();
 const personalDrafts=initializeDrafts();
 initializeTemplates();

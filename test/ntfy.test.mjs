@@ -115,8 +115,8 @@ test('ntfy publish is single shot, sends only static copy and verifies matching 
   assert.equal(await transport.publish('Bob','test'),'rejected');
   assert.equal(await transport.publish('Alice','prompt'),'rejected');
   assert.equal(await transport.publish('Alice','test',AbortSignal.abort()),'rejected');
-  for(const kind of ['test','attention','finished','approvalTest','approvalApps','approvalOperations','approvalBoth','expiryTest','expiry'])assert.equal(await transport.publish('Alice',kind),'accepted');
-  assert.equal(calls.length,9);
+  for(const kind of ['test','attention','finished','approvalTest','approvalApps','approvalOperations','approvalBoth','expiryTest','expiry','outageTest','outage'])assert.equal(await transport.publish('Alice',kind),'accepted');
+  assert.equal(calls.length,11);
   for(const x of calls){
     assert.equal(x.url,'/');
     assert.equal(x.method,'POST');
@@ -126,7 +126,7 @@ test('ntfy publish is single shot, sends only static copy and verifies matching 
     assert.equal(x.body.title,'ClawPool');
     assert.doesNotMatch(x.body.message,/Alice|https?:|private_A|tk_/);
   }
-  assert.equal(new Set(calls.map(x=>x.body.message)).size,9);
+  assert.equal(new Set(calls.map(x=>x.body.message)).size,11);
 });
 test('ntfy redirects, malformed receipts, oversized bodies, interruption and rejected requests never trigger a second send',async t=>{
   const {transport,reply,url,calls}=await fixture(t);

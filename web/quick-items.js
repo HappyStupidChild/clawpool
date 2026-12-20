@@ -46,6 +46,8 @@ function quickFeatures(){
     add('audit','events','审计记录','按账号和时间核对操作','events','追溯 变更 日志',()=>openAudit());
   }
   if(staff){
+    add('outages','connections','离线巡检','持续离线、恢复心跳和反复中断的设备','server','掉线 失联 故障 离线记录 中断记录 网络');
+    add('outageNotices','connections','离线提醒','设置 Mac 持续离线的手机提醒','bell','心跳 设备离线通知 失联 ntfy 推送',()=>outageNotices.open());
     add('capacity','connections','接单诊断','按设备查看空闲并发和智能体上限','server','并发已满 无空位 暂停 维护 接单能力 成员上限',()=>$('#cnCapacity')?.click());
     add('readiness','nodes','投产检查','检查版本、回传和标准试单','check','验收 部署 试单',()=>openReadiness());
     add('trialCoverage','nodes','试单覆盖','按 Mac 核对智能体试单和未纳入原因','check','补测 试单结果 未匹配 排除 联调',()=>openReadiness([],'',true));
@@ -145,7 +147,8 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    go('#'+entry.destination+(entry.id==='resultAttention'?'/?warning=any':entry.id==='appExpiry'?'/?state=expiry':''));
+    const filters={resultAttention:'/?warning=any',appExpiry:'/?state=expiry',outages:'/?state=outages'};
+    go('#'+entry.destination+(filters[entry.id]||''));
     return entry.open?.();
   }
   if(!portalId.test(id))return missing();

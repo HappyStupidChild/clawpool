@@ -204,7 +204,7 @@ console.log(JSON.stringify(output[first]));
   assert.equal(notifications.length,0);
   start(control,'ops/server.env','server.mjs');
   await waitFor(()=>fetch(url+'/healthz').then(r=>r.ok,()=>false));
-  for(const path of ['approval-notices.js','approval-notices.css','target-picker.js','target-picker.css','target-guides.js','target-guides.css','trial-coverage.js','trial-coverage.css','node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
+  for(const path of ['outage-history.js','approval-notices.js','approval-notices.css','target-picker.js','target-picker.css','target-guides.js','target-guides.css','trial-coverage.js','trial-coverage.css','node-list.js','node-list.css','node-filter.js','sent.js','sent.css','follows.js','follows.css','notices.js','notices.css','roster.js','roster.css','drafts.js','drafts.css','certificates.js','certificates.css','qrcode.js','passage.js','passage.css','library.js','library.css','reuse.js','reuse.css','knowledge-budget.js','knowledge-budget.css','results.js','results.css','result-text.js','result-text.css','audit.js','audit.css','duty.js','duty.css','dispatch.js','dispatch.css','blueprints.js','blueprints.css',
     'attempts.js','attempts.css','impact.js','impact.css','late.js','late.css','readiness.js','readiness.css','schedules.js','schedules.css','onboard.js','onboard.css','account.js','account.css','members.js','members.css','employee.js','employee.css','enroll-history.js','enroll-history.css','pricing.js','pricing.css','ledger.js','ledger.css','budgets.js','budgets.css','preflight.js','preflight.css','maintenance.js','maintenance.css','app-grants.js','app-grants.css','quick.js','quick-items.js','quick.css','coverage.js','coverage.css','connections.js','connections.css','executions.js','executions.css','progress.js','progress.css','receipts.js','receipts.css','queue.js','queue.css','operations.js','operations.css','app-orders.js','app-orders.css','operation-batches.js','operation-batches.css','flows.js','flows.css','directory.js','directory.css','approvals.js','approvals.css']){
     const asset=await fetch(url+'/'+path);
     assert.equal(asset.status,200);
@@ -431,6 +431,16 @@ console.log(JSON.stringify(output[first]));
     assert.ok(!notification.body.message.includes(value));
   console.log('PASS archived external CLI request, one alert for original and duplicate, awaiting a human decision');
   const expirySettings=body=>api('expiry-notifications',body,undefined,approver);
+  const outageSettings=body=>api('outage-notifications',body,undefined,approver);
+  const readyForOutages=await outageSettings();
+  assert.deepEqual([readyForOutages.enabled,readyForOutages.available,readyForOutages.last],[false,true,null]);
+  const watching=await outageSettings({action:'set',revision:readyForOutages.revision,enabled:true});
+  assert.equal(watching.enabled,true);
+  assert.deepEqual((await api('state')).workerOutages,[]);
+  const history=await api('nodes/verified/outages');
+  assert.deepEqual([history.id,history.total,history.nextBefore,history.events],['verified',0,null,[]]);
+  await outageSettings({action:'set',enabled:false,revision:watching.revision});
+  console.log('PASS archived outage watch, healthy Worker, exact node history and opt-out');
   const quiet=await expirySettings();
   assert.deepEqual([quiet.available,quiet.enabled,quiet.last],[true,false,null]);
   assert.equal((await expirySettings({action:'set',enabled:true,revision:quiet.revision})).enabled,true);

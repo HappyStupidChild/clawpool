@@ -18,7 +18,13 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.52) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.53) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Check Worker outages on a phone
+
+Administrators and operators can search for **离线巡检**. Filter by ongoing outages, recoveries within the last 24 hours or repeated interruptions. Open [the timeline](docs/images/outage-history-mobile.png) and check job impact and agent availability separately. A resumed heartbeat alone does not establish readiness to take work.
+
+The controller waits two minutes after startup and records a new interruption after two minutes without an accepted heartbeat. Unreported, paused and actively maintained Macs are excluded from new incidents. Optional [private ntfy alerts](docs/notifications.md#设备离线提醒) are off by default. They combine affected devices without including names or job data.
 
 ## Review application token deadlines on a phone
 

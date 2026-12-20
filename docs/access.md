@@ -84,6 +84,18 @@
 
 用管理员或运维员的个人令牌登录，点底部「节点管理 → 接入诊断」。输入设备 ID，或点「未报到」「版本不同」「近期拒绝」。展开「如何排查」核对最近接受的心跳与被拒实例的区别。屏幕切到后台或连接中断时会收起明细，重新同步后再继续核对。新版通过同一管理入口提供 `/connections.js` 和 `/connections.css`。详见[接入诊断](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#接入诊断)。
 
+## 手机查看离线巡检
+
+管理员和运维员点「节点管理 → 接入诊断 → 离线巡检」，也可在顶部查找「离线巡检」。点「持续离线」或「反复中断」筛选，再按设备、部门或资源池搜索。点「中断记录」按时间从新到旧翻看，每页最多 10 次。点「任务影响」核对受影响的派单。
+
+距上次有效心跳满 2 分钟才记录中断，调度器重启后也会等 2 分钟再新增记录。暂停接单或运维期间暂时隐藏持续中的中断。持续离线和近 24 小时恢复的记录合计至少两次，计入「反复中断」。未报到或短暂掉线请回「接入诊断」查看。恢复心跳后还要通过「接单诊断」确认 OpenClaw 能否接单。
+
+「离线提醒」默认关闭。已绑定企业 ntfy 的账号可点「发送测试」，在手机核对收件后重新打开「离线提醒」，勾选「接收手机提醒」并点「保存设置」。开启时也会检查当前仍离线的设备。未绑定的账号仍可巡检。
+
+移动管理入口应允许同源 `GET /outage-history.js`、`GET /api/state` 和 `GET /api/nodes/{id}/outages`，保留翻页参数 `before`，并允许 `GET` 和 `POST /api/outage-notifications`。Worker 和应用入口不提供这些管理接口。
+
+[巡检界面](https://github.com/HappyStupidChild/clawpool/blob/main/docs/images/outages-mobile.png) · [中断记录](https://github.com/HappyStupidChild/clawpool/blob/main/docs/images/outage-history-mobile.png) · [离线提醒](https://github.com/HappyStupidChild/clawpool/blob/main/docs/images/outage-notices-mobile.png) · [配置手机提醒](https://github.com/HappyStupidChild/clawpool/blob/main/docs/notifications.md#设备离线提醒)
+
 ## 手机核对执行记录
 
 管理员和运维员打开「任务队列 → 执行记录」。点「筛选」输入实际设备和智能体 ID，也可从「节点管理」打开设备，选中一个智能体，再点「执行记录」。点「执行轨迹」可定位到该行对应的尝试。「任务详情」显示整条任务的当前状态。

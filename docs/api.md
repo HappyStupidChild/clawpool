@@ -266,6 +266,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | --- | --- | --- |
 | GET /healthz | 无 | 进程在线检查 |
 | GET /api/state | 已登录用户，各角色内容不同 | 节点、任务统计、最近的任务与事件 |
+| GET /api/nodes/:id/outages | 管理员、运维员 | [离线巡检与中断记录](#离线巡检与中断记录)，按设备分页查看心跳中断 |
 | GET /api/nodes/impact | 管理员、运维员 | 需要跟进的设备和各类任务数量 |
 | GET /api/nodes/:id/impact | 管理员、运维员 | 设备当前任务及近 24 小时记录 |
 | GET /api/jobs/:id/attempts | 管理员、运维员 | 逐次执行轨迹 |
@@ -311,6 +312,8 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | POST /api/jobs/lookup | 管理员、运维员、员工 | [快速查找任务](#快速查找任务)，员工限本人，按原请求号仅限管理员 |
 | GET /api/follows | 管理员、运维员、员工 | [任务关注](#任务关注)，读取本人清单 |
 | POST /api/follows | 管理员、运维员、员工 | 关注、取消关注或按精确版本标记已读 |
+| GET /api/outage-notifications | 管理员、运维员 | 本人[离线提醒](#离线提醒)设置和最近投递 |
+| POST /api/outage-notifications | 管理员、运维员 | 开启、关闭离线提醒或确认发送测试 |
 | GET /api/expiry-notifications | 管理员 | 查询本人的[应用令牌到期提醒](#应用令牌到期提醒)设置和最近投递 |
 | POST /api/expiry-notifications | 管理员 | 开启、关闭到期提醒或确认发送测试 |
 | GET /api/approval-notifications | 管理员 | 本人[审批提醒](#审批提醒)设置和最近投递 |
@@ -915,6 +918,24 @@ JS
 
 重复 ID、额外字段或格式错误返回 400。任务不属于本人或不符合来源要求返回 404。版本变化、原关注已移除或名额已满返回 409，整批回滚。响应丢失时先重新读取，不自动重放。常规重启与个人令牌换发保留记录。停用和灾备恢复会清除相应记录。
 
+## 离线提醒
+
+`GET /api/outage-notifications` 供管理员和运维员在管理控制台或手机 HTTPS 入口读取本人的设置。读写均不接受查询参数。未配置通知渠道也可查看[离线巡检与中断记录](#离线巡检与中断记录)。
+
+- `available` 表示本人已绑定可用渠道，`enabled` 默认关闭。无绑定时两者为 false，`revision` 和 `last` 为 null，`testAfter` 为 0。
+- `revision` 是离线提醒独立的 64 位小写十六进制版本。`last` 为 null 或 `{kind,status,at}`，`kind` 为 `test` 或 `outage`。`status`、`at`、`testAfter`、`now` 见[手机提醒](#手机提醒)。
+- `POST /api/outage-notifications` 限 1,024 字节的 JSON。以下两种请求均使用刚读取的 `revision`，成功返回与 GET 相同的结构及新版本。`enabled` 只接受布尔值，传 false 关闭。测试不改变开关。
+
+```json
+{"action":"set","enabled":true,"revision":"<离线提醒设置版本>"}
+```
+
+```json
+{"action":"test","revision":"<离线提醒设置版本>"}
+```
+
+无可用绑定时写入返回 403，参数错误返回 400，设置版本冲突返回 409，测试过频返回 429。响应丢失时先重读。开启时包括当前仍离线的设备。同轮多台合并，每个账号对同一次中断最多尝试一次，发送前已恢复或暂时隐藏的中断会跳过。离线提醒与测试分别每 60 秒最多一次。通知不含设备名、账号或链接，`accepted` 只表示 ntfy 已接收。[核对手机实收](https://github.com/HappyStupidChild/clawpool/blob/main/docs/notifications.md#设备离线提醒)
+
 ## 应用令牌到期提醒
 
 `GET /api/expiry-notifications` 只在管理控制台与手机 HTTPS 入口提供，仅管理员可读本人设置。没有查询参数。读取不会登记订阅或触发投递。
@@ -1168,6 +1189,18 @@ JS
 | 403 | `mock_mismatch` | 模拟及正式运行模式不一致 |
 
 `instance_busy` 可带 `Retry-After`，以秒向上取整，范围 1 至 21。两条心跳发生在同一毫秒时，必须等待超过 20 秒，显示 21 秒。内置 Worker 仅用它估算等待时间，保持原心跳频率和任务续租规则。
+
+### 离线巡检与中断记录
+
+仅管理员和运维员可在管理控制台和手机 HTTPS 入口查看。`GET /api/state` 的 `workerOutages` 按记录序号倒序列出每台已登记设备最近一次可见中断。没有可见中断的设备不在数组中。时间均为 Unix 毫秒。
+
+- 控制端约每 2 秒巡检一次。超过 20 秒未收到有效心跳，设备即显示离线。距上次接受的心跳满 120 秒，巡检才记录中断。控制端启动满 120 秒才新增记录，重启保留已有中断。
+- 未报到、心跳时间在未来、暂停接单或有 `queued`、`running`、`review` 运维的设备不新增记录。暂停或运维期间暂时隐藏持续中的中断，只有再次接受心跳才记为恢复。恢复记录满 24 小时移出，未恢复的中断不受此时限影响。
+- 每项含 `{id,lastSeen,detectedAt,recoveredAt,occurrences}`。`lastSeen` 为中断前最后一次有效心跳，`detectedAt` 为巡检发现时间，`recoveredAt` 为恢复心跳时间，未恢复时为 null。`occurrences` 统计该设备所有可见中断，至少两次计入「反复中断」。最近心跳请看 `nodes[].lastSeen`。心跳间隔无法证明 Mac 实际停机时长。
+
+`GET /api/nodes/{id}/outages` 用完整、区分大小写的设备 ID 只读查询同一范围内的中断。首次不带参数。返回 `{id,now,total,events,nextBefore}`。`total` 为当前可见总次数。`events` 每页最多 10 项，按 `seq` 倒序，每项含 `{seq,lastSeen,detectedAt,recoveredAt}`。
+
+下一页仅传 `?before=<nextBefore>`，不重复游标对应的记录，`nextBefore` 为 null 时结束。游标须为无前导零的十进制正整数，最大值为 `9007199254740991`。参数错误、重复或多余返回 400，设备未登记返回 404。游标不属于该设备当前可见记录时返回 409，请从第一页重查。
 
 ## 设备影响和逐次执行
 
