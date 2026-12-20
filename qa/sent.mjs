@@ -162,6 +162,13 @@ async function exercise(mobile){
       '#workspace,#sentPage,#sentPage :is(article,div,button,label,form,strong,p,section,small),#receiptBar,#receiptBar :is(div,button,a,strong),dialog[open]')]
       .filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+2).map(e=>[e.id||e.className||e.tagName,e.scrollWidth,e.clientWidth]));
     assert.deepEqual(issues,[],label+' overflow');
+    if(mobile){
+      const short=await p.evaluate(()=>[...document.querySelectorAll(
+        '#sentPage :is(button,select,input,a), #composer[open] select:not([multiple]):not([size]), #receiptBar :is(button,a)')]
+        .filter(e=>e.clientHeight&&e.getBoundingClientRect().height<43.99)
+        .map(e=>[e.id||e.name||e.className,e.getBoundingClientRect().height]));
+      assert.deepEqual(short,[],label+' touch height');
+    }
   };
   const screenshot=async()=>{
     if(!process.argv.includes('--screenshots')||process.argv.includes('--webkit'))return;

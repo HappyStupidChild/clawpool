@@ -1,4 +1,9 @@
 #more { display:none; }
+/* WebKit can render a native menu at 27px even with a 44px min-height.
+   Keep list boxes at their own size and let larger type expand the control. */
+@media (max-width:1080px),(pointer:coarse) {
+  :where(select:not([multiple]):not([size])) { height:max(44px,2.75em); }
+}
 @media (max-width:1080px) {
   html { -webkit-text-size-adjust:100%; }
   :where(a,button,summary,select,label) { touch-action:manipulation; }
