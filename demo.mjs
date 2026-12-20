@@ -53,7 +53,7 @@ function failDemoAttempt(id){
   failOnce='';
   return true;
 }
-const { server, pool, fleet, budgets } = createPoolServer({demo:true,admin:token(),workers,accountingEnv,approvalDemo,executionDemo});
+const { server, pool, fleet, budgets, jobInputs } = createPoolServer({demo:true,admin:token(),workers,accountingEnv,approvalDemo,executionDemo});
 server.listen(Number(process.env.PORT ?? 4311), '127.0.0.1');
 await once(server, 'listening');
 const url = 'http://127.0.0.1:' + server.address().port;
@@ -79,7 +79,7 @@ for (const [agent,prompt] of [
   ['writer','整理产品周会纪要，提取负责人和截止日期'],
   ['main','把上周的售后问题按主题分类'],
   ['writer','根据周报草拟下周工作计划'],
-]) pool.create({agent,prompt});
+]) jobInputs.submit(master,{agent,prompt});
 console.log('ClawPool 本机演示 · 模拟节点、用量与单价，不调用模型 ·', url);
 async function stop() {
   await Promise.all(started.map(w=>w.stop()));

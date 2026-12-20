@@ -179,6 +179,23 @@ function initializeReceipts(){
         item.missing=true;
         if(recover && !submitting){
           const prompt=item.job.prompt;
+          // A missing receipt does not make a copied job an ordinary draft.
+          // Recheck the original and its references before releasing the key.
+          if(item.job.copyOf){
+            const draft=await readReuse(item.job.copyOf);
+            if(pending!==item)return;
+            if(!draft||submitting||document.hidden||!$('#warning').hidden){
+              item.busy=false;
+              return draw(item,'未能核对原任务，请先检查连接和任务状态。原请求号仍保留。');
+            }
+            sessionStorage.removeItem(storageKey());
+            reset();
+            if(composeReuse({...draft,prompt})){
+              $('#templateStatus').textContent='已取回编辑的指令，派单设置和资料已按原任务重新核对。';
+              form.elements.prompt.focus();
+            }
+            return;
+          }
           sessionStorage.removeItem(storageKey());
           reset();
           if(!compose())return;
@@ -216,7 +233,8 @@ function initializeReceipts(){
   };
   restore.onclick=()=>{
     if(submitting)return toast('正在同步，请稍后再试');
-    if(confirm('请先核对原任务没有生效。将再次查询回执，若仍查不到，仅取回指令并清除本地提醒。下次提交会使用新请求号，可能重复执行。继续吗？'))checkReceipt(false,true);
+    const note=pending?.job?.copyOf?'取回指令，按原任务重新核对资料和派单设置':'仅取回指令';
+    if(confirm('请先核对原任务没有生效。将再次查询回执，若仍查不到，'+note+'并清除本地提醒。下次提交会使用新请求号，可能重复执行。继续吗？'))checkReceipt(false,true);
   };
   clear.onclick=()=>{
     if(!pending || pending.busy)return;

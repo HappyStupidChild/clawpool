@@ -18,7 +18,7 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.32) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.33) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Find a Mac, an agent or an older job
 
@@ -65,6 +65,12 @@ The [mobile console](docs/access.md) runs in a browser. After LAN initialization
 | 9443 | Each Mac running a Worker | Enrollment, heartbeats, assignments and results |
 
 The first two listeners are opt-in. An administrator publishes a capability for selected Macs and agents, adds approval and usage limits, and issues one application token per caller. Keep that credential in the calling service. Use [the first job walkthrough](docs/apps.md), [MCP and CLI instructions](docs/mcp.md) or [OpenClaw, Dify, n8n, Coze and Python examples](docs/platforms.md). Agents process free-form input, so enforce actual tool and data permissions in the execution environment.
+
+## Edit a past task as a new job
+
+Open the [local results demo](http://127.0.0.1:4311/#results) after the sample jobs finish. Choose **查看结果 → 任务详情 → 编辑为新任务**. You can also start from your own completed, failed or cancelled manual job on a phone or desktop. Review the instruction and references, change the target if necessary, then submit once. The original stays intact. The new job defaults to a single attempt.
+
+The form counts the instruction locally and requests only the length of the selected references. Missing references require confirmation. Legacy records with inseparable reference text, automated tasks and recovered records are excluded. Unsaved edits are cleared if the page is hidden. See the [mobile example](docs/images/reuse-mobile.png) and [controller API](docs/api.md#复用个人任务和核对引用长度).
 
 ## Find and save a result
 

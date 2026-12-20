@@ -1,0 +1,20 @@
+#knowledgeBudget {
+  min-width:0; display:grid; gap:5px; margin:-3px 0; font-size:12px;
+  color:#526789; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+#knowledgeBudget>div { display:flex; align-items:center; gap:3px 8px; justify-content:space-between; flex-wrap:wrap; }
+#knowledgeBudget [data-count] { font-weight:600; }
+#knowledgeBudget progress {
+  appearance:none; display:block; width:100%; height:4px; border:0;
+  border-radius:5px; overflow:hidden; background:#e3ebf8; color:var(--blue); accent-color:var(--blue);
+}
+#knowledgeBudget progress::-webkit-progress-bar { background:#e3ebf8; }
+#knowledgeBudget progress::-webkit-progress-value { background:currentColor; }
+#knowledgeBudget progress::-moz-progress-bar { background:currentColor; }
+#knowledgeBudget p { margin:0; font-size:12px; color:#865409; }
+#knowledgeBudget.kbError,#knowledgeBudget.kbError p,#knowledgeBudget.kbError progress { color:#ab354b; }
+#knowledgeBudget button { justify-self:start; }
+#knowledgeBudget p:empty,#knowledgeBudget.kbPlain progress { display:none; }
+@media (max-width:740px),(pointer:coarse) {
+  #knowledgeBudget button { min-height:42px; }
+}

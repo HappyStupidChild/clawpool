@@ -204,6 +204,7 @@ async function refresh(includeHistory = true) {
 
 function markStale(){
   if(!pool) return;
+  resetReuse();
   resetQuick();
   closeQuickDetail();
   ledgerSession?.offline?.();
@@ -479,7 +480,7 @@ async function showDetail(explicit=false) {
     button('workflow',j.workflowId,icon('flow')+'查看工作流'):'';
   const decision=isAdmin()&&j.appId&&j.status!=='pending'?
     `<button type="button" data-action="appDecision" data-id="${esc(j.id)}" data-app="${esc(j.appId)}">审批记录</button>`:'';
-  const html = '<div class="detailState">'+pill(j.status)+trace+schedule+workflow+decision+'</div>' + rows({
+  const html = '<div class="detailState">'+pill(j.status)+trace+schedule+workflow+decision+'</div>'+reuseDetail(j) + rows({
       ...(j.scheduleDueAt!=null?{'定时派单':date(j.scheduleDueAt)+'（本地时间）'}:{}),
       ...(workflow?{'工作流步骤':j.workflowStep+' / '+j.workflowTotal}:{}),
       '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability,...(isAdmin()&&j.appRequestId?{'原请求号':j.appRequestId}:{})}:{}),
@@ -501,9 +502,10 @@ async function showDetail(explicit=false) {
   if (!$('#detail').open) $('#detail').showModal();
 }
 
-function compose(knowledgeId = '', targetAgent = '', employeeTarget) {
+function compose(knowledgeId = '', targetAgent = '', employeeTarget, draft) {
   if(submitting){toast('正在同步提交结果，请稍后再新建任务');return false;}
   if(!receipts.mayCompose())return false;
+  resetReuse();
   const { nodes } = pool;
   const employee = role() === 'employee';
   resetEmployeeComposer();
@@ -534,13 +536,15 @@ function compose(knowledgeId = '', targetAgent = '', employeeTarget) {
     const offered=routeSuggestions();
     if (!targetAgent && offered.length && !offered.includes(form.elements.agent.value)) form.elements.agent.value=offered[0];
   }
-  displayKnowledge(knowledgeId);
+  if(draft)fillReuse(draft);
+  displayKnowledge(knowledgeId,draft?.knowledge);
   availability();
   $('#composer').showModal();
   return true;
 }
 
 function availability() {
+  syncReusePin();
   if (role() === 'employee') {
     employeeComposer?.sync();
     return;
@@ -559,7 +563,7 @@ function availability() {
 form.addEventListener('input', () => { form.dataset.requestId = crypto.randomUUID(); availability(); });
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  if (submitting) return;
+  if (submitting||!$('#composer').open||!checkReuse()) return;
   let job = Object.fromEntries(new FormData(form));
   job.safeToReplay = form.elements.safeToReplay.checked;
   job.prompt = job.prompt.trim();
@@ -591,11 +595,9 @@ form.addEventListener('submit', async event => {
     }
   }
   const knowledge = new FormData(form).getAll('knowledge');
-  if (knowledge.length > 3) {
-    $('#formError').textContent = '最多引用 3 份知识资料';
-    return;
-  }
   if (knowledge.length) job.knowledge = knowledge;
+  if (!checkKnowledgeBudget()) return;
+  attachReuse(job);
   const button = form.querySelector('[type=submit]');
   submitting = button.disabled = form.inert = true;
   const guided=!!form.dataset.guided;
@@ -688,13 +690,18 @@ document.addEventListener('click', async event => {
 $('#detail').addEventListener('close', () => {
   if($('#detail').open)return;
   if(selected?.fromReceipt||selected?.fromQuick||selected?.fromResults||selected?.fromLedger)return clearScopedDetail();
-  if($('#pgDetail')||$('#pgDetailError')||$('#detailBody .resultText')){
+  if($('#pgDetail')||$('#pgDetailError')||$('#detailBody .resultText, #detailBody [data-reuse], #reuseUnavailable, #reuseOrigin')){
     views.delete($('#detailBody'));
     $('#detailBody').replaceChildren();
   }
   selected = null;
 });
-$('#composer').addEventListener('close',()=>{if(!$('#composer').open)resetEmployeeComposer();});
+$('#composer').addEventListener('close',()=>{
+  if(!$('#composer').open){
+    resetReuse();
+    resetEmployeeComposer();
+  }
+});
 $('#login').addEventListener('submit', async event => {
   event.preventDefault();
   const input = event.currentTarget.elements.token;
@@ -727,6 +734,7 @@ initializeTemplates();
 initializeOnboarding();
 initializeWorkspace();
 initializeRouting();
+initializeReuse();
 initializeQuick();
 window.addEventListener('hashchange', route);
 refresh();

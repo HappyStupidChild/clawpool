@@ -1,0 +1,42 @@
+.reuseEntry {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:7px 12px; padding:10px 12px; margin:13px 0;
+  background:#f3f7ff; border:1px solid #d9e5fb; border-radius:11px;
+}
+#pgDetail .reuseEntry { margin:0; }
+.reuseEntry small,#reuseOrigin { font-size:12px; color:#475f82; min-width:0; overflow-wrap:anywhere; }
+#reuseOrigin { display:block; }
+#reuseOrigin span,.reuseSource span { user-select:all; -webkit-user-select:all; }
+.reuseEntry #reuseOrigin { flex:1 1 200px; }
+button[data-reuse] { font-weight:600; color:#1e4eb6; border-color:#ccdcfc; font-size:13px; padding:8px 12px; }
+button[data-reuse] .icon,#reuseNote .icon { width:16px; height:16px; }
+#reuseUnavailable,#reuseNote .reuseWarn,.reuseMissing {
+  color:#844915; background:#fff6e7; border:1px solid #f6dcaf; border-radius:9px;
+  padding:10px 12px; overflow-wrap:anywhere;
+}
+#reuseUnavailable { margin-top:10px; }
+#reuseNote {
+  min-width:0; background:#f2f6ff; color:#234b9f; border:1px solid #d8e5fe;
+  border-radius:12px; padding:12px 14px; display:grid; gap:7px; overflow-wrap:anywhere; font-size:13px;
+}
+.reuseSource { display:flex; flex-wrap:wrap; align-items:center; gap:3px 7px; }
+.reuseSource strong { font-weight:600; }
+.reuseSource span { font-size:12px; min-width:0; }
+#reuseNote p { color:#3b567e; }
+#reuseNote .reuseWarn { color:#844915; }
+.reuseMissing strong { font-weight:600; }
+.reuseMissing .tick { margin-top:8px; cursor:pointer; }
+#jobForm[data-reusing] select { max-width:100%; text-overflow:ellipsis; }
+#jobForm[data-reusing] #knowledgePicker { min-width:0; }
+#jobForm[data-reusing] #knowledgePicker .tick { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:740px),(pointer:coarse) {
+  button[data-reuse],.reuseMissing .tick,#jobForm[data-reusing] #knowledgePicker .tick { min-height:44px; }
+  .reuseMissing .tick { margin-top:2px; }
+  #reuseNote { padding:10px 12px; }
+  #jobForm[data-reusing] #knowledgePicker .tick+.tick { margin-top:0; }
+}
+@media(max-width:440px){
+  .reuseEntry { padding:9px; }
+  .reuseEntry button { width:100%; }
+  .reuseEntry small { margin:auto; }
+}

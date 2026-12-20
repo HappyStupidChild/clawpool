@@ -206,6 +206,7 @@ function pgDetail(j){
       ${pgButton('RefreshDetail',icon('refresh')+'刷新进度')}
       <div>${schedule}${jobAction(j)}</div>
     </div>
+    ${reuseDetail(j)}
     <div class="pgIdentity"><div><small>任务 ID</small>${pgButton('Copy',icon('copy')+'复制任务 ID','simple')}</div>
       <span id="pgTaskId">${esc(j.id)}</span><small role="status" id="pgFeedback"></small></div>
     <div class="pgTimes">

@@ -47,6 +47,10 @@
   <script defer src="/duty.js"></script>
   <link rel="stylesheet" href="/dispatch.css">
   <script defer src="/dispatch.js"></script>
+  <link rel="stylesheet" href="/knowledge-budget.css">
+  <script defer src="/knowledge-budget.js"></script>
+  <link rel="stylesheet" href="/reuse.css">
+  <script defer src="/reuse.js"></script>
   <link rel="stylesheet" href="/preflight.css">
   <script defer src="/preflight.js"></script>
   <link rel="stylesheet" href="/maintenance.css">
@@ -230,6 +234,7 @@
       <button class="simple" type="button" data-action="close" aria-label="关闭"><svg class="icon"><use href="#x"/></svg></button>
     </div>
     <form id="jobForm">
+      <div id="reuseNote" hidden></div>
       <p class="notice" hidden id="testNote">请确认使用受限的智能体，核对以下指令再提交。真实执行可能产生模型费用。</p>
       <div id="templateTools">
         <button type="button" id="pickTemplate" class="simple">我的模板</button>

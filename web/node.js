@@ -238,7 +238,7 @@ function initializeRouting() {
   };
   pin.onchange = ()=>{
     const names=routeSuggestions();
-    if (!names.includes(agent.value) && names.length) agent.value=names[0];
+    if (!form.dataset.reusing && !names.includes(agent.value) && names.length) agent.value=names[0];
     availability();
   };
 }

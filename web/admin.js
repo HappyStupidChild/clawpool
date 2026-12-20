@@ -28,6 +28,7 @@ let deviceId = '', deviceTab = '', editHandler = null, hits = null;
 let editor, editForm;
 
 function clearWorkspace() {
+  resetReuse();
   resetCoverage();
   resetConnections();
   resetLoad();
@@ -81,6 +82,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  resetReuse();
   resetCoverage();
   resetConnections();
   resetLoad();
@@ -610,17 +612,22 @@ function lookupEditor() {
       hits = {q,rows:result.hits};
     });
 }
-function displayKnowledge(id) {
-  const docs = pool.files.filter(f=>f.kind==='knowledge');
+function displayKnowledge(id,references=[]) {
+  // Checkbox order becomes submission order. Put the original references
+  // first, including documents outside the latest page of the file library.
+  const checked=new Set(references.map(f=>f.id));
+  if(id)checked.add(id);
+  const docs = [...references,...pool.files.filter(f=>f.kind==='knowledge'&&!references.some(r=>r.id===f.id))];
   const selectedHit = hits?.rows.find(hit=>hit.id===id);
   if (selectedHit && !docs.some(f=>f.id===id)) docs.push(selectedHit);
   const picker = $('#knowledgePicker');
   picker.hidden = !docs.length;
-  picker.innerHTML = !docs.length?'':`<details ${id?'open':''}>
+  picker.innerHTML = !docs.length?'':`<details ${checked.size?'open':''}>
     <summary>引用知识资料（最多 3 份）</summary>
     <p>将引用每份资料开头约 4000 字，计入任务总长度。提交前请核对智能体的数据访问范围。</p>
-    <div class="picks">${docs.map(f=>`<label class="tick"><input type="checkbox" name="knowledge" value="${esc(f.id)}" ${f.id===id?'checked':''}>${esc(f.name)} ${esc(f.department)}</label>`).join('')}</div>
+    <div class="picks">${docs.map(f=>`<label class="tick"><input type="checkbox" name="knowledge" value="${esc(f.id)}" ${checked.has(f.id)?'checked':''}>${esc(f.name)} ${esc(f.department)}</label>`).join('')}</div>
   </details>`;
+  syncKnowledgeBudget();
 }
 function uploadEditor() {
   edit('上传资料',`<label>资料类型<select name="kind">${option('file','共享文件')}${option('knowledge','知识资料')}</select></label>

@@ -636,6 +636,30 @@ JS
 
 无效条件、多余字段或 URL 参数返回 400，未认证返回 401，无权查询该范围返回 403，已授权账号使用 GET 返回 405，超过 32 KiB 返回 413。请避免在反向代理和访问日志中记录请求正文。
 
+## 复用个人任务和核对引用长度
+
+以下接口使用控制端个人身份，供管理员、运维员和员工调用。应用令牌不具备这些权限。获取草稿和计算引用长度均为只读操作，两个接口均拒绝 URL 查询参数。
+
+- `GET /api/jobs/{id}` 在可复用时带 `reusable: true`。旧任务无法可靠分离指令时返回 `reuseUnavailable: "legacy"`。从原单创建的任务可带 `copiedFrom`，值为原任务 ID。
+- `GET /api/jobs/{id}/draft` 只允许本人读取已成功、失败或取消的手工任务。返回 `id、updatedAt、attempts、agent、byRole、targetAllowed、prompt、knowledge、missing`。`prompt` 是原始指令，`knowledge` 是按原顺序仍有权读取的 `{id,name,department}` 列表。失效资料只计入 `missing`。管理员和运维员另有 `pin、pinAvailable、tag、skill、desktop、priority、timeoutSec`。原目标不再授权或设备不可用时提示用户重选。应用任务、自动化来源、验收试单、恢复前的记录和已人工处置的不确定任务不可复用。来源不可见返回 404，旧指令无法还原返回 409。
+- `POST /api/jobs/knowledge` 仅接受 `{"knowledge":["资料编号"]}`，数组允许 0 到 3 项。响应含 `limit`、`units` 和按请求顺序排列的 `items`，每项含 `id、units、truncated`。`units` 包括引用说明、文件名、正文和节选标记的 UTF-16 长度。资料超过 4,000 个单位时正文只取前 3,980 个单位，修正截断的代理对并加提示。实际提交的 `prompt.length + units` 不能超过 16,000。控制台在本地计算去除首尾空白后的指令长度，该请求只发送资料编号。
+- `POST /api/jobs` 仍可直接新建。复用时填入完整的新内容，并在 `copyOf` 原样传回草稿的 `id、updatedAt、attempts` 三项。仅当 `missing` 大于 0，且用户已确认时提交相同数值的 `acknowledgeMissing`。所有引用都按本次 `knowledge` 读取。控制端再次核对原单状态、版本、缺失数量、目标权限和引用。来源变化时重新获取草稿，勿静默重试。
+
+例如，某员工有权使用 `brief` 岗位，原资料有一份失效。核对后，使用新的 `Idempotency-Key` 和下列请求体提交。示例中的编号、时间和执行次数要替换为真实响应。
+
+```json
+{
+  "agent": "brief",
+  "byRole": true,
+  "prompt": "根据本周报表整理简报",
+  "knowledge": ["this-week"],
+  "copyOf": {"id":"previous-job","updatedAt":1780531200000,"attempts":1},
+  "acknowledgeMissing": 1
+}
+```
+
+新任务拥有独立编号。超时先使用原请求号查 `GET /api/jobs/receipt`。对本版已受理的同一请求，完全相同的内容在授权仍有效时可取回原回执，即使资料随后被删除。指令、引用顺序、来源版本或有效调度参数冲突时会拒绝复用请求号。新建另一项业务任务必须使用新请求号。
+
 ## 结果中心
 
 使用管理入口与本人令牌。管理员、运维员可查询全部成功任务。员工仅可查自己的手动和定时任务，按任务归属判定。只读用户无权访问，外部应用仍应使用 `/api/v1/jobs/{id}`。下面三个接口都不接受 URL 查询参数。
@@ -779,7 +803,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.32`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.33`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -796,7 +820,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.32"
+  "version": "1.0.0-rc.33"
 }
 ```
 
@@ -1051,6 +1075,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.32"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.33"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

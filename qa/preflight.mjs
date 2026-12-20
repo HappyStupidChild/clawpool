@@ -88,6 +88,10 @@ try{
     await p.route('**/*',async route=>{
       const r=route.request();
       if(!r.url().startsWith(base+'/'))return route.abort();
+      if(r.method()==='POST'&&r.url()===base+'/api/jobs/knowledge'){
+        assert.deepEqual(r.postDataJSON(),{knowledge:[doc.id]});
+        return route.continue();
+      }
       if(!clean(r.url()+' '+(r.postData()||'')))leaks.push('unexpected private data');
       if(r.method()==='GET')return route.continue();
       if(r.method()!=='POST'||r.url()!==endpoint){
