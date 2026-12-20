@@ -174,11 +174,15 @@ async function refresh(includeHistory = true) {
     activeToken=sessionStorage.getItem(tokenKey);
     $('#reconnect').hidden=true;
     pool = {apps:[],appApprovals:[],enrollments:[],nodes:[],jobs:[],events:[],commands:[],files:[],users:[],alerts:[],workflows:[], ...data};
+    // A restored ID is not a live device until the new Worker reports.
+    // Keep it in registeredNodes for diagnosis, never offer stale controls.
+    pool.nodes=pool.nodes.filter(n=>n.lastSeen!==0);
     if(!initial)quickSession?.syncTargets(previous);
     configureSession();
     $('#auth').hidden = true;
     $('#shell').hidden = false;
     $('#warning').hidden = true;
+    approvalSession?.sync();
     $('#mode').classList.toggle('sim',pool.demo);
     $('#mode').textContent = pool.demo ? '模拟环境' : roleName();
     $('#logout').hidden = pool.demo;
@@ -257,6 +261,7 @@ function markStale(){
   const text='同步失败，当前显示上次获取的数据。正在重连…';
   if($('#warning').textContent!==text) $('#warning').textContent=text;
   $('#warning').hidden=false;
+  approvalSession?.sync();
   syncEndpoints();
   syncApiGuide();
   syncFollowControls();
@@ -304,25 +309,26 @@ function route() {
 
 function overview() {
   const { nodes, jobs } = pool;
-  const online = nodes.filter(n => n.online);
-  const ready = online.filter(n => nodeStatus(n) === 'online');
-  const slots = ready.reduce((sum, n) => sum + n.slots, 0);
-  const free = ready.reduce((sum, n) => sum + (n.freeSlots??Math.max(0,n.slots-n.active)), 0);
+  const roster=connectionRoster(),online=roster.reported.filter(n=>n.online);
+  const ready=online.filter(n=>nodeStatus(n)==='online');
+  const slots=ready.every(n=>Number.isSafeInteger(n.slots)&&n.slots>0)?ready.reduce((sum,n)=>sum+n.slots,0):'—';
+  const capacity=ready.map(nodeFilter.capacity);
+  const free=capacity.some(c=>c.state==='unverified')?'—':capacity.reduce((sum,c)=>sum+c.free,0);
   const count = key => pool.counts?.[key] ?? 0;
   const stats = [
-    ['在线节点', online.length, nodes.length, list(online, 'agents').length + ' 种智能体在线'],
+    ['在线节点', online.length, roster.ids.length, roster.missing?roster.missing+' 台未报到':list(online, 'agents').length + ' 种智能体在线'],
     ['可用并发', free, slots, count('running') + ' 个任务执行中'],
     ['排队任务', count('queued'), null, count('review') + ' 个待核查'],
     ['已完成任务', count('succeeded'), null, '累计失败 ' + count('failed') + ' 个']
   ];
-  if (isAdmin() && !nodes.length) return welcome()+dutyPanel()+queueEntry('Overview');
+  if(isAdmin()&&!roster.reported.length)return welcome(roster.missing)+dutyPanel()+queueEntry('Overview');
   return `<section class="capacity"><div class="summary">${stats.map(([label,n,total,note]) =>
-    `<div>${queueStatTitle(label)}<div class="figure">${n}${total===null?'':`<small> / ${total}</small>`}</div><p>${note}</p></div>`).join('')}</div></section>
-    ${dutyPanel()}
+    `<div>${connectionStatTitle(label)||queueStatTitle(label)}<div class="figure">${n}${total===null?'':`<small> / ${total}</small>`}</div><p>${note}</p></div>`).join('')}</div></section>
+    ${dutyPanel(roster.missing)}
     ${onboarding()}
     ${alertStrip()}
     <section class="panel block"><div class="sectionHead"><h2>节点负载</h2><div class="exNodeLinks">${loadLink()}<a href="#nodes">全部节点 ${icon('next')}</a></div></div>
-      ${nodeCards(nodes.slice(0,6))}</section>
+      ${nodeCards(roster.reported.slice(0,6))}</section>
     <section class="panel block"><div class="sectionHead"><h2>最近任务</h2><a href="#jobs">全部任务 ${icon('next')}</a></div>
       ${jobTable(jobs.slice(0,8))}</section>`;
 }
@@ -455,9 +461,11 @@ const views = new WeakMap();
 function update(element, html) {
   if (views.get(element) === html && element.hasChildNodes()) return;
   const focused = element.contains(document.activeElement) ? document.activeElement.dataset : null;
+  const alerts=element.id==='content'&&page==='overview'&&element.querySelector(':scope > .alerts details[open]');
   const scrolls = new Map([...element.querySelectorAll('[data-scroll-key]')].map(box=>[box.dataset.scrollKey,box.scrollTop]));
   views.set(element, html);
   element.innerHTML = html;
+  if(alerts)element.querySelector('.alerts details')?.setAttribute('open','');
   for (const box of element.querySelectorAll('[data-scroll-key]')) box.scrollTop = scrolls.get(box.dataset.scrollKey) || 0;
   if (focused?.action) {
     const previous = [...element.querySelectorAll('button')].find(button =>

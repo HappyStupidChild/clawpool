@@ -1041,7 +1041,7 @@ JS
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.46`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.47`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1058,7 +1058,7 @@ JS
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.46"
+  "version": "1.0.0-rc.47"
 }
 ```
 
@@ -1313,6 +1313,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.46"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.47"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

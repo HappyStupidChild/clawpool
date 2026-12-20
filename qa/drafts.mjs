@@ -87,11 +87,11 @@ async function client(touch,token){
   });
   const fit=async label=>{
     const issues=await p.evaluate(()=>[document.documentElement,...document.querySelectorAll(
-      'dialog[open],#jobForm,#draftContent,#draftRows,.drRow,.drRow button,#draftNote,.drReview,.drControls')]
+      'dialog[open],#jobForm,#draftContent,#draftRows,.drRow,.drRow button,#draftNote,.drReview,.drControls,.drChoice,.drChoice div,.drChoice pre,.drContext')]
       .filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+2).map(e=>[e.id||e.className,e.scrollWidth,e.clientWidth]));
     assert.deepEqual(issues,[],label);
     if(touch)assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll(
-      '#draftShelf button,#draftQuery,#draftOpen,#composer .dialogFoot button,.drReview button')]
+      '#draftShelf button,#draftQuery,#draftCompare,#draftOpen,#composer .dialogFoot button,.drReview button')]
       .filter(e=>e.offsetHeight&&e.getBoundingClientRect().height<43.99).map(e=>[e.id,e.offsetHeight])),[]);
   };
   const privacy=async()=>{
@@ -127,6 +127,16 @@ async function exercise(){
   now+=720000;
   await p.evaluate(()=>{location.hash='sent';});await wait('#stForm');
   await p.evaluate(()=>{location.hash='jobs';});await hidden('#stForm');
+  await open();
+  // An explicit reference choice is work even before the first text entry.
+  await click('#knowledgePicker summary');await click('#knowledgePicker [value="'+doc+'"]');
+  await click(close);
+  assert.ok(await p.isVisible('#draftKeep'),'Closing discarded the only selected reference without a warning');
+  await hidden('#draftCommit');await click('#draftKeep');
+  assert.deepEqual(await p.evaluate(()=>selectedKnowledge()),[doc]);
+  await click('#knowledgePicker [value="'+doc+'"]');await leave();
+  assert.equal(saves.length,0);assert.equal(writes.length,0);
+  console.log('PASS closing after a selection-only edit protects references and reverting clears the warning');
   await open();
   await p.fill(prompt,text);await p.fill('#jobTitle',title);
   await p.selectOption(field('byRole'),'role');await p.selectOption(field('agent'),'brief');
@@ -174,8 +184,81 @@ async function exercise(){
   assert.equal(count(),1);assert.equal(list().length,3);
   assert.deepEqual(writes.at(-1).fromDraft,{id,revision:2,missing:0});
   await desk.click(submit);await desk.wait('#formError:not(:empty)');assert.match(await desk.read('#formError'),/草稿已变化/);
+  await desk.click('#draftCompare');await desk.wait('#draftRetry');await desk.fit('retired draft');
+  assert.match(await desk.read('#draftError'),/不存在或已派单/);
+  await desk.hidden('#draftApply');await desk.click('#draftKeep');
   assert.equal(count(),1);await desk.leave();await phone.privacy();await desk.privacy();
   console.log('PASS phone Back, Esc, lost save, two-device conflict, lost dispatch receipt and one consumed draft');
+
+  // One employee edits two copies. Reconcile only after reviewing the
+  // exact saved revision, with no new draft or implicit dispatch.
+  const shared=seed('门店建议',[doc],false),sharedStart=list().length;
+  const localText='手机补充 <b>原文</b>\n'+('双设备'.repeat(120));
+  const serverText='电脑汇总。请使用指定的门店资料。';
+  await open();await restore(shared);await p.fill(prompt,localText);await p.fill('#jobTitle','手机标题');
+  await desk.open();await desk.restore(shared);
+  await desk.p.fill(prompt,serverText);await desk.p.fill('#jobTitle','周会简报');
+  await desk.p.selectOption(field('byRole'),'role');await desk.p.selectOption(field('agent'),'brief');
+  await desk.click('#knowledgePicker [value="'+doc+'"]');await desk.click('#knowledgePicker [value="'+report+'"]');
+  await desk.click('#draftSave');await desk.click('#draftCommit');await desk.hidden('#draftShelf');
+  await click('#draftSave');await click('#draftCommit');await wait('#draftError:not(:empty)');
+  assert.equal(await read('#draftCommit'),'核对版本');
+  const savedCount=saves.length;
+  await click('#draftCommit');await wait('#draftApply');
+  assert.equal(await p.isDisabled('#draftApply'),true);
+  assert.ok((await read('#draftContent')).includes(localText));assert.ok((await read('#draftContent')).includes(serverText));
+  assert.equal(await p.locator('.drChoice b').count(),0);
+  assert.match(await read('.drContext'),/渠道调研.txt/);assert.match(await read('.drContext'),/门店回访.md/);
+  await fit('version review');await privacy();
+  for(const size of [{width:625,height:320},{width:390,height:844},small]){
+    await p.setViewportSize(size);await fit('version review '+size.width);
+  }
+  const zoom=size=>p.locator('#draftContent :is(label,legend,pre,p,strong,button)').evaluateAll((items,size)=>
+    items.forEach(e=>e.style.fontSize=size),size);
+  await zoom('22px');await fit('large text version review');await zoom('');
+  const choose=async()=>{
+    await click('[name=dr-title][value=remote]');await click('[name=dr-prompt][value=local]');
+    assert.equal(await p.isDisabled('#draftApply'),true);
+    await click('#draftAcceptRoute');await wait('#draftApply:enabled');
+  };
+  await choose();
+  // A third edit wins while the phone is comparing. Even the local editor
+  // must stay unchanged until this version is reviewed.
+  await desk.p.fill('#jobTitle','周会简报 · 核定');
+  await desk.click('#draftSave');await desk.click('#draftCommit');await desk.hidden('#draftShelf');await desk.leave();
+  await click('#draftApply');await wait('#draftRetry');
+  await hidden('#draftApply');assert.equal(await value(prompt),localText);
+  assert.equal(await value('#jobTitle'),'手机标题');
+  assert.equal(await value(field('agent')),'writer');
+  assert.deepEqual(await p.evaluate(()=>selectedKnowledge()),[doc]);
+  await click('#draftRetry');await wait('#draftApply');
+  assert.match(await read('#draftContent'),/第 3 版/);
+  await p.keyboard.press('Escape');await hidden('#draftShelf');
+  assert.equal(await value(prompt),localText);
+  const lag=hold={start:Promise.withResolvers(),release:Promise.withResolvers(),end:Promise.withResolvers(),path:'/api/drafts/'+shared};
+  await click('#draftCompare');
+  try{
+    await lag.start.promise;
+    await p.evaluate(()=>dispatchEvent(new Event('pagehide')));
+    await hidden('#draftShelf');
+  }finally{lag.release.resolve();}
+  await lag.end.promise;await phone.ready();
+  assert.equal(await value(prompt),localText);await hidden('#draftApply');
+  await click('#draftCompare');await wait('#draftApply');await choose();
+  await click('#draftApply');await hidden('#draftShelf');await wait('#draftState');
+  assert.equal(await value(prompt),localText);assert.equal(await value('#jobTitle'),'周会简报 · 核定');
+  assert.equal(await value(field('agent')),'brief');assert.equal(await value(field('byRole')),'role');
+  assert.deepEqual(await p.evaluate(()=>selectedKnowledge()),[report]);
+  assert.match(await read('#draftState'),/未保存/);await privacy();
+  assert.equal(saves.length,savedCount+1);assert.equal(writes.length,3);
+  assert.equal(drafts.get(actor,shared).prompt,serverText);
+  await click('#draftSave');await click('#draftCommit');await hidden('#draftShelf');
+  assert.equal(saves.at(-1)[1].revision,3);
+  const reconciled=drafts.get(actor,shared);
+  assert.equal(reconciled.revision,4);assert.equal(reconciled.prompt,localText);assert.equal(reconciled.agent,'brief');
+  assert.equal(list().length,sharedStart);assert.equal(count(),1);await leave();
+  drafts.remove(actor,shared,{revision:4});
+  console.log('PASS read-only comparison, concurrent third edit, explicit local instruction and latest title, route and references');
 
   await open();await restore(old);
   assert.deepEqual(await p.evaluate(()=>selectedKnowledge()),[{id:report,start:4,end:7},doc]);
@@ -184,6 +267,7 @@ async function exercise(){
   await restoreAfterRemoval();
   async function restoreAfterRemoval(){
     await open();await restore(old);await wait('#draftMissing');
+    await click('#draftCompare');await wait('#draftApply');await click('#draftApply');await hidden('#draftShelf');
     assert.equal(await p.isChecked('#draftMissing'),false);
     await click(submit);assert.equal(writes.length,3);
     await click('#draftMissing');await click(close);await wait('#draftCommit');
@@ -202,6 +286,9 @@ async function exercise(){
   const expired=list().find(item=>item.byRole).id;
   await p.evaluate(()=>refresh());await open();await restore(expired);
   assert.equal(await value(field('agent')),'');assert.match(await read('#draftNote'),/授权已变化/);
+  await click('#draftCompare');await wait('#draftApply');await click('#draftAcceptRoute');
+  await click('#draftApply');await hidden('#draftShelf');
+  assert.equal(await value(field('agent')),'');
   await click(submit);assert.equal(writes.length,3);assert.equal(count(),1);
   await click(close);if(await p.isVisible('#draftDiscard'))await click('#draftDiscard');await hidden('#composer');
   console.log('PASS ordered excerpts restored, disappeared reference acknowledged before updating, revoked role has no fallback');
@@ -235,6 +322,8 @@ async function exercise(){
   assert.equal(await p.isChecked(field('desktop')),true);
   pool.enabled.delete(node);
   await p.evaluate(()=>refresh());await wait('#draftPin');
+  await click('#draftCompare');await wait('#draftAcceptRoute');await fit('retired pin');
+  await click('#draftAcceptRoute');await click('#draftApply');await hidden('#draftShelf');await wait('#draftPin');
   assert.equal(await value(field('pin')),'__reselect__');await click(submit);assert.equal(writes.length,3);
   await p.selectOption(field('pin'),'');assert.equal(await value(field('agent')),'writer');
   await click(close);await click('#draftDiscard');await hidden('#composer');

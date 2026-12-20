@@ -5,7 +5,7 @@
 function initializeDrafts(){
   const composer=$('#composer'),shelf=$('#draftShelf'),content=$('#draftContent'),note=$('#draftNote');
   const error=$('#draftError'),back=$('#draftBack'),save=$('#draftSave');
-  let saved=null,screen=null,pending=null,baseline='';
+  let saved=null,screen=null,pending=null,baseline='',initialRefs=null;
   const ordinary=()=>composer.open&&pool&&(canOperate()||role()==='employee')&&
     !form.dataset.reusing&&!form.dataset.guided&&!form.dataset.queueDemo;
   const current=t=>t===screen&&shelf.open&&ordinary()&&location.hash===t.hash&&reuseCurrent(t);
@@ -27,6 +27,7 @@ function initializeDrafts(){
     suspend();
     saved=pending=null;
     baseline='';
+    initialRefs=null;
     note.hidden=true;
     note.replaceChildren();
     delete form.dataset.personalDraft;
@@ -59,14 +60,20 @@ function initializeDrafts(){
     if(!ordinary())return false;
     const data=read();
     return !!pending||(saved?baseline!==JSON.stringify(data)||!!saved.missing:
-      !!(data.prompt.trim()||data.title));
+      !!(data.prompt.trim()||data.title||initialRefs!==null&&JSON.stringify(data.knowledge)!==initialRefs));
   }
   function showError(text){
     $('#formError').textContent=text;
     $('#formError').scrollIntoView({block:'nearest'});
   }
   function sync(){
-    if(!saved)return;
+    if(!saved){
+      // A citation offered by the library is the initial selection. Protect
+      // explicit additions, removals, reordered references and passage edits.
+      initialRefs??=JSON.stringify(selectedKnowledge());
+      return;
+    }
+    $('#draftCompare').disabled=!!pending;
     if(role()!=='employee')syncSavedPin(saved,$('#draftPin'));
     const state=$('#draftState');
     state.textContent=pending?'保存待核对':dirty()?'有未保存的更改':'已保存';
@@ -82,13 +89,15 @@ function initializeDrafts(){
     $('#formError').textContent='';
     note.hidden=false;
     note.innerHTML=`<div class="drHead"><strong>${icon('file')}个人草稿</strong><span id="draftState" role="status"></span></div>
-      <p>第 ${saved.revision} 版 · ${esc(date(data.updatedAt))} · 派单成功后移出草稿箱</p>
+      <div class="drVersion"><p>第 ${saved.revision} 版 · ${esc(date(data.updatedAt))} · 派单成功后移出草稿箱</p>
+        ${button('draftCompare','核对版本')}</div>
       <p id="draftPin" class="drWarn" hidden></p>
       ${data.agent&&(!data.targetAllowed&&data.targetAllowed!==undefined||
         role()==='employee'&&!employeeAllowed(data.agent,data.byRole))?
         '<p class="drWarn">原目标授权已变化，请重新选择。</p>':''}
       ${saved.missing?`<label class="tick drWarn"><input type="checkbox" id="draftMissing" required>
         ${saved.missing} 份资料已失效，未带入。我已核对当前选择</label>`:''}`;
+    $('#draftCompare').onclick=compare;
     baseline=JSON.stringify(read());
     sync();
   }
@@ -124,7 +133,7 @@ function initializeDrafts(){
   function restore(data){
     const target={agent:data.targetAllowed?data.agent:'',byRole:data.byRole};
     suspend();
-    if(!compose('','',target))return;
+    if(!compose('','',target))return false;
     const f=form.elements;
     f.prompt.value=data.prompt;
     $('#jobTitle').value=data.title;
@@ -148,6 +157,88 @@ function initializeDrafts(){
     availability();
     composer.scrollTop=0;
     $('#draftOpen').focus({preventScroll:true});
+    return true;
+  }
+  // Comparing is read-only. The only possible base for a subsequent save
+  // or dispatch is the exact version that the user saw and chose to reopen.
+  async function compare(){
+    if(!ordinary()||screen?.busy||submitting||pending||!saved)return;
+    if(!reuseCurrent(saved))return showError('请恢复连接再核对草稿版本。');
+    const source=saved,t=show('核对草稿版本','<p role="status">正在读取已保存版本…</p>');
+    const active=()=>current(t)&&saved===source&&!pending;
+    function failed(e){
+      if(!active())return;
+      content.innerHTML='<p>已保留本机编辑。本次核对未写入草稿或派单。</p><div class="drControls">'+
+        button('draftKeep','继续编辑')+button('draftRetry','重新核对')+'</div>';
+      $('#draftKeep').onclick=suspend;
+      $('#draftRetry').onclick=compare;
+      failure(t,e?.status===404?{status:404,message:'草稿不存在或已派单，请先核对「我的派单」。'}:e,
+        '未能确认同一版本、目标和资料，请重新核对。');
+      shelf.scrollTop=0;
+    }
+    const readLocal=()=>({...read(),title:$('#jobTitle').value,missing:source.missing});
+    lock(t,true);
+    try{
+      const data=await request(idPath(source.id));
+      if(!active())return;
+      const meta={...data,referenceCount:data?.knowledge?.length+data?.missing};
+      if(!validMeta(meta)||data.id!==source.id||data.revision<source.revision||!validDetail(meta,data))throw Error();
+      const local=readLocal(),version='第 '+data.revision+' 版';
+      const fields=['title','prompt'].filter(k=>local[k]!==data[k]);
+      // Compare complete identities and ordered ranges, even when filenames
+      // and short reference IDs shown on the phone look identical.
+      const changed=['agent','byRole','pin','tag','skill','desktop','priority','timeoutSec','missing'].some(k=>local[k]!==data[k])||
+        JSON.stringify(local.knowledge)!==JSON.stringify(data.knowledge.map(libReference));
+      function context(d,refs){
+        const route=[employeeLabel(d.byRole)+' · '+(d.agent||'待选择')];
+        if(role()!=='employee')route.push(d.pin===reusePinPlaceholder?'设备待选择':d.pin||'自动调度',
+          '标签 '+(d.tag||'不限'),'技能 '+(d.skill||'不限'),d.desktop?'独占桌面':'共享并发',
+          '优先级 '+(d.priority??'未填'),'超时 '+(d.timeoutSec??'未填')+' 秒');
+        return '<p>'+esc(route.join(' · '))+'</p><p>引用 '+refs.length+' 份资料'+
+          (d.missing?' · 已失效 '+d.missing+' 份':'')+'</p>'+
+          refs.map(f=>'<p>'+esc(f.name)+' · '+esc(f.id.slice(0,8))+
+            (libHasRange(f)?' · 片段 '+f.start+'–'+f.end:'')+'</p>').join('');
+      }
+      function optionFor(k,side,label,value){
+        return `<div><label><input type="radio" name="dr-${k}" value="${side}">${label}</label>
+          <pre tabindex="0">${esc(value||'（空）')}</pre></div>`;
+      }
+      lock(t,false);
+      content.innerHTML=`<div class="drReview"><strong>本机基于第 ${source.revision} 版 · 已保存${version}</strong>
+        <p>${fields.length?'请逐项选择要带回的文字。':'标题和指令相同。'}带回表单后仍需手动保存或派单。</p></div>
+        ${fields.map(k=>`<fieldset class="drChoice"><legend>${k==='title'?'个人标题':'任务指令'}</legend>
+          ${optionFor(k,'local','本机编辑',local[k])}${optionFor(k,'remote','已保存'+version,data[k])}
+          </fieldset>`).join('')}
+        <section class="drContext">
+          ${changed?'<strong>当前表单的设置与资料</strong>'+context(local,knowledgeSession?.chosen()||[]):''}
+          <strong>带回${version}的设置与资料</strong>${context(data,data.knowledge)}
+          ${data.agent&&!data.targetAllowed||data.pinAvailable===false?'<p class="drWarn">原目标或设备不可用，带回后请重新选择。</p>':''}
+          ${role()==='employee'?'':'<p>将关闭自动重试和失联重派。</p>'}
+          ${changed?'<label class="tick"><input type="checkbox" id="draftAcceptRoute">已核对差异，采用已保存版本的设置与资料</label>':''}
+        </section>
+        <div class="drControls">${button('draftKeep','继续本机编辑')}${button('draftApply','带回表单','primary')}</div>`;
+      shelf.scrollTop=0;
+      const apply=$('#draftApply'),choice=k=>content.querySelector('input[name="dr-'+k+'"]:checked');
+      const update=()=>{apply.disabled=fields.some(k=>!choice(k))||changed&&!$('#draftAcceptRoute').checked;};
+      content.querySelectorAll('input').forEach(input=>{input.onchange=update;});
+      update();
+      $('#draftKeep').onclick=suspend;
+      apply.onclick=async()=>{
+        if(!active()||t.busy||apply.disabled)return;
+        lock(t,true);
+        try{
+          const latest=await request(idPath(source.id));
+          if(!active())return;
+          if(JSON.stringify(latest)!==JSON.stringify(data)||JSON.stringify(readLocal())!==JSON.stringify(local))throw Error();
+          const keep=fields.filter(k=>choice(k).value==='local');
+          if(!restore(data))return;
+          if(keep.includes('title'))$('#jobTitle').value=local.title;
+          if(keep.includes('prompt'))form.elements.prompt.value=local.prompt;
+          form.elements.prompt.dispatchEvent(new Event('input',{bubbles:true}));
+          $('#templateStatus').textContent='已带回'+version+(dirty()?'，请核对后再保存或派单。':'，请核对派单目标与资料。');
+        }catch(e){failed(e);}
+      };
+    }catch(e){failed(e);}
   }
   function failure(t,e,fallback){
     if(!current(t))return;
@@ -269,6 +360,10 @@ function initializeDrafts(){
       sync();
       failure(t,e,'保存结果未确认。可用原内容重试，或到「我的草稿」核对。');
       if(pending)$('#draftCommit').textContent='用原内容重试';
+      else if(saved&&e.status===409){
+        $('#draftCommit').textContent='核对版本';
+        $('#draftCommit').onclick=compare;
+      }
     }
   }
   function review(leaving=false,destination){
@@ -288,7 +383,8 @@ function initializeDrafts(){
         pool.demo?'演示账号共用，重启后清空。请只填写模拟数据。':
         '指令、标题、目标与资料引用保存在调度器，换设备登录同一账号即可继续。请勿保存凭据或隐私信息。'}</p>
       ${role()==='employee'?'':'<p>草稿保留调度设置，重新打开时关闭自动重试和失联重派。</p>'}
-      ${!ready?'<p class="drWarn">请先确认网络、指令、失效资料和执行节点，再保存草稿。</p>':''}
+      ${!data.prompt.trim()?'<p class="drWarn">填写指令后才能保存草稿。可点「继续编辑」保留已选资料。</p>':
+        !ready?'<p class="drWarn">请先确认网络、指令、失效资料和执行节点，再保存草稿。</p>':''}
       <div class="drControls">
         ${button('draftKeep','继续编辑')}
         ${leaving?button('draftDiscard','放弃更改','simple'):''}

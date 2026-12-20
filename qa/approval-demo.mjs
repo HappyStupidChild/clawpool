@@ -227,13 +227,29 @@ async function exercise(base){
   assert.match(await text('#cvPractice'),/mini-03/);
   await tap('#cvChoose');
   await tap('[data-cv-node="mini-03"]');
-  await tap('#cvApply');
-  await wait('#cvRows [data-capability="report"][data-lost="true"]');
-  await tap('#cvSummary [data-state="lost"]');
-  await wait('#cvRows [data-capability="report"][data-lost="true"]');
+  const inspectCoverage=async(selector,removed,filter='')=>{
+    const path='/api/dispatch/coverage';
+    const [response]=await Promise.all([
+      p.waitForResponse(r=>r.url()===base+path&&r.request().method()==='POST',{timeout:14000}),tap(selector)
+    ]);
+    assert.equal(response.status(),200,selector);
+    const query=response.request().postDataJSON(),data=await response.json();
+    assert.deepEqual(query.exclude,removed?['mini-03']:[]);
+    assert.equal(query.filter,filter);
+    assert.deepEqual(data.exclude,query.exclude);
+    const item=data.items.find(row=>row.capability==='report');
+    assert.equal(item.current.only,'mini-03');assert.equal(item.current.eligible,1);
+    assert.equal(item.after.eligible,removed?0:1);
+    assert.equal(item.lost,removed);
+    assert.equal(item.quota,true);
+    await wait('#cvRows [data-capability="report"][data-lost="'+removed+'"][data-quota="true"]');
+  };
+  assert.equal(await p.isChecked('[data-cv-node="mini-03"]'),true);
+  await inspectCoverage('#cvApply',true);
+  await inspectCoverage('#cvSummary [data-state="lost"]',true,'lost');
   assert.equal(await p.locator('#cvRows .cvRow').count(),1);
   await fit('approval lab coverage');
-  await tap('#cvClear');
+  await inspectCoverage('#cvClear',false);
   await wait('#cvRows [data-capability="report"][data-eligible="1"]');
   assert.equal((await api('state')).apps[0].stats.today,3);
   assert.equal(writes.length,3);

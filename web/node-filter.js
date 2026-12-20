@@ -20,8 +20,24 @@ const nodeFilter = (() => {
   const status = n => !n.online ? 'offline' : n.maintenance ? 'maintenance' :
     n.paused ? 'paused' : n.ready===false ? 'unhealthy' : 'online';
   // The controller accounts for per-agent caps. slots-active can overstate capacity.
-  const available = n => status(n)==='online' && n.ready && Number.isSafeInteger(n.freeSlots) && n.freeSlots>=0;
+  const available = n => !!n.lastSeen && status(n)==='online' && n.ready===true &&
+    Number.isSafeInteger(n.slots)&&n.slots>0&&Number.isSafeInteger(n.active)&&n.active>=0&&
+    Number.isSafeInteger(n.freeSlots)&&n.freeSlots>=0&&n.freeSlots<=Math.max(0,n.slots-n.active);
   const free = n => available(n) ? n.freeSlots : 0;
+  // One shared budget per Mac. Missing registration heartbeats have no
+  // current machine data, even when a recovery placeholder still exists.
+  function capacity(n) {
+    let state;
+    if(!n?.lastSeen)state='missing';
+    else if(!n.online)state='offline';
+    else if(n.maintenance||n.paused)state='held';
+    else if(n.ready===false)state='unhealthy';
+    else if(!available(n))state='unverified';
+    else state=n.freeSlots?'ready':'busy';
+    const room=['ready','busy'].includes(state)?Math.max(0,n.slots-n.active):null;
+    const slots=room===null?0:n.freeSlots;
+    return {state,room,free:slots,limited:room!==null&&room>slots};
+  }
   const signals = {
     free:n=>free(n)>0,
     busy:n=>available(n) && n.freeSlots===0,
@@ -61,5 +77,5 @@ const nodeFilter = (() => {
     }
     return true;
   }
-  return {values,query,free,select,status};
+  return {values,query,free,select,status,capacity};
 })();

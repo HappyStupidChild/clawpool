@@ -217,7 +217,8 @@ async function change(path,data,message) {
 }
 
 function alertStrip(node) {
-  const alerts = pool.alerts.filter(a=>!node || a.node===node);
+  const alerts = pool.alerts.filter(a=>!node || a.node===node)
+    .sort((a,b)=>Number(b.level==='critical')-Number(a.level==='critical'));
   if (!alerts.length) return '';
   const line = a=>`<div class="${a.level==='critical'?'critical':''}">
     <strong>${a.level==='critical'?'异常':'提醒'}</strong>

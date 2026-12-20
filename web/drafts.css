@@ -20,6 +20,19 @@
 #draftState { color:#006653; font-weight:600; }
 #draftContent .drWarn,#draftNote .drWarn { color:#8b4706; }
 #draftNote p { margin-top:4px; }
+.drVersion { display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap; justify-content:space-between; }
+#draftNote .drVersion p { flex:1 1 150px; margin:0; }
+#draftCompare { min-height:44px; color:var(--blue); padding:6px 10px; }
+.drChoice { display:grid; gap:8px; min-width:0; padding:0; margin:0; border:0; }
+.drChoice legend { font-weight:600; padding:0 0 6px; }
+.drChoice > div,.drContext { min-width:0; border-radius:10px; border:1px solid var(--rule); padding:0 12px 10px; }
+.drChoice > div:has(:checked) { background:#f5f8ff; border-color:#87a7f9; }
+.drChoice label,.drContext label.tick { display:flex; min-height:44px; align-items:center; cursor:pointer; gap:8px; }
+.drChoice input,.drContext input { flex:none; width:18px; height:18px; min-height:0; margin:0; padding:0; accent-color:var(--blue); }
+.drChoice pre { margin:0; white-space:pre-wrap; font:inherit; max-height:max(96px,23dvh); overflow:auto; }
+.drContext strong { display:block; font-size:13px; margin-block:10px 4px; }
+.drContext label { border-top:1px solid var(--rule); margin-top:10px; padding-top:8px; }
+#draftApply:disabled { cursor:not-allowed; }
 .drSearch { position:relative; }
 .drSearch .icon { position:absolute; left:12px; color:var(--muted); pointer-events:none; }
 .drSearch input { padding-left:38px; min-height:44px; }

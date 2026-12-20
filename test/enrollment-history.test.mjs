@@ -282,6 +282,16 @@ test('restored registrations use the original ID spelling and may be withdrawn b
   const worker=await enroll(batch.invitations[0]);
   const {enrollments}=await api('state');
   assert.equal(enrollments[0].claimed,true);
+  // The restored device has not reported in this registration. A stale
+  // dashboard must not unpause its placeholder or prevent withdrawal.
+  const [another]=(await issue(['Another'])).invitations;
+  await enroll(another);await beat('Another');
+  await api('nodes/Office/resume',{},undefined,409);
+  await api('nodes/intake',{ids:['Another','Office'],paused:false},undefined,409);
+  const blocked=await api('state');
+  assert.ok(blocked.nodes.find(n=>n.id==='Another').paused);
+  assert.ok(blocked.nodes.find(n=>n.id==='Office').paused);
+  assert.deepEqual(blocked.enrollments,enrollments);
   const body={confirm:'Office',registrationId:enrollments[0].registrationId};
   await api('nodes/Office/withdraw',body);
   assert.equal((await batch.detail()).counts.inactive,1);
@@ -290,5 +300,7 @@ test('restored registrations use the original ID spelling and may be withdrawn b
   const next=(await api('state')).enrollments[0];
   await beat('Office');
   await api('nodes/Office/withdraw',{confirm:'Office',registrationId:next.registrationId},undefined,409);
+  await api('nodes/Office/resume',{});
+  assert.equal((await api('state')).nodes.find(n=>n.id==='Office').paused,false);
   assert.equal((await api('state')).enrollments.length,0);
 });

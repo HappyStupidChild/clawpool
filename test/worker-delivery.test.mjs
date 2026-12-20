@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { Pool } from '../lib/pool.mjs';
 import { deliverResult, executeAttempt, executeOpenClaw, startWorker } from '../lib/worker.mjs';
 
 const job = { id:'delivery-1', lease:'lease-1', agent:'main', prompt:'test', timeoutSec:30 };
@@ -126,9 +127,9 @@ function simulateWorker(t, handler, options = {}) {
 }
 
 async function until(condition) {
-  const end = Date.now() + 5000;
+  const end = performance.now() + 5000;
   while (!condition()) {
-    assert.ok(Date.now() < end, 'worker did not reach the expected state');
+    assert.ok(performance.now() < end, 'worker did not reach the expected state');
     await sleep(10);
   }
 }
@@ -189,3 +190,133 @@ test('claims exclude executing and uploading IDs, stale claims never repeat an i
   assert.equal(reports[0].ok, true);
   assert.deepEqual(reports[1], reports[0]);
 });
+
+test('a stale heartbeat response cannot open polling after a simulated sleep', async t => {
+  let now = Date.now(), beats = 0;
+  t.mock.method(Date, 'now', () => now);
+  const claims = [], receipts = [];
+  simulateWorker(t, (action, body) => {
+    if (action === 'heartbeat') {
+      if (++beats === 1) {
+        now += 20_001;
+        return {ok:true, command:{id:'old-probe',kind:'probe',args:{}}};
+      }
+      if (body.receipt) receipts.push(body.receipt);
+      return {ok:true, ack:body.receipt?.id};
+    }
+    if (action === 'claim') {
+      claims.push(beats);
+      return { job:null };
+    }
+  });
+  await until(() => claims.length);
+  assert.ok(claims.every(n => n >= 2));
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].id, 'old-probe');
+  assert.equal(receipts[0].ok, false);
+  assert.match(receipts[0].message, /心跳.*未执行/);
+});
+
+test('a delayed claim cannot launch a task already in review, even after a newer heartbeat', async t => {
+  let now = Date.now(), beats = 0;
+  t.mock.method(Date, 'now', () => now);
+  const pool = new Pool({clock:() => now, demo:true});
+  const first = pool.create({agent:'writer', prompt:'第一条'});
+  const next = pool.create({agent:'main', prompt:'第二条'});
+  const launches = [], reports = [];
+  const renewed = Promise.withResolvers();
+  simulateWorker(t, async (action, body) => {
+    if (action === 'heartbeat') {
+      // A later heartbeat does not carry the lease of the unresolved claim.
+      const reply = pool.heartbeat(body);
+      if (++beats >= 3) renewed.resolve();
+      return reply;
+    }
+    if (action === 'claim') {
+      const reply = pool.claim(body.id, body.exclude);
+      if (reply.job?.id === first.id) {
+        now += 45_000;
+        pool.expire();
+        await renewed.promise;
+      }
+      return reply;
+    }
+    if (action === 'finish') {
+      reports.push(body);
+      if (body.jobId === first.id) return 409;
+      return pool.finish(body);
+    }
+  }, {agents:['writer','main'], mockFailure:id => { launches.push(id); }});
+  t.after(() => pool.close());
+  try { await until(() => reports.length >= 2); }
+  finally { renewed.resolve(); }
+  assert.deepEqual(launches, [next.id]);
+  const old = reports.find(r => r.jobId === first.id);
+  assert.equal(old.ok, false);
+  assert.match(old.output, /领取.*未执行/);
+  assert.equal(pool.get(first.id).status, 'review');
+  assert.equal(pool.get(next.id).status, 'succeeded');
+});
+
+test('a second agent does not start across a blocked upload, then polling resumes after recovery', async t => {
+  const root = join(import.meta.dirname, '../.local/tmp');
+  await mkdir(root, { recursive:true });
+  const dir = await mkdtemp(join(root, 'worker-pending-'));
+  const blocked = Promise.withResolvers(), reported = Promise.withResolvers();
+  const launches = [], reports = [];
+  let claims = 0, previous = 0;
+  simulateWorker(t, async (action, body) => {
+    if (action === 'heartbeat') {
+      if (body.delivery.blocked) {
+        blocked.resolve();
+        await reported.promise;
+      }
+      return {ok:true, deliveryProtocol:1};
+    }
+    if (action === 'claim') {
+      const n = ++claims;
+      if (n === 2) await blocked.promise;
+      return {job:n <= 3 ? {...job, id:'job'+n, lease:'lease'+n, agent:n === 2 ? 'writer' : 'main'} : null};
+    }
+    if (action === 'finish') {
+      reports.push(body);
+      if (body.jobId === 'job1' && !previous++) return 409;
+      if (body.jobId === 'job2') reported.resolve();
+    }
+  }, {agents:['writer','main'], outboxDirectory:dir, mockFailure:id => { launches.push(id); }});
+  t.after(() => rm(dir, { recursive:true, force:true }));
+  try { await until(() => reports.some(r => r.jobId === 'job3')); }
+  finally { blocked.resolve(); reported.resolve(); }
+  assert.deepEqual(launches, ['job1','job3']);
+  assert.deepEqual(reports.map(r => [r.jobId,r.ok]), [['job1',true],['job2',false],['job1',true],['job3',true]]);
+  assert.match(reports[1].output, /回传.*未执行/);
+  assert.deepEqual(reports[0],reports[2]);
+});
+
+// The startup notice runs just after manage() has begun waiting on discovery.
+// Pause before its continuation or one microtask later during command discovery.
+for (const phase of ['worker refresh','command refresh','online boundary']) {
+  test('a buffered operation checks the heartbeat before applying changes at ' + phase, async t => {
+    let now = Date.now(), issued = false;
+    t.mock.method(Date, 'now', () => now);
+    const valid = phase === 'online boundary';
+    const pause = () => { now += valid ? 20_000 : 20_001; };
+    const responses = [];
+    simulateWorker(t, (action, body) => {
+      if (action === 'claim') return {job:null};
+      if (action !== 'heartbeat') return;
+      if (!issued) {
+        issued = true;
+        return {ok:true, command:{id:'copy',kind:'backup',args:{}}};
+      }
+      if (body.receipt) responses.push(body);
+      return {ok:true,ack:body.receipt?.id};
+    }, {startupLog:() => phase === 'worker refresh' ? pause() : queueMicrotask(pause)});
+    await until(() => responses.length);
+    const {receipt,machine} = responses[0];
+    assert.equal(receipt.id, 'copy');
+    assert.equal(receipt.ok, valid);
+    if (!valid) assert.match(receipt.message, /心跳.*未执行/);
+    assert.equal(machine.backups.length, valid ? 1 : 0);
+  });
+}

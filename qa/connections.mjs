@@ -264,7 +264,9 @@ async function exercise(mobile){
   await click('#cnAll');await hidden('#cnAll');await rows(initial);
   await click('#cnBack');await wait('#cnNodes');
   await navigate('overview');await wait('#cnOverview');await click('#cnOverview');await wait('#cnPage');
-  await rows([1,2,3,4]);await counters({all:8,rejected:4});
+  await rows([1,2,3]);await counters({all:8,rejected:4});
+  assert.equal(await page.inputValue('#cnRecovery'),'unconfirmed');
+  await page.selectOption('#cnRecovery','');await rows([1,2,3,4]);
   await click('#cnReset');await rows(initial);
   await page.fill('#cnQ',node(1));await click(filter('rejected'));
   offline=true;await refresh();await wait('#cnStale');await hidden('.cnRow');
@@ -290,6 +292,12 @@ async function exercise(mobile){
   await click('#cnReset');await click(filter('missing'));await wait(row(14));
   assert.match(await text(row(14)+' .cnStatus'),/未报到/);
   assert.ok(f.clean(await page.innerHTML('#cnPage')));
+  await navigate('overview');await wait('#cnCapacityOverview');
+  assert.doesNotMatch(await text('#content'),/private-company|private-department|private-group/);
+  assert.equal(await page.locator('[data-action=resume][data-id=mini-14]').count(),0);
+  await navigate('nodes');await wait('#nfRows');await page.fill('#search',node(14));
+  assert.equal(await page.locator('#nfRows [data-node-id=mini-14]').count(),0);
+  await navigate('connections');await wait('#cnSummary');
   await click('#cnReset');await fit('long labels and identifiers');
   const first=await ids();assert.equal(first.length,20);
   await click('#cnNext');assert.ok(await page.isDisabled('#cnNext'));

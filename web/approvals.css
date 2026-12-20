@@ -84,9 +84,14 @@ div.apInboxLink:not(.approvalQueue > *) { margin:14px 0; }
 #apReview .tick { font-size:14px; }
 #apReview .approvalText { max-height:46dvh; overflow:auto; }
 #apReview .controlText { max-height:32dvh; overflow:auto; margin:0; }
+#apReview.apExpanded :is(.approvalText,.controlText) { max-height:none; overflow:visible; }
+#apExpand { color:var(--blue); padding-inline:9px; }
 .apPage .apGood,.apPage .apWarning { background:#eaf6f4; color:#145f57; padding:11px 13px; border-radius:9px; }
 .apPage .apWarning { background:#fff3e2; color:#874414; }
 
+@media(max-width:1080px),(pointer:coarse) {
+  .apPage button,.apPage .tick,.apInboxLink button { min-height:44px; }
+}
 @media(max-width:760px) {
   .apRow { grid-template-columns:minmax(0,1fr) auto; gap:9px; }
   .apRow > div:first-child { grid-column:1; grid-row:1; }
@@ -101,7 +106,6 @@ div.apInboxLink:not(.approvalQueue > *) { margin:14px 0; }
   #editor:has(.apPage) .dialogHead { top:-12px; padding-block:7px; margin-top:-12px; margin-bottom:11px; }
   #editor:has(.apPage) .dialogFoot { bottom:0; margin-bottom:0; padding-block:10px max(14px,env(safe-area-inset-bottom)); }
   .apPage { gap:10px; }
-  .apPage button,.apPage .tick,.apInboxLink button { min-height:44px; }
   .apPage .tick input { width:20px; height:20px; }
   #apSummary { gap:6px; grid-template-columns:1fr 1.25fr 1fr; }
   #apSummary > div { font-size:12px; }

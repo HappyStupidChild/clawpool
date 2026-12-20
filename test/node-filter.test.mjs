@@ -5,8 +5,8 @@ import {runInNewContext} from 'node:vm';
 import {capacity} from '../lib/monitoring.mjs';
 
 const source=readFileSync(new URL('../web/node-filter.js',import.meta.url),'utf8');
-const {values,query,free,select,status}=runInNewContext(source+'\nnodeFilter');
-const node=(id,extra={})=>({id,online:true,ready:true,agents:['main'],tags:[],active:1,slots:4,freeSlots:3,...extra});
+const {values,query,free,select,status,capacity:inspect}=runInNewContext(source+'\nnodeFilter');
+const node=(id,extra={})=>({id,lastSeen:123,online:true,ready:true,agents:['main'],tags:[],active:1,slots:4,freeSlots:3,...extra});
 const ids=(nodes,criteria,version)=>query(nodes,criteria,version).map(n=>n.id);
 
 test('node filters preserve search fields and use exact raw values for visible departments, tags, agents and versions',()=>{
@@ -78,9 +78,9 @@ test('operator signals match alert thresholds without assuming missing telemetry
 test('rankings return original rows without mutating the source or treating an offline measurement as live',()=>{
   const nodes=Object.freeze([
     node('z',{online:false,cpu:100,memory:100,active:6}),
-    node('b',{cpu:4,memory:50,active:1,freeSlots:4}),
+    node('b',{cpu:4,memory:50,slots:5,active:1,freeSlots:4}),
     node('a',{cpu:4,memory:60,active:1,freeSlots:2}),
-    node('d',{cpu:0,memory:0,active:3,freeSlots:4}),
+    node('d',{cpu:0,memory:0,slots:7,active:3,freeSlots:4}),
     node('c',{cpu:70,memory:40,active:2,freeSlots:0})
   ].map(Object.freeze));
   for(const [sort,order] of Object.entries({
@@ -118,4 +118,38 @@ test('large multi-agent fleets filter before ranking and batch selection is atom
   assert.deepEqual([...chosen].sort(),ranked.slice(10).sort());
   assert.ok(select(chosen,nodes.map(n=>n.id),false));
   assert.equal(chosen.size,0);
+});
+
+test('connection diagnosis separates absent and restored nodes, offline, held, unverified and busy',()=>{
+  const state=extra=>inspect(node('mini',{lastSeen:123,...extra})).state;
+  assert.equal(inspect(null).state,'missing');
+  assert.equal(state({lastSeen:0,paused:true,online:false}),'missing');
+  assert.equal(state({paused:true,online:false}),'offline');
+  assert.equal(state({ready:false,maintenance:true}),'held');
+  assert.equal(state({ready:false,paused:true}),'held');
+  assert.equal(state({ready:false}),'unhealthy');
+  assert.equal(state({freeSlots:0,active:5}),'busy');
+  for(const bad of [{ready:undefined},{freeSlots:4},{freeSlots:NaN},{freeSlots:-2},{freeSlots:undefined},{active:-1},{slots:null}]){
+    assert.equal(state(bad),'unverified');
+    const unknown=node('unknown',bad);
+    assert.equal(free(unknown),0);
+    for(const signal of ['free','busy'])assert.deepEqual(ids([unknown],{signal}),[]);
+  }
+});
+
+test('machine totals never add overlapping agent slots or count blocked capacity as a member limit',()=>{
+  const a={id:'main',active:1,policy:{limit:1}},b={id:'editor',active:0,policy:{limit:2}};
+  const fixture=(members,extra={})=>{
+    const n=node('mini',{lastSeen:123,slots:6,machine:{agents:members},agents:members.map(m=>m.id),...extra});
+    n.freeSlots=capacity(n);
+    return {...inspect(n)};
+  };
+  assert.deepEqual(fixture([a]),{state:'busy',free:0,room:5,limited:true});
+  assert.deepEqual(fixture([a,b]),{state:'ready',free:2,room:5,limited:true});
+  assert.deepEqual(fixture([a,b],{slots:2}),{state:'ready',free:1,room:1,limited:false});
+  assert.deepEqual(fixture([a,b],{slots:1}),{state:'busy',free:0,room:0,limited:false});
+  for(const hold of [{paused:true},{maintenance:true},{online:false},{ready:false}]){
+    const info=fixture([a,b],hold);
+    assert.equal(info.free,0);assert.equal(info.room,null);assert.equal(info.limited,false);
+  }
 });

@@ -123,7 +123,7 @@ async function exercise(mobile){
   const p=await browser.newPage({viewport:mobile?phone:desktop,isMobile:mobile,hasTouch:mobile,timezoneId:'Asia/Shanghai'});
   p.setDefaultTimeout(9000);
   const errors=[],writes=[],reads=[],prompts=[];
-  let fail='',delayed=null,dismiss=false;
+  let fail='',delayed=null,dismiss=false,offline=false;
   p.on('pageerror',e=>errors.push(e.name));
   p.on('dialog',d=>{
     prompts.push(d.type());
@@ -133,6 +133,7 @@ async function exercise(mobile){
     const req=route.request(),url=req.url();
     if(!url.startsWith(base+'/'))return route.abort();
     const action=url.split('?')[0].split('/').at(-1);
+    if(offline&&action==='state')return route.abort();
     const reading=action==='approvals'||action==='review';
     const write=action==='approve'||action==='reject';
     if(!reading&&!write){
@@ -298,6 +299,7 @@ async function exercise(mobile){
   assert.equal((await query('#apSearch',{urgent:'1',desktop:'1'})).total,1);
   const scoped=await review(poster);
   assert.ok(scoped.rule.desktop);assert.equal(scoped.rule.agent,'layout');
+  assert.equal(await p.isHidden('#apExpand'),true);
   assert.deepEqual(scoped.rule.nodes,['mini-01']);assert.equal(scoped.rule.skill,'doc.report');
   for(const part of ['layout','mini-01','doc.report','office'])assert.ok((await text('#apReview')).includes(part));
   await query('#apBack',{urgent:'1',desktop:'1'});
@@ -333,6 +335,53 @@ async function exercise(mobile){
   assert.equal(await p.inputValue('#apRequest'),'');
   await close();
 
+  // A stale read should neither retain the old consent nor erase an in-flight
+  // decision number. A successful state poll alone must not toggle consent.
+  const disconnect=async()=>{
+    offline=true;
+    await p.evaluate(()=>refresh(false));await wait('#apOffline');await noPrompt();await fit('offline');
+    assert.ok(await p.isHidden(approve)&&await p.isHidden(reject)&&await p.isHidden(consent));
+  };
+  const reconnect=async()=>{
+    offline=false;
+    await p.evaluate(()=>refresh(false));await ready();
+  };
+  const heartbeat=()=>p.evaluate(()=>refresh(false));
+  await query(oneApp,{appId:'insights'});
+  await review(report);await click(consent);
+  const beforePoll=reads.length;
+  await heartbeat();
+  assert.equal(reads.length,beforePoll);
+  assert.equal(await p.isChecked(consent),true);
+  await disconnect();await visibility(true);await wait('#apCleared');await visibility(false);
+  await wait('#apOffline');await noPrompt();
+  await p.evaluate(()=>document.querySelector('#editForm').requestSubmit());
+  assert.equal(writes.length,0);assert.equal(reads.length,beforePoll);
+  await reconnect();await wait('#apReview');
+  assert.equal(reads.length,beforePoll+1);
+  assert.equal(await p.isChecked(consent),false);assert.equal(await p.isDisabled(approve),true);
+  await query('#apBack',{appId:'insights'});
+  await hold('review',()=>click(reviewButton(report)),disconnect);
+  await wait('#apOffline');await noPrompt();await close();
+  const beforeOpen=reads.length;
+  await click(oneApp);await wait('#apOffline');assert.equal(reads.length,beforeOpen);
+  await reconnect();await wait(row(report));
+  assert.equal(await p.inputValue('#apApp'),'insights');
+  assert.equal(reads.length,beforeOpen+1);
+  await close();
+
+  // The originating platform may withdraw a pending task while it is open.
+  const recalled=await api('v1/jobs',{requestId:'withdraw-open',prompt:marker,capability:'weekly'},apps.insights.token);
+  await heartbeat();await query(oneApp,{appId:'insights'});
+  await click(reviewButton(recalled));await wait(consent);await click(consent);
+  await api('v1/jobs/'+recalled.id+'/cancel',{},apps.insights.token);
+  await heartbeat();await wait('#apResult');await noPrompt();
+  assert.equal(writes.length,0);
+  assert.ok(await p.isHidden(approve)&&await p.isHidden(reject));
+  assert.match(await text('#apResult'),/已取消/);
+  await close();
+  console.log('PASS '+(mobile?'touch':'desktop')+' approval offline consent reset, late read, filtered reopen and live withdrawal without POST');
+
   // Exercise the overview entry and page through ties in the server sort order.
   const bulk=await load(),tail=bulk.at(-1);
   const snapshot=await state();
@@ -353,9 +402,36 @@ async function exercise(mobile){
   fail='review';await click(reviewButton(tail));await wait('#apError');await noPrompt();
   const role=await review(tail,'#apRetry');
   assert.equal(role.byRole,true);assert.equal(role.agent,'research');
+  // This request is not in the capped state preview. It is still pending.
+  await click(consent);await heartbeat();assert.equal(await p.isChecked(consent),true);await click(consent);
   assert.match(await text('.controlText'),/⟦U\+2066⟧参考资料⟦U\+2069⟧⟦U\+200B⟧/);
   assert.equal(await p.locator('.approvalText strong').count(),0);
   assert.ok((await text('.approvalText')).endsWith('<strong>核对结尾</strong>'));
+  const accessible=()=>p.locator('#apReview pre').evaluateAll(els=>els.map(el=>({
+    label:el.getAttribute('aria-label'),focus:el.tabIndex,overflow:el.scrollHeight>el.clientHeight+1
+  })));
+  await wait('#apExpand');
+  assert.equal(await p.getAttribute('#apExpand','aria-controls'),'apOriginal apAnnotated');
+  const boxes=await accessible();
+  assert.equal(boxes.length,2);
+  assert.ok(boxes.every(x=>x.overflow&&x.focus===0&&x.label));
+  await click('#apExpand');
+  assert.equal(await p.getAttribute('#apExpand','aria-expanded'),'true');
+  assert.ok((await accessible()).every(x=>!x.overflow));
+  assert.equal(await text('#apOriginal'),longText);
+  assert.equal(await p.isChecked(consent),false);
+  if(mobile){
+    for(const size of [{width:700,height:330},{width:820,height:940},small]){
+      await p.setViewportSize(size);await fit('expanded review '+size.width);
+      const undersized=await p.locator('#apReview button,#apReview .tick').evaluateAll(els=>els
+        .filter(el=>el.getBoundingClientRect().height<43.9).map(el=>el.id||el.className));
+      assert.deepEqual(undersized,[]);
+    }
+  }
+  await click('#apExpand');
+  assert.equal(await p.getAttribute('#apExpand','aria-expanded'),'false');
+  assert.ok((await accessible()).every(x=>x.overflow&&x.focus===0));
+  assert.equal(await text('#apOriginal'),longText);
   if(mobile){
     await p.setViewportSize({width:700,height:330});await fit('landscape review');
     await p.setViewportSize(small);await fit('portrait review');
@@ -420,6 +496,8 @@ async function exercise(mobile){
   await review(translation,'#apReopen');await click(consent);
   n=writes.length;
   fail='after';await click(approve);await wait('#apUnknown');
+  await disconnect();await reconnect();await wait('#apUnknown');await noPrompt();
+  assert.ok((await text('#apUnknown')).includes(checkWrite(translation,'approve',n)));
   fail='review';
   await Promise.all([p.waitForEvent('requestfailed',req=>req.url()===endpoint(translation)),click('#apCheck')]);
   await wait('#apUnknown');await noPrompt();assert.equal(writes.length,n+1);
@@ -432,6 +510,8 @@ async function exercise(mobile){
   await hold('reject',()=>click(reject),async()=>{
     await visibility(true);await wait('#apCleared');await noPrompt();
     await visibility(false);await wait('#apUnknown');
+    await disconnect();offline=false;await heartbeat();await wait('#apUnknown');
+    assert.equal(await p.isDisabled('#apCheck'),true);
   });
   const background=await receipt(duplicate,checkWrite(duplicate,'reject',n),true);
   assert.equal(background.status,'cancelled');assert.equal(background.decision.action,'reject');

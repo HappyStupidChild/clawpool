@@ -346,3 +346,15 @@ test('mock scopes and global switches vary independently across agents', async (
   await set('skill.enable', { skill: 'demo' });
   assert.deepEqual(machine.snapshot.agents.map(a => a.skills[0].eligible), [false,true]);
 });
+
+test('loss of controller contact during local inspection stops before the configuration write', async t => {
+  const { machine, calls, state } = fixture(t);
+  const before = state.agents.find(a => a.id === 'main').model;
+  const outcome = await machine.command({id:'change',kind:'model.set',
+    args:{agent:'main',model:'demo/large'}}, () => !calls.some(([cmd,verb]) => cmd === 'config' && verb === 'get'));
+  assert.ok(calls.some(([cmd,verb]) => cmd === 'config' && verb === 'get'));
+  assert.equal(outcome.ok, false);
+  assert.match(outcome.message, /心跳.*未执行/);
+  assert.equal(calls.some(([cmd,verb]) => cmd === 'config' && verb === 'set'), false);
+  assert.equal(state.agents.find(a => a.id === 'main').model, before);
+});

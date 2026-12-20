@@ -28,18 +28,20 @@ function openApprovals(appId='',direct=null,record=false){
   $('#detail').close();
   views.delete($('#detailBody'));
   $('#detailBody').replaceChildren();
-  const owner=pool.user.id;
+  const owner=pool.user.id,token=activeToken,route=location.hash;
   let filters=appId?{appId}:{},items=[],after=null,timer,observer;
   let target=null,receipt=null,writing=false;
-  const session=approvalSession={review,visibility,dispose(){
+  const session=approvalSession={review,visibility,sync,dispose(){
     stopClock();
     if(!$('#fields .apPage'))return;
     $('#fields').replaceChildren();
     editHandler=null;
     editor.close();
   }};
-  const live=()=>session===approvalSession&&pool?.user.id===owner&&isAdmin()&&!document.hidden;
-  const active=root=>live()&&editor.open&&root?.isConnected;
+  const current=()=>session===approvalSession&&pool?.user.id===owner&&isAdmin()&&location.hash===route&&
+    activeToken===token&&sessionStorage.getItem(tokenKey)===token;
+  const live=()=>current()&&!document.hidden;
+  const active=root=>live()&&$('#warning').hidden&&editor.open&&root?.isConnected;
   const control=(id,label,style='')=>`<button type="button" id="ap${id}" class="${style}">${label}</button>`;
   const back=()=>direct?'':control('Back','返回列表','simple');
   const path=action=>appEndpoint(target.appId,'jobs/'+encodeURIComponent(target.id)+'/'+action);
@@ -62,11 +64,36 @@ function openApprovals(appId='',direct=null,record=false){
     if(hidden){
       items=[];
       screen('Cleared','应用审批','已隐藏审批内容，返回后需重新核对。');
-    }else if(live()&&$('#apCleared')){
+    }else sync();
+  }
+  function offline(){
+    if($('#apOffline'))return;
+    items=[];
+    const note=receipt?'审批决定可能已经送达。恢复连接后请查询处理结果，系统不会重新提交。':
+      target?'恢复连接后将重新读取这条记录。如仍待审批，请重新核对指令。':'恢复连接后将按已提交的筛选条件重新查询。';
+    screen('Offline','应用审批',`<p role="alert" class="apWarning">控制端同步中断。${note}</p>
+      ${control('Reconnect','重新连接','primary')}`);
+    const button=$('#apReconnect');
+    button.onclick=async()=>{
+      if(!live()||syncing||submitting)return;
+      button.disabled=true;
+      try{await refresh(false);}finally{button.disabled=false;}
+    };
+  }
+  // The state preview is bounded. Absence from it is not proof of withdrawal.
+  function closed(){
+    const job=pool.jobs.find(j=>j.id===target.id&&j.appId===target.appId);
+    return !!appById(target.appId)?.revokedAt||!!job&&job.status!=='pending';
+  }
+  function sync(){
+    if(!current())return resetApprovals();
+    if(document.hidden||!editor.open||!$('#fields .apPage'))return;
+    if(!$('#warning').hidden)return offline();
+    if($('#apCleared,#apOffline')){
       if(receipt)unknown();
       else if(target)read();
       else list();
-    }
+    }else if($('#apReview')&&closed())read();
   }
   function failure(message,retry){
     screen('Error','需要重新核对',`<p class="apWarning" role="alert">${esc(message)}</p>
@@ -246,6 +273,7 @@ function openApprovals(appId='',direct=null,record=false){
         target.requestId&&target.requestId!==job.requestId)throw Error('请求信息已变化，请返回列表重新选择。');
       target=locate(job);
       if(record||receipt||job.status!=='pending')return resultPage(job);
+      if(closed())throw Error('该请求的状态已变化，请重新查询审批记录。');
       if(!job.rule?.approval||job.rule.id!==job.capability||!job.prompt?.trim()||!Number.isFinite(job.expiresAt))
         throw Error('指令或授权信息缺失，请重新查询。');
       inspect(job,serverClock(job.now,start));
@@ -259,6 +287,37 @@ function openApprovals(appId='',direct=null,record=false){
     return infoRows({'来源应用':job.name+' · '+job.appId,'原请求号':job.requestId,'任务 ID':job.id,
       '提交时间':date(job.createdAt),'能力 ID':job.capability});
   }
+  function setupReading(root,prompt){
+    showReviewText(prompt);
+    const boxes=[...root.querySelectorAll('.approvalText,.controlText')];
+    const toggle=root.querySelector('#apExpand');
+    for(const [i,box] of boxes.entries()){
+      box.id=i?'apAnnotated':'apOriginal';
+      box.setAttribute('role','region');
+      box.setAttribute('aria-label',i?'标注隐形和方向控制字符的指令':'原始任务指令');
+    }
+    toggle.setAttribute('aria-controls',boxes.map(box=>box.id).join(' '));
+    function measure(){
+      const expanded=root.classList.contains('apExpanded');
+      let overflow=false;
+      for(const box of boxes){
+        const longer=box.scrollHeight>box.clientHeight+1;
+        if(longer)box.tabIndex=0;
+        else box.removeAttribute('tabindex');
+        overflow||=longer;
+      }
+      toggle.hidden=!expanded&&!overflow;
+    }
+    toggle.onclick=()=>{
+      const expanded=root.classList.toggle('apExpanded');
+      toggle.setAttribute('aria-expanded',String(expanded));
+      toggle.textContent=expanded?'收起全文':'展开全文';
+      measure();
+    };
+    measure();
+    observer=new ResizeObserver(measure);
+    for(const box of boxes)observer.observe(box);
+  }
   function inspect(job,time){
     const rule=job.rule;
     const root=screen('Review','审核外部任务',`
@@ -268,11 +327,13 @@ function openApprovals(appId='',direct=null,record=false){
         <span class="apTag" data-available="${rule.availability==='ready'}">${esc(capStatusNames[rule.availability]||'待确认')}</span></div>
         ${infoRows({'任务范围':rule.description,'允许设备':rule.nodes.join('、'),'派单方式':(rule.byRole?'岗位 ':'指定智能体 ')+rule.agent,
           '所需技能':rule.skill||'不限','节点标签':rule.tag||'不限','独占桌面':rule.desktop?'是':'否','超时限制':rule.timeoutSec+' 秒'})}</section>
-      <h3>完整任务指令</h3><pre dir="auto" class="approvalText"></pre>
+      <div class="apBar"><h3>完整任务指令</h3>
+        <button type="button" id="apExpand" class="simple" aria-expanded="false" hidden>展开全文</button></div>
+      <pre dir="auto" class="approvalText"></pre>
       <p class="apWarning">指令来自外部平台，批准后将进入队列，可能产生费用和实际操作。请求或令牌到期时自动取消待审请求。</p>
       <label class="tick"><input name="checked" type="checkbox" required>已核对指令和可能的外部影响</label>
       ${button('appReject',job.id,'拒绝请求','danger')}`,'批准并排队',()=>submit('approve'));
-    showReviewText(job.prompt);
+    setupReading(root,job.prompt);
     const checked=root.querySelector('[name=checked]');
     $('#save').disabled=true;
     checked.onchange=()=>{$('#save').disabled=!checked.checked;};
@@ -342,6 +403,8 @@ function openApprovals(appId='',direct=null,record=false){
     $('#apCheck').onclick=read;
     if($('#apReopen'))$('#apReopen').onclick=()=>{receipt=null;read();};
   }
-  if(direct){target=locate(direct);read();}
+  if(direct)target=locate(direct);
+  if(!$('#warning').hidden)offline();
+  else if(target)read();
   else list();
 }

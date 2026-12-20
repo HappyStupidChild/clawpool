@@ -18,7 +18,13 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.46) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.47) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## See why a Mac cannot take another job
+
+Open **集群概览 → 可用并发** to compare each Mac’s shared slots with the limits of its eligible agents. One agent capped at one running job can leave five of six host slots unused. The [mobile diagnostic view](docs/images/capacity-mobile.png) shows which limit applies and separates workers awaiting a first heartbeat from offline devices.
+
+When the same author edits a draft on different devices, they can [compare both versions](docs/images/draft-review-mobile.png) and select the title and prompt separately. Approval screens clear consent on disconnect. Workers decline stale claims after a long sleep. Upgrade the controller and each Worker using complete packages and preserve the local configuration and result queue.
 
 ## Check application quota before submitting
 

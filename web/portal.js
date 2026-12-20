@@ -26,10 +26,11 @@ function pendingTickets(){
   </section>`;
 }
 
-function welcome(){
+function welcome(missing=0){
   return `<section class="capacity welcome">
-    <h2>接入第一台 Mac</h2>
-    <p>调度器已就绪。为每台 Mac 安装一个 Worker，就可以在这里管理多个 OpenClaw 智能体。</p>
+    <h2>${missing?'等待设备报到':'接入第一台 Mac'}</h2>
+    <p>${missing?'已有 '+missing+' 台 Mac 登记，尚未收到心跳。请在原机检查 Worker 进程、入口地址和网络。':'调度器已就绪。为每台 Mac 安装一个 Worker，就可以在这里管理多个 OpenClaw 智能体。'}</p>
+    ${missing?'<a id="cnFirst" href="#connections/?state=missing">查看未报到设备 '+icon('next')+'</a>':''}
     ${button('firstConnect','','接入设备 '+icon('next'))}
   </section>
   ${pendingTickets()}
@@ -45,15 +46,16 @@ function welcome(){
 
 function onboarding(){
   if (!isAdmin()) return '';
-  const ready=pool.nodes.find(n=>hasAgent(n)&&n.freeSlots>0)||pool.nodes.find(hasAgent);
+  const ready=pool.nodes.find(n=>hasAgent(n)&&nodeFilter.free(n)>0);
+  const busy=!ready&&pool.nodes.some(n=>nodeFilter.capacity(n).state==='busy');
   const verified=pool.evidence?.successes?.length || pool.counts?.succeeded;
   let prompt='';
   if (!verified) {
-    const headline=ready?'验证第一条任务':'检查执行机连接';
+    const headline=ready?'验证第一条任务':busy?'等待空闲并发':'检查执行机连接';
     const detail=ready?`已发现可接单的 ${ready.id}。可先让受限智能体仅回复一段文字，核对执行结果。`:
-      '请检查节点心跳、Gateway 状态、本机智能体授权和接单策略。';
+      busy?'当前没有空闲位置。请先查看整机与智能体并发，再安排测试。':'请检查节点心跳、Gateway 状态、本机智能体授权和接单策略。';
     prompt=`<section class="panel guidance">${tickMark(!!ready)}<div><strong>${headline}</strong><p>${esc(detail)}</p></div>
-      ${ready?button('firstJob',ready.id,'准备测试任务'):'<a href="#nodes">检查节点</a>'}</section>`;
+      ${ready?button('firstJob',ready.id,'准备测试任务'):busy?'<a href="#connections/?state=capacity">接单诊断</a>':'<a href="#nodes">检查节点</a>'}</section>`;
   } else if (!pool.apps?.length) {
     prompt=`<section class="panel guidance">${icon('plug')}<div><strong>让其他 Agent 平台使用这些 Mac</strong>
       <p>为每个平台分配独立令牌，选择允许它使用的智能体、设备和技能。</p></div><a href="#apps">应用接入 ${icon('next')}</a></section>`;

@@ -131,3 +131,50 @@
 @media(max-width:520px){
   #cnRecoveryFilter { flex-basis:100%; margin-top:6px; }
 }
+
+/* Registration and dispatch answer different questions about the same Mac. */
+.summary .cnStat { color:#e4edff; font-size:14px; font-weight:550; gap:3px; }
+.summary .cnStat .icon { width:14px; height:14px; }
+.summary .cnStat:hover { text-decoration:underline; }
+.welcome #cnFirst { display:inline-flex; gap:4px; color:#fff; margin-right:14px; min-height:44px; align-items:center; }
+#cnMode {
+  display:inline-grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; max-width:100%;
+  background:#eef3fa; border-radius:12px; margin-bottom:14px;
+}
+#cnMode button { background:transparent; border:0; color:#476084; font-weight:600; padding-inline:22px; }
+#cnMode button[aria-pressed=true] { color:#214fc8; background:#fff; box-shadow:0 1px 4px #1d366321; }
+#cnSummary.cnByCapacity { grid-template-columns:repeat(4,minmax(0,1fr)); }
+#cnSummary button[data-state=ready] { --cn-ink:#046557; --cn-fill:#e5f7f1; }
+#cnSummary button[data-state=unhealthy] { --cn-ink:#ac344a; --cn-fill:#ffeff1; }
+#cnSummary button[data-state=busy] { --cn-ink:#8b4c0a; --cn-fill:#fff5e4; }
+#cnSlots { border-top:1px solid #e5ecf7; margin-top:14px; padding-top:9px; }
+#cnSlots>div { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px; }
+#cnSlotTotal { color:#243d6b; font-size:15px; }
+#cnSlots p { margin-top:6px; line-height:1.55; }
+#cnLimited { color:#2856aa; border-color:#cedbf2; background:#fff; }
+#cnLimited[aria-pressed=true] { background:#2455c1; color:#fff; border-color:#2455c1; }
+.cnSlotRow .cnStatus { color:#425776; background:#edf2f8; }
+.cnSlotRow[data-capacity=ready] .cnStatus { color:#016c58; background:#e7f8f2; }
+.cnSlotRow[data-capacity=unhealthy] .cnStatus { color:#ab2f48; background:#fff0f1; }
+.cnSlotRow[data-capacity=busy] .cnStatus,.cnCapFlag { color:#884708; background:#fff4df; }
+.cnCapFlag { display:inline-block; padding:3px 7px; border-radius:6px; font-size:12px; font-weight:600; margin-bottom:5px; }
+.cnSlotRow .cnWorker b { font-size:14px; color:#293e67; }
+@media(max-width:920px){
+  .summary .cnStat { font-size:13px; gap:1px; }
+  #cnPage :is(a,button,summary,select,input) { min-height:44px; }
+  #cnGuide summary { display:flex; align-items:center; }
+  #cnMode { margin-bottom:10px; }
+}
+@media(max-width:620px){
+  #cnMode { display:grid; }
+  #cnMode button { padding-inline:5px; }
+  #cnSummary.cnByCapacity button { flex-direction:column; gap:2px; padding:6px 2px; }
+  #cnSummary.cnByCapacity { gap:5px; }
+  #cnLimited { width:100%; }
+  #cnSlotTotal { padding-block:3px; }
+  .cnSlotRow .cnWorker small { display:block; }
+}
+@media(max-width:380px){
+  #cnSummary.cnByCapacity { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #cnSummary.cnByCapacity button { flex-direction:row; padding-inline:9px; }
+}

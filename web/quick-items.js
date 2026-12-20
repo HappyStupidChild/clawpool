@@ -41,6 +41,7 @@ function quickFeatures(){
     add('audit','events','审计记录','按账号和时间核对操作','events','追溯 变更 日志',()=>openAudit());
   }
   if(staff){
+    add('capacity','connections','接单诊断','按设备查看空闲并发和智能体上限','server','并发已满 无空位 暂停 维护 接单能力 成员上限',()=>$('#cnCapacity')?.click());
     add('readiness','nodes','投产检查','检查版本、回传和标准试单','check','验收 部署 试单',()=>openReadiness());
     add('trialCoverage','nodes','试单覆盖','按 Mac 核对智能体试单和未纳入原因','check','补测 试单结果 未匹配 排除 联调',()=>openReadiness([],'',true));
     add('late','nodes','补传结果','核对超时后收到的执行结果','clock','逾期 租约 证据',()=>openLateList());

@@ -9,7 +9,7 @@ function elapsedLabel(now,at) {
 }
 
 // Counts are computed over the full queue. Each row points to the source of truth.
-function dutyPanel(){
+function dutyPanel(missing=0){
   if(!canOperate()||!pool.attention)return '';
   const {queue,operations,backup}=pool.attention;
   const entries=[];
@@ -19,9 +19,11 @@ function dutyPanel(){
   const link=(target,label)=>`<a href="#${target}">${label} ${icon('next')}</a>`;
   if(pool.following?.unread)add(pool.following.unread+' 项关注任务有新动态','核对最新状态，查看完成结果或跟进异常',link('following','我的关注'));
   if(pool.counts.review)add(pool.counts.review+' 项任务结果待核查','先核对实际执行情况，避免重复操作',link('jobs/review','核查任务'),true);
+  if(missing)add(missing+' 台已登记设备未报到','请先核对原机的 Worker 启动情况，无需重复登记。',
+    '<a id="cnMissingOverview" href="#connections/?state=missing">未报到设备 '+icon('next')+'</a>');
   const unconfirmed=pool.workerConnections?.filter(row=>row.recoveredAt===null).length;
   if(unconfirmed)add(unconfirmed+' 台设备近期心跳被拒，恢复未确认','请核对被拒的 Worker。其他实例仍可能在线。',
-    '<a id="cnOverview" href="#connections/?state=rejected">接入诊断 '+icon('next')+'</a>');
+    '<a id="cnOverview" href="#connections/?state=unconfirmed">接入诊断 '+icon('next')+'</a>');
   const late=pool.attention.late;
   if(late?.total)add('近 24 小时收到 '+late.total+' 次结果补传','最近收到于 '+lateTime(late.latestAt)+' · 补传不会自动结案',
     action('lateList','','补传结果'));
