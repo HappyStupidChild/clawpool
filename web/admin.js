@@ -262,6 +262,8 @@ function nodeCards(nodes) {
       <div class="deviceName">${selector(n.id)}<svg class="device ${nodeStatus(n)}" aria-hidden="true"><use href="#mini"/></svg>
         <div class="nodeAlias" title="${esc([n.id,n.group,n.department].filter(Boolean).join(' · '))}">
           ${action('node',n.id,esc(n.name || n.id))}
+          ${page!=='nodes'&&n.name?`<small>${esc(n.id)}</small>`:''}
+          ${n.setupPending&&showEnrollment()?`<a class="setupLink" href="#nodes/${esc(n.id)}/enrollment">待勾选接单设置 ›</a>`:''}
           ${canOperate() && (!n.delivery || n.delivery.pending || n.delivery.blocked || n.delivery.fault || n.delivery.expired)?
             `<small class="deliveryHint ${n.delivery?'hold':''}">${esc(deliveryState(n.delivery))}${n.delivery?.expired?' · 过期清理 '+n.delivery.expired+' 条':''}</small>`:''}
           ${page==='nodes' ? `<small class="nfMeta">${[n.name && n.id,n.group||n.machine?.chip,n.department].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join(' · ')}</small>` : ''}
@@ -272,7 +274,7 @@ function nodeCards(nodes) {
       <div class="telemetry" data-label="内存">${spark(n,'memory','内存')}</div>
       <div class="slotcount" data-label="并发"><strong>${n.active}</strong> / ${n.slots}</div>
       ${page==='nodes'?nodeList.info(n):''}
-      ${canOperate() && !n.maintenance && page==='overview' ?
+      ${canOperate() && !n.setupPending && !n.maintenance && page==='overview' ?
         action(n.paused?'resume':'pause',n.id,n.paused?'恢复接单':'暂停接单') : action('node',n.id,'查看详情')}
     </div>`).join('')}</div>`;
 }
@@ -318,7 +320,7 @@ function nodeManagement() {
   if (!n) return back + empty('未找到设备，请检查节点 ID 或刷新列表。'+connectionEntry(deviceId)+executionLink('Node',deviceId));
   const m = n.machine || {};
   const operations = canOperate() ?
-    `<div class="tools">${button('impact',n.id,'任务追踪')}${button('capacity',n.id,'并发上限')}
+    `<div class="tools">${button('impact',n.id,'任务追踪')}${n.setupPending?'':button('capacity',n.id,'并发上限')}
       ${button('maintenance',n.id,'维护检查','maintenanceOpen')}
       ${!n.maintenance ? button(n.paused?'resume':'pause',n.id,n.paused?'恢复接单':'暂停接单') : ''}
       ${isAdmin()?button('settings',n.id,'设备设置'):''}
@@ -347,7 +349,7 @@ function nodeManagement() {
       <div><p>磁盘可用</p><b>${val(m.diskFreeGB,' GB')}</b></div>
       <div><p>执行中 / 整机并发上限</p><b>${n.active} / ${n.slots}</b></div>
     </div>
-    ${dispatchPending(n)}
+    ${n.setupPending&&showEnrollment()?setupBanner(n):dispatchPending(n)}
     <div class="deviceTabs">${tabs}</div>
   </section>
   ${outageEntry(n.id)}
@@ -464,6 +466,99 @@ async function loadIssuedSettings(view){
   }
   render();
 }
+// The inventory comes from this Mac only. A heartbeat may change the roster while
+// a dialog is open, so compare the decision inputs without rebuilding the form.
+function setupIssue(n){
+  if(!n?.setupPending||!pool.enrollmentRefs?.[n.id])return '登记状态已变化，请重新核对设备。';
+  if(!n.online||!operationOnline())return '连接中断，请等待设备恢复在线。';
+  const m=n.machine;
+  if(!m?.checkedAt||Math.abs(pool.now-m.checkedAt)>=90000)return '等待这台 Mac 回传最新清单。';
+  if(!m.agents.length)return '尚未发现智能体，请检查本机 OpenClaw 并等待下一次探测。';
+  if(new Set(m.agents.map(a=>a.id)).size!==m.agents.length)return '本机存在重复的智能体 ID，请先核对 OpenClaw 配置。';
+  return '';
+}
+function setupBanner(n){
+  const total=n.machine?.agents?.length||0,issue=setupIssue(n);
+  return `<div class="setupBanner">
+    <div><strong>待勾选接单设置</strong><p>${esc(issue||('本机发现 '+total+' 个智能体，已授权 '+n.reportedAgents.length+' 个。确认前不会派发任务。'))}</p></div>
+    ${issue?button('setupRefresh',n.id,'重新检查'):button('commission',n.id,'勾选接单设置','primary')}
+  </div>`;
+}
+function commissionEditor(n){
+  const issue=setupIssue(n);
+  if(issue)return toast(issue);
+  const id=n.id, generation=pool.enrollmentRefs[id],members=n.machine.agents;
+  const signature=node=>JSON.stringify([node.machine.fingerprint,node.name,node.group,node.department,
+    node.machine.agents.map(a=>[a.id,a.name,a.model]),node.reportedAgents,node.localSlots,dispatchCeiling(node)]);
+  const initial=signature(n),granted=new Set(n.reportedAgents),ceiling=dispatchCeiling(n);
+  const choices=members.map(a=>{
+    const label=agentWithId(a.name,a.id);
+    const model=a.model||n.machine.model||'模型未上报';
+    const detail=[model,Array.isArray(a.skills)?a.skills.filter(s=>s.enabled&&s.eligible).length+' 项可用技能':'技能待核实'];
+    return `<label class="tick setupChoice">
+      <input type="checkbox" name="members" value="${esc(a.id)}">
+      <span><b>${esc(label)}</b><small>${esc(detail.join(' · '))}</small></span>
+      <small class="${granted.has(a.id)?'granted':'request'}">${granted.has(a.id)?'本机已允许':'待本机放行'}</small></label>`;
+  });
+  const options=Array.from({length:64},(_,i)=>{
+    const v=i+1, note=v===n.localSlots?' · 本机默认':v===ceiling?' · 本机授权上限':v>ceiling?' · 待本机放行':'';
+    return option(v,v+' 个任务'+note);
+  });
+  edit('勾选接单设置',`<div class="setupIdentity"><strong>${esc(n.name||id)}</strong>
+    <small>${esc([n.name&&id,n.machine.hostname,n.machine.chip,n.machine.ramGB&&n.machine.ramGB+' GB'].filter(Boolean).join(' · '))}</small></div>
+    <div class="setupSection">
+      <div class="setupCount"><strong>本机智能体</strong><span id="setupCount"></span></div>
+      <input type="search" id="setupFilter" placeholder="搜索名称、ID 或模型" aria-label="搜索本机智能体" autocomplete="off">
+      <div class="setupList" role="group" aria-label="允许接单的智能体">${choices.join('')}
+        <p id="setupEmpty" hidden>没有匹配的智能体</p></div>
+      <div class="setupTools">${granted.size?'<button type="button" id="setupGranted" class="simple">选中本机已允许的成员</button>':''}
+        <button type="button" id="setupClear" class="simple">清空选择</button></div>
+    </div>
+    <label>整机共享并发<select name="setupLimit">${options.join('')}</select></label>
+    <p id="setupHint" aria-live="polite"></p>
+    <p>只保存勾选的成员。保存后已获授权的成员可以接单，仍受暂停、分组与集群策略限制。模型和技能沿用本机配置。</p>`,
+    '确认接单范围',async data=>{
+      const current=pool&&findNode(id);
+      if(!current||!showEnrollment()||generation!==pool.enrollmentRefs?.[id]||setupIssue(current)||signature(current)!==initial)
+        throw Error('设备状态、授权或清单已变化，请关闭并重新勾选。');
+      const agents=data.getAll('members'),limit=Number(data.get('setupLimit'));
+      if(!agents.length||agents.length>256)throw Error('请勾选 1 至 256 个智能体。');
+      const pending=agents.some(a=>!granted.has(a))||limit>ceiling;
+      await request(endpoint('nodes',id,'commission'),{generation,agents,limit});
+      return pending?'已确认，超出本机授权的部分待放行':'已保存接单设置，请核对调度生效范围';
+    });
+  const rows=Array.from(document.querySelectorAll('#fields .setupChoice'));
+  const boxes=rows.map(row=>row.querySelector('input')),limit=editForm.elements.setupLimit;
+  limit.value=String(n.localSlots);
+  const update=()=>{
+    const selected=boxes.filter(box=>box.checked),waiting=selected.filter(box=>!granted.has(box.value));
+    const reasons=[waiting.length&&waiting.length+' 个智能体',Number(limit.value)>ceiling&&'并发 '+limit.value].filter(Boolean);
+    $('#setupCount').textContent='已选 '+selected.length+' / '+boxes.length;
+    const hint=$('#setupHint');
+    hint.classList.toggle('dispatchPending',!!reasons.length);
+    hint.textContent=reasons.length?reasons.join('、')+' 需要在这台 Mac 上打开「执行机控制台.command」核对并放行。':
+      '每台 Mac 共享并发。本机默认 '+n.localSlots+'，已授权上限 '+ceiling+'。';
+    $('#save').disabled=!selected.length||selected.length>256;
+  };
+  $('#setupFilter').oninput=event=>{
+    const q=event.target.value.trim().toLowerCase();
+    rows.forEach((row,i)=>row.hidden=![members[i].name,members[i].id,members[i].model||n.machine.model].join(' ').toLowerCase().includes(q));
+    $('#setupEmpty').hidden=rows.some(row=>!row.hidden);
+  };
+  $('#setupFilter').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+  const pick=allowed=>{
+    $('#setupFilter').value='';
+    rows.forEach((row,i)=>{row.hidden=false;boxes[i].checked=allowed&&granted.has(boxes[i].value)});
+    $('#setupEmpty').hidden=true;
+    update();
+  };
+  if($('#setupGranted'))$('#setupGranted').onclick=()=>pick(true);
+  $('#setupClear').onclick=()=>pick(false);
+  for(const box of boxes)box.onchange=update;
+  limit.onchange=update;
+  update();
+}
+
 function deviceEnrollment(n){
   if(!showEnrollment())return '';
   const id=n.id;
@@ -473,10 +568,10 @@ function deviceEnrollment(n){
     void loadIssuedSettings(enrollmentView);
   }
   const record=generation?enrollmentView?.receipt:null, expected=record?.expected;
-  const unset=!n.dynamic?'静态配置':!generation||enrollmentView.missing?'未留存':enrollmentView.failed?'读取失败':!record?'读取中…':'未填写';
+  const unset=record?.discover?'连接后选择':!n.dynamic?'静态配置':!generation||enrollmentView.missing?'未留存':enrollmentView.failed?'读取失败':!record?'读取中…':'未填写';
   const same=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
   const reported=n.reportedAgents, agents=ids=>nodeAgentList(n,ids)||'无';
-  const restricted=reported.filter(x=>!n.agents.includes(x));
+  const restricted=n.setupPending?[]:reported.filter(x=>!n.agents.includes(x));
   const discovered=(n.machine?.agents??[]).map(a=>a.id).filter(x=>!reported.includes(x));
   const stale=!n.online||!$('#warning').hidden;
   const changes=expected?[
@@ -496,7 +591,7 @@ function deviceEnrollment(n){
   const history=record?`第 ${record.seq} 批 · ${date(record.createdAt)} · ${record.actor}`:
     !n.dynamic?'静态登记未使用接入批次。':!generation||enrollmentView.missing?'该登记缺少可关联的签发批次。':
     enrollmentView.failed?'签发记录暂时无法核实，请重新读取。':'正在核对本次登记…';
-  const schedule=stale?'等待新心跳':n.paused?'已暂停派单':n.maintenance?'维护中':!n.ready?'设备未就绪':`空闲并发 ${n.freeSlots}`;
+  const schedule=stale?'等待新心跳':n.setupPending?'待管理员勾选':n.paused?'已暂停派单':n.maintenance?'维护中':!n.ready?'设备未就绪':`空闲并发 ${n.freeSlots}`;
   return `<div id="nodeEnrollment">
     <section class="panel inset">
       <div class="tools"><h2>接入配置 · ${esc(id)}</h2>
@@ -523,12 +618,12 @@ function deviceEnrollment(n){
       <section class="panel inset">
         <h2>控制端策略</h2>
         ${infoRows({'部门':n.department||'未设置','设备分组':n.group||'未分组',
-          '单机智能体':n.allowedAgents===null?'不额外限制':agents(n.allowedAgents),
+          '单机智能体':n.setupPending?'待勾选':n.allowedAgents===null?'不额外限制':agents(n.allowedAgents),
           '单机并发目标':n.cap??'跟随本机默认','分组策略':n.group?labelPolicy(policy(n.group)):'未分组',
           '集群策略':labelPolicy(policy('*')),
           '自动降载':n.autoThrottle?(throttle?'已降低上限':'已开启'):'未开启'})}
         <div class="tools">
-          ${button('settings',id,'编辑设备设置','primary')}${button('capacity',id,'调整并发')}${button('policy','','集群与分组策略')}
+          ${button('settings',id,'编辑设备设置',n.setupPending?'':'primary')}${n.setupPending?'':button('capacity',id,'调整并发')}${button('policy','','集群与分组策略')}
           <a href="#nodes/${esc(id)}/agents">管理智能体 ›</a>
         </div>
         <p>本机授权、设备和分组策略、集群限制以及智能体暂停状态共同决定派单范围。修改仅影响后续派单。</p>
@@ -688,6 +783,12 @@ function settingsEditor(n,addId) {
   bindScope();
   if(pool.demo)return;
   const {scope,allowedAgents}=editForm.elements;
+  if(n.setupPending){
+    scope.closest('label').hidden=true;
+    $('#agentsField').hidden=true;
+    $('#memberScope').textContent='先保存名称、分组和部门。接单范围请在设备详情单独勾选。';
+    return;
+  }
   const explain=()=>{
     const hint=$('#memberScope'),specific=scope.value==='some';
     const pending=specific?pendingMembers(n,splitIds(allowedAgents.value)):[];
@@ -971,11 +1072,14 @@ async function handleWorkspaceAction(control) {
     case 'enrollmentRetry':
       if(deviceId===id&&deviceTab==='enrollment'&&showEnrollment()){enrollmentView=null;render()}
       return;
+    case 'setupRefresh': return showEnrollment()&&refresh(false);
+    case 'commission': return showEnrollment()&&node&&commissionEditor(node);
     case 'nodeBatch': return showEnrollment()&&node&&openEnrollmentHistory(id);
     case 'policy': return policyEditor();
     case 'settings': return isAdmin()&&node&&settingsEditor(node);
     case 'joinDispatch':
       if(!showEnrollment()||!memberRoster.live(id))return toast('设备或智能体状态已变化，请刷新后重新选择');
+      if(findNode(deviceId)?.setupPending)return commissionEditor(findNode(deviceId));
       return settingsEditor(findNode(deviceId),id);
     case 'capacity': return canOperate()&&node&&capacityEditor(node);
     case 'remote': return remoteEditor(node);

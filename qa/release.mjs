@@ -230,6 +230,8 @@ console.log(JSON.stringify(output[first]));
   const {batchId,invitations:[ticket]}=await api('invitations',{...order,revision:enrollment.revision,replace:false,confirm:true});
   const setup=JSON.stringify({format:'clawpool-worker-v1',id:'verified',url,...expected,internal:false})+'\nyes\n';
   const historyUrl='invitations/batches/'+batchId;
+  const v2=JSON.stringify({format:'clawpool-worker-v2',id:'verified',url,internal:false})+'\nyes\n';
+  assert.match(run(worker,'ops/onboard.mjs',['--check'],v2),/预检通过/);
   assert.match(run(worker,'ops/onboard.mjs',['--check'],setup),/预检通过/);
   assert.equal((await api(historyUrl)).counts.waiting,1);
   assert.equal(run(worker,'ops/onboard.mjs',[],setup+ticket.code+'\n').trim(),'verified');

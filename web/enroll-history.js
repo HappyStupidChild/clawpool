@@ -105,7 +105,7 @@ function openEnrollmentHistory(initialNode=''){
     claimed:'已兑换，尚无本次连接记录。检查原机窗口和本机配置。',
     offline:'最近一次心跳已超时。请核对电源、网络和 Worker 进程。',
     inactive:'此批次的登记已撤销、已替换或因恢复而失效。请查阅最近批次。'};
-  const reasons={maintenance:'设备正在维护',paused:'设备已暂停接单',inventory:'缺少设备清单',
+  const reasons={setup:'已收到设备清单，等待管理员勾选接单设置',maintenance:'设备正在维护',paused:'设备已暂停接单',inventory:'缺少设备清单',
     gateway:'请核对 OpenClaw 网关',delivery:'请检查回传队列',policy:'调度策略限制部分智能体',
     unready:'设备尚未就绪，请核对最近探测和智能体授权'};
   const fields={missingAgents:'未上报智能体',extraAgents:'额外上报智能体',missingTags:'缺少标签',
@@ -116,14 +116,14 @@ function openEnrollmentHistory(initialNode=''){
     if(reasons[item.reason])messages.push(reasons[item.reason]);
     if(item.lastSeen){
       for(const [key,name] of Object.entries(fields))
-        if(item[key].length)messages.push(name+' · '+item[key].join('、'));
+        if(item[key].length&&!(key==='restricted'&&item.reason==='setup'))messages.push(name+' · '+item[key].join('、'));
       if(expected && item.localSlots!==expected.slots)messages.push('本机并发 '+item.localSlots+'，预期 '+expected.slots);
     }
     return `<article class="ehCard" data-state="${item.state}">
-      <div class="ehSpread"><strong>${esc(item.id)}</strong><span class="ehBadge">${labels[item.state]}</span></div>
+      <div class="ehSpread"><strong>${esc(item.name?item.name+' · '+item.id:item.id)}</strong><span class="ehBadge">${labels[item.state]}</span></div>
       ${messages.map(m=>`<p>${esc(m)}</p>`).join('')}
       ${item.lastSeen?`<div class="ehSpread ehLast"><small>${esc(date(item.lastSeen))} 心跳 · 生效并发 ${item.effectiveSlots}</small>
-        <a href="#nodes/${esc(item.id)}">设备详情 ${icon('next')}</a></div>`:''}</article>`;
+        <a href="#nodes/${esc(item.id)}${item.reason==='setup'?'/enrollment':''}">${item.reason==='setup'?'勾选接单设置':'设备详情'} ${icon('next')}</a></div>`:''}</article>`;
   }
   // Every batch fixes a roster and a generation per device. A renewed
   // registration makes that ID inactive in the previous batch.
@@ -150,7 +150,7 @@ function openEnrollmentHistory(initialNode=''){
       Object.keys(labels).every(k=>counts[k]===data.counts?.[k]);
   }
   const matching=data=>data.items.filter(item=>(!status||item.state===status)&&
-    item.id.toLowerCase().includes(search.trim().toLowerCase()));
+    [item.id,item.name||''].some(value=>value.toLowerCase().includes(search.trim().toLowerCase())));
   const ready=items=>items.filter(x=>x.state==='ready').map(x=>x.id);
   async function inspect(header,original,ids){
     if(!ids.length||!active(serial))return;
@@ -198,7 +198,7 @@ function openEnrollmentHistory(initialNode=''){
         <p>${esc(data.actor)} 签发于 ${esc(date(data.createdAt))}</p>
         <p>接入码到期时间　${esc(date(data.expiresAt))}</p></div>
         ${summary}
-        <div id="ehFilters"><input type="search" aria-label="筛选批次内的设备" placeholder="搜索节点 ID" autocomplete="off"
+        <div id="ehFilters"><input type="search" aria-label="筛选批次内的设备" placeholder="搜索节点 ID 或设备名称" autocomplete="off"
           autocapitalize="none" spellcheck="false" maxlength="64" value="${esc(search)}">
           <select aria-label="接入状态">${options}</select></div>
         <p class="ehHint" id="ehMatches" role="status"></p>

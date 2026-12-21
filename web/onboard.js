@@ -7,6 +7,9 @@ function resetOnboarding(){
   const dialog=$('#enroll');
   if(dialog.open)dialog.close();
   $('#enrollForm').reset();
+  $('#obNames').replaceChildren();
+  $('#obNaming').hidden=true;
+  $('#obPresetFields').hidden=true;
   $('#obSample').textContent='';
   $('#obCount').textContent='';
   $('#obSuggestion').hidden=true;
@@ -77,7 +80,7 @@ function startOnboarding(dialog,prepared=[]){
   // on logout, loss of access or a route change must never wait for consent.
   function leave(event,action){
     if(demo||!active())return;
-    const destination=action==='firstJob'?'离开并准备测试任务':action==='node'?'离开并检查设备':'关闭接入窗口';
+    const destination=action==='setup'?'离开并勾选接单设置':action==='firstJob'?'离开并准备测试任务':action==='node'?'离开并检查设备':'关闭接入窗口';
     session.mask();
     session.sync();
     const remaining=session.remaining?.()||0;
@@ -92,6 +95,16 @@ function startOnboarding(dialog,prepared=[]){
   }
   on(dialog,'cancel',event=>leave(event,'close'));
   on(dialog,'click',event=>{
+    const setup=event.target.closest('.obSelectSetup');
+    if(setup){
+      leave(event,'setup');
+      if(event.defaultPrevented||!active()||!setup.isConnected)return;
+      const id=setup.closest('[data-ticket]').dataset.ticket;
+      if(!findNode(id)?.setupPending)return;
+      resetOnboarding();
+      location.hash='nodes/'+encodeURIComponent(id)+'/enrollment';
+      return;
+    }
     const action=event.target.closest('button[data-action]')?.dataset.action;
     if(['close','node','firstJob'].includes(action))leave(event,action);
   });
@@ -145,8 +158,36 @@ function startOnboarding(dialog,prepared=[]){
   const validId=v=>/^[A-Za-z0-9][a-zA-Z0-9_-]{0,63}$/.test(v);
   const split=v=>v.trim().split(/[，,\s]+/).filter(Boolean);
   const inRange=(field,min,max)=>/^\d+$/.test(field.value)&&Number(field.value)>=min&&Number(field.value)<=max;
+  // Labels belong to exact IDs, never to row positions. Conflict removal,
+  // reordering and editing a generated sequence must not rename another Mac.
+  const drafts=new Map(),fields=new Map(),namesBox=$('#obNames');
+  function renderNames(ids){
+    if(invalid&&namesBox.contains(invalid))clearError();
+    for(const [id,input] of fields){
+      if(input.value)drafts.set(id,input.value);
+      else drafts.delete(id);
+    }
+    fields.clear();
+    namesBox.replaceChildren();
+    if(!demo&&ids.length<=100)for(const id of ids){
+      if(!validId(id)||fields.has(id)||activeToken&&id.includes(activeToken))continue;
+      const label=document.createElement('label'),key=document.createElement('span'),input=document.createElement('input');
+      key.textContent=id;
+      input.dataset.node=id;
+      input.maxLength=64;
+      input.value=drafts.get(id)||'';
+      input.placeholder='留空使用节点 ID';
+      input.setAttribute('aria-label',id+' 的设备名称');
+      label.append(key,input);
+      namesBox.append(label);
+      fields.set(id,input);
+    }
+    $('#obNaming').hidden=!fields.size;
+  }
   const count=()=>{
-    const n=split(f.ids.value).length;
+    const ids=split(f.ids.value),n=ids.length;
+    renderNames(ids);
+    f.ids.rows=n>1||f.ids.value.length>28?2:1;
     $('#obCount').textContent=n+' / 100';
     $('#obFill').textContent=n?'替换列表':'填入列表';
     $('#obSuggestion').hidden=!suggestion||f.ids.value!==suggestion;
@@ -226,8 +267,28 @@ function startOnboarding(dialog,prepared=[]){
     bindAgentChoices(f.agents,details,events.signal);
   }
 
+  const discovering=()=>!demo&&$('#obDiscover').checked;
+  function setSetup(){
+    const discover=discovering(),preset=$('#obPresetFields');
+    if(invalid&&preset.contains(invalid))clearError();
+    preset.hidden=discover;
+    for(const input of preset.querySelectorAll('input'))input.disabled=discover;
+    $('#obModeHint').textContent=discover?
+      '使用 RC63 或更新的 Worker。首次连接只上报设备和 OpenClaw 清单，勾选接单设置前不会派单。':
+      '本批设备共用预设配置。不同配置请分批接入。';
+    $('#obPreparation').textContent=discover?
+      '无需提前整理智能体 ID。接入后请根据各机实际发现的清单，逐台核对接单范围。':
+      '可执行 openclaw agents list 核对允许接单的智能体 ID。';
+  }
+  $('#obMode').hidden=demo;
+  $('#obPreset').checked=demo;
+  $('#obDiscover').checked=!demo;
+  on($('#obMode'),'change',setSetup);
+  setSetup();
   function config(){
-    if(activeToken && [f.ids,f.endpoint,f.agents,f.tags].some(el=>el.value.includes(activeToken)))
+    const discover=discovering();
+    const inputs=[f.ids,f.endpoint,...fields.values(),...(discover?[]:[f.agents,f.tags])];
+    if(activeToken && inputs.some(el=>el.value.includes(activeToken)))
       return fail('请移除接入配置中的登录凭据。');
     const ids=split(f.ids.value);
     if(!ids.length||ids.length>100||!ids.every(validId))
@@ -237,6 +298,14 @@ function startOnboarding(dialog,prepared=[]){
       const key=id.toLowerCase();
       if(unique.has(key)||['constructor','server','prototype'].includes(key))return fail(id+' 重复或属于保留名，节点 ID 不区分大小写。',f.ids);
       unique.add(key);
+    }
+    const labels=[];
+    for(const id of ids){
+      const input=fields.get(id),name=input?.value.trim()||'';
+      if(!demo&&!input)return fail('节点 ID 已变化，请重新核对节点和设备名称。',f.ids);
+      if(name.length>64||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name))
+        return fail('设备名称最多 64 字，请移除控制字符和换行。',input);
+      labels.push(name);
     }
     const address=f.endpoint.value.trim();
     let u;
@@ -257,6 +326,9 @@ function startOnboarding(dialog,prepared=[]){
       if(u.origin===pool.appUrl&&u.origin!==pool.workerUrl)
         return fail('这是外部应用地址。'+hint,f.endpoint);
     }
+    const base={ids,url:u.origin,internal};
+    if(discover||labels.some(Boolean))base.setup={discover,names:labels};
+    if(discover)return base;
     const agents=splitIds(f.agents.value),tags=splitIds(f.tags.value);
     const reserved=v=>['constructor','prototype'].includes(v.toLowerCase());
     if(agents.some(reserved))return fail('智能体不能使用保留名称 constructor 或 prototype。',f.agents);
@@ -266,16 +338,16 @@ function startOnboarding(dialog,prepared=[]){
     if(!tags.every(validId)||tags.length>256)return fail('最多可填 256 个标签，格式与节点 ID 相同。',f.tags);
     if(!inRange(f.slots,1,64))return fail('整机并发上限应为 1 至 64 的整数。',f.slots);
     const expected={agents,tags,slots:Number(f.slots.value)};
-    return {ids,expected,url:u.origin,internal,...expected};
+    return {...base,expected,...expected};
   }
+  const payload=({ids,setup,expected})=>({ids,...(setup?{setup}:{}),...(expected?{expected}:{})});
   function settings(c){
     const pair=(label,value)=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`;
     return `<dl class="obSettings">
       ${pair('Worker 入口',c.url)}
       ${pair('证书',c.internal?'内部 CA':c.url.startsWith('http:')?'本机 HTTP':'系统信任')}
-      ${pair('智能体',c.agents.join('、'))}
-      ${pair('单机并发',c.slots)}
-      ${c.tags.length?pair('能力标签',c.tags.join('、')):''}
+      ${c.setup?.discover?pair('接单设置','连接后逐台勾选'):pair('智能体',c.agents.join('、'))+pair('单机并发',c.slots)}
+      ${c.tags?.length?pair('能力标签',c.tags.join('、')):''}
     </dl>
       ${localHost(new URL(c.url))?'<p class="obNotice" id="obLocal">同机测试只适用于调度器所在的 Mac。其他 Mac 请返回修改，选择「局域网或 VPN」或「跨网 HTTPS」，填写可访问的 Worker 入口。</p>':''}`;
   }
@@ -291,7 +363,7 @@ function startOnboarding(dialog,prepared=[]){
       <p>${demo?'演示预览，不签发真实接入码。':'实际接单范围以设备授权和心跳为准。'}</p>
       <div class="obLine obHeading"><strong>节点检查</strong><span>${safe.length} 台可签发${blocked.length?' · '+blocked.length+' 台冲突':''}</span></div>
       <ul class="obChecks" tabindex="0" aria-label="节点检查结果">${rows.map(({id,state,expiresAt})=>
-        `<li data-check-id="${esc(id)}"><strong>${esc(id)}</strong>
+        `<li data-check-id="${esc(id)}"><strong>${esc(namedNode(c,id))}</strong>
           <div>${expiresAt?`<small>${esc(date(expiresAt))} 到期</small>`:''}
           <span class="obBadge ${enabled.includes(state)?state:'conflict'}">${names[state]}</span></div>
         </li>`).join('')}</ul>
@@ -317,7 +389,7 @@ function startOnboarding(dialog,prepared=[]){
       issuing=c.ids.length;
       $('#obStatus').textContent='正在签发。请保持窗口打开，以便查看接入码。';
       try{
-        const {invitations}=await request('invitations',{ids:c.ids,expected:c.expected,revision,replace:!!existing.length,confirm:true});
+        const {invitations}=await request('invitations',{...payload(c),revision,replace:!!existing.length,confirm:true});
         if(!active())return;
         lock(false);
         issued(c,invitations);
@@ -352,7 +424,7 @@ function startOnboarding(dialog,prepared=[]){
     clearError();
     try{
       const preview=demo?{items:c.ids.map(id=>({id,state:findNode(id)?'registered':'new'}))}:
-        await request('invitations/preview',{ids:c.ids,expected:c.expected});
+        await request('invitations/preview',payload(c));
       if(!active())return;
       lock(false);
       showReview(c,preview);
@@ -370,7 +442,7 @@ function startOnboarding(dialog,prepared=[]){
     trackOnboarding(session,c,tickets,results,active,settings(c));
   }
   $('#enrollHint').textContent=demo?'演示环境仅预览操作，不会签发接入码。':'用逗号或换行分隔，签发前可逐台核对。';
-  if(!demo&&prepared.length)$('#enrollHint').textContent='已带入节点 ID。请重新核对入口、证书、智能体、标签和并发，预览后再决定是否签发。';
+  if(!demo&&prepared.length)$('#enrollHint').textContent='已带入节点 ID。请重新核对设备名称、入口、证书和接单方式，再预览签发。';
   const next=demo||prepared.length?null:suggestNodeNumber(pool);
   const suggestion=next?'mini-'+String(next).padStart(2,'0'):'';
   if(next)f.start.value=next;
@@ -389,10 +461,15 @@ function startOnboarding(dialog,prepared=[]){
   step(0);
 }
 
+function namedNode(c,id){
+  const name=c.setup?.names[c.ids.indexOf(id)];
+  return name?name+'（'+id+'）':id;
+}
+
 function trackOnboarding(session,c,tickets,results,active,settings){
   // A ticket is usable only once a fresh /state confirms its generation.
   // Neither the invitation code nor the device credential belongs in the setup JSON.
-  const demo=pool.demo,initial=pool,rows=[];
+  const demo=pool.demo,initial=pool,rows=[],discover=!!c.setup?.discover;
   const pending='•••• ••••';
   let lastState,clockAt,wallAt,revealing=null;
   results.innerHTML=`<div class="obProgress">
@@ -402,25 +479,30 @@ function trackOnboarding(session,c,tickets,results,active,settings){
       <p>${demo?'演示环境仅预览。真实设备请在正式控制端接入。':'关闭后可在「接入设备 → 接入批次」复查进度。接入码仅本次可见，请勿分享截图。'}</p>
     </div>
     <ol class="obGuide">
-      <li>在目标 Mac 解压 ClawPool-Worker.zip。${c.internal?'核验根证书指纹，将证书放在 ops/root.crt。':''}</li>
-      <li>双击「接入或启动执行机.command」，在节点 ID 提示处粘贴对应配置，核对目标后输入 yes 开始预检。</li>
-      <li>通过安全渠道单独交付本机接入码，按提示输入。启动后保持窗口打开。</li>
+      <li>在目标 Mac 解压 ${discover?'RC63 或更新版本的 ':''}ClawPool-Worker.zip。${c.internal?'核验根证书指纹，将证书放在 ops/root.crt。':''}</li>
+      ${discover?`<li>双击「执行机控制台.command」，粘贴或导入该机配置。通过安全渠道单独交付接入码，核对入口后按提示接入并启动 Worker。</li>
+        <li>等待首次心跳。设备显示「待勾选」后，点击「勾选接单设置」，从检测结果中选择接单成员和并发。</li>`:
+        `<li>双击「接入或启动执行机.command」，在节点 ID 提示处粘贴对应配置，核对目标后输入 yes 开始预检。</li>
+        <li>通过安全渠道单独交付本机接入码，按提示输入。启动后保持窗口打开。</li>`}
     </ol>
     <details><summary>核对本批配置</summary>${settings}</details>
     <p role="status" id="obSync"></p>
     <div class="obFilter" ${tickets.length===1?'hidden':''}>
-      <input type="search" id="obSearch" aria-label="查找节点" placeholder="查找节点 ID" spellcheck="false" autocomplete="off" autocapitalize="none">
+      <input type="search" id="obSearch" aria-label="查找节点" placeholder="节点 ID 或名称" spellcheck="false" autocomplete="off" autocapitalize="none">
       <select id="obFilter" aria-label="按接入状态筛选">
         <option value="">全部状态</option>
         <option value="waiting">待接入</option>
         <option value="claimed">已登记</option>
+        ${discover?'<option value="pending">待勾选</option>':''}
         <option value="seen">已接入</option>
         <option value="lost">已失效</option>
       </select>
     </div>
     <p id="obEmpty" hidden>当前没有匹配的设备。</p>`;
   const progress=results.querySelector('progress'),search=$('#obSearch'),filter=$('#obFilter');
-  const plainConfig=id=>JSON.stringify({format:'clawpool-worker-v1',id,url:c.url,agents:c.agents,tags:c.tags,slots:c.slots,internal:c.internal});
+  const plainConfig=id=>JSON.stringify(discover?
+    {format:'clawpool-worker-v2',id,url:c.url,internal:c.internal}:
+    {format:'clawpool-worker-v1',id,url:c.url,agents:c.agents,tags:c.tags,slots:c.slots,internal:c.internal});
   function mask(row){
     if(!row.revealed)return;
     row.revealed=false;
@@ -439,7 +521,7 @@ function trackOnboarding(session,c,tickets,results,active,settings){
     let n=0;
     const term=search.value.trim().toLowerCase();
     for(const row of rows){
-      row.el.hidden=!row.ticket.id.toLowerCase().includes(term)||!!filter.value&&filter.value!==row.stage;
+      row.el.hidden=!row.search.includes(term)||!!filter.value&&filter.value!==row.stage;
       if(row.el.hidden)mask(row);
       else ++n;
     }
@@ -452,11 +534,12 @@ function trackOnboarding(session,c,tickets,results,active,settings){
     await refresh(false);
     if(active())refreshBtn.disabled=false;
   };
-  const opts='--agents '+c.agents.join(',')+' --slots '+c.slots+(c.tags.length?' --tags '+c.tags.join(','):'');
+  const opts=discover?'':'--agents '+c.agents.join(',')+' --slots '+c.slots+(c.tags.length?' --tags '+c.tags.join(','):'');
   for(const ticket of tickets){
     const {id,expiresAt}=ticket,el=document.createElement('article');
+    const name=namedNode(c,id);
     el.dataset.ticket=id;
-    el.innerHTML=`<div class="obLine"><h3>${icon('mini')}${esc(id)}</h3><span class="obBadge"></span></div>
+    el.innerHTML=`<div class="obLine"><h3>${icon('mini')}<span>${esc(name)}</span></h3><span class="obBadge"></span></div>
       <div class="ticketState"></div>
       <div class="obSetup">
         <div class="obActions">
@@ -469,14 +552,16 @@ function trackOnboarding(session,c,tickets,results,active,settings){
           <small>${expiresAt?'有效至 '+esc(clock(expiresAt)):''}</small>
         </div>
         <details class="obPlain"><summary>查看配置（不含接入码）</summary><pre tabindex="0">${esc(plainConfig(id))}</pre></details>
-        <details><summary>改用终端接入</summary><p>在执行机目录逐行执行。按提示单独输入本机接入码。</p>
+        <details><summary>改用终端接入</summary>
+          ${discover?'<p>双击「接入或启动执行机.command」，按提示粘贴该机的单行配置。完成预检后，单独输入接入码。</p>':
+          `<p>在执行机目录逐行执行。按提示单独输入本机接入码。</p>
           <pre>node ops/enroll.mjs --url '${esc(c.url)}' --id ${esc(id)} ${esc(opts)}${c.internal?' --ca ops/root.crt':''}</pre>
-          <pre>${c.internal?'NODE_EXTRA_CA_CERTS="$PWD/ops/root.crt" ':''}node --env-file=ops/${esc(id)}.env worker.mjs</pre>
+          <pre>${c.internal?'NODE_EXTRA_CA_CERTS="$PWD/ops/root.crt" ':''}node --env-file=ops/${esc(id)}.env worker.mjs</pre>`}
         </details>
       </div>`;
     results.append(el);
     const get=s=>el.querySelector(s);
-    const row={ticket,el,badge:get('.obBadge'),stage:'waiting',setup:get('.obSetup'),state:get('.ticketState'),
+    const row={ticket,el,search:name.toLowerCase(),badge:get('.obBadge'),stage:'waiting',setup:get('.obSetup'),state:get('.ticketState'),
       view:get('.ticketCode'),reveal:get('.obReveal'),revealed:false};
     rows.push(row);
     const notice=get('.obCopied');
@@ -535,7 +620,7 @@ function trackOnboarding(session,c,tickets,results,active,settings){
     const now=pool.now+elapsed;
     const message=stale?(pool===initial&&$('#warning').hidden?'正在核对接入码…':'同步中断。核对最新状态前已隐藏接入码，请刷新。'):'';
     if($('#obSync').textContent!==message)$('#obSync').textContent=message;
-    let connected=0,claimed=0;
+    let connected=0,claimed=0,unconfigured=0;
     const drafts=new Map(pool.enrollments.map(item=>[item.id,item]));
     for(const row of rows){
       const {ticket}=row,{id}=ticket;
@@ -554,7 +639,12 @@ function trackOnboarding(session,c,tickets,results,active,settings){
         row.view.textContent='已使用';
         if(node){
           ++connected;
-          describe(row,'seen','已接入',`<div class="tools">${pill(nodeStatus(node))}${action('node',id,'检查设备')}
+          if(node.setupPending===true){
+            ++unconfigured;
+            describe(row,'pending','待勾选',`<div class="tools">
+              <button type="button" class="primary obSelectSetup">勾选接单设置</button>
+            </div>`);
+          }else describe(row,'seen','已接入',`<div class="tools">${pill(nodeStatus(node))}${action('node',id,'检查设备')}
             ${hasAgent(node)?action('firstJob',id,'准备测试任务'):''}</div>`);
         }else{
           ++claimed;
@@ -567,7 +657,7 @@ function trackOnboarding(session,c,tickets,results,active,settings){
         describe(row,'lost',label,'<p>请核对设备登记状态。如需继续接入，请重新预览并签发。</p>');
       }else describe(row,'waiting','待接入','');
     }
-    const title='已接入 '+connected+' / '+tickets.length+' 台'+(claimed?' · '+claimed+' 台待心跳':'');
+    const title='已接入 '+connected+' / '+tickets.length+' 台'+(unconfigured?' · '+unconfigured+' 台待勾选':'')+(claimed?' · '+claimed+' 台待心跳':'');
     if($('#obTotal').textContent!==title)$('#obTotal').textContent=title;
     if(progress.value!==connected)progress.value=connected;
     filterRows();

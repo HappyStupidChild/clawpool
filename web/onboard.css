@@ -125,3 +125,36 @@
 #enrollForm :is(#obSuggestion,#obSource)::before {
   content:''; flex:none; width:7px; height:7px; border-radius:50%; background:#4068d6;
 }
+
+/* Bind names to their node IDs even when the batch is re-ordered. */
+#obNamesTitle { font-size:14px; font-weight:600; margin-bottom:6px; }
+#obNamesTitle small { font-size:12px; font-weight:400; color:var(--muted); margin-left:6px; }
+#obNames {
+  max-height:clamp(158px,25dvh,275px); overflow:auto; padding:3px;
+  border:1px solid var(--rule); border-radius:11px; scroll-padding-block:6px;
+}
+#obNames label {
+  display:grid; grid-template-columns:minmax(0,32%) minmax(0,1fr); gap:9px;
+  align-items:center; padding:4px 6px 4px 10px;
+}
+#obNames span { font-size:13px; color:#39517c; overflow-wrap:anywhere; }
+#obNames input { margin:0; font-weight:400; }
+#obMode [role=radiogroup] {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:4px; border-radius:12px;
+  background:#f0f4fb; gap:4px;
+}
+#obMode label {
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  min-height:44px; border-radius:9px; cursor:pointer; color:#455875;
+}
+#obMode label:has(:checked) { background:white; color:var(--blue); box-shadow:0 1px 5px #20375b24; }
+#obMode input { width:16px; height:16px; margin:0; accent-color:var(--blue); flex:none; }
+#obPresetFields > label, #obKnownAgents { margin-top:10px; }
+#enroll .obBadge { flex:none; min-height:24px; }
+#enroll .obBadge.pending { background:#fff1d9; color:#844308; }
+#invitations h3 span { min-width:0; overflow-wrap:anywhere; }
+#invitations .obSelectSetup { margin-top:10px; min-height:44px; }
+@media (max-width:365px) {
+  #obMode label { gap:4px; }
+  #obNames label { grid-template-columns:minmax(0,1fr); gap:3px; padding:6px; }
+}

@@ -11,7 +11,7 @@ import {inspectStartup} from '../lib/startup.mjs';
 import {EnrollmentError,enroll,dispatchOptions} from './enroll.mjs';
 import {localDispatch,readDispatchNotice} from '../lib/dispatch-settings.mjs';
 import {checkLocation,macLogin,preflight,startupRisk} from './worker-preflight.mjs';
-import {guardLaunch,internalCa,localFile,parse,savedIds,savedSettings,validate} from './onboard.mjs';
+import {guardLaunch,internalCa,localFile,parse,registrationFormat,savedIds,savedSettings,validate} from './onboard.mjs';
 import {LocalError,readConfig,saveConfig} from './worker-settings.mjs';
 
 const dir=import.meta.dirname, rootFile=join(dir,'root.crt'), presetFile=join(dir,'../接入配置.txt');
@@ -49,10 +49,14 @@ async function service(id,action){
     fail('启动项操作未完成，请在「管理自启.command」核对实际状态。');
   }
 }
-function validateSettings(input){
+function validateSettings(input,scope){
   const config=parse(JSON.stringify(input??null));
-  const checked=validate(config);
-  return {...config,url:checked.origin};
+  if(config.format===registrationFormat){
+    // Local choices are never taken from a v2 invitation, even for the bundled installer.
+    fields(scope,['agents','slots','tags']);
+  }else ensure(scope===undefined,'旧版配置不能同时指定新的本机名单。');
+  const checked=validate({...config,...scope});
+  return {...config,...scope,url:checked.origin};
 }
 function knownCA(){
   return present(rootFile)?internalCa():null;
@@ -71,7 +75,10 @@ function trust(internal,text=''){
 }
 function preset(){
   if(!present(presetFile))return null;
-  try{return validateSettings(parse(localFile(presetFile,false).toString('utf8').trim()))}
+  try{
+    const config=parse(localFile(presetFile,false).toString('utf8').trim());
+    return config.format===registrationFormat?config:validateSettings(config);
+  }
   catch{return null}
 }
 function manager(clock){
@@ -114,14 +121,15 @@ function manager(clock){
       try{caFingerprint=knownCA()?.fingerprint||''}catch{/* Invalid certificates remain blocked at preflight. */}
       const startup=await inspectStartup({id});
       const initial=config?null:preset();
-      return {version:releaseVersion,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,
+      const presetIssue=!config&&!initial&&present(presetFile)?'无法读取「接入配置.txt」，请核对文件内容与权限，或重新导入调度端提供的单行配置。':'';
+      return {version:releaseVersion,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='check'){
-      fields(body,['config','ca','slotCeiling','followAgents']);
+      fields(body,['config','scope','ca','slotCeiling','followAgents']);
       pending=null;
       if(macLogin())checkLocation();
-      const config=validateSettings(body.config);
+      const config=validateSettings(body.config,body.scope);
       const options=dispatchOptions(body,config.slots);
       unused(config.id);
       const {ca,fingerprint}=trust(config.internal,body.ca);
@@ -147,7 +155,8 @@ function manager(clock){
       }
       await enroll({id:c.id,origin:c.url,agents:c.agents.join(','),tags:c.tags.join(','),
         slots:c.slots,internal:c.internal,ca,...record.options},body.code);
-      return {id:c.id,message:'登记完成。请安装登录自启或手动启动 Worker，随后核对调度端心跳。'};
+      return {id:c.id,message:'登记完成。请安装登录自启或手动启动 Worker，随后核对调度端心跳。'+
+        (c.format===registrationFormat?'设备上线后，请在调度端勾选智能体并开启接单。':'')};
     }
     if(action==='save'){
       fields(body,['id','revision','agents','tags','slots','slotCeiling','followAgents','noticeRevision']);

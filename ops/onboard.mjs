@@ -17,7 +17,9 @@ import { enroll, EnrollmentError } from './enroll.mjs';
 
 const directory = import.meta.dirname;
 const certificate = join(directory, 'root.crt');
-const fields = ['format', 'id', 'url', 'agents', 'tags', 'slots', 'internal'];
+export const registrationFormat = 'clawpool-worker-v2';
+const registrationFields = ['format', 'id', 'url', 'internal'];
+const legacyFields = [...registrationFields, 'agents', 'tags', 'slots'];
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const label = x => typeof x === 'string' && idPattern.test(x) &&
   !['constructor','prototype'].includes(x.toLowerCase());
@@ -82,19 +84,27 @@ export function parse(text) {
   // None of the accepted field values is an object. Count raw JSON member
   // names as well because JSON.parse silently drops earlier duplicate keys.
   const count = text.match(/"(?:[^"\\]|\\.)*"[ \t]*:/g)?.length;
-  verify(item && count === fields.length && Object.keys(item).length === fields.length &&
-    fields.every(key => Object.hasOwn(item, key)) && item.format === 'clawpool-worker-v1', invalid);
+  const fields = item?.format === registrationFormat ? registrationFields :
+    item?.format === 'clawpool-worker-v1' ? legacyFields : null;
+  verify(fields && !/[\r\n]/.test(text) && count === fields.length && Object.keys(item).length === fields.length &&
+    fields.every(key => Object.hasOwn(item, key)), invalid);
+  checkEndpoint(item);
   return item;
 }
 
-export function validate({ id, url, agents, tags, slots, internal }) {
+function checkEndpoint({id,url,internal}) {
   verify(validId(id), '无效或保留的节点 ID。');
   const endpoint = origin(url);
+  verify(typeof internal === 'boolean' && (!internal || endpoint.startsWith('https:')), '内部 CA 仅可用于 HTTPS，internal 应为布尔值。');
+  return endpoint;
+}
+
+export function validate({ id, url, agents, tags, slots, internal }) {
+  const endpoint = checkEndpoint({id,url,internal});
   const list = items => Array.isArray(items) && items.length <= maxWorkerLabels &&
     items.every(label) && new Set(items).size === items.length;
   verify(list(agents) && agents.length && list(tags), `请检查智能体和标签 ID，不能重复，最多各 ${maxWorkerLabels} 项，至少需要一个智能体。`);
   verify(Number.isInteger(slots) && slots >= 1 && slots <= 64, '并发数应为 1 到 64 的整数。');
-  verify(typeof internal === 'boolean' && (!internal || endpoint.startsWith('https:')), '内部 CA 仅可用于 HTTPS，internal 应为布尔值。');
   return { id, origin: endpoint, agents, tags, slots, internal };
 }
 
@@ -124,7 +134,6 @@ export function internalCa(ca = localFile(certificate, false)) {
 
 async function manual(id) {
   const url = origin((await line('调度服务器根地址（包括 https:// 和端口）  ', 2048)).trim());
-  const csv = (s, fallback) => s.trim() ? [...new Set(s.split(',').map(x => x.trim()))] : fallback;
   // Preserve the established non-interactive prompt sequence. Never probe a
   // CLI on a user's behalf until the user has opted into local discovery.
   let defaults = ['main'], slots = 2;
@@ -140,19 +149,26 @@ async function manual(id) {
       slots = system.suggestedSlots;
     }
   }
-  const hint = defaults.length ? '回车使用 ' + defaults[0] : '请指定批准接单的成员';
-  const agents = csv(await line('授权接单的智能体 ID，逗号分隔（' + hint + '）  '), defaults);
-  verify(agents.length > 0, '请明确指定至少一个智能体。');
-  const tags = csv(await line('本机标签，逗号分隔（可留空）  '), []);
-  const value = (await line('并发上限（回车使用 ' + slots + '，共享桌面建议 1，须与接入授权一致）  ', 8)).trim() || String(slots);
-  verify(/^[1-9]\d?$/.test(value), '并发数应为 1 到 64 的整数。');
+  const scope = await editScope(defaults,slots);
   let internal = false;
   if (url.startsWith('https:') && exists(certificate)) {
     const answer = (await line('使用 ops/root.crt 内部 CA 吗？公网证书填 n [y/N]  ', 8)).trim();
     verify(/^[yn]?$/i.test(answer), '证书选择无效，请根据管理员说明填 y 或 n。');
     internal = answer.toLowerCase() === 'y';
   }
-  return { id, url, agents, tags, slots: Number(value), internal };
+  return { id, url, ...scope, internal };
+}
+
+async function editScope(defaults, slots, oldTags=[]) {
+  const csv = (s, fallback) => s.trim() ? [...new Set(s.split(',').map(x => x.trim()))] : fallback;
+  const hint = defaults.length ? '回车使用 ' + preview(defaults) : '请指定批准接单的成员';
+  const agents = csv(await line('授权接单的智能体 ID，逗号分隔（' + hint + '）  '), defaults);
+  verify(agents.length > 0, '请明确指定至少一个智能体。');
+  const labels = await line(oldTags.length?'本机标签，逗号分隔（回车保留，- 清空）  ':'本机标签，逗号分隔（可留空）  ');
+  const tags = labels.trim()==='-' ? [] : csv(labels,oldTags);
+  const value = (await line('本机默认并发（回车使用 ' + slots + '，共享桌面建议 1）  ', 8)).trim() || String(slots);
+  verify(/^[1-9]\d?$/.test(value), '并发数应为 1 到 64 的整数。');
+  return {agents,tags,slots:Number(value)};
 }
 
 function launchInfo(id, internal) {
@@ -301,6 +317,13 @@ function summary(h) {
     ' 并发起测。仅供参考，不会改动已有授权。';
 }
 
+function localDefault(rows) {
+  const defaults = rows.filter(row=>row.isDefault);
+  if (defaults.length) return defaults.length === 1 ? defaults[0].id : null;
+  if (rows.some(row=>row.id==='main')) return 'main';
+  return rows.length === 1 ? rows[0].id : null;
+}
+
 function inspectOpenClaw() {
   const issues = [];
   function checkLocal(fn) {
@@ -315,9 +338,7 @@ function inspectOpenClaw() {
   const rows = checkLocal(inventoryCheck);
   const agents = rows?.map(row => row.id) ?? [];
   if (rows && !rows.length) issues.push('未发现可用智能体，请先配置 OpenClaw。');
-  const defaults = rows?.filter(row => row.isDefault) ?? [];
-  const suggestedAgent = agents.includes('main') ? 'main' : defaults.length === 1 ? defaults[0].id :
-    agents.length === 1 ? agents[0] : null;
+  const suggestedAgent = localDefault(rows ?? []);
   const gateway = checkLocal(gatewayCheck) === true;
   return { version, compatible, agents, inventory:rows||[], suggestedAgent, gateway, issues };
 }
@@ -345,6 +366,45 @@ async function detectLocal(json) {
 
 export {connectionIssue} from '../lib/worker-network.mjs';
 export async function hello(endpoint,ca){return (await helloDetails(endpoint,ca)).version}
+
+// A v2 invitation describes the endpoint only. Recheck the selected members
+// with the full local preflight after the operator has reviewed this preview.
+async function reviewRegistration(input) {
+  const simple = input.format === registrationFormat;
+  const endpoint = checkEndpoint(input);
+  const { ca, fingerprint } = input.internal ? internalCa() : { ca:rootCertificates };
+  note('请与管理员核对以下内容，确认本机已获授权');
+  note('  节点 ' + input.id + '\n  调度器 ' + endpoint);
+  note(input.internal ? '  内部 CA ops/root.crt，SHA-256 指纹\n  ' + fingerprint :
+    endpoint.startsWith('https:') ? '  使用公网可信证书，不使用 ops/root.crt' : '  本机回环 HTTP，不使用证书');
+  let scope, inventory;
+  if (simple) {
+    note('本配置仅用于登记。正在只读检测本机智能体，尚未联系调度端。');
+    const system = hardware();
+    inventory = inventoryCheck();
+    verify(inventory.length, '未发现可用智能体，请先配置 OpenClaw。');
+    note(summary(system));
+    note('本机智能体 · ' + preview(inventory.map(a=>a.name?a.name+'（'+a.id+'）':a.id)));
+    note('登记后还需在调度端勾选智能体并开启接单。超出本机名单或并发上限的申请，需在本机确认。');
+    const suggested = localDefault(inventory);
+    if (!suggested) note('未识别出唯一默认智能体，请从本机清单中明确选择。');
+    scope = suggested ? {agents:[suggested],tags:[],slots:system.suggestedSlots} : await editScope([],system.suggestedSlots);
+  }
+  for (;;) {
+    const options = validate({...input,...scope});
+    const {agents,tags,slots} = options;
+    if (simple) verify(agents.every(id=>inventory.some(a=>a.id===id)), '所选智能体未在本机发现，请核对 ID 及大小写。');
+    note('  智能体 ' + agents.join('、') + '\n  标签 ' + (tags.join('、') || '无') + '\n  并发上限 ' + slots);
+    const consent = await line((simple ? '输入 edit 修改本机名单、标签或并发。' : '') +
+      '核对地址、证书及授权后，单独输入 yes 并回车开始只读预检。请勿在此输入接入码，其他输入取消  ', 16);
+    if (simple && consent === 'edit') {
+      scope = await editScope(agents,slots,tags);
+      continue;
+    }
+    verify(consent === 'yes', '已取消，未检查网络或提交接入码。');
+    return {...options,ca};
+  }
+}
 
 async function onboard() {
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -386,16 +446,7 @@ async function onboard() {
   if (!json && exists(path)) return existing(path, id);
   unused();
   if(macLogin())checkLocation();
-  const options = validate(item ?? await manual(id));
-  const { origin, agents, tags, slots, internal } = options;
-  const { ca, fingerprint } = internal ? internalCa() : { ca: rootCertificates };
-  note('请与管理员核对以下内容，确认本机已获授权');
-  note('  节点 ' + id + '\n  调度器 ' + origin + '\n  智能体 ' + agents.join('、') +
-    '\n  标签 ' + (tags.join('、') || '无') + '\n  并发上限 ' + slots);
-  note(internal ? '  内部 CA ops/root.crt，SHA-256 指纹\n  ' + fingerprint :
-    origin.startsWith('https:') ? '  使用公网可信证书，不使用 ops/root.crt' : '  本机回环 HTTP，不使用证书');
-  const consent = await line('核对地址、证书及授权后，单独输入 yes 并回车开始只读预检。请勿在此输入接入码，其他输入取消  ', 16);
-  verify(consent === 'yes', '已取消，未检查网络或提交接入码。');
+  const { origin, agents, tags, slots, internal, ca } = await reviewRegistration(item ?? await manual(id));
   localCheck(agents);
   if(macLogin())note('将用 Node 在前台和临时登录服务分别握手。若 macOS 请求本地网络权限，请核对并允许本机 Node。');
   const {version,certificateExpiresAt,background}=await preflight(origin,ca);
@@ -409,6 +460,7 @@ async function onboard() {
   if (bundle || process.argv[2] === '--launch') guardLaunch();
   await enroll({ id, origin, internal, ca, agents: agents.join(','), tags: tags.join(','), slots });
   note('已登记 ' + id + '，凭据仅存于 ops/' + id + '.env。');
+  if(item?.format === registrationFormat)note('请在 Worker 上线后，到调度端的设备详情勾选智能体并开启接单。');
   if (internal) verify(ca.equals(localFile(certificate, false)), '内部 CA 已变化，请先核对指纹再输入节点 ID 启动。');
   launchInfo(id, internal);
 }

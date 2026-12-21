@@ -81,6 +81,7 @@ try {
   await click('.welcome [data-action=firstConnect]');
   await wait('#enrollForm');
   await fill('#enroll [name=ids]',id+', mini-02');
+  await click('#obPreset');
   await fill('#enroll [name=agents]','main,writer');
   await fits('enrollment form');
   await post('invitations/preview','#previewInvitations',true);

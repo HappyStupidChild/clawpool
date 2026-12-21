@@ -10,6 +10,10 @@ const server={host,relay:host+':21117',key:Buffer.alloc(32,2).toString('base64')
 const worker={format:'clawpool-worker-v1',id:'sample',url:'https://'+host+':9443',agents:['main'],tags:[],slots:2,internal:true};
 test('private Mac kit requires matching endpoints and accepts no credentials',()=>{
   assert.deepEqual(checkedConfig(worker,server),{host,id:'sample'});
+  const registration={format:'clawpool-worker-v2',id:worker.id,url:worker.url,internal:true};
+  assert.deepEqual(checkedConfig(registration,server),{host,id:'sample'});
+  for(const fields of [{agents:['main']},{tags:[]},{slots:2},{internal:1},{code:'123'},{url:'https://192.168.30.8:9443'}])
+    assert.throws(()=>checkedConfig({...registration,...fields},server));
   for(const fields of [{id:'../bad'},{code:'123'},{internal:false},{id:'SERVER'},{slots:8},{url:'https://127.0.0.1:4310'}])
     assert.throws(()=>checkedConfig({...worker,...fields},server));
   for(const fields of [{host:'0.0.0.0'},{relay:'other'},{password:'123'},{'approve-mode':'password'},{api:'https://example.com'},{key:'not a public key'}])

@@ -395,6 +395,10 @@
         <p id="obSuggestion" hidden></p>
         <p id="enrollHint"></p>
       </div>
+      <div id="obNaming" hidden>
+        <div id="obNamesTitle">设备名称 <small>可选，最多 64 字</small></div>
+        <div id="obNames" role="group" aria-labelledby="obNamesTitle"></div>
+      </div>
       <div>
         <div class="obNetwork">
           <label>接入方式<select name="network">
@@ -408,16 +412,24 @@
         <p id="networkHelp"></p>
         <label class="tick"><input type="checkbox" name="internal">使用内部 CA，核验根证书后放到执行机 ops/root.crt</label>
       </div>
-      <div>
+      <div id="obMode">
+        <div role="radiogroup" aria-label="接单设置" aria-describedby="obModeHint">
+          <label><input id="obDiscover" type="radio" name="setup" value="discover" checked>连接后勾选</label>
+          <label><input id="obPreset" type="radio" name="setup" value="preset" aria-controls="obPresetFields">预设配置</label>
+        </div>
+        <p id="obModeHint"></p>
+      </div>
+      <div id="obPresetFields" hidden>
         <div class="obAgents">
           <label>每台 Mac 的智能体 ID<input name="agents" value="main" required placeholder="main,writer"></label>
           <label>整机并发上限<input name="slots" type="number" min="1" max="64" value="2" required inputmode="numeric"></label>
         </div>
         <p>多个智能体用逗号分隔，共享 1 至 64 个并发位。每台 Mac 运行一个 Worker。</p>
+        <label>设备能力标签（可选）<input name="tags" placeholder="如 web,report"></label>
       </div>
-      <label>设备能力标签（可选）<input name="tags" placeholder="如 web,report"></label>
       <details><summary>执行机需要准备什么？</summary>
-        <p>在每台目标 Mac 安装 Node.js 24.2+ 和 OpenClaw，解压 ClawPool-Worker.zip。用运行 OpenClaw 的普通账号执行 <code>openclaw agents list</code>，核对允许接单的智能体 ID。不同配置可分批接入。</p>
+        <p>在每台目标 Mac 安装 Node.js 24.2+ 和 OpenClaw，解压 ClawPool-Worker.zip。使用运行 OpenClaw 的普通账号接入。</p>
+        <p id="obPreparation"></p>
         <p>只填写执行机能访问的 Worker 入口。请勿填写手机管理地址、OpenClaw Gateway、应用入口或其他执行机的 IP。执行机无需开放入站端口。</p>
       </details>
       <div class="obActions">

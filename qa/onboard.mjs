@@ -97,7 +97,7 @@ try {
     return route.continue();
   });
   const wait=s=>p.waitForSelector(s,{state:'visible'}),hidden=s=>p.waitForSelector(s,{state:'hidden'});
-  const click=s=>p.locator(s).first().click(),fill=(s,v)=>p.locator(s).fill(String(v));
+  const click=s=>p.locator(s).first()[process.argv.includes('--webkit')?'tap':'click'](),fill=(s,v)=>p.locator(s).fill(String(v));
   const text=s=>p.locator(s).first().innerText();
   const input=name=>'#enroll [name="'+name+'"]';
   const ticket=id=>'#invitations [data-ticket="'+id+'"]';
@@ -142,6 +142,9 @@ try {
   await p.evaluate(()=>{location.hash='overview';});
   await p.waitForFunction(()=>page==='overview');
   await open('Camera, camera');
+  assert.ok(await p.isChecked('#obDiscover'));
+  assert.ok(await p.isHidden('#obPresetFields'));
+  for(const key of ['agents','slots','tags'])assert.ok(await p.isDisabled(input(key)));
   assert.equal(await p.isVisible('#obHistory'),true);
   const invalid=async()=>{
     const n=posts.length;await click('#previewInvitations');await wait('#enrollError:not(:empty)');
@@ -162,7 +165,9 @@ try {
   }
   // The role of an address comes from the configured origin, not its port.
   await fill(input('endpoint'),'https://workers.example.org:19445');
-  await preview();await click('#obEdit');
+  await preview();
+  assert.deepEqual(posts.at(-1).data,{ids:['mini-06'],setup:{discover:true,names:['']}});
+  await click('#obEdit');await click('#obPreset');
   await fill(input('endpoint'),'https://workers.example.org');
   await fill(input('agents'),'prototype');
   await invalid();
@@ -367,10 +372,66 @@ try {
 
   await p.evaluate(()=>signOut());
   await login(admin);
+  // Discovery is the default each time. Names follow IDs across edits and
+  // conflict removal. No preset fields or names can leak into the v2 config.
+  const machineName=id=>'#obNames input[data-node="'+id+'"]';
+  const idA='lab-discover-a',idB='lab-discover-b',labelA='质检 <A>',labelB='资料室';
+  await p.setViewportSize({width:320,height:640});
+  await open([idA,idB,'mini-01'].join(','));
+  assert.ok(await p.isChecked('#obDiscover'));await fits('discovery form');
+  assert.equal(await p.getAttribute(machineName(idA),'maxlength'),'64');
+  await fill(machineName(idA),'质\u200e检');await invalid();
+  assert.equal(await p.getAttribute(machineName(idA),'aria-invalid'),'true');
+  await fill(machineName(idA),labelA);await fill(machineName(idB),labelB);
+  await fill(machineName('mini-01'),'冲突设备');
+  await fill(input('ids'),['mini-01',idB,idA].join('，'));
+  assert.equal(await p.inputValue(machineName(idA)),labelA);
+  assert.equal(await p.inputValue(machineName(idB)),labelB);
+  await click('#obPreset');await preview();
+  assert.deepEqual(posts.at(-1).data.setup,{discover:false,names:['冲突设备',labelB,labelA]});
+  assert.deepEqual(posts.at(-1).data.expected,{agents:['main'],slots:2,tags:[]});
+  await click('#obEdit');await fill(input('slots'),'999');await click('#obDiscover');
+  await preview();await click('#obRemove');await wait('#issue');
+  const request={ids:[idB,idA],setup:{discover:true,names:[labelB,labelA]}};
+  assert.deepEqual(posts.at(-1).data,request);
+  assert.ok((await text('[data-check-id="'+idA+'"]')).includes(labelA));
+  await fits('discovery preview');
+  const issued=p.waitForResponse(r=>r.url()===base+'/api/invitations'&&r.status()===201);
+  await click('#issue');
+  const {invitations:pair}=await(await issued).json();
+  const {revision,confirm,replace,...submitted}=posts.at(-1).data;
+  assert.ok(revision&&confirm&&!replace);assert.deepEqual(submitted,request);
+  await wait(ticket(idA));await click(ticket(idA)+' .obCopy');
+  const config={format:'clawpool-worker-v2',id:idA,url:workerUrl,internal:true};
+  assert.deepEqual(JSON.parse(await p.evaluate(()=>window.fixtureCopy)),config);
+  assert.deepEqual(JSON.parse(await p.textContent(ticket(idA)+' .obPlain pre')),config);
+  assert.doesNotMatch(await p.textContent('#invitations'),/--agents|--slots|\bmain\b/);
+  await fill('#obSearch',labelB);await hidden(ticket(idA));await wait(ticket(idB));await fill('#obSearch','');
+  const token=(await call('enroll',pair[1])).token;
+  await call('worker/heartbeat',{id:idA,instance:'probe',mock:false,cpu:15,memory:31,running:[],agents:['qc'],slots:1,tags:[],
+    machine:{fingerprint:'f'.repeat(64),ready:true,gateway:true,checkedAt:now,agents:[{id:'qc',name:'质检',skills:[]}],skills:[]}},token);
+  await refresh();
+  await wait(ticket(idA)+' .obBadge.pending');
+  assert.match(await text(ticket(idA)+' .obBadge'),/待勾选/);
+  assert.ok(await p.locator(ticket(idA)+' .obBadge').evaluate(b=>b.clientWidth>=b.scrollWidth&&b.clientHeight>=24));
+  assert.equal(await p.locator(ticket(idA)+' [data-action=firstJob]').count(),0);
+  assert.equal((await call('state')).nodes.find(n=>n.id===idA)?.name,labelA);
+  await p.selectOption('#obFilter','pending');await hidden(ticket(idB));await wait(ticket(idA));
+  await fits('pending discovery');await p.selectOption('#obFilter','');
+  await click(ticket(idB)+' .obReveal');await wait(ticket(idB)+' [aria-expanded=true]');
+  const choose=()=>click(ticket(idA)+' .obSelectSetup');
+  await confirmExit(choose,/本批还有 1 个.*[\s\S]*勾选接单设置/);
+  await wait('#enroll');assert.ok(!(await p.content()).includes(pair[0].code));
+  await confirmExit(choose,/勾选接单设置/,true);await hidden('#enroll');
+  await p.waitForFunction(id=>location.hash==='#nodes/'+id+'/enrollment',idA);
+  await wait('#nodeEnrollment');
+  await p.evaluate(()=>{location.hash='overview';});await p.waitForFunction(()=>page==='overview');
+  console.log('PASS default discovery, names by ID, v2 configuration, masked pending batch and first heartbeat setup route');
+
   const originalIssues=issueCount();
   for(const [i,action] of ['firstJob','node','close','escape','route','signOut'].entries()){
     const id='arrival-'+i,pending='pending-'+i;
-    await open(id+','+pending);await preview();
+    await open(id+','+pending);await click('#obPreset');await preview();
     const ready=p.waitForResponse(r=>r.url()===base+'/api/invitations'&&r.status()===201);
     await click('#issue');
     const {invitations:pair}=await(await ready).json();
@@ -412,7 +473,10 @@ try {
 
   await p.goto(demoBase);
   await wait('#shell');
-  await open('demo-01');await preview();
+  await open('demo-01');
+  assert.ok(await p.isHidden('#obMode'));
+  assert.ok(await p.isHidden('#obNaming'));
+  assert.ok(await p.isVisible('#obPresetFields'));await preview();
   assert.ok(!await p.isVisible('#obHistory'));
   await click('#issue');
   await wait(ticket('demo-01'));

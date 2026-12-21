@@ -280,3 +280,38 @@ button.danger:hover { background:#fff4f5; }
 .machineReadings + .dispatchPending { margin:0 14px 12px; }
 #capacityConsent .tick { min-height:44px; color:inherit; cursor:pointer; }
 #memberScope { overflow-wrap:anywhere; }
+
+/* First assignment after the Mac's own inventory arrives. */
+.setupLink { display:block; color:var(--blue); font-size:12px; margin-top:4px; }
+.setupBanner,.setupIdentity {
+  border:1px solid #cbdffd; border-radius:12px; padding:14px;
+  background:linear-gradient(112deg,#edf5ff,#f5f9ff); color:#163d7a;
+}
+.setupBanner {
+  margin:0 16px 14px; display:flex; align-items:center; justify-content:space-between;
+  flex-wrap:wrap; gap:12px; overflow-wrap:anywhere;
+}
+.setupBanner strong,.setupIdentity strong { font-size:15px; font-weight:650; }
+.setupBanner p { font-size:13px; color:#3d597d; margin:4px 0 0; }
+.setupBanner button,.setupTools button { min-height:44px; }
+.setupIdentity small,.setupChoice span small { display:block; margin-top:4px; color:var(--muted); font-size:12px; }
+.setupSection { display:grid; gap:9px; }
+.setupCount,.setupTools { display:flex; justify-content:space-between; align-items:center; gap:6px 12px; flex-wrap:wrap; }
+.setupCount span { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.setupList { max-height:min(35dvh,300px); overflow:auto; padding:1px; border:1px solid var(--rule); border-radius:10px; }
+.setupChoice { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
+  gap:10px; min-height:58px; padding:10px; cursor:pointer; }
+.setupChoice + .setupChoice { border-top:1px solid var(--rule); }
+.setupChoice:has(input:checked) { background:#f0f7ff; }
+.setupChoice b { color:var(--ink); font-weight:600; }
+.setupChoice > small { padding:4px 7px; border-radius:6px; font-size:12px; font-weight:500; }
+.setupChoice .granted { color:#126649; background:#e5f7ee; }
+.setupChoice .request { color:#805007; background:#fff1d6; }
+#setupEmpty { padding:12px; }
+@media(max-width:520px) {
+  .setupBanner button { width:100%; }
+  .setupChoice { grid-template-columns:auto minmax(0,1fr); gap:5px 10px; }
+  .setupChoice > small { grid-column:2; justify-self:start; }
+  .setupChoice > input { grid-row:span 2; }
+  .setupTools button { padding:4px 0; font-size:13px; }
+}

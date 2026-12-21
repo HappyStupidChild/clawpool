@@ -144,6 +144,7 @@ try{
   assert.ok(await p.evaluate(()=>nodeFilter.query(pool.nodes,{q:'总助'}).length===2));
   assert.ok(await p.evaluate(()=>nodeFilter.query(pool.nodes,{q:'文案'}).length===1));
   await p.evaluate(()=>document.querySelector('#addDevice').click());
+  await p.tap('#obPreset');
   await p.tap('#obKnownAgents summary');
   const enrollmentIds='#enroll [name=agents]';
   assert.equal(await p.inputValue(enrollmentIds),'main');

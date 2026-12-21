@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync,statSync,appendFileSync} from 'node:fs';
-import {dirname} from 'node:path';
+import {existsSync,statSync,appendFileSync,writeFileSync} from 'node:fs';
+import {dirname,join} from 'node:path';
 import {writeDispatchNotice} from '../lib/dispatch-settings.mjs';
 import {workerFixture} from '../qa/worker-fixture.mjs';
 
@@ -95,6 +95,47 @@ test('local Worker UI verifies the launch and preflight, redeems once and edits 
   await api('service',{id,action:'unsupported',confirm:id},400);
   await api('close');
   assert.equal(panel.server.listening,false);
+});
+
+test('v2 bundle keeps the invitation separate from locally confirmed settings',async t=>{
+  const {panel,home,close,file,config,code,read}=await workerFixture();
+  t.after(close);
+  const {origin}=panel;
+  const api=async(path,body={},status=200)=>{
+    const r=await fetch(origin+'/api/'+path,{method:'POST',headers:{origin,'content-type':'application/json',
+      authorization:'Bearer '+new URL(panel.url).hash.slice(1)},body:JSON.stringify(body)});
+    assert.equal(r.status,status);
+    return r.json();
+  };
+  const preset=join(home,'接入配置.txt');
+  const invitation={format:'clawpool-worker-v2',id:config.id,url:config.url,internal:false};
+  const scope={agents:['qc'],tags:['review'],slots:3};
+  const request={config:invitation,scope};
+  writeFileSync(preset,JSON.stringify({...invitation,agents:['main','qc']}),{mode:0o600});
+  const rejected=await api('status');
+  assert.equal(rejected.preset,null);
+  assert.match(rejected.presetIssue,/接入配置.txt/);
+  writeFileSync(preset,JSON.stringify(invitation)+'\n');
+  const before=await api('status');
+  assert.deepEqual(before.preset,invitation);
+  assert.equal(before.presetIssue,'');
+  assert.equal(before.config,null);
+  assert.deepEqual(before.openclaw.agents,['main','qc']);
+  for(const invalid of [{config:invitation},{config:{...invitation,slots:2},scope},{config,scope},
+    {...request,scope:{...scope,id:'other'}},{...request,scope:{...scope,agents:['missing']}},
+    {...request,scope:{...scope,followAgents:true}},{...request,scope:{...scope,agents:[]}}]){
+    await api('check',invalid,400);
+  }
+  const {ticket}=await api('check',request);
+  assert.ok(!existsSync(file));
+  const confirmed=await api('enroll',{ticket,code});
+  assert.match(confirmed.message,/调度端勾选智能体并开启接单/);
+  assert.equal(read().AGENTS,'qc');
+  assert.equal(read().TAGS,'review');
+  assert.equal(read().SLOTS,'3');
+  assert.equal(read().WORKER_FOLLOW_AGENTS,undefined);
+  assert.equal(read().WORKER_SLOT_CEILING,undefined);
+  assert.equal((await api('status')).preset,null);
 });
 
 test('new enrollment records explicit dispatch consent with the original private credential',async t=>{

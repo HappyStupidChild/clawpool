@@ -1472,6 +1472,19 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 详细操作见[批量接入和网络](https://github.com/HappyStupidChild/clawpool/blob/main/docs/network.md)。签发和批次查询仅限管理员，使用管理地址。执行机使用自己的入口。
 
+### 先连接再勾选
+
+控制台默认采用此模式。调用 `POST /api/invitations/preview` 提交以下请求。签发时对 `POST /api/invitations` 传入相同内容并追加 `revision`、`confirm:true` 和布尔值 `replace`。
+
+```json
+{"ids":["mini-01","mini-02"],"setup":{"discover":true,"names":["质检一号",""]}}
+```
+
+- 名称数组与节点列表逐项对应，每项最长 64 个字符，可用空字符串留空。名称和模式参与预览校验。`discover:true` 时必须省略 `expected`。执行机导入 `{"format":"clawpool-worker-v2","id":"mini-01","url":"https://workers.example.org","internal":false}`，入口按部署替换。设备名称保存在控制端。
+- 首次心跳后，`GET /api/state` 的 `nodes[].setupPending` 为 true。此时 `agents` 为空，不接新单。管理员从该节点的 `machine.agents` 选择 ID，对照 `reportedAgents` 和 `slotCeiling` 确认 Worker 当前授权。接入批次中的 `reason:"setup"` 表示待勾选。
+- 管理员向 `POST /api/nodes/:id/commission` 发送 `{"generation":"本次签发标识","agents":["writer","qc"],"limit":3}`。标识取 `enrollmentRefs[id]`。须在线且探测数据新鲜，名单为该 Mac 已发现的 1 至 256 个不同 ID，整机并发目标为 1 至 64。确认后 `setupPending` 消失，原有暂停和权限限制保留。超出 Worker 本机授权的部分仍待本机确认。设备离线、清单失效、重复提交或登记代次变化时返回 409，先重新读取状态。
+- 如需预设名单，可用 `setup:{"discover":false,"names":["质检一号",""]}` 与下文的 `expected` 一起提交。省略 `setup` 的旧请求保留原有行为。
+
 ### 核对和签发
 
 1. 向 `POST /api/invitations/preview` 发送 `{"ids":["mini-01","mini-02"],"expected":{"agents":["main","writer"],"tags":["docs"],"slots":2}}`。每批 1 至 100 个 ID，去重忽略大小写。可省略 `expected`。提供时，智能体至少一个，智能体和标签各最多 256 个唯一 ID，本机并发为 1 到 64 的整数。请勿传入地址、密钥或接入码。
@@ -1481,7 +1494,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 核对当前登记的签发配置
 
-管理员通过 `GET /api/nodes/:id/enrollment` 只读查询当前已兑换的登记，节点 ID 区分大小写，不接受查询参数。返回 `{id,generation,seq,createdAt,actor,expected}`。其中 `generation` 为签发关联标识，必须与本次 `GET /api/state` 的 `enrollmentRefs[id]` 相同。若不同，请刷新设备列表并重新查询。批次序号为 `seq`，签发时间 `createdAt` 使用 Unix 毫秒，签发人为 `actor`。
+管理员通过 `GET /api/nodes/:id/enrollment` 只读查询当前已兑换的登记，节点 ID 区分大小写，不接受查询参数。返回 `{id,generation,seq,createdAt,actor,expected}`。连接后勾选的记录另带 `discover:true`。其中 `generation` 为签发关联标识，必须与本次 `GET /api/state` 的 `enrollmentRefs[id]` 相同。若不同，请刷新设备列表并重新查询。批次序号为 `seq`，签发时间 `createdAt` 使用 Unix 毫秒，签发人为 `actor`。
 
 `expected` 只包含签发时填写的 `agents,tags,slots`，当时未填写时返回 `null`。静态节点、未兑换、已撤销或无法关联批次的登记返回 404。需要查询旧批次时使用 `GET /api/invitations/batches?node=<节点ID>`。接口不返回接入码、令牌、地址或证书。
 

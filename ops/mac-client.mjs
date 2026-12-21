@@ -5,15 +5,18 @@ import {join} from 'node:path';
 import {isIPv4} from 'node:net';
 import {X509Certificate} from 'node:crypto';
 import {createInterface} from 'node:readline/promises';
+import {parse,registrationFormat} from './onboard.mjs';
 
 export function checkedConfig(worker,server){
   const host=server?.host;
+  const shape=worker?.format===registrationFormat ? Object.keys(worker).length===4 :
+    worker?.format==='clawpool-worker-v1'&&Object.keys(worker).length===7&&
+    JSON.stringify(worker.agents)==='["main"]'&&JSON.stringify(worker.tags)==='[]'&&worker.slots===2;
   if(typeof host!=='string'||!isIPv4(host)||!(/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/).test(host)||
      server.relay!==host+':21117'||server.api!==''||typeof server.key!=='string'||!/^[A-Za-z0-9+/]{43}=$/.test(server.key)||
-     Object.keys(server).length!==4||worker?.format!=='clawpool-worker-v1'||worker.url!=='https://'+host+':9443'||
-     !worker.internal||typeof worker.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(worker.id)||
-     /^(server|constructor|prototype)$/i.test(worker.id)||JSON.stringify(worker.agents)!=='["main"]'||
-     JSON.stringify(worker.tags)!=='[]'||worker.slots!==2||Object.keys(worker).length!==7)throw Error('安装配置与局域网执行机不匹配');
+     Object.keys(server).length!==4||!shape||worker.url!=='https://'+host+':9443'||
+     worker.internal!==true||typeof worker.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(worker.id)||
+     /^(server|constructor|prototype)$/i.test(worker.id))throw Error('安装配置与局域网执行机不匹配');
   return {host,id:worker.id};
 }
 // Only a local, interactive user can opt in. Never accept this choice from the kit or the network.
@@ -50,7 +53,7 @@ if(import.meta.main){
       if(!st.isFile()||st.size>65536||st.mode&0o022)throw Error('请核对安装包文件类型和权限');
       return readFileSync(path,'utf8');
     };
-    const worker=JSON.parse(read('../接入配置.txt')),server=JSON.parse(read('../RustDesk/导入服务器配置.txt'));
+    const worker=parse(read('../接入配置.txt').trim()),server=JSON.parse(read('../RustDesk/导入服务器配置.txt'));
     const {id,host}=checkedConfig(worker,server);
     const cert=new X509Certificate(read('root.crt'));
     if(!cert.ca||!(cert.validFromDate<=Date.now()&&Date.now()<cert.validToDate))throw Error('无效或过期的根证书');

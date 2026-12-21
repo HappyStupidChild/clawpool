@@ -3,6 +3,8 @@
 const $ = id => document.getElementById(id);
 const sessionKey = 'clawpool.worker.panel';
 const protocol = 'clawpool-worker-v1';
+const registrationFormat = 'clawpool-worker-v2';
+const registrationFields = ['format','id','url','internal'];
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) &&
   !['constructor','prototype'].includes(id.toLowerCase());
 const fields = ['format','id','url','agents','tags','slots','internal'];
@@ -16,7 +18,7 @@ const actions = {
   uninstall:['停用自启','将停止后台 Worker 并移除登录启动项，保留本机配置和登记。请先在调度端暂停接单，等待任务和结果补传完成。'],
   gateway:['安装 Gateway 自启','将调用 OpenClaw 官方命令，为当前用户安装 Gateway 登录服务。已有配置不会被覆盖。']
 };
-let token, status, baseline, preflight, timer, pendingService, noticeRevision;
+let token, status, baseline, preflight, timer, pendingService, noticeRevision, sourceFormat;
 let busy = false, closed = false, conflict = false, pem = '', importedFingerprint = '';
 const selected = new Set(), agents = new Map(), extras = new Set(), labelChoices = new Set();
 
@@ -162,6 +164,7 @@ function describeAgent(id) {
 function showScope() {
   const follow=$('followAgents').checked;
   const all=follow && agents.size>0 && agents.size<=256;
+  $('registrationHint').hidden=sourceFormat!==registrationFormat;
   $('followHint').toggleAttribute('data-enabled',follow);
   set('agentTitle',follow?'手动接单名单 · 回退使用':'手动接单名单');
   set('agentHint',all?'当前跟随本机 '+agents.size+' 个智能体。关闭跟随后恢复手动名单。':
@@ -226,6 +229,8 @@ function updateCount() {
     (unavailable.length>6?' 等 '+unavailable.length+' 项':'')+'。请核对 ID 和 OpenClaw 清单，未识别的智能体无法通过预检。':'');
 }
 function drawAgents() {
+  const localOnly=sourceFormat===registrationFormat;
+  $('agentSearch').placeholder=localOnly?'搜索本机名称、ID 或模型':'搜索名称、ID 或模型，也可输入新 ID';
   const query = $('agentSearch').value.trim(), term = query.toLowerCase();
   const ids = new Set([...selected,...agents.keys(),...extras]);
   const nodes = [];
@@ -262,11 +267,12 @@ function drawAgents() {
   }
   if(!nodes.length) {
     const empty = document.createElement('p');
-    empty.textContent = term?'没有匹配项。可输入完整智能体 ID。':'未发现本机智能体，请检查 OpenClaw 或输入 ID。';
+    empty.textContent = localOnly ? '未找到匹配的本机智能体，请检查 OpenClaw 或重新检测。' :
+      term?'没有匹配项。可输入完整智能体 ID。':'未发现本机智能体，请检查 OpenClaw 或输入 ID。';
     nodes.push(empty);
   }
   $('agents').replaceChildren(...nodes);
-  $('addAgent').hidden = !validId(query) || ids.has(query);
+  $('addAgent').hidden = localOnly || !validId(query) || ids.has(query);
   updateCount();
 }
 $('agentSearch').oninput = drawAgents;
@@ -322,17 +328,21 @@ $('tags').oninput = ()=>{
 };
 
 function draft() {
-  return {format:protocol,id:$('nodeId').value.trim(),url:$('url').value.trim(),
+  return {format:sourceFormat,id:$('nodeId').value.trim(),url:$('url').value.trim(),
     agents:[...selected],tags:tags(),slots:Number($('slots').value),internal:$('internal').checked,
     slotCeiling:ceiling(),followAgents:$('followAgents').checked};
 }
-function validate(c) {
+function validateEndpoint(c) {
   if(!validId(c.id)||c.id.toLowerCase()==='server') throw Error('请填写有效的节点 ID。');
   let url;
   try { url = new URL(c.url); } catch { throw Error('请输入完整的调度端 Worker 入口。'); }
-  if(typeof c.url!=='string'||c.url.length>2048||!/^https?:\/\/[^/?#\s@]+\/?$/.test(c.url)||
+  const parts=typeof c.url==='string'&&c.url.match(/^https?:\/\/(\[[a-f0-9:.]+\]|[a-z0-9][a-z0-9._-]*)(?::([0-9]{1,5}))?\/?$/i);
+  if(!parts||c.url.length>2048||Number(parts[2])===0||(!parts[1].startsWith('[')&&parts[1].toLowerCase()!==url.hostname)||
     !(url.protocol==='https:'||(!c.internal&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))||
     typeof c.internal!=='boolean') throw Error('请填写 HTTPS 根地址，不含路径、账号或参数。同机回环才可使用 HTTP。');
+}
+function validate(c) {
+  validateEndpoint(c);
   const list = items=>Array.isArray(items)&&items.length<=256&&items.every(validId)&&new Set(items).size===items.length;
   if(!list(c.agents)||!c.agents.length) throw Error('请至少选择一个智能体，不能重复，最多 256 个。');
   if(!list(c.tags)) throw Error('请检查标签。支持 1 到 64 位字母、数字、下划线或短横线，不能重复，最多 256 项。');
@@ -356,10 +366,16 @@ function showCA() {
     fingerprint?'已检测到本机 ops/root.crt，请核对指纹。':'请选择 PEM 格式的公有根证书，请勿导入私钥。');
   if(internal&&!status.config) $('caDetails').open = true;
 }
+function localDefaults(endpoint) {
+  const suggested=status.openclaw.suggestedAgent;
+  return {...endpoint,agents:agents.has(suggested)?[suggested]:[],tags:[],
+    slots:status.system.suggestedSlots || 1,followAgents:false,slotCeiling:null};
+}
 function fill(c) {
   for(const k of ['id','url','agents','tags','slots','internal']) {
     if(c[k]===undefined) throw Error('配置缺少必要字段。');
   }
+  sourceFormat = c.format;
   $('nodeId').value = c.id;
   $('url').value = c.url;
   $('internal').checked = c.internal;
@@ -402,7 +418,7 @@ function editMode() {
   set('configTitle',registered?'本机配置':'接入配置');
   badge('stage',registered?'已登记':waiting?'请选择节点':'1 / 2 · 填写配置',registered?'ok':'info');
   set('scopeNote',registered?'RC62 起，正在运行的 Worker 会重新读取接单设置。保存后请在调度端核对新心跳。旧版请排空任务后升级并重载。':
-    '请与管理员签发的授权范围保持一致。预检会检查本机和调度端，可能临时启动登录项验证后台连接，不会使用接入码。');
+    '请确认本机允许的接单范围。预检会检查本机和调度端，可能临时启动登录项验证后台连接，不会使用接入码。');
   set('authInfo',registered?[status.config.internal?'内部 CA':status.config.url.startsWith('https:')?'系统证书':'同机回环',
     status.config.managed?'已开启受限管理':'只读探测',status.config.outbox?'开启结果补传':'仅内存交付'].join(' · '):'');
 }
@@ -411,6 +427,7 @@ function render(data, preserve=false) {
   const keep = preserve && same && (changed()||!data.config);
   conflict = !!(keep && data.config && (conflict || status.config.revision!==data.config.revision));
   status = data;
+  set('presetIssue',data.presetIssue);
   showHealth(data);
   indexAgents(data.openclaw);
   const options = data.profiles.map(id=>new Option(id,id));
@@ -434,11 +451,8 @@ function render(data, preserve=false) {
     showCA();
   } else if(data.config||!data.profiles.length) {
     pem = importedFingerprint = '';
-    const suggested = [...agents.values()].find(a=>a.isDefault)?.id || data.openclaw.suggestedAgent;
-    baseline = data.config || data.preset || {
-      format:protocol,id:'',url:'',internal:false,agents:agents.has(suggested)?[suggested]:[],tags:[],
-      slots:data.system.suggestedSlots || 1
-    };
+    const endpoint=data.preset || {format:registrationFormat,id:'',url:'',internal:false};
+    baseline = data.config || (endpoint.format===registrationFormat ? localDefaults(endpoint) : endpoint);
     fill(baseline);
   } else {
     baseline = null;
@@ -474,15 +488,30 @@ $('reset').onclick = ()=>{
   feedback('已还原为本机已保存的配置。');
 };
 function importConfig(text) {
-  if(text.length>49152 || (text.match(/"(?:[^"\\]|\\.)*"[ \t]*:/g)||[]).length!==fields.length)
+  if(text.length>49152 || /[\r\n]/.test(text))
     throw Error('请使用管理员提供的完整单行 JSON 配置，不含接入码或额外字段。');
   let c;
   try { c=JSON.parse(text); } catch { throw Error('无法解析 JSON，请重新复制完整的接入配置。'); }
-  if(!c||c.format!==protocol||Object.keys(c).length!==fields.length||!fields.every(k=>Object.hasOwn(c,k)))
-    throw Error('请使用 ClawPool 执行机配置，不含额外字段。');
+  const keys=c?.format===registrationFormat?registrationFields:c?.format===protocol?fields:null;
+  const count=text.match(/"(?:[^"\\]|\\.)*"[ \t]*:/g)?.length;
+  if(!keys||count!==keys.length||Object.keys(c).length!==keys.length||!keys.every(k=>Object.hasOwn(c,k)))
+    throw Error('请使用 ClawPool 执行机配置，不能包含接入码、额外字段或重复字段。');
+  if(c.format===registrationFormat) {
+    validateEndpoint(c);
+    const previous=draft();
+    // Keep local choices on a repeated import, never carry over a v1 invite's
+    // permissions, or an explicit grant intended for a different endpoint.
+    const keep=previous.format===registrationFormat&&(!previous.id||previous.id===c.id)&&
+      (!previous.url||previous.url===c.url)&&(!previous.url||previous.internal===c.internal);
+    if(!keep||!c.internal) pem = importedFingerprint = '';
+    fill(keep?{...previous,...c,agents:previous.agents.filter(id=>agents.has(id))}:localDefaults(c));
+    set('presetIssue','');
+    return '已填入 '+c.id+' 的接入地址。请核对下方本机智能体、并发和证书。';
+  }
   validate(c);
   pem = importedFingerprint = '';
   fill(c);
+  set('presetIssue','');
   return '已填入 '+c.id+' 的接入配置。请核对地址和接单范围。';
 }
 $('applyJson').onclick = ()=>run('正在检查配置…',()=>{
@@ -545,6 +574,7 @@ function review(c,check) {
     ['本机默认并发',c.slots],['控制端可调上限',c.slotCeiling??'跟随默认值 '+c.slots],
     ['证书',c.internal?'内部 CA':c.url.startsWith('https:')?'系统证书':'同机回环']
   ];
+  if(c.format===registrationFormat) values.push(['登记后','请在调度端勾选智能体并开启接单。']);
   values.push(...connectionFacts(check,c.url));
   rows('summary',values);
   const tick = ()=>{
@@ -570,7 +600,9 @@ $('check').onclick = ()=>run('正在检查本机智能体和调度端连接。�
   validate(config);
   if(config.internal&&!pem&&!status.caFingerprint) throw Error('请先选择并核对内部 CA 公有根证书。');
   const {slotCeiling,followAgents,...registration}=config;
-  const result = await api('check',{config:registration,ca:config.internal?pem:'',slotCeiling,followAgents});
+  const {agents,tags,slots,...endpoint}=registration;
+  const local=endpoint.format===registrationFormat ? {config:endpoint,scope:{agents,tags,slots}} : {config:registration};
+  const result = await api('check',{...local,ca:config.internal?pem:'',slotCeiling,followAgents});
   review(config,result);
 });
 $('back').onclick = ()=>{

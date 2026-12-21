@@ -58,6 +58,7 @@
         <div id="edit">
           <div id="importRow">
             <label for="json">调度端单行配置</label>
+            <p id="presetIssue" class="attention" role="alert" hidden></p>
             <textarea id="json" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="49152" placeholder="在「接入设备」复制配置后粘贴，也可以直接填写下方表单。"></textarea>
             <div class="actions">
               <button type="button" id="applyJson">应用配置</button>
@@ -84,6 +85,7 @@
             </div>
           </div>
           <p id="authInfo" hidden></p>
+          <p id="registrationHint" class="attention" hidden>接入配置仅用于登记。请先确认本机允许的智能体和并发。采用「连接后勾选」时，设备上线后还需在调度端勾选智能体并开启接单。新增授权或提高可调上限需在本机确认。</p>
           <details id="caDetails" hidden><summary>内部 CA 指纹 · SHA-256</summary><code id="fingerprint"></code></details>
           <section id="dispatchNotice" aria-labelledby="dispatchTitle" hidden>
             <div class="line"><h3 id="dispatchTitle">调度端申请扩大接单范围</h3><span id="noticeTime" class="sub"></span></div>
@@ -95,7 +97,7 @@
             <input type="checkbox" id="followAgents" autocomplete="off" aria-describedby="followHint">
             自动跟随本机全部智能体
           </label>
-          <p id="followHint">开启后，已发现和今后新增的智能体都可接单，不额外授予管理权限。超过 256 个时退回手动名单。</p>
+          <p id="followHint">开启后，本机允许已发现和今后新增的智能体接单，不额外授予管理权限。超过 256 个时退回手动名单。</p>
           <div class="line agentLine">
             <label id="agentTitle" for="agentSearch">手动接单名单</label>
             <span id="agentCount" aria-live="polite"></span>

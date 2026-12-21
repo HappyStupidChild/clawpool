@@ -88,7 +88,8 @@ async function site(t,tls) {
   const url=(tls?'https':'http')+'://127.0.0.1:'+server.address().port;
   const item={format:'clawpool-worker-v1',id:'Mini-01',url,agents:['main','Editor'],tags:['web'],slots:3,internal:!!tls};
   const text=(patch={},tail='yes\n')=>JSON.stringify({...item,...patch})+'\n'+tail;
-  return {server,item,text,requests,replies};
+  const registration={format:'clawpool-worker-v2',id:item.id,url,internal:!!tls};
+  return {server,item,text,registration,requests,replies};
 }
 
 function safe(result){
@@ -156,6 +157,97 @@ test('bundled onboarding reads its configuration file without asking for a paste
   assert.equal(done.out,s.item.id+':0\n');
   assert.doesNotMatch(done.err,/粘贴单行接入配置|手填节点 ID/);
   assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
+});
+
+test('v2 rejects added scope, secrets, malformed endpoints and duplicate fields before discovery',async t=>{
+  const w=workspace(t),s=await site(t);
+  const raw=JSON.stringify(s.registration);
+  for(const input of [
+    ...[{agents:['main']},{tags:[]},{slots:2},{slotCeiling:3},{followAgents:true},{code},
+      {id:'../worker'},{internal:1},{url:'http://example.invalid'},{url:s.item.url+'/api'},
+      {internal:undefined},{format:'clawpool-worker-v1'}].map(extra=>JSON.stringify({...s.registration,...extra})),
+    raw.replace('{','{"id":"other",'),raw.replace('{','{"\\u0069d":"other",')
+  ]){
+    const failed=await w.run(input+'\nyes\n'+code+'\n',[]);
+    safe(failed);
+    assert.equal(failed.status,1);
+  }
+  w.write('接入配置.txt',JSON.stringify(s.registration,null,2));
+  assert.equal((await w.run('yes\n'+code+'\n',['--bundle'])).status,1);
+  assert.deepEqual(s.requests,[]);
+  assert.deepEqual(w.calls(),[]);
+  assert.ok(!existsSync(w.path('ops/Mini-01.env')));
+});
+
+test('v2 previews a single local default, waits for consent, and checks without spending a code',async t=>{
+  const w=workspace(t),s=await site(t);
+  const input=JSON.stringify(s.registration)+'\n';
+  w.write('list',JSON.stringify([{id:'main'},{id:'qc',identityName:'质量检查',isDefault:true,workspace:'private-workspace'}]));
+  const cancel=await w.run(input+'no\n'+code+'\n',[]);
+  safe(cancel);
+  assert.equal(cancel.status,1);
+  assert.match(cancel.err,/质量检查（qc）/);
+  assert.match(cancel.err,/智能体 qc\n/);
+  assert.match(cancel.err,/调度端勾选智能体并开启接单/);
+  assert.doesNotMatch(cancel.err,/32 位/);
+  assert.deepEqual(w.calls(),['agents list --json']);
+  assert.deepEqual(s.requests,[]);
+  const checked=await w.run(input+'yes\n'+code+'\n');
+  assert.equal(checked.status,0,checked.err);
+  assert.match(checked.out,/未登记，未读取接入码/);
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello']);
+  assert.equal(s.requests[0].body,'{}');
+  assert.ok(!existsSync(w.path('ops/Mini-01.env')));
+  const done=await w.run(input+'yes\n'+code+'\n',[]);
+  safe(done);
+  assert.equal(done.status,0,done.err);
+  assert.equal(done.out,'Mini-01\n');
+  assert.deepEqual(JSON.parse(s.requests.at(-1).body),{id:'Mini-01',code});
+  const saved=parseEnv(w.read('ops/Mini-01.env'));
+  assert.equal(saved.AGENTS,'qc');
+  assert.equal(saved.TAGS,'');
+  assert.equal(saved.SLOTS,done.err.match(/轻量任务建议从 (\d+) 并发/)[1]);
+  assert.equal(saved.WORKER_FOLLOW_AGENTS,undefined);
+  assert.equal(saved.WORKER_SLOT_CEILING,undefined);
+});
+
+test('v2 bundled registration supports edited local scope only after a second review',async t=>{
+  const w=workspace(t),s=await site(t);
+  w.write('接入配置.txt',JSON.stringify(s.registration)+'\n');
+  const run=values=>w.run(values+'\n'+code+'\n',['--bundle']);
+  for(const input of ['no','edit\nabsent\n\n3\nyes','edit\nmain,Editor\n\n3\nno']){
+    const canceled=await run(input);
+    safe(canceled);
+    assert.equal(canceled.status,1);
+  }
+  assert.deepEqual(s.requests,[]);
+  const done=await run('edit\nmain,Editor\nreview\n5\nyes');
+  safe(done);
+  assert.equal(done.status,0,done.err);
+  assert.equal(done.out,'Mini-01:0\n');
+  assert.match(done.err,/智能体 main、Editor[\s\S]*并发上限 5/);
+  assert.doesNotMatch(done.err,/粘贴单行接入配置|手填节点 ID/);
+  const saved=parseEnv(w.read('ops/Mini-01.env'));
+  assert.equal(saved.AGENTS,'main,Editor');
+  assert.equal(saved.SLOTS,'5');
+  assert.equal(saved.TAGS,'review');
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
+});
+
+test('v2 launcher requires a local selection if there is no unique suggested agent',shell,async t=>{
+  const w=workspace(t),s=await site(t);
+  const run=answers=>w.run(JSON.stringify(s.registration)+'\n'+answers+'\n'+code+'\n',[],true);
+  for(const inventory of [[],[{id:'a'},{id:'b'}],[{id:'main',isDefault:true},{id:'qc',isDefault:true}]]){
+    w.write('list',JSON.stringify(inventory));
+    const noSelection=await run('\n\n\nyes');
+    assert.equal(noSelection.status,1);
+    safe(noSelection);
+  }
+  assert.deepEqual(s.requests,[]);
+  const done=await run('qc\n\n1\nyes');
+  assert.equal(done.status,0,done.err);
+  assert.equal(JSON.parse(w.read('started')).AGENTS,'qc');
+  assert.equal(JSON.parse(w.read('started')).SLOTS,'1');
 });
 
 test('manual ID entry retains defaults and also requires consent and a successful preflight',shell,async t=>{
