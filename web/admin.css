@@ -240,3 +240,8 @@ button.danger:hover { background:#fff4f5; }
   .capability { font-size:12px; padding-inline:4px; gap:7px; }
   .capability:nth-child(1) span { font-size:12px; }
 }
+
+.rdHelp { margin-top:14px; color:var(--muted); font-size:13px; line-height:1.7; overflow-wrap:anywhere; }
+.rdHelp summary { cursor:pointer; color:var(--blue); padding-block:6px; }
+.rdHelp ol { padding-inline-start:20px; margin:6px 0; }
+.rdHelp li+li { margin-top:8px; }

@@ -208,11 +208,21 @@ test('resource limits and agent permissions intersect. RustDesk is admin-only an
   advance(25_000);
   await call('nodes/a/connect',{reason:'check'},op,403);
   assert.ok(!JSON.stringify((await call('state',null,op)).nodes).includes('100200300'));
+  const quick={expectedId:'100200300',reason:'例行巡检'};
+  await call('nodes/a/connect',quick,op,403);
+  await call('nodes/a/connect',{...quick,expectedId:'123456789'},admin,409);
+  await call('nodes/a/connect',{...quick,expectedId:100200300},admin,400);
+  await call('nodes/a/connect',{...quick,password:'forbidden'},admin,400);
+  await call('nodes/a/remote',{remoteId:quick.expectedId,password:'forbidden'},admin,400);
+  assert.equal((await call('state')).events.filter(e=>e.kind==='申请远程桌面').length,0);
+  assert.deepEqual(await call('nodes/a/connect',quick),{id:quick.expectedId,url:'rustdesk://connection/new/100200300'});
+  assert.equal((await call('state')).events.filter(e=>e.kind==='申请远程桌面'&&e.detail.includes(quick.reason)).length,1);
   const r=await call('nodes/a/connect',{reason:'检查显示器'});
   assert.deepEqual(r,{id:'100200300',url:'rustdesk://connection/new/100200300'});
   assert.ok((await call('state')).events.some(e=>e.detail.includes('检查显示器')));
   await call('nodes/a/remote',{remoteId:''});
   await call('nodes/a/connect',{reason:'已解绑'},admin,400);
+  await call('nodes/a/connect',quick,admin,409);
 });
 
 test('a demo Worker runs through a lifecycle with a simulated outage, backup and recovery', async t=>{

@@ -26,8 +26,10 @@ const endpoint = (section,id,action) => `${section}/${encodeURIComponent(id)}/${
 const batch = new Set();
 let deviceId = '', deviceTab = '', editHandler = null;
 let editor, editForm;
+let remoteView=0, remoteOpening=false;
 
 function clearWorkspace() {
+  remoteView++;
   resetJobResolution();
   nodeList.reset();
   resetFollowing();
@@ -91,6 +93,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  remoteView++;
   resetJobResolution();
   resetFollowing();
   resetSent();
@@ -308,7 +311,7 @@ function nodeManagement() {
       ${button('maintenance',n.id,'维护检查','maintenanceOpen')}
       ${!n.maintenance ? button(n.paused?'resume':'pause',n.id,n.paused?'恢复接单':'暂停接单') : ''}
       ${isAdmin()?button('settings',n.id,'设备设置'):''}
-      ${isAdmin() && !pool.demo && n.remoteId ? button('connect',n.id,'远程桌面'):''}
+      ${isAdmin() && !pool.demo && n.remoteId ? button('connect',n.id,'远程桌面选项'):''}
       ${button('command',n.id,'发起运维','primary')}</div>` : '';
   const tabs = Object.entries(deviceTabs).filter(([key])=>(key!=='commands'||canOperate()) && (key!=='power'||isAdmin())).map(([id,label])=>
     `<a href="#nodes/${encodeURIComponent(n.id)}/${id}" ${id===deviceTab?'aria-current="page"':''}>${label}</a>`).join('');
@@ -390,10 +393,16 @@ function deviceOverview(n,m) {
   const remote = !isAdmin() ? '' : `<section class="panel inset">
     <h2>RustDesk 远程桌面</h2>
     ${pool.demo ? '<p>正式环境可为节点绑定 RustDesk ID。即使 Worker 离线，也可尝试通过独立的 RustDesk 客户端连接。</p>' :
-      `<p>${n.remoteId ? '已绑定 ID '+esc(n.remoteId) : '请先在目标设备启动 RustDesk 并确认 ID。'} 连接可独立于 Worker 发起，由客户端授权。</p>
-      <div class="tools">${button('remote',n.id,n.remoteId?'更改或解绑':'绑定 ID')}
-        ${n.remoteId ? button('connect',n.id,'发起连接','primary') : ''}
-      </div>`}
+      `<p>${n.remoteId ? '已绑定 ID '+esc(n.remoteId)+'。巡检连接会记录原因并尝试打开本机 RustDesk。' : '请先在目标设备启动 RustDesk 并确认 ID。'}</p>
+      <div class="tools">
+        ${n.remoteId ? `<button type="button" class="primary" data-action="remoteQuick" data-id="${esc(n.id)}" data-peer="${esc(n.remoteId)}">连接 · 例行巡检</button>${button('connect',n.id,'填写其他原因')}` : ''}
+        ${button('remote',n.id,n.remoteId?'更改或解绑':'绑定 ID')}
+      </div>
+      <details class="rdHelp" data-node="${esc(n.id)}"><summary>如何让受管 Mac 无需逐次点击接受？</summary>
+        <ol><li>经设备负责人授权，在被控 Mac 的 RustDesk「设置 → 安全 → 密码」中为本机设置独立固定密码，选择「只允许密码访问」和「使用固定密码」。</li>
+        <li>在受信任的管理电脑上首次连接时，仅在 RustDesk 内输入该密码并勾选「记住密码」。不要在 ClawPool 填写密码。</li>
+        <li>日后点击巡检连接即可尝试打开客户端。浏览器、双重认证和 macOS 权限仍可能要求确认。撤销时在被控端改回「只允许点击访问」，断开会话并清除或更换固定密码。</li></ol>
+      </details>`}
     </section>`;
   const managed = m.managed ? '已允许受控写入' : m.managed===false ? '仅探测' : '未上报';
   return `<div class="overviewGrid"><div>
@@ -503,16 +512,42 @@ function remoteEditor(n) {
       return remoteId?'已保存 RustDesk ID':'已解除绑定';
     });
 }
+// The browser passes only a previously bound ID. RustDesk handles authentication.
+async function openDesktop(n,reason,quick=false){
+  if(!pool||!isAdmin()||pool.demo||!n?.remoteId||!operationOnline())throw Error('请先刷新设备绑定和管理端连接');
+  const view=remoteView,account=activeToken,path=location.hash,{id,remoteId}=n;
+  const current=()=>remoteView===view&&account===activeToken&&account===sessionStorage.getItem(tokenKey)&&
+    location.hash===path&&pool&&isAdmin()&&!pool.demo&&deviceId===id&&findNode(id)?.remoteId===remoteId&&operationOnline();
+  if(!current())throw Error('设备绑定已变化，请重新核对');
+  const result=await request(endpoint('nodes',id,'connect'),{reason,expectedId:remoteId});
+  if(!current()||(quick&&document.querySelector('dialog[open]')))return;
+  const uri='rustdesk://connection/new/'+remoteId;
+  if(!/^[1-9]\d{5,15}$/.test(remoteId)||result.id!==remoteId||result.url!==uri)
+    throw Error('目标 ID 与绑定记录不符，请重新核对设备');
+  info('在 RustDesk 中继续',`<p>已记录 ${esc(id)} 的连接申请。${quick?'若浏览器询问，请允许打开 RustDesk。未自动打开时可点击下方链接。':'请在原生客户端完成验证。'}实际连接状态以客户端为准。</p>
+    <a class="launch" href="${esc(uri)}" rel="noreferrer">打开 RustDesk 连接 ${esc(id)}</a>
+    <p>也可在 RustDesk 中输入设备 ID。</p><pre class="secret">${esc(remoteId)}</pre>`);
+  const link=$('#fields a.launch');
+  link.addEventListener('click',event=>{
+    if(!current()||link.getAttribute('href')!==uri){
+      event.preventDefault();
+      link.removeAttribute('href');
+      $('#editError').textContent='设备或登录状态已变化，请重新发起连接';
+    }
+  });
+  if(quick)link.click();
+}
+async function quickDesktop(n,button){
+  if(remoteOpening)return;
+  if(!n?.remoteId||button.dataset.peer!==n.remoteId)throw Error('设备绑定已变化，请重新核对');
+  remoteOpening=button.disabled=true;
+  try{await openDesktop(n,'例行巡检',true)}
+  finally{remoteOpening=button.disabled=false}
+}
 function connectEditor(n) {
-  edit('申请远程桌面',`<p>目标节点 ${esc(n.id)}，RustDesk ID 为 ${esc(n.remoteId)}。控制台只记录发起申请，实际连接需在 RustDesk 客户端授权。</p>
-    <label>连接原因<textarea name="reason" rows="3" required minlength="2" maxlength="120" placeholder="填写维护原因，不要包含密码"></textarea></label>`,'记录申请并获取链接',async d=>{
-      const result = await request(endpoint('nodes',n.id,'connect'),{reason:d.get('reason').trim()});
-      if (!/^[1-9]\d{5,15}$/.test(result.id) || result.id!==n.remoteId || result.url!=='rustdesk://connection/new/'+n.remoteId)
-        throw Error('目标 ID 与绑定记录不符，请重新核对设备');
-      info('在 RustDesk 中继续',`<p>已记录连接申请，尚未连接。请在本机打开 RustDesk，按客户端提示完成授权。</p>
-        <a class="launch" href="${esc(result.url)}" rel="noreferrer">打开 RustDesk 连接 ${esc(n.id)}</a>
-        <p>如果浏览器未能调起应用，请在 RustDesk 中手动输入以下 ID。</p><pre class="secret">${esc(n.remoteId)}</pre>`);
-    });
+  edit('申请远程桌面',`<p>目标节点 ${esc(n.id)}，RustDesk ID 为 ${esc(n.remoteId)}。控制台记录申请，验证由 RustDesk 处理。</p>
+    <label>连接原因<textarea name="reason" rows="3" required minlength="2" maxlength="120" placeholder="填写维护原因，不要包含密码"></textarea></label>`,'记录申请并获取链接',
+    d=>openDesktop(n,d.get('reason').trim()));
 }
 function commandFields(kind,nodes,preset) {
   const same = key => {
@@ -712,6 +747,7 @@ async function handleWorkspaceAction(control) {
     case 'capacity': return capacityEditor(node);
     case 'remote': return remoteEditor(node);
     case 'connect': return connectEditor(node);
+    case 'remoteQuick': return quickDesktop(node,control);
     case 'command': return commandEditor([id],kind,preset);
     case 'editSkills': {
       const current = findNode(deviceId);

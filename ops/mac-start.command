@@ -29,6 +29,7 @@ if [[ ! -e "$app" ]] && ask '需要安装随包的 RustDesk 吗？'; then
 fi
 if [[ -d "$app" ]] && ask '启用本机的远程协助引导吗？首次配置将使用上述自建服务器。'; then
   /usr/bin/codesign --verify --deep --strict -R='identifier "com.carriez.rustdesk" and anchor apple generic and certificate leaf[subject.OU] = "HZF9JMC8YN"' "$app"
+  print '首次配置可选择逐次确认或无人值守。已有 RustDesk 设置会保留。'
   node ops/mac-client.mjs seed
   /usr/bin/open "$app"
   print '请核对 RustDesk 设置 → 网络。被控时须在系统设置中允许 RustDesk 录制屏幕和使用辅助功能。'

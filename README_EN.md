@@ -28,7 +28,11 @@ From the repository root, use `npm run upstream -- fetch --all` for editable che
 
 Git links under `upstream/src` pin independent repositories. The [server example](ops/server.env.example) and [worker example](ops/worker.env.example) contain no credentials. Generate local configuration with `node ops/init.mjs http://127.0.0.1:4310` for loopback testing or choose a reachable HTTPS worker URL. Keep the resulting files private. Maintainers can run `npm run verify:sources -- --remote` to check the pinned commits and the remote main revision.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.58) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.59) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Remote desktop
+
+Administrators can launch RustDesk from a device summary with a logged routine inspection request. For approved unattended Macs, configure per-device authentication in the native client. ClawPool passes the bound ID only. [Setup and revocation guide](docs/remote.md)
 
 ## Track a rollout on a phone
 

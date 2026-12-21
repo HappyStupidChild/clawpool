@@ -482,10 +482,12 @@ function update(element, html) {
   if (views.get(element) === html && element.hasChildNodes()) return;
   const focused = element.contains(document.activeElement) ? document.activeElement.dataset : null;
   const alerts=element.id==='content'&&page==='overview'&&element.querySelector(':scope > .alerts details[open]');
+  const rdHelp=element.id==='content'&&page==='nodes'&&deviceId&&element.querySelector('.rdHelp[open]')?.dataset.node===deviceId;
   const scrolls = new Map([...element.querySelectorAll('[data-scroll-key]')].map(box=>[box.dataset.scrollKey,box.scrollTop]));
   views.set(element, html);
   element.innerHTML = html;
   if(alerts)element.querySelector('.alerts details')?.setAttribute('open','');
+  if(rdHelp)element.querySelector('.rdHelp')?.setAttribute('open','');
   for (const box of element.querySelectorAll('[data-scroll-key]')) box.scrollTop = scrolls.get(box.dataset.scrollKey) || 0;
   if (focused?.action) {
     const previous = [...element.querySelectorAll('button')].find(button =>

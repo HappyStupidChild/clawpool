@@ -151,7 +151,7 @@ docker compose -f ops/rustdesk.yaml cp hbbs:/root/id_ed25519.pub ops/remote-serv
 
 ## 面向内网的离线安装包
 
-**给另一台 Mac 的执行机包**适用于 Apple 芯片、Node.js 24.2+ 和已配置 main 的 OpenClaw。每个包绑定一个节点 ID、两个并发槽、调度器私网地址和内部 CA。默认不打开运维写权限。RustDesk 保持独立的签名应用，首次运行可选择安装，已安装时不替换。首次初始化只填入服务器信息并选择逐次确认。已有客户端配置请在 RustDesk 设置中核对。安装向导提供系统权限页面入口，无法代替机主同意。
+**给另一台 Mac 的执行机包**适用于 Apple 芯片、Node.js 24.2+ 和已配置 main 的 OpenClaw。每个包绑定一个节点 ID、两个并发槽、调度器私网地址和内部 CA。默认不打开运维写权限。RustDesk 保持独立的签名应用，首次运行可选择安装，已安装时不替换。首次初始化默认逐次确认。经批准的企业设备可在本机明确选择[无人值守连接](remote.md#受管-mac-的无人值守连接)，独立固定密码只在 RustDesk 内设置。已有客户端配置请在 RustDesk 设置中核对。安装向导提供系统权限页面入口，无法代替机主同意。
 
 管理员在 Git 源码目录预备一次材料，使用上述 9443 入口和 [RustDesk 服务](remote.md)。把 RUSTDESK_BIND 和 RUSTDESK_HOST 写入私有的 ops/rustdesk.env，二者均为同一个调度端私网 IPv4。导出服务公钥至 ops/remote-server.pub。准备 [RustDesk 1.5.5 ARM64 原版镜像](https://github.com/rustdesk/rustdesk/releases/tag/1.5.5)，置于 dist/RustDesk/rustdesk-1.5.5-aarch64.dmg。按[源码指南](opensource.md)检出 RustDesk，再获取它锁定的 hbb_common。也可用第二个参数指定已在本地的 hbb_common Git 仓库。
 
