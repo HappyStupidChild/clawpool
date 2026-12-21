@@ -1355,7 +1355,7 @@ RC62 起，管理员和运维员可从 `GET /api/state` 的 `nodes[]` 区分各�
 - `dispatchLimit` 为 `min(cap ?? localSlots, slotCeiling)`。Worker 以本机授权为上限，调度端在领取任务时另行核对全部有效策略。
 - `dispatchRequest` 仅在有待核对项时返回。例如 `{"slots":6,"agents":["qc"]}`。没有超限目标时 `slots` 为 `null`，没有待确认成员时 `agents` 为空数组。名单只包含设备显式允许、已发现且 Worker 尚未授权的 ID。此字段只用于本机提示，不会修改执行机配置。
 
-自动跟随仅在本机清单完整核实且不超过 256 个成员时生效，超限或无法完整核实时回退至手动名单。跟随只适用于接单，不扩大运维权限。详见[执行机设置和升级](worker-management.md#接单设置何时生效)。
+自动跟随仅在本机清单完整核实且不超过 256 个成员时生效，超限或无法完整核实时回退至手动名单。跟随只适用于接单，不扩大运维权限。详见[执行机设置和升级](https://github.com/HappyStupidChild/clawpool/blob/main/docs/worker-management.md#接单设置何时生效)。
 
 ## 一个节点内的角色、技能与电源
 
