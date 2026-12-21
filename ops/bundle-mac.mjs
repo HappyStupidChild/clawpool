@@ -69,7 +69,11 @@ try{
     '将 hbb_common-source.zip 的 hbb_common 目录放入 rustdesk/libs/。提交 '+common+' 来自 https://github.com/rustdesk/hbb_common 。',
     '构建流程和依赖见原项目源码及 CI。向组织外分发前须另行核对第三方授权和对应源码。'
   ].join('\n')+'\n');
-  run(tmp,'zip','-q','-r','-X','kit.zip','ClawPool-Worker');
+  // The macOS zip utility leaves the UTF-8 flag unset, which breaks Chinese names in other readers.
+  if(process.platform==='darwin'){
+    execFileSync('/usr/bin/tar',['--format','zip','--options','zip:hdrcharset=UTF-8','-cf','kit.zip','ClawPool-Worker'],
+      {cwd:tmp,env:{...process.env,LC_ALL:'en_US.UTF-8',COPYFILE_DISABLE:'1'}});
+  }else run(tmp,'zip','-q','-r','-X','kit.zip','ClawPool-Worker');
   const sum=hash(join(tmp,'kit.zip'));
   copyFileSync(join(tmp,'kit.zip'),output,constants.COPYFILE_EXCL);
   chmodSync(output,0o600);
