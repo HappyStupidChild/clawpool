@@ -139,3 +139,18 @@ docker compose -f ops/rustdesk.yaml cp hbbs:/root/id_ed25519.pub ops/remote-serv
 ```
 
 暂停时按该组原 Compose 命令运行 `stop`，例如 `docker compose -f ops/compose.yaml stop pool`。监控和网关需保留对应的 `--env-file`，远程协助需保留以上地址变量。不要删除数据库、监控数据或远程服务身份卷。
+
+## 面向内网的离线安装包
+
+**给另一台 Mac 的执行机包**适用于 Apple 芯片、Node.js 24.2+ 和已配置 main 的 OpenClaw。每个包绑定一个节点 ID、两个并发槽、调度器私网地址和内部 CA。默认不打开运维写权限。RustDesk 保持独立的签名应用，首次运行可选择安装，已安装时不替换。首次初始化只填入服务器信息并选择逐次确认。已有客户端配置请在 RustDesk 设置中核对。安装向导提供系统权限页面入口，无法代替机主同意。
+
+管理员在 Git 源码目录预备一次材料，使用上述 9443 入口和 [RustDesk 服务](remote.md)。把 RUSTDESK_BIND 和 RUSTDESK_HOST 写入私有的 ops/rustdesk.env，二者均为同一个调度端私网 IPv4。导出服务公钥至 ops/remote-server.pub。准备 [RustDesk 1.5.5 ARM64 原版镜像](https://github.com/rustdesk/rustdesk/releases/tag/1.5.5)，置于 dist/RustDesk/rustdesk-1.5.5-aarch64.dmg。按[源码指南](opensource.md)检出 RustDesk，再获取它锁定的 hbb_common。也可用第二个参数指定已在本地的 hbb_common Git 仓库。
+
+```sh
+git -C upstream/src/rustdesk submodule update --init libs/hbb_common
+node ops/bundle-mac.mjs mini-01
+```
+
+从已提交的源码构建。只把 dist 下对应的设备 ZIP 交给目标机，另行核对 SHA-256 和 CA 指纹。在目标机上解压，双击「开始安装.command」逐项确认。首次接入码从控制台另行签发。单独执行 `./开始安装.command --check` 仅验包。系统公证检查可能需要联网。请勿转发已登记的目录。该私有 ZIP 附 RustDesk 许可及对应版本的主项目和 hbb_common 源码。面向组织外分发前，还需核对完整的对应源码、依赖、版权和其他许可要求。
+
+**给调度端的镜像包**适用于已运行上述全部服务的 Docker 主机。执行 `node ops/offline-images.mjs export` 生成 dist/ClawPool-Docker-Offline。执行 `node ops/offline-images.mjs verify` 核对九个镜像、摘要与 Compose 覆盖文件。恢复时使用同架构 Docker 和同版控制端源码，按离线目录内 README 操作。该目录不含数据库卷、真实环境文件、证书和桌面应用，不能代替业务备份。两类私有安装包均不得发布到公共 Release。

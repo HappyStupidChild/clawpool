@@ -140,7 +140,7 @@ async function manual(id) {
 function launchInfo(id, internal) {
   // The double-click launcher must use the same CA decision as the assistant.
   // Plain CLI enrollment keeps stdout limited to the validated node ID.
-  console.log(process.argv[2] === '--launch' ? id + ':' + Number(internal) : id);
+  console.log(['--launch','--bundle'].includes(process.argv[2]) ? id + ':' + Number(internal) : id);
 }
 
 function existing(path, id) {
@@ -237,15 +237,16 @@ function hello(endpoint, ca) {
 async function onboard() {
   const [major, minor] = process.versions.node.split('.').map(Number);
   verify(major > 24 || (major === 24 && minor >= 2), '请先安装 Node.js 24.2 或更高版本。');
+  const bundle = process.argv[2] === '--bundle';
   const check = process.argv[2] === '--check';
-  verify(process.argv.length === 2 || (process.argv.length === 3 && (check || process.argv[2] === '--launch')),
+  verify(process.argv.length === 2 || (process.argv.length === 3 && (bundle || check || process.argv[2] === '--launch')),
     '请在提示时输入配置，勿把配置或接入码放在参数中。');
   const dir = lstatSync(directory);
   verify(dir.isDirectory() && dir.uid === process.getuid() && !(dir.mode & 0o022),
     '请确认 ops 目录归本人所有且不允许其他用户写入。');
-  const input = (await line(check ? '粘贴单行接入配置（不含接入码）并回车  ' :
+  const input = bundle ? localFile(join(directory,'../接入配置.txt'),false).toString('utf8').trim() : (await line(check ? '粘贴单行接入配置（不含接入码）并回车  ' :
     '粘贴单行接入配置，或手填节点 ID（已登记可直接启动）。输入不回显，按回车核对  ')).trim();
-  const json = check || input.startsWith('{');
+  const json = bundle || check || input.startsWith('{');
   const item = json ? parse(input) : null;
   const id = json ? item.id : input;
   verify(validId(id), '节点 ID 或接入配置无效，请检查管理员分配的内容。');
