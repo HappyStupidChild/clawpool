@@ -1,0 +1,105 @@
+/* The diagram and editable routing controls share one modal and one draft. */
+dialog#editor[open]:has(#wfEditor) {
+  width:min(96vw,1440px); max-width:none; height:min(93dvh,930px); max-height:none; padding:0;
+  margin:auto; display:flex; flex-direction:column; overflow:hidden; border-radius:18px;
+}
+#editor:has(#wfEditor) .dialogHead,#editor:has(#wfEditor) .dialogFoot {
+  position:static; margin:0; padding:12px 22px; background:white; flex:none;
+}
+#editor:has(#wfEditor) .dialogHead { border:0; padding-bottom:6px; }
+#editor:has(#wfEditor) #editorTitle { font-size:18px; letter-spacing:.01em; }
+#editor:has(#wfEditor) #editForm,#fields:has(#wfEditor),#wfEditor {
+  min-height:0; display:flex; flex:1; flex-direction:column; gap:0;
+}
+#editor:has(#wfEditor) #editError:not(:empty) { padding:8px 22px; }
+#wfEditor .fcTop {
+  display:flex; align-items:center; padding:5px 22px 14px; border-bottom:1px solid var(--rule); gap:12px;
+}
+.fcName { display:flex; align-items:center; gap:12px; color:#50627e; white-space:nowrap; flex:auto; }
+.fcName input { min-width:0; width:min(100%,410px); height:38px; color:var(--ink); }
+#wfEditor .wfDemoHint { font-size:12px; padding:6px 12px; }
+#fcCount { font-size:13px; color:#617493; white-space:nowrap; }
+#fcMode { padding:6px 13px; color:var(--blue); font-size:13px; }
+.fcBody { display:grid; grid-template-columns:minmax(0,1fr) clamp(340px,31vw,420px); min-height:0; flex:1; }
+#fcBoard {
+  background:#f3f6fb; position:relative; min-height:0; min-width:0; user-select:none; isolation:isolate;
+}
+#fcScene {
+  position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab;
+  -webkit-user-select:none; -webkit-touch-callout:none;
+}
+#fcScene:active,.fcNode:active { cursor:grabbing; }
+.fcTerminal,.fcNode { filter:drop-shadow(0 4px 6px #35558413); }
+.fcNode .fcCard { stroke:#c5d2e5; stroke-width:1.25; fill:white; }
+.fcNode.isActive .fcCard,.fcNode:focus-visible .fcCard { stroke:#315fec; stroke-width:2.4; }
+.fcNode.fcTo .fcCard { stroke:#009b7a; stroke-width:3; fill:#eafdf6; }
+.fcNode [data-out] { cursor:crosshair; }
+.fcNode [data-out]:hover { fill:#173cae; stroke:#a3baff; }
+#fcDraw { pointer-events:none; }
+#fcWires [data-insert] { cursor:pointer; }
+#fcWires [data-insert]:hover circle:nth-child(2) { stroke:#386de8; fill:#eaf1ff; }
+.fcAdd,.fcZoom {
+  display:flex; gap:1px; align-items:center; border:1px solid #dce4ef; border-radius:11px;
+  box-shadow:0 3px 10px #2238640e; padding:4px; position:absolute; left:16px; background:white;
+}
+.fcAdd { top:16px; }
+.fcZoom { bottom:16px; }
+#wfEditor :is(.fcAdd,.fcZoom,.fcMove) button {
+  border:0; background:transparent; font-size:13px; padding:4px 9px; min-height:31px; min-width:30px;
+  border-radius:6px; color:#344d77; justify-content:center;
+}
+#wfEditor .fcZoom :is(#fcPlus,#fcMinus) { font-size:17px; padding-block:0; }
+#wfEditor :is(.fcAdd,.fcZoom,.fcMove) button:hover { background:#edf3ff; color:var(--blue); }
+#wfEditor .fcAdd #fcAgent { color:#214dc9; }
+#wfEditor .fcAdd #fcRole { color:#7244bb; }
+#fcPercent { color:#475f86; font-size:12px; text-align:center; min-width:42px; }
+#fcMessage {
+  position:absolute; top:26px; right:18px; max-width:calc(100% - 208px);
+  color:#566d8c; font-size:12px; pointer-events:none; text-align:right;
+}
+#fcInspector { min-height:0; overflow:auto; padding:16px; border-left:1px solid var(--rule); overscroll-behavior:contain; }
+#wfEditor #steps { gap:14px; }
+#wfEditor .flowStep { border:1px solid #e2e8f3; padding:14px; gap:11px; background:#f7f9fc; }
+#wfEditor .flowStep.fcActive { border-color:#b4c9fb; background:white; box-shadow:0 2px 8px #3757b210; }
+#wfEditor .flowStep .entry { gap:6px; justify-content:flex-start; flex-wrap:nowrap; align-items:center; }
+#wfEditor .flowStep .entry strong { margin-right:auto; }
+#wfEditor .fcMove { display:flex; gap:3px; }
+#wfEditor .fcMove button { background:#eef3fc; font-size:16px; }
+#wfEditor .fcMove button:disabled { opacity:.42; }
+#wfEditor .flowStep label { min-width:0; gap:4px; font-size:12px; }
+#wfEditor .flowStep :is(select,input:not([type=checkbox]),textarea) { padding:8px 9px; font-size:14px; }
+#wfEditor .flowStep textarea { min-height:87px; resize:vertical; }
+#wfEditor .flowStep .pair { gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+#wfEditor [data-action=addStep] { width:100%; margin:14px 0; justify-content:center; }
+#wfEditor .listOnly { display:flex; justify-content:center; background:#f4f7fc; }
+#wfEditor .listOnly #fcInspector { border:0; width:min(100%,680px); }
+@media(max-width:945px){
+  #fcMessage { display:none; }
+  .fcBody { grid-template-columns:minmax(0,1fr) 335px; }
+  #wfEditor .wfDemoHint { display:none; }
+}
+@media(max-width:760px){
+  dialog#editor[open]:has(#wfEditor) { width:100%; height:100dvh; border-radius:0; }
+  #editor:has(#wfEditor) .dialogHead { padding:8px 14px 1px; }
+  #editor:has(#wfEditor) .dialogFoot { padding:8px 14px max(8px,env(safe-area-inset-bottom)); }
+  #editor:has(#wfEditor) #editorTitle { font-size:16px; }
+  #wfEditor .fcTop { padding:6px 12px 9px; gap:7px; }
+  #wfEditor .fcName { font-size:0; gap:0; }
+  #wfEditor .fcName input { width:100%; font-size:15px; padding:7px; }
+  #fcCount { font-size:11px; }
+  #fcMode { padding-inline:9px; }
+  .fcBody { grid-template-columns:1fr; grid-template-rows:min(40dvh,400px) minmax(0,1fr); }
+  #fcBoard { border-bottom:1px solid var(--rule); }
+  .fcAdd,.fcZoom { left:9px; padding:2px; }
+  .fcAdd { top:9px; }
+  .fcZoom { bottom:9px; }
+  #fcInspector { padding:10px; border:0; }
+  #wfEditor .flowStep { padding:10px; }
+  #wfEditor .flowStep :is(select,input:not([type=checkbox]),textarea) { font-size:16px; }
+}
+@media(max-height:520px){
+  #editor:has(#wfEditor) .dialogHead { padding-block:2px; }
+  #wfEditor .fcTop { padding-block:3px; }
+  .fcBody { grid-template-columns:minmax(0,1fr) min(47vw,340px); grid-template-rows:minmax(0,1fr); }
+  #editor:has(#wfEditor) .dialogFoot { padding-block:3px; }
+}

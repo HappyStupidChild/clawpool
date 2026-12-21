@@ -8,7 +8,7 @@ ClawPool 原创代码见 [Apache-2.0](LICENSE) 与 [NOTICE](NOTICE)。以下第�
 
 **按需安装或单独运行的项目**　克隆目录、node_modules 和外部服务镜像不随 ClawPool 的 ZIP 或私有 npm 包一起分发。安装包附带依赖清单、连接器和部署配置。实际安装的间接依赖、镜像内的软件与商标分别遵循其权利人的条款。分发自建镜像或修改后的组件时，另行核对对应版本的源码提供、许可证、NOTICE 和修改标注要求。Redis 7.4.12 为源码可用版本，LiteLLM 企业目录、Bitwarden 特定目录有单独授权。
 
-**开发工具与参考**　感谢 [Node.js](https://github.com/nodejs/node/blob/main/LICENSE)、[npm CLI](https://github.com/npm/cli/blob/latest/LICENSE)、[Docker Compose](https://github.com/docker/compose/blob/main/LICENSE) 和 [Shields.io](https://github.com/badges/shields) 社区。WeKnora 仅提供主页编排参考。提及项目名称不表示原作者为 ClawPool 背书。
+**开发工具与参考**　感谢 [Node.js](https://github.com/nodejs/node/blob/main/LICENSE)、[npm CLI](https://github.com/npm/cli/blob/latest/LICENSE)、[Docker Compose](https://github.com/docker/compose/blob/main/LICENSE) 和 [Shields.io](https://github.com/badges/shields) 社区。WeKnora 仅提供主页编排参考。Dify 源码仅用于界面设计参考，ClawPool 不分发其前端代码或素材。对接 Dify 的示例通过独立的 HTTP 接口运行。提及项目名称不表示原作者为 ClawPool 背书。
 
 ClawPool adapts Project Nayuki’s QR Code generator under the MIT license. Its original notice and permission text are preserved in the distributed file and reproduced below. Other entries identify optional integrations, separately installed packages, testing tools and design references. Their licenses remain independent. Review the actual distribution, including any third-party notices and file-specific exceptions.
 
@@ -35,6 +35,7 @@ ClawPool adapts Project Nayuki’s QR Code generator under the MIT license. Its 
 | [home-assistant/core](https://github.com/home-assistant/core/tree/88cf139e2cae5a6b00e7c4ee747b0cf28178b572) 2026.12.3 | 受控电源服务 | The Home Assistant Authors | [Apache-2.0](https://github.com/home-assistant/core/blob/88cf139e2cae5a6b00e7c4ee747b0cf28178b572/LICENSE.md) |
 | [bitwarden/clients](https://github.com/bitwarden/clients/tree/07abacdd9dd21011647c7b679b7ce9a6a7b725a7) desktop-v2026.11.2 | 外部保管库项目引用 | Bitwarden Inc. 及贡献者 | [默认 GPLv3](https://github.com/bitwarden/clients/blob/07abacdd9dd21011647c7b679b7ce9a6a7b725a7/LICENSE.txt) · [指定目录另有许可](https://github.com/bitwarden/clients/blob/07abacdd9dd21011647c7b679b7ce9a6a7b725a7/LICENSE_BITWARDEN.txt) |
 | [microsoft/playwright](https://github.com/microsoft/playwright/tree/4222ebe7f99e30789ee65f29b14ac9f29f7ff9bd) v1.66.1 | 浏览器和移动端自动化验收 | © Microsoft Corporation，含 Puppeteer 衍生代码 | [Apache-2.0](https://github.com/microsoft/playwright/blob/4222ebe7f99e30789ee65f29b14ac9f29f7ff9bd/LICENSE) · [NOTICE](https://github.com/microsoft/playwright/blob/4222ebe7f99e30789ee65f29b14ac9f29f7ff9bd/NOTICE) |
+| [langgenius/dify](https://github.com/langgenius/dify/tree/2f409bc90a333987e460be51f9a14b4953d8cb43) 1.21.0 | 仅作界面设计参考 | © 2025 LangGenius, Inc. | [Dify Open Source License，基于 Apache-2.0，附多租户和前端标识等条件，另有交互设计外观专利声明](https://github.com/langgenius/dify/blob/2f409bc90a333987e460be51f9a14b4953d8cb43/LICENSE) |
 | [Tencent/WeKnora](https://github.com/Tencent/WeKnora/tree/71c32af9273482e0dad013d0e3bea2f4d719516c) v0.9.1 | 项目主页排版参考 | © 2026 Tencent | [MIT，第三方组件除外](https://github.com/Tencent/WeKnora/blob/71c32af9273482e0dad013d0e3bea2f4d719516c/LICENSE) · [第三方声明](https://github.com/Tencent/WeKnora/blob/71c32af9273482e0dad013d0e3bea2f4d719516c/THIRD_PARTY_NOTICES.md) |
 
 ## Project Nayuki · MIT

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {join,resolve} from 'node:path';
 import {mkdirSync,mkdtempSync,readFileSync,writeFileSync,copyFileSync,rmSync,readdirSync,symlinkSync} from 'node:fs';
-import {select} from '../ops/upstream.mjs';
+import {select,retryable} from '../ops/upstream.mjs';
 
 const root=resolve(import.meta.dirname,'..');
 const json=path=>JSON.parse(readFileSync(join(root,path),'utf8'));
@@ -26,7 +26,7 @@ test('source list and direct npm dependencies stay pinned to corresponding relea
   assert.throws(()=>select([...lock,lock[0]],['--all']));
 });
 test('real isolated git checkout rejects a moved tag, user changes, a substituted remote and a symlink',()=>{
-  const temp=join(root,'.local/tmp');
+  const temp=join(root,'.local/tmp/submodules56');
   mkdirSync(temp,{recursive:true});
   const cwd=mkdtempSync(join(temp,'source-check-'));
   try{
@@ -50,6 +50,12 @@ test('real isolated git checkout rejects a moved tag, user changes, a substitute
     assert.throws(()=>cmd('fetch'),/标签/);
     assert.deepEqual(readdirSync(src),[]);
     save(git('rev-parse','HEAD'));
+    mkdirSync(dest);
+    assert.throws(()=>cmd('verify'),/尚未下载/);
+    writeFileSync(join(dest,'handwritten'),'do not replace');
+    assert.throws(()=>cmd('fetch'),/未覆盖原目录/);
+    assert.equal(readFileSync(join(dest,'handwritten'),'utf8'),'do not replace');
+    rmSync(join(dest,'handwritten'));
     cmd('fetch');
     cmd('verify');
     cmd('fetch');
@@ -62,6 +68,13 @@ test('real isolated git checkout rejects a moved tag, user changes, a substitute
     symlinkSync(join(cwd,'origin'),dest,'dir');
     assert.throws(()=>cmd('fetch'),/符号链接/);
   }finally{rmSync(cwd,{recursive:true,force:true})}
+});
+
+test('source download retries transient empty replies without retrying tag or permission failures',()=>{
+  assert.ok(retryable('RPC failed; curl 52 Empty reply from server'));
+  assert.ok(retryable('Empty reply from server'));
+  assert.ok(!retryable('permission denied'));
+  assert.ok(!retryable('remote ref not found'));
 });
 
 test('copyright notices identify each locked revision and preserve the bundled QR license',()=>{

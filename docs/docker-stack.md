@@ -24,25 +24,39 @@ npm run docker:stack -- status pool
 
 打开[本机控制台](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。进入「节点管理」接入设备。控制端仅向宿主机回环地址发布管理端口，数据库与快照位于 Docker 命名卷。原生部署的本地数据库不会自动迁入此卷。生产变更前请先暂停接单、备份数据并验证[恢复步骤](recovery.md)。
 
+## 已有镜像时离线启动控制端
+
+默认的 `up pool` 会构建镜像，即使基础镜像已缓存，构建器仍可能访问镜像仓库获取元数据。内网断开或镜像仓库不可用时，已在当前 Docker 主机构建好本次发布镜像的管理员可以使用以下命令。只下载过 Node 基础镜像时，请先在联网环境中完成 `build pool`。
+
+```sh
+npm run docker:stack -- offline pool
+npm run docker:stack -- status pool
+```
+
+脚本先用临时只读容器核对本机 `clawpool-pool` 镜像的包名、包版本和控制端协议版本。该容器关闭网络，不注入部署凭据、不挂载数据库，检查后自动删除。镜像缺失或版本不匹配时，原控制端保持不变。版本相同仍可能有未发布的源码差异，本地修改后请重新构建可信镜像。
+
+检查通过后，Compose 以 `--no-build --pull never` 启动控制端并执行与普通启动相同的健康检查、认证与版本核验。离线模式仅跳过镜像构建和下载，运行中的模型调用、外部通知及远程节点仍需各自的网络连接。
+
 ## 命令范围
 
 也可直接运行 `node ops/docker-stack.mjs` 加相同参数。以下命令复用仓库内的 Compose 项目名和端口，适用于默认部署。使用自定义项目名、额外 Compose 文件、Caddy 或其他入口覆盖配置的环境，请继续用[原部署命令](../ops/README.md)管理对应项目。
 
 | 参数 | 执行动作 |
 | --- | --- |
-| `check` 或 `check 组名` | 用占位值执行 Compose 配置解析，检查镜像引用、构建目录及挂载源。不会加载部署环境文件、下载镜像或测试运行状态 |
+| `check` 或 `check 组名` | 用占位值执行 Compose 配置解析，检查镜像引用、构建目录、固定端口、可写持久卷和只读配置文件。不会加载部署环境文件、下载镜像或测试运行状态 |
 | `pull all` 或 `pull 组名` | 从模板提取镜像，用 Docker 拉取并输出本机镜像 ID。控制端拉取 Dockerfile 中的 Node 基础镜像。全量下载含 LiteLLM，需预留磁盘和带宽 |
 | `build pool` | 按仓库 Dockerfile 构建本机 `clawpool-pool` 镜像。其他组使用上游已发布的镜像 |
 | `up 组名` | 读取该组部署配置，启动或更新该组并等待检查通过。控制端会按当前源码构建。不会自动启动其他组 |
+| `offline pool` | 验证本机控制端镜像后直接启动，不构建、不拉取。只适用于控制端 |
 | `status 组名` | 只读核查容器、发布端口、健康检查和下表中的服务响应。可独立重复执行 |
 
-`up` 和 `status` 必须指定单个组。Docker 无法连接、服务缺失、端口不符、健康状态异常或探测失败时以非零状态退出。启动失败可能已有部分容器在运行，脚本不会自动清除容器和数据卷。可用原 Compose 命令的 `ps`、`logs` 在受控终端排查，避免公开配置或日志中的密钥。
+`up` 和 `status` 必须指定单个组。Docker 无法连接、服务缺失、端口不符、健康状态异常或探测失败时以非零状态退出。检查会拒绝模板以外的额外发布端口。仅在容器内声明、未发布到宿主机的端口不计入检查。启动失败可能已有部分容器在运行，脚本不会自动清除容器和数据卷。可用原 Compose 命令的 `ps`、`logs` 在受控终端排查，避免公开配置或日志中的密钥。
 
 | 组 | 服务与使用前提 | 运行时检查 |
 | --- | --- | --- |
 | `pool` | [控制端](../ops/compose.yaml)，先生成 `ops/server.env` | 本机 `/healthz` 和容器内认证的 `/api/readiness`，核对控制端版本、非演示模式并显示登记数与自动检查结论。管理员令牌留在容器内 |
 | `redis` | [Redis](../connectors/compose.yaml)，仅限可信开发主机 | 宿主机 6379 可连接，容器内 Redis 返回 `PONG` |
-| `temporal` | [Temporal 1.11.0 开发服务器](https://hub.docker.com/r/temporalio/temporal/tags)，重启会丢失工作流历史 | 宿主机 7233 可连接，容器内 CLI 能查询 `default` 命名空间 |
+| `temporal` | [Temporal 1.11.0 开发服务器](https://hub.docker.com/r/temporalio/temporal/tags)，重启会丢失工作流历史 | 宿主机 7233 和 UI 端口 8233 可连接，容器内 CLI 能查询 `default` 命名空间 |
 | `monitor` | [Prometheus 与 Grafana](../observability/compose.yaml)，需要正在运行的 Docker 控制端 | Grafana 的 `/api/health` 数据库状态正常。Prometheus 容器内执行即时查询，要求 ClawPool 采集成功且 45 秒内有槽位指标 |
 | `gateway` | [LiteLLM 与 PostgreSQL](../observability/gateway.yaml)，需配置上游密钥 | 数据库容器健康，网关 [readiness](https://docs.litellm.ai/docs/proxy/health) 同时报告 `healthy` 和 `connected`。不调用付费模型 |
 | `remote` | [RustDesk Server OSS](../ops/rustdesk.yaml)，需显式指定本机 IPv4 和客户端可达地址 | 先启动 hbbs，再启动 hbbr。核查本机 TCP 21115、21116、21117 和 UDP 21116 端口映射。公网可达性、UDP 通信和远控授权会话须从客户端验证 |
@@ -64,6 +78,8 @@ npm --prefix connectors run temporal:worker
 ```
 
 企业已有托管服务时直接使用其地址和认证。服务检查不会向队列写入业务任务，需另行提交样例并查收结果。
+
+**更新附加服务**请预留短暂维护时间。每次显式执行 `up monitor` 都会重新创建 Prometheus 和 Grafana，使通过文件挂载的配置和采集令牌重新加载。已有 Grafana 管理员密码仍需在 Grafana 中修改。`up gateway` 先等待数据库就绪，再重新创建 LiteLLM 加载配置，不强制重建数据库。两组均保留命名数据卷。仅查询运行状态时请用 `status`。
 
 **监控**首次部署运行以下初始化命令。将生成的 `observability/monitor.env` 里的 `METRICS_TOKEN` 与 `ops/server.env` 对齐，每个文件中只保留一份。详见[监控凭据与网络配置](../observability/README.md)。若新增或修改了控制端令牌，在维护时间执行 `up pool` 使其生效。
 

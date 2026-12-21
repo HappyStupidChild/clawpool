@@ -7,3 +7,7 @@
 .env.*
 secrets/
 lan/
+
+# Only these two reviewed, unusable templates override the repository's *.env.* rule.
+!/server.env.example
+!/worker.env.example

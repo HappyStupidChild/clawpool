@@ -24,7 +24,9 @@ Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.
 
 From the repository root, use `npm run upstream -- fetch --all` for editable checkouts pinned to upstream commits, `npm run deps -- install --all` for official npm dependencies, or `npm run docker:stack -- check` to inspect the Compose configuration. Only the explicit `up <group>` command starts services. These paths can be combined. Keep one controller per cluster.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.55) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+Git links under `upstream/src` pin independent repositories. The [server example](ops/server.env.example) and [worker example](ops/worker.env.example) contain no credentials. Generate local configuration with `node ops/init.mjs http://127.0.0.1:4310` for loopback testing or choose a reachable HTTPS worker URL. Keep the resulting files private. Maintainers can run `npm run verify:sources -- --remote` to check the pinned commits and the remote main revision.
+
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.56) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Track a rollout on a phone
 
@@ -314,6 +316,12 @@ In the [local demo](http://127.0.0.1:4311/#commands) open **发起运维**, choo
 If your phone lost the response, sign in with the same account and use **查回执** with the original request ID. Confirm the current result for each device before taking further action. Pending approvals and uncertain results require individual decisions. A stale confirmation cannot revoke a request that someone else has just approved.
 
 [Desktop view](docs/images/operations.png) · [Mobile view](docs/images/operations-mobile.png) · [Operations API](docs/api.md#运维批次与处理记录) · [Rollout checks](docs/acceptance.md#验证运维批次)
+
+### Design a workflow on the canvas
+
+Drag a card to reposition it. Drag a blue output onto a different card to make it the next step, or use the arrow buttons in the form. Click a connector’s plus sign to insert a step. Switching views keeps the current draft. The [Dify](https://github.com/langgenius/dify) canvas was a design reference. ClawPool executes a linear sequence of 2–12 steps.
+
+![Desktop workflow canvas in the demo](docs/images/flow-canvas.png)
 
 ### Follow a workflow across Macs
 

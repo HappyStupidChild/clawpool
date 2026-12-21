@@ -234,7 +234,7 @@ function renderDirectory(){
     if(!visible())return;
     const {view,role,skill,q}=filters;
     if(invalidSearchText(q,192)||[role,skill].some(invalidHistoryInput)||role&&!portalId.test(role)||
-      skill&&(!/^[a-zA-Z0-9][\w.-]{0,99}$/.test(skill)||skill.includes('..'))){
+      skill&&!validSkillName(skill)){
       dirty=true;
       showFilters(true);
       error('请核对搜索词（最多 192 字）、岗位 ID 和技能名。精确筛选区分大小写，请勿输入令牌。',false);

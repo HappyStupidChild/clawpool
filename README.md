@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.55"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.55-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.56"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.56-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-137761?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
@@ -58,11 +58,13 @@
 
 | 目标 | 从项目根目录运行 | 说明 |
 | --- | --- | --- |
-| 拉取可编辑的 Git 仓库 | `npm run upstream -- fetch --all` | [22 个上游版本](upstream/sources.lock.json)，也可只选 `openclaw paperclip` |
+| 拉取可编辑的 Git 仓库 | `npm run upstream -- fetch --all` | [23 个上游版本](upstream/sources.lock.json)，也可只选 `openclaw paperclip` |
 | 安装官方依赖 | `npm run deps -- install --all` | OpenClaw、Paperclip、BullMQ、Temporal SDK。已有 OpenClaw 的 Mac 可跳过安装 |
 | 检查 Docker 服务 | `npm run docker:stack -- check` | [按组拉取、启动和验证 API](docs/docker-stack.md)，检查本身不会启动服务 |
 
 [三种使用方式与实测范围](docs/opensource.md) · [下载并安装 ClawPool 私有 npm 包](docs/npm-package.md) · [验收真实队列](connectors/README.md)
+
+**首次部署**　[Git 子模块目录](upstream/src)显示每个上游的锁定提交。GitHub 的源码 ZIP 不包含子模块内容，运行 `npm run upstream -- fetch --all` 即可补齐。公开的是[控制端模板](ops/server.env.example)和[执行机模板](ops/worker.env.example)。本机运行 `node ops/init.mjs http://127.0.0.1:4310` 后才会出现 `ops/server.env`。已有配置请保留，多机请改用节点能访问的 HTTPS 根地址。
 
 ### 本机演示
 
@@ -110,14 +112,14 @@ node demo.mjs
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.55)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.56)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，按部署方式填写 Worker 入口。用「批量编号」生成设备 ID，填写同批 Mac 已有的智能体，预览确认后签发。每台分别交付单行配置和专属一次性接入码，30 分钟内兑换。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.55/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 用运行 OpenClaw 的普通账号双击「接入或启动执行机.command」。粘贴配置，核对目标与证书，输入 `yes`。预检通过后再输入接入码。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.56/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 用运行 OpenClaw 的普通账号双击「接入或启动执行机.command」。粘贴配置，核对目标与证书，输入 `yes`。预检通过后再输入接入码。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **验证**　在「接入设备 → 接入批次」检查心跳和配置差异。升级后还显示旧版本、或登记后一直没上线时，先用[接入诊断](docs/operations.md#接入诊断)核对。进入设备详情，核对真实硬件、网关、模型和可接单岗位。在「新建任务」选择岗位，先做[派单预检](docs/dispatch.md#派单预检)，再到「节点管理 → 投产检查」查看哪些智能体缺少成功记录。确认权限和费用后，可对受限 Agent 发出标准试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
 5. **交给同事使用**　在「设备设置」填写部门，为可互换的智能体分配相同角色。进入「用户权限 → 添加用户」，给员工授予本部门的岗位或具体智能体。员工用个人令牌从手机或电脑提交任务。[分配和收回权限](docs/operations.md#给员工分配岗位)
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.55 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
+> 当前是 **v1.0.0-rc.56 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
 
 ### 手机与其他 Agent 平台怎么接入
 
@@ -127,9 +129,13 @@ node demo.mjs
 | Dify、n8n、另一套 OpenClaw 等 | `https://192.168.1.50:9444` | [创建应用](docs/apps.md)，交付绑定地址和专属令牌。从「接入示例」复制 MCP 或 OpenAPI 地址 |
 | 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
 
-请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.55/ClawPool-Apps.zip)，无需在执行机上安装它。
+请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.56/ClawPool-Apps.zip)，无需在执行机上安装它。
 
 ## 版本动态
+
+### v1.0.0-rc.56
+
+[工作流画布](docs/business.md#多步工作流)支持拖动、连线换序和手机编辑。此次还修复了中文技能名使整份清单失效、npm 重装可能清理运行目录、容器状态漏检端口等问题。新增配置模板、Git 子模块和[同步检查](docs/opensource.md#检查仓库同步)。
 
 ### v1.0.0-rc.55
 
@@ -1096,6 +1102,17 @@ node demo.mjs
 </details>
 
 ## 产品导览
+
+### 拖动节点编排工作流
+
+在「工作流 → 新建工作流」中点击连线上的加号插入一步，从一个节点的蓝色圆点拖到另一节点调整实际派单顺序。点「表单」可继续编辑同一份草稿。启动前请逐步预检每台 Mac 的接单条件。[画布操作](docs/business.md#多步工作流)
+
+<table><tr>
+  <td width="72%"><img src="docs/images/flow-canvas.png" alt="桌面工作流画布，岗位整理、周报撰写与行动跟进"></td>
+  <td width="28%"><img src="docs/images/flow-canvas-mobile.png" alt="手机上的紧凑工作流画布与步骤设置"></td>
+</tr></table>
+
+截图来自演示环境。画布交互参考 [Dify](https://github.com/langgenius/dify)，由 ClawPool 的顺序工作流引擎执行。
 
 ### 从手机安排工作日晨报
 

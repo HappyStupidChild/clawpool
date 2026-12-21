@@ -76,7 +76,7 @@ function validComposerDraft(d,unfinished=false){
   if(role()==='employee')return !['pin','tag','skill','desktop','pinAvailable','priority','timeoutSec'].some(k=>Object.hasOwn(d,k));
   return (d.targetAllowed||unfinished&&!d.agent)&&typeof d.desktop==='boolean'&&typeof d.pinAvailable==='boolean'&&
     (d.pin===''||reuseId(d.pin))&&(d.tag===''||reuseId(d.tag))&&typeof d.skill==='string'&&
-    (d.skill===''||/^[a-zA-Z0-9][\w.-]{0,99}$/.test(d.skill)&&!d.skill.includes('..'))&&
+    (d.skill===''||validSkillName(d.skill))&&
     reuseCount(d.priority)&&d.priority<=9&&reuseCount(d.timeoutSec)&&d.timeoutSec>=30&&d.timeoutSec<=3600;
 }
 

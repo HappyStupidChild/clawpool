@@ -1,0 +1,92 @@
+[submodule "bitwarden"]
+	path = upstream/src/bitwarden
+	url = https://github.com/bitwarden/clients.git
+	shallow = true
+[submodule "bullmq"]
+	path = upstream/src/bullmq
+	url = https://github.com/taskforcesh/bullmq.git
+	shallow = true
+[submodule "caddy"]
+	path = upstream/src/caddy
+	url = https://github.com/caddyserver/caddy.git
+	shallow = true
+[submodule "dify"]
+	path = upstream/src/dify
+	url = https://github.com/langgenius/dify.git
+	shallow = true
+[submodule "grafana"]
+	path = upstream/src/grafana
+	url = https://github.com/grafana/grafana.git
+	shallow = true
+[submodule "home-assistant"]
+	path = upstream/src/home-assistant
+	url = https://github.com/home-assistant/core.git
+	shallow = true
+[submodule "ioredis"]
+	path = upstream/src/ioredis
+	url = https://github.com/redis/ioredis.git
+	shallow = true
+[submodule "litellm"]
+	path = upstream/src/litellm
+	url = https://github.com/BerriAI/litellm.git
+	shallow = true
+[submodule "nanomdm"]
+	path = upstream/src/nanomdm
+	url = https://github.com/micromdm/nanomdm.git
+	shallow = true
+[submodule "ntfy"]
+	path = upstream/src/ntfy
+	url = https://github.com/binwiederhier/ntfy.git
+	shallow = true
+[submodule "openclaw"]
+	path = upstream/src/openclaw
+	url = https://github.com/openclaw/openclaw.git
+	shallow = true
+[submodule "paperclip"]
+	path = upstream/src/paperclip
+	url = https://github.com/paperclipai/paperclip.git
+	shallow = true
+[submodule "playwright"]
+	path = upstream/src/playwright
+	url = https://github.com/microsoft/playwright.git
+	shallow = true
+[submodule "postgres"]
+	path = upstream/src/postgres
+	url = https://github.com/postgres/postgres.git
+	shallow = true
+[submodule "prometheus"]
+	path = upstream/src/prometheus
+	url = https://github.com/prometheus/prometheus.git
+	shallow = true
+[submodule "qrcode"]
+	path = upstream/src/qrcode
+	url = https://github.com/nayuki/QR-Code-generator.git
+	shallow = true
+[submodule "redis"]
+	path = upstream/src/redis
+	url = https://github.com/redis/redis.git
+	shallow = true
+[submodule "rustdesk"]
+	path = upstream/src/rustdesk
+	url = https://github.com/rustdesk/rustdesk.git
+	shallow = true
+[submodule "rustdesk-server"]
+	path = upstream/src/rustdesk-server
+	url = https://github.com/rustdesk/rustdesk-server.git
+	shallow = true
+[submodule "temporal"]
+	path = upstream/src/temporal
+	url = https://github.com/temporalio/temporal.git
+	shallow = true
+[submodule "temporal-cli"]
+	path = upstream/src/temporal-cli
+	url = https://github.com/temporalio/cli.git
+	shallow = true
+[submodule "temporal-sdk"]
+	path = upstream/src/temporal-sdk
+	url = https://github.com/temporalio/sdk-typescript.git
+	shallow = true
+[submodule "weknora"]
+	path = upstream/src/weknora
+	url = https://github.com/Tencent/WeKnora.git
+	shallow = true

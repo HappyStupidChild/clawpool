@@ -1,5 +1,11 @@
 # 部署 ClawPool
 
+**第一次下载，找不到 `ops/server.env`？** GitHub 和安装包只提供[控制端字段示例](server.env.example)和[执行机字段示例](worker.env.example)。两份示例的密钥都留空，只供核对字段。请勿把示例改名为运行配置，也不要把真实令牌填进示例。
+
+- 新控制端在项目根目录运行一次 `node ops/init.mjs https://pool.example.com`。先换成实际的 HTTPS Worker 接入地址。仅同机试用可运行 `node ops/init.mjs http://127.0.0.1:4310`。脚本随机生成管理员令牌和快照密钥，写入权限为 600 的 `ops/server.env`，已有文件不会被覆盖。
+- 新执行机在管理台取得一次性接入码后，使用「接入或启动执行机.command」或 `node ops/enroll.mjs --url https://pool.example.com --id mini-01`，按提示单独输入接入码。替换实际地址和节点 ID，登记后只在本机生成 `ops/mini-01.env`。内部 CA 需核对指纹并添加 `--ca ops/root.crt`。已分发本机专属配置的节点无需再登记。
+- 真实的 `*.env`、密钥、数据库与备份不得提交到 GitHub、贴到工单或打进安装包。执行机不能持有 `ops/server.env`。已有控制端请沿用原来的配置，丢失时先核对受保护的备份。
+
 单台调度器保存 SQLite 数据。每台 Mac 上的工作进程主动连接调度器，再调用该机已配置好的 OpenClaw。工作节点无需开放入站端口。请在受信任的内网或 VPN 内部署，限定来源地址。以下命令从仓库根目录执行，使用 Node.js 24.2 或更高版本。
 
 ## 1. 选择一个入口并生成凭据
@@ -9,7 +15,7 @@
 | 同机联调 | `http://127.0.0.1:4310` | 管理端和 Worker 都在本机 |
 | 多台 Mac | `https://pool.example.com` | 替换为指向调度器私网地址的真实内网域名 |
 
-仅在调度器上运行一次。多机示例会生成管理员密钥及两份独立的节点配置。
+如果已按上方步骤初始化，请跳过此命令。首次部署也可在调度器上指定节点 ID，同时生成管理员密钥及两份独立的节点配置。
 
 ```sh
 node ops/init.mjs https://pool.example.com mini-01 mini-02

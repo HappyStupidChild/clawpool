@@ -12,7 +12,18 @@
 
 ## 1. 拉取源码与二次开发
 
-请使用 Git、Node.js 24.2+ 和 npm。首次下载需要连接 GitHub。完整检出约 3.5 GB，编译和安装依赖另需磁盘空间。
+先取得 ClawPool。以下步骤在一台新开发机上执行，已克隆的项目直接进入根目录。
+
+```sh
+git clone https://github.com/HappyStupidChild/clawpool.git
+cd clawpool
+```
+
+**在本机启动**　使用 `node ops/init.mjs http://127.0.0.1:4310` 首次生成 `ops/server.env`，然后运行 `npm start`，访问 <http://127.0.0.1:4310>。已有控制端时不要同时启动第二份。多机环境请先选好执行机能访问的 HTTPS 入口，详见[部署文档](../ops/README.md)。控制端使用[控制端模板](../ops/server.env.example)中的字段，执行机通过一次性接入码生成与[执行机模板](../ops/worker.env.example)相同类型的私有配置。
+
+**选取上游源码**　GitHub 仓库通过 Git 子模块指向各项目的确切提交。普通 clone 和下载的 ZIP 可能只包含空目录。Git 用户可执行 `git submodule update --init --depth 1` 获取这 23 份源码，或采用下面的下载工具。安装 ClawPool 无需下载所有上游源码。
+
+请使用 Git、Node.js 24.2+ 和 npm。首次下载需要连接 GitHub。完整检出约 4 GB，编译和安装依赖另需磁盘空间。
 
 ```sh
 npm run upstream -- list
@@ -27,7 +38,7 @@ npm run upstream -- fetch openclaw
 git -C upstream/src/openclaw switch -c local-development
 ```
 
-创建分支后，按对应仓库的构建指南开发。请将对上游的改动提交到自己的分支并另行备份。ClawPool 仓库只管理[固定版本和提交号](../upstream/sources.lock.json)，不会提交这些工作目录。要让修改生效，必须构建修改版并显式替换对应的 CLI、包或镜像。开发时请用根目录的 `npm test`，避免无范围的测试发现命令运行第三方用例。
+创建分支后，按对应仓库的构建指南开发。请将对上游的改动提交到自己的分支并另行备份。ClawPool 管理子模块引用及[固定版本和提交号](../upstream/sources.lock.json)。上游目录里的未提交改动只存在于本机，开发分支需要单独管理。要让修改生效，必须构建修改版并显式替换对应的 CLI、包或镜像。开发时请用根目录的 `npm test`，避免无范围的测试发现命令运行第三方用例。
 
 ### 用刚拉取的 Redis 源码跑真实队列
 
@@ -50,6 +61,12 @@ git -C upstream/src/openclaw switch -c local-development
 
 这会在回环地址临时启动真实的 Redis、Temporal 开发服务和 ClawPool HTTP 服务，验证 BullMQ、Temporal、去重、冲突和并发领取。测试程序代替 Mac 上报心跳及结果。完整说明见[连接器](../connectors/README.md)。业务环境中，不同权限的连接器请配置不同的 `CONNECTOR_QUEUE`。
 
+## 检查仓库同步
+
+在有 Git 历史的 ClawPool 源码根目录执行 `npm run verify:sources`，比对子模块的路径、上游 URL、锁定提交、公开配置模板及禁止进入版本库的文件路径。维护者在推送后执行 `npm run verify:sources -- --remote`，确认 `origin/main` 和本地 HEAD 一致。再用 `git status --short` 查看未提交的本地修改。只有已提交的文件能够通过 Git 同步。
+
+真实 `.env`、模型凭据、内部证书、数据库、运行日志、本机测试目录和下载缓存不向公开仓库同步。备份和恢复步骤见[恢复指南](recovery.md)。子模块引用指向各自的上游仓库，GitHub 源码 ZIP 不能代替离线源码备份。
+
 ## 2. 安装官方 npm 包
 
 只装队列依赖时使用 `connectors`。另可单选 `openclaw` 或 `paperclipai`，也可一次装齐。锁定的 OpenClaw 要求 Node.js 24.16.0 至 24.x 或 26.1.0 以上，Paperclip 要求至少 24.11.0。请勿在运行中的服务目录执行安装。脚本使用 [npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci/)，初次安装前先核对锁文件及本地平台要求。
@@ -62,6 +79,7 @@ npm run verify:official
 
 - 两个 CLI 安装在各自的 `upstream/npm/<包名>/node_modules/.bin`。安装时关闭通用生命周期脚本，只为当前平台的 Paperclip 内嵌 PostgreSQL 包执行重建以恢复链接。原生模块、插件或其他平台如有额外构建要求，请按上游文档处理。
 - `verify` 核对直接依赖版本、CLI 版本并运行所选连接器测试。`verify:official` 在独立临时配置中使用 ClawPool 管理代码添加并移除 OpenClaw 智能体，对照 CLI 回读清单，同时检查 Paperclip 版本和初始化命令。它不连接业务 Gateway，不使用模型密钥。
+- 额外运行 `npm run verify:official -- --services` 可在临时目录启动 OpenClaw Gateway、Paperclip 与 PostgreSQL。需使用非 root 账号。该测试让 Worker 调用真实 CLI，用本机模拟模型验证请求与结果解析，不验证外部模型。安装时显式包含当前平台所需的原生可选包。
 - 需要使用项目内的 OpenClaw 时，在启动 Worker 的同一终端执行下列命令。确认版本、配置和 Gateway 与现场一致后，再按[执行机接入指南](worker-quickstart.md)登记机器。更换 CLI 不会自动替换已运行的后台服务。
 
 ```sh

@@ -1,6 +1,6 @@
-// Static inspection never resolves service env files. Only explicit up/status use deployment settings.
+// Static inspection never resolves service env files. Only explicit up/offline/status use deployment settings.
 import {execFileSync} from 'node:child_process';
-import {readFileSync, existsSync} from 'node:fs';
+import {readFileSync, existsSync, statSync} from 'node:fs';
 import {connect, isIPv4} from 'node:net';
 import {join, resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -17,7 +17,7 @@ const profiles={
   remote:{file:'ops/rustdesk.yaml',services:['hbbs','hbbr']}
 };
 const names=Object.keys(profiles);
-const help='用法 node ops/docker-stack.mjs check [all|组名] | pull <all|组名> | build [pool] | up <组名> | status <组名>\n组名 '+names.join('、')+'。部署步骤见 docs/docker-stack.md';
+const help='用法 node ops/docker-stack.mjs check [all|组名] | pull <all|组名> | build [pool] | up <组名> | offline pool | status <组名>\n组名 '+names.join('、')+'。部署步骤见 docs/docker-stack.md';
 const preview={RUSTDESK_BIND:local,RUSTDESK_HOST:'example.invalid',OPENAI_API_KEY:'config-only',
   LITELLM_MASTER_KEY:'config-only',LITELLM_SALT_KEY:'config-only',LITELLM_DB_PASSWORD:'config-only'};
 const runtime=Object.fromEntries(Object.entries(process.env).filter(([k])=>
@@ -25,10 +25,15 @@ const runtime=Object.fromEntries(Object.entries(process.env).filter(([k])=>
 
 export function plan([action='check',name,...extra]){
   name??=action==='check'?'all':action==='build'?'pool':'';
-  if(extra.length || !['check','pull','build','up','status'].includes(action)
+  if(extra.length || !['check','pull','build','up','offline','status'].includes(action)
     || (name==='all'?!['check','pull'].includes(action):!names.includes(name))
-    || (action==='build'&&name!=='pool'))throw Error(help);
+    || (['build','offline'].includes(action)&&name!=='pool'))throw Error(help);
   return {action,targets:name==='all'?names:[name]};
+}
+export function buildHint(args,diagnostic){
+  if(args[0]!=='build'&&!args.includes('--build'))return '';
+  if(!/failed to resolve source metadata|failed to fetch anonymous token|dial tcp|i\/o timeout|network is unreachable|TLS handshake timeout|no such host|registry-1\.docker\.io/i.test(diagnostic))return '';
+  return '。请检查镜像仓库连接和 Docker 代理。本机已有本次发布的控制端镜像时，可执行 npm run docker:stack -- offline pool';
 }
 function docker(args,message,env=runtime,timeout=12000){
   try{
@@ -37,7 +42,8 @@ function docker(args,message,env=runtime,timeout=12000){
   }catch(e){
     // Compose diagnostics can contain interpolated credentials.
     if(e.code==='ENOENT')throw Error('找不到 docker，请先安装 Docker CLI 和 Compose 插件');
-    throw Error(message+(e.code==='ETIMEDOUT'?'（超时）':''));
+    const hint=buildHint(args,[e.stdout,e.stderr].join(' '));
+    throw Error(message+(e.code==='ETIMEDOUT'?'（超时）':'')+hint);
   }
 }
 function compose(name,live){
@@ -62,6 +68,43 @@ function compose(name,live){
   const args=['compose','--env-file',live&&env?env:'/dev/null','-f',file];
   return (more,reason,timeout)=>docker([...args,...more],name+' · '+reason,vars,timeout);
 }
+// Image EXPOSE entries are not host listeners. Verify only actual publications,
+// including the absence of any public port for PostgreSQL and Prometheus.
+const published={
+  pool:['4310/tcp'],redis:['6379/tcp'],temporal:['7233/tcp','8233/tcp'],grafana:['3000/tcp'],
+  litellm:['4000/tcp'],hbbs:['21115/tcp','21116/tcp','21116/udp'],hbbr:['21117/tcp'],
+  db:[],prometheus:[]
+};
+function bindings(id,active,host){
+  if(active.length!==published[id].length||published[id].some(key=>!active.some(p=>
+    p.URL===host&&p.TargetPort===p.PublishedPort&&p.TargetPort+'/'+p.Protocol===key))){
+    throw Error(id+' 的端口映射与模板不符，请检查绑定地址、端口、协议和额外发布的端口');
+  }
+}
+const dataVolumes={
+  pool:'/app/data',redis:'/data',prometheus:'/prometheus',grafana:'/var/lib/grafana',
+  db:'/var/lib/postgresql/data',hbbs:'/root',hbbr:'/root'
+};
+const configs={
+  grafana:{
+    '/etc/grafana/provisioning/datasources':'prometheus.yaml',
+    '/etc/grafana/provisioning/dashboards':'clawpool.yaml',
+    '/var/lib/clawpool/fleet.json':''
+  },
+  prometheus:{'/etc/prometheus/prometheus.yml':'','/etc/prometheus/clawpool.rules.yml':''},
+  litellm:{'/app/config.yaml':''}
+};
+export function checkMounts(id,volumes=[]){
+  const target=dataVolumes[id];
+  if(target&&!volumes.some(v=>v.type==='volume'&&v.source&&v.target===target&&!v.read_only)){
+    throw Error(id+' 缺少可写持久卷 '+target);
+  }
+  for(const [dest,file] of Object.entries(configs[id]??{})){
+    const v=volumes.find(v=>v.type==='bind'&&v.target===dest);
+    const st=v?.read_only&&statSync(join(v.source,file),{throwIfNoEntry:false});
+    if(!st||!st.isFile()||!st.size)throw Error(id+' 缺少有效的只读配置挂载 '+join(dest,file));
+  }
+}
 function inspect(name){
   const {file,services}=profiles[name];
   const text=compose(name,false)(['config','--no-env-resolution','--format','json',...services],
@@ -70,7 +113,10 @@ function inspect(name){
   for(const id of services){
     const s=config.services?.[id];
     if(!s)throw Error(file+' 缺少服务 '+id);
-    for(const v of s.volumes??[])if(v.type==='bind'&&!existsSync(v.source))throw Error(file+' 缺少挂载源 '+v.target);
+    checkMounts(id,s.volumes);
+    bindings(id,(s.ports??[]).map(p=>({
+      URL:p.host_ip,TargetPort:p.target,PublishedPort:Number(p.published),Protocol:p.protocol
+    })),local);
     if(id==='pool'){
       const base=readFileSync(join(root,'Dockerfile'),'utf8').match(/^FROM (\S+)$/m)?.[1];
       if(s.build?.context!==root||!base||!existsSync(join(root,'.dockerignore')))throw Error('请核对控制端构建目录、Dockerfile 和 .dockerignore');
@@ -96,12 +142,7 @@ export function running(name,raw,bind=local){
     const [row]=matches;
     if(matches.length!==1||row.State!=='running')throw Error(id+' 容器缺失、重复或未运行');
     if((row.Health||['pool','db','redis'].includes(id))&&row.Health!=='healthy')throw Error(id+' 健康检查未通过');
-    const ports={pool:[4310],redis:[6379],temporal:[7233],grafana:[3000],litellm:[4000],
-      hbbs:[21115,21116,-21116],hbbr:[21117]};
-    for(const p of ports[id]??[]){
-      if(!row.Publishers?.some(v=>v.URL===bind&&v.Protocol===(p<0?'udp':'tcp')&&
-        v.TargetPort===Math.abs(p)&&v.PublishedPort===Math.abs(p)))throw Error(id+' 的端口映射与模板不符');
-    }
+    bindings(id,(row.Publishers??[]).filter(p=>p.PublishedPort>0),bind);
   }
 }
 async function request(port,path){
@@ -142,9 +183,9 @@ export async function probe(name,run,http=request,port=tcp){
     return 'Redis 已返回 PONG，BullMQ 连接器需另行启动';
   }
   if(name==='temporal'){
-    await port(7233);
+    await Promise.all([port(7233),port(8233)]);
     exec('temporal',['temporal','operator','namespace','describe','--namespace','default','--address','127.0.0.1:7233'],'Temporal 默认命名空间查询失败');
-    return 'Temporal 开发服务 default 命名空间可查询，连接器需另行启动';
+    return 'Temporal 开发服务 default 命名空间可查询，UI 端口可连接，连接器需另行启动';
   }
   if(name==='monitor'){
     if((await http(3000,'/api/health'))?.database!=='ok')throw Error('Grafana 数据库未就绪');
@@ -173,17 +214,55 @@ async function waitFor(check,seconds){
     await sleep(2000);
   }
 }
-async function live(name,start){
+// Check the locally built image without passing server.env or mounting the database.
+// The deployed controller reports the protocol version, which may differ from package.json.
+const imageProbe=`
+import {readFileSync} from 'node:fs';
+import {releaseVersion} from '/app/lib/protocol.mjs';
+const {name,version}=JSON.parse(readFileSync('/app/package.json','utf8'));
+console.log(JSON.stringify({name,version,releaseVersion}));
+`;
+function verifyLocalImage(run,launch){
+  const image=run(['config','--images','pool'],'无法确认 Compose 控制端镜像');
+  if(!['clawpool-pool','clawpool-pool:latest'].includes(image))throw Error('离线启动仅支持本项目构建的 clawpool-pool 镜像');
+  const meta=JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
+  const raw=launch(['run','--rm','--pull','never','--network','none','--read-only','--no-healthcheck',
+    '--cap-drop','ALL','--security-opt','no-new-privileges','--user','node','--entrypoint','node',
+    image,'--input-type=module','-e',imageProbe],
+    '无法读取本机 clawpool-pool 镜像，请先联网执行 npm run docker:stack -- build pool');
+  let info;
+  try{info=JSON.parse(raw)}catch{}
+  if(info?.name!=='clawpool'||info.version!==meta.version||info.releaseVersion!==meta.version){
+    throw Error('本机镜像与当前控制端版本 '+meta.version+' 不符，未启动服务。请重新构建本次发布的镜像');
+  }
+}
+export function startServices(name,run,{offline=false,launch=docker}={}){
+  const up=(ids,options=[])=>run(['up','--detach','--wait','--wait-timeout','150',...options,...ids],
+    '启动失败，请核对镜像、端口、网络与容器健康状态。已经启动的服务将保留',1800000);
+  const {services}=profiles[name];
+  if(offline){
+    if(name!=='pool')throw Error(help);
+    verifyLocalImage(run,launch);
+    return up(services,['--no-build','--pull','never']);
+  }
+  // Compose hashes omit the contents of environment-backed secrets and bind mounts.
+  if(name==='monitor')return up(services,['--force-recreate']);
+  if(name==='gateway'){
+    up(['db']);
+    return up(['litellm'],['--no-deps','--force-recreate']);
+  }
+  return up(services,name==='pool'?['--build']:[]);
+}
+async function live(name,action){
+  const start=action!=='status';
   const {services,file}=profiles[name],run=compose(name,true);
   run(['config','--quiet'],'请核对 '+file+' 及实际部署配置');
   if(start){
-    const up=ids=>run(['up','--detach','--wait','--wait-timeout','150',...(name==='pool'?['--build']:[]),...ids],
-      '启动失败，请核对镜像、端口、网络与容器健康状态。已经启动的服务将保留',1800000);
     if(name==='remote'){
-      up(['hbbs']);
+      run(['up','--detach','--wait','--wait-timeout','150','hbbs'],'RustDesk ID 服务启动失败',1800000);
       await waitFor(()=>tcp(21116,process.env.RUSTDESK_BIND),30);
     }
-    up(services);
+    startServices(name,run,{offline:action==='offline'});
   }
   const result=await waitFor(async()=>{
     const ps=run(['ps','--format','json',...services],'无法读取容器状态');
@@ -210,7 +289,7 @@ async function main(args){
       console.log('正在构建控制端');
       docker(['build','-t','clawpool-pool','.'],'控制端构建失败，请核对基础镜像、构建器与 Dockerfile',runtime,1800000);
       console.log('已构建 '+docker(['image','inspect','--format','{{.Id}}','clawpool-pool'],'未找到控制端镜像'));
-    }else await live(name,action==='up');
+    }else await live(name,action);
   }
   if(action==='check')console.log('仅校验模板和本地挂载源，尚未检查部署凭据、镜像下载或服务运行状态');
 }

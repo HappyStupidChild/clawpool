@@ -321,7 +321,7 @@ function renderFlows(){
     if(example&&!pool.demo)return;
     const roles=new Set();
     for(const n of pool.nodes)for(const a of n.machine?.agents||[])for(const id of a.policy?.roles||[])if(roles.size<200)roles.add(id);
-    edit(example?'体验示例 · 两步工作流':'新建工作流',`<div id="wfEditor">
+    edit(example?'体验示例 · 工作流画布':'新建工作流',`<div id="wfEditor">
       ${example?'<p class="wfDemoHint">演示草稿 · 可逐步预检。点击启动工作流后才会模拟执行。</p>':''}
       <label>流程名称<input name="name" required maxlength="64"></label>
       <p>设置 2 至 12 步，每步最多 2000 字。前一步的输出将作为下一步的参考资料，过长会截断。请确认所有目标都有权接收相关内容。</p>
@@ -348,6 +348,7 @@ function renderFlows(){
         field('prompt').value=prompt;
       }
     }
+    installFlowCanvas(draft);
     async function submit(data){
       if(!visible()||!draft.isConnected||sending||pending())return;
       const name=data.get('name').trim();

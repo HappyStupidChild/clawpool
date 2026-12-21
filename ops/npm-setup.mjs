@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Install into a fresh, private runtime directory so npm upgrades never touch its state.
 import {createHash} from 'node:crypto';
-import {mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
-import {dirname,join,resolve} from 'node:path';
+import {mkdirSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {basename,dirname,join,resolve,sep} from 'node:path';
 
 const valid=name=>name.split('/').every(part=>/^[a-zA-Z0-9_.\p{Script=Han}-]+$/u.test(part)&&part!=='.'&&part!=='..');
 
@@ -17,7 +17,15 @@ function setup(){
   }
   // Keep the runtime root private. Docker copies the public code with its modes for USER node.
   process.umask(0o022);
-  const destination=resolve(target);
+  // npm prunes unlisted children of node_modules, including their DB and credentials.
+  const requested=resolve(target);
+  const destination=join(realpathSync(dirname(requested)),basename(requested));
+  if([requested,destination].some(path=>path.toLowerCase().split(sep).includes('node_modules'))){
+    console.error('请在 node_modules 外新建运行目录。重新安装依赖可能清理其中的配置和数据。');
+    process.exitCode=1;
+    return;
+  }
+  if(!Array.isArray(files)||!files.length)throw Error('安装清单为空');
   mkdirSync(destination,{mode:0o700});
   try{
     for(const {path,stored,sha256} of files){

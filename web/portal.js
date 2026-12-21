@@ -602,6 +602,12 @@ function syncAppNavigation(){
   }
 }
 
+// Keep in sync with lib/protocol.mjs.
+function validSkillName(value) {
+  return typeof value==='string' && value.length<=100 &&
+    /^[A-Za-z0-9\p{Unified_Ideograph}][A-Za-z0-9\p{Unified_Ideograph}_.-]*$/u.test(value) &&
+    !value.includes('..') && !['constructor','prototype','__proto__'].includes(value.toLowerCase());
+}
 const portalId=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const numberControl=(text,name,initial,max,min=1)=>`<label>${text}<input required type="number" min="${min}" max="${max}" name="${name}" value="${Number(initial)}"></label>`;
 const pickedNodes=box=>Array.from(box.querySelectorAll('[name=node]:checked'),i=>i.value);

@@ -120,3 +120,12 @@ test('durable result delivery is local, deliberate and independent of management
     assert.equal(env().POOL_URL,'https://192.168.1.50:9443');
   }
 });
+
+test('local skill grants accept Chinese names and preserve existing grants on invalid edits',async t=>{
+  const {run,env}=fixture(t);
+  const grants='notes,市场调研,摘要.写作';
+  assert.equal(await run(['mini','1','example/model',grants,'editor','2026.12.14','启用 mini']),true);
+  assert.equal(env().WORKER_SKILLS,grants);
+  await assert.rejects(run(['mini','1','','notes,../调研']));
+  assert.equal(env().WORKER_SKILLS,grants);
+});

@@ -1,6 +1,7 @@
 // Smoke-test all distribution archives on loopback with isolated homes and a fake CLI.
 import {spawn,execFileSync} from 'node:child_process';
 import {trialPrompt,releaseVersion} from '../lib/protocol.mjs';
+import {envExamples,verifyExample} from '../ops/env-examples.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
@@ -26,8 +27,15 @@ function verifyContents(archive,name){
   const prefix='ClawPool-'+name+'/';
   const entries=execFileSync('unzip',['-Z1',archive],{env,encoding:'utf8'}).trimEnd().split('\n');
   assert.ok(entries.length);
+  const templates=name==='Controller'?envExamples:name==='Worker'?['ops/worker.env.example']:[];
+  for(const file of templates){
+    assert.equal(entries.filter(path=>path===prefix+file).length,1,'missing or duplicate '+file);
+    verifyExample(file,execFileSync('unzip',['-p',archive,prefix+file],{env,encoding:'utf8'}));
+  }
   for(const path of entries){
     assert.ok(path.startsWith(prefix) && !path.split('/').includes('..'),'unexpected archive path');
+    if(templates.includes(path.slice(prefix.length)))continue;
+    if(path.startsWith(prefix+'upstream/src/'))assert(path.endsWith('/'),'unexpected third-party source');
     assert.doesNotMatch(path,/\/ntfy\.json(?:\.|$)/);
     assert.doesNotMatch(path,/(^|\/)(?:\.git|\.local|\.env|\.DS_Store|node_modules|data|dist)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i);
   }

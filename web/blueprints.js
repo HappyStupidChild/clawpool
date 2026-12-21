@@ -175,8 +175,8 @@ function openBlueprints({nodes=[],source}={}){
       if(roles.length>32 || skills.length>32) return fail('角色和必需技能分别最多填写 32 个。');
       if(roles.some(v=>!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(v) || ['constructor','prototype','__proto__'].includes(v)))
         return fail('角色 ID 不符合要求，请检查格式、保留字和 64 字符上限。');
-      if(skills.some(v=>!/^[a-z0-9][\w.-]{0,99}$/i.test(v) || v.includes('..')))
-        return fail('技能名称限 100 字符，以英文字母或数字开头，可含下划线、短横线和单个点。');
+      if(skills.some(v=>!validSkillName(v)))
+        return fail('技能名称限 100 字符，以汉字、英文字母或数字开头，可含下划线、短横线和单个点。');
       write('blueprints',{name,roles,limit,skills},p=>preview(p.id,'方案已保存。请选择要应用的智能体。'),()=>library());
     };
   }

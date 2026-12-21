@@ -2,6 +2,7 @@
 // worker token is sent during a change of endpoint.
 import { constants, closeSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync,
   renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import {validSkillName} from '../lib/protocol.mjs';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { checkServerIdentity, connect, rootCertificates } from 'node:tls';
@@ -121,7 +122,7 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
   if (choice === '1') {
     print('开启后允许管理员操作 Gateway、备份和恢复主配置、创建已预留的智能体。以下清单用英文逗号分隔，回车保留，输入 - 清空。');
     await edit('WORKER_MODELS', '允许的完整模型 ID（provider/model）', model);
-    await edit('WORKER_SKILLS', '允许开关的已安装技能', label);
+    await edit('WORKER_SKILLS', '允许开关的已安装技能', validSkillName);
     await edit('WORKER_REMOVABLE', '允许解绑的非默认智能体', label);
     await edit('WORKER_UPGRADES', '允许升级到的固定版本', release);
     changes.WORKER_MANAGED = '1';

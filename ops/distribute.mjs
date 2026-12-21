@@ -1,5 +1,6 @@
 // Build only from the reviewed revision. Never include files from a deployed working tree.
-import './pack-worker.mjs';
+import {packWorker} from './pack-worker.mjs';
+import {envExamples,verifyTrackedExample} from './env-examples.mjs';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
@@ -9,12 +10,20 @@ const exec=(cmd,args)=>execFileSync(cmd,args,{cwd,encoding:'utf8'});
 const controller='ClawPool-Controller.zip';
 const worker='ClawPool-Worker.zip';
 const client='ClawPool-Apps.zip';
-const files=exec('git',['ls-tree','-r','--name-only','HEAD']).trim().split('\n');
-const unsafe=files.find(f=>/(^|\/)(?:\.local|\.env|data|node_modules|dist|ntfy\.json(?:\..*)?)(?:\/|$)|\.(?:key|crt|db|sqlite|pem|log|env|cps)(?:[.-].*)?$/i.test(f));
-if(unsafe) throw Error('请先移除私有文件 '+unsafe);
-exec('git',['archive','--format=zip','--prefix=ClawPool-Controller/','--output=dist/'+controller,'HEAD']);
+const revision=exec('git',['rev-parse','HEAD']).trim();
+const entries=exec('git',['ls-tree','-rz',revision]).split('\0').filter(Boolean);
+for(const entry of entries){
+  const file=entry.slice(entry.indexOf('\t')+1);
+  if(envExamples.includes(file))continue;
+  if(file.startsWith('upstream/src/')&&!entry.startsWith('160000 commit '))throw Error('上游源码目录只能包含子模块引用');
+  if(/(^|\/)(?:\.local|\.env|data|node_modules|dist|ntfy\.json(?:\..*)?)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i.test(file))
+    throw Error('请先移除私有文件 '+file);
+}
+for(const file of envExamples)verifyTrackedExample(cwd,revision,file);
+packWorker(revision);
+exec('git',['archive','--format=zip','--prefix=ClawPool-Controller/','--output=dist/'+controller,revision]);
 // Application integrators receive no service, worker, environment or operation scripts.
-exec('git',['archive','--format=zip','--prefix=ClawPool-Apps/','--output=dist/'+client,'HEAD','--','LICENSE','NOTICE',
+exec('git',['archive','--format=zip','--prefix=ClawPool-Apps/','--output=dist/'+client,revision,'--','LICENSE','NOTICE',
   'lib/mcp.mjs','lib/protocol.mjs','integrations/agent-client.mjs','integrations/agent-cli.mjs','integrations/mcp.mjs',
   'integrations/openapi.json','integrations/examples','docs/apps.md','docs/mcp.md','docs/platforms.md',
   'docs/access.md','docs/api.md','docs/images/app-orders.png','docs/images/app-orders-mobile.png',
@@ -24,4 +33,4 @@ const checksums=[controller,worker,client].map(name=>{
   return createHash('sha256').update(bytes).digest('hex')+'  '+name;
 }).join('\n')+'\n';
 writeFileSync(new URL('dist/SHA256SUMS',cwd),checksums);
-console.log(exec('git',['rev-parse','HEAD']).trim(),checksums);
+console.log(revision,checksums);

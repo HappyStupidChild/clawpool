@@ -18,6 +18,12 @@
     "commit": "0d98caea58f794f88e709b1bef2880996a471bca"
   },
   {
+    "id": "dify",
+    "repo": "langgenius/dify",
+    "tag": "1.21.0",
+    "commit": "2f409bc90a333987e460be51f9a14b4953d8cb43"
+  },
+  {
     "id": "grafana",
     "repo": "grafana/grafana",
     "tag": "v13.4.0",
