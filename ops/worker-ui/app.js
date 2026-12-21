@@ -31,6 +31,7 @@ function badge(id, label, kind='') {
 function feedback(text, failed=false, pending=false) {
   set('error',failed ? text : '');
   set('notice',failed ? '' : text);
+  if(failed && /EHOSTUNREACH|本地网络/.test(text)) $('privacyGuide').open = true;
   $('notice').toggleAttribute('data-pending',pending);
   if(text && !pending) {
     const el = $(failed?'error':'notice');
@@ -65,7 +66,7 @@ async function api(action, body={}) {
     response = await fetch('/api/'+action,{
       method:'POST',cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'same-origin',
       headers:{'Content-Type':'application/json', Authorization:'Bearer '+token},
-      body:JSON.stringify(body),signal:AbortSignal.timeout(120000)
+      body:JSON.stringify(body),signal:AbortSignal.timeout(170000)
     });
   } catch {
     throw Error('未收到本机服务的响应。请重新检测以确认上次操作结果。若面板已退出，请双击「执行机控制台.command」重新打开。');
@@ -111,7 +112,12 @@ function showHealth(data) {
     ['可用磁盘',h.diskFreeGB!=null?h.diskFreeGB+' GiB':null],
     ['轻量任务建议',h.suggestedSlots ? '从 '+h.suggestedSlots+' 并发起测' : null]
   ]);
-  badge('localReady',data.localReady?'检测通过':'需检查',data.localReady?'ok':'warn');
+  const risk = data.startupRisk || '';
+  $('startupRisk').hidden = !risk;
+  set('startupRiskText',risk && data.profiles.length ? risk+' 已登记设备请先暂停接单，等任务和结果补传结束，停止原服务后再迁移。请保留原登记。' : risk);
+  $('check').disabled = $('install').disabled = !!risk;
+  const ready = data.localReady && !risk;
+  badge('localReady',ready?'检测通过':'需检查',ready?'ok':'warn');
   rows('detection',[
     ['OpenClaw',cli.version || null],
     ['Gateway 检查',cli.gateway?'通过':'未通过'],
@@ -134,7 +140,8 @@ function showHealth(data) {
   $('install').hidden = data.startup.worker!=='missing';
   $('repair').hidden = $('uninstall').hidden = !['ready','stopped','disabled','mismatch'].includes(data.startup.worker);
   $('gateway').hidden = data.startup.gateway!=='missing';
-  set('serviceHint',!registered?'选定已登记节点后，可在这里管理登录服务。':
+  set('serviceHint',risk?'当前目录不适合安装登录服务，请先按「检查安装目录」的提示处理。':
+    !registered?'选定已登记节点后，可在这里管理登录服务。':
     data.startup.worker==='ready'?'登录后自动运行。修改本地配置后请重载服务。':
     data.startup.worker==='missing'?'此账号未安装 Worker 登录项。安装前请退出前台实例。':
     '请核对节点 ID 与原安装路径，避免替换其他实例。');
@@ -321,7 +328,7 @@ function editMode() {
   set('configTitle',registered?'本机配置':'接入配置');
   badge('stage',registered?'已登记':waiting?'请选择节点':'1 / 2 · 填写配置',registered?'ok':'info');
   set('scopeNote',registered?'保存后仅更新本机文件。请在调度端暂停接单，等运行任务与结果补传完成，再重载 Worker 并核对心跳。':
-    '请与管理员签发的授权范围保持一致。预检只验证本机和调度端，暂不使用接入码。');
+    '请与管理员签发的授权范围保持一致。预检会检查本机和调度端，可能临时启动登录项验证后台连接，不会使用接入码。');
   set('agentHint',registered?'各智能体共享整机并发。调度端的授权与并发限制仍然生效。':'只允许所选智能体接单。本机检测不会授权整个清单。');
   set('authInfo',registered?[status.config.internal?'内部 CA':status.config.url.startsWith('https:')?'系统证书':'同机回环',
     status.config.managed?'已开启受限管理':'只读探测',status.config.outbox?'开启结果补传':'仅内存交付'].join(' · '):'');
@@ -337,7 +344,9 @@ function render(data, preserve=false) {
   if(!data.config) options.unshift(new Option('选择本机已登记的节点',''));
   $('profile').replaceChildren(...options);
   $('profile').value = data.config?.id || '';
-  set('probeResult','');
+  $('probeResult').hidden = true;
+  set('probeMessage','');
+  $('probeFacts').replaceChildren();
   editMode();
   if(keep) {
     drawAgents();
@@ -431,6 +440,18 @@ $('internal').onchange = ()=>{
   showCA();
 };
 
+function connectionFacts(result,url) {
+  const facts = [['连接预检',result.background===true?'临时登录项握手通过':'前台握手通过，未验证登录项']];
+  if(url.startsWith('https:')) {
+    const end = Date.parse(result.certificateExpiresAt);
+    const expiry = Number.isFinite(end) ? new Date(end).toLocaleString('zh-CN',{
+      year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,timeZoneName:'short'
+    }) : '未取得';
+    facts.push(['服务端证书到期',expiry]);
+  }
+  if(result.fingerprint) facts.push(['CA 指纹',result.fingerprint]);
+  return facts;
+}
 function review(c,check) {
   if(!check.ticket) throw Error('未获得有效预检结果，请重新检测。');
   const until = Date.now()+300000;
@@ -443,7 +464,7 @@ function review(c,check) {
     ['标签',c.tags.join('、')||'无'],['整机并发',c.slots],
     ['证书',c.internal?'内部 CA':c.url.startsWith('https:')?'系统证书':'同机回环']
   ];
-  if(check.fingerprint) values.push(['CA 指纹',check.fingerprint]);
+  values.push(...connectionFacts(check,c.url));
   rows('summary',values);
   const tick = ()=>{
     const secs = Math.ceil((until-Date.now())/1000);
@@ -462,7 +483,7 @@ function review(c,check) {
   tick();
   $('heading').scrollIntoView({block:'start'});
 }
-$('check').onclick = ()=>run('正在检查本机智能体和调度端连接，尚未使用接入码…',async()=>{
+$('check').onclick = ()=>run('正在检查本机智能体和调度端连接。若 macOS 询问本地网络权限，请核对 node。尚未使用接入码…',async()=>{
   if($('json').value.trim()) throw Error('单行配置尚未应用，请先点击「应用配置」或清空该栏。');
   const config = draft();
   validate(config);
@@ -498,10 +519,12 @@ $('save').onclick = ()=>run('正在保存本机配置…',async()=>{
   return afterWrite(id,result.message);
 });
 $('probe').onclick = ()=>run('正在验证已登记的 Worker 入口…',async()=>{
-  set('probeResult','');
-  const {message,version,fingerprint} = await api('probe',{id:status.config.id});
-  set('probeResult',[message,version?'调度端版本 '+version:'',fingerprint?'CA 指纹 '+fingerprint:''].filter(Boolean).join(' · '));
-  return message;
+  $('probeResult').hidden = true;
+  const result = await api('probe',{id:status.config.id});
+  set('probeMessage',result.message);
+  rows('probeFacts',[['调度端版本',result.version],...connectionFacts(result,status.config.url)]);
+  $('probeResult').hidden = false;
+  $('probeResult').scrollIntoView({block:'nearest'});
 });
 
 const dialog = $('serviceDialog');

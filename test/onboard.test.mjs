@@ -43,7 +43,7 @@ function workspace(t) {
   const write=(name,data,mode=0o600)=>writeFileSync(path(name),data,{mode});
   const read=name=>readFileSync(path(name),'utf8');
   for(const name of ['bin','lib','ops'])mkdirSync(path(name),{mode:0o700});
-  for(const name of [command,'lib/machine.mjs','lib/startup.mjs','lib/protocol.mjs','ops/onboard.mjs','ops/enroll.mjs'])
+  for(const name of [command,'lib/machine.mjs','lib/worker-network.mjs','ops/worker-preflight.mjs','ops/login-agent.mjs','lib/startup.mjs','lib/protocol.mjs','ops/onboard.mjs','ops/enroll.mjs'])
     copyFileSync(join(import.meta.dirname,'..',name),path(name));
   symlinkSync(process.execPath,path('bin/node'));
   write('bin/openclaw',fake,0o700);
@@ -138,6 +138,24 @@ test('pasted onboarding redeems only through stdin, never overwrites, then start
   assert.deepEqual(w.calls(),probes);
   assert.equal(s.requests.length,2);
   assert.equal(parseEnv(w.read(file)).WORKER_TOKEN,token);
+});
+
+test('bundled onboarding reads its configuration file without asking for a paste or accepting implicit consent',async t=>{
+  const w=workspace(t),s=await site(t);
+  w.write('接入配置.txt',JSON.stringify(s.item)+'\n');
+  const cancel=await w.run('no\n'+code+'\n',['--bundle']);
+  safe(cancel);
+  assert.equal(cancel.status,1);
+  assert.match(cancel.err,/已从安装包读取「接入配置.txt」[\s\S]*单独输入 yes/);
+  assert.doesNotMatch(cancel.err,/粘贴单行接入配置|手填节点 ID|隐藏输入/);
+  assert.deepEqual(s.requests,[]);
+  assert.deepEqual(w.calls(),[]);
+  const done=await w.run('yes\n'+code+'\n',['--bundle']);
+  safe(done);
+  assert.equal(done.status,0,done.err);
+  assert.equal(done.out,s.item.id+':0\n');
+  assert.doesNotMatch(done.err,/粘贴单行接入配置|手填节点 ID/);
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
 });
 
 test('manual ID entry retains defaults and also requires consent and a successful preflight',shell,async t=>{
@@ -330,6 +348,7 @@ basicConstraints=critical,CA:TRUE
   assert.deepEqual(s.requests,[]);
   const result=await first();
   safe(result);
+  assert.ok(result.err.includes(new X509Certificate(cert).validToDate.toISOString()));
   assert.equal(result.status,0,result.err);
   assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
   assert.equal(parseEnv(w.read('ops/Mini-01.env')).WORKER_INTERNAL_CA,'1');
@@ -353,19 +372,26 @@ end = time.monotonic() + 10
 out = bytearray()
 def expect(text):
     while text.encode('utf-8') not in out:
-        if time.monotonic() >= end or p.poll() is not None:
+        if time.monotonic() >= end:
             print('terminal did not reach prompt', text, file=sys.stderr)
             sys.exit(1)
         if select.select([master], [], [], .05)[0]:
             out.extend(os.read(master, 4096))
+        elif p.poll() is not None:
+            print('terminal closed before prompt', text, file=sys.stderr)
+            sys.exit(1)
 try:
-    if sys.argv[2] == 'combined':
-        expect('按回车核对')
-        os.write(master, config + b'\\r' + approval + b'\\r')
-        assert p.wait(timeout=5) == 1
-        sys.exit(0)
-    for prompt, data in [('按回车核对',config), ('输入 yes',approval), ('隐藏输入',code)]:
+    for step, prompt, data in [('config','按回车核对',config), ('approval','单独输入 yes',approval), ('code','隐藏输入',code)]:
         expect(prompt)
+        if step == 'code':
+            assert '请单独粘贴 32 位一次性接入码后回车'.encode() in out
+        if sys.argv[2] == step:
+            extra = code if step == 'approval' else approval
+            os.write(master, data + b'\\r' + extra + b'\\r')
+            expect('检测到残留输入')
+            assert p.wait(timeout=5) == 1
+            assert code not in out
+            sys.exit(0)
         packet = data + b'\\r'
         while packet:
             packet = packet[os.write(master,packet):]
@@ -385,15 +411,22 @@ finally:
     child.stdin.on('error',()=>{});
     child.stdin.end(s.text(patch,'yes\n'+code+'\n'));
   });
-  const combined=await terminal('combined',{});
-  assert.equal(combined.status,0,combined.stderr);
+  for(const stage of ['config','approval']){
+    const combined=await terminal(stage,{});
+    assert.equal(combined.status,0,combined.stderr);
+  }
   assert.deepEqual(w.calls(),[]);
   assert.deepEqual(s.requests,[]);
+  const residual=await terminal('code',{agents});
+  assert.equal(residual.status,0,residual.stderr);
+  assert.deepEqual(w.calls(),probes);
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello']);
+  assert.ok(!existsSync(w.path('ops/Mini-01.env')));
   const result=await terminal('separate',{agents});
   assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(w.read('started')).AGENTS.split(','),agents);
-  assert.deepEqual(w.calls(),probes);
-  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
+  assert.deepEqual(w.calls(),[...probes,...probes]);
+  assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/worker/hello','/api/enroll']);
 });
 
 function localProfile(id) {

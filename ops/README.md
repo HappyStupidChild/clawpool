@@ -71,7 +71,7 @@ NODE_EXTRA_CA_CERTS="$PWD/ops/root.crt" node --env-file=ops/mini-01.env worker.m
 
 ## 4. 可选的 macOS 登录自启
 
-源码应存放在稳定、当前用户可访问的目录。避免让后台任务依赖 macOS 受保护的桌面、文稿或下载目录。脚本只向标准输出生成 plist，记录绝对路径，密钥仍从私有配置文件加载。下列命令由已登录的目标用户执行，无需 sudo。
+执行机建议装在 `~/ClawPool/节点ID/`，新安装会拦截桌面、文稿和下载目录。已登记的设备可用 `node ops/worker-service.mjs check mini-01` 复查前台与临时登录服务网络。请参考 [macOS 接入与迁移](../docs/worker-quickstart.md)。源码应存放在稳定、当前用户可访问的目录。避免让后台任务依赖 macOS 受保护的桌面、文稿或下载目录。脚本只向标准输出生成 plist，记录绝对路径，密钥仍从私有配置文件加载。下列命令由已登录的目标用户执行，无需 sudo。
 
 ```sh
 mkdir -p "$HOME/Library/LaunchAgents"

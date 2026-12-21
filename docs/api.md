@@ -1210,6 +1210,8 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 | 400 | `invalid_report` | 版本、设备信息、负载或其他心跳字段无效 |
 | 403 | `mock_mismatch` | 模拟及正式运行模式不一致 |
 
+正式设备的登录凭据和设备指纹均匹配时，`instance_busy` 可附带 `X-ClawPool-Device-Match: 1`，帮助区分重载期间的短暂冲突。该提示不含指纹和实例 ID，不能证明旧进程已退出，也不会缩短保护期。
+
 `instance_busy` 可带 `Retry-After`，以秒向上取整，范围 1 至 21。两条心跳发生在同一毫秒时，必须等待超过 20 秒，显示 21 秒。内置 Worker 仅用它估算等待时间，保持原心跳频率和任务续租规则。
 
 ### 离线巡检与中断记录

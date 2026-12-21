@@ -31,6 +31,7 @@ try{
   assert.equal(await p.inputValue('#nodeId'),config.id);
   await p.tap('#check');
   await ready();
+  assert.match(await p.textContent('#summary'),/前台|登录项/);
   await p.fill('#code',code);
   await p.tap('#enroll');
   await p.waitForSelector('#save');

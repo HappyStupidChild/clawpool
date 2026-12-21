@@ -75,7 +75,7 @@ console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o
   const {id} = await r.json();
   const fixture=root+'/execution';
   mkdirSync(fixture+'/lib',{recursive:true});
-  for(const name of ['worker.mjs',...['worker','protocol','outbox','return-queue','startup','machine','power','accounting'].map(m=>'lib/'+m+'.mjs')]){
+  for(const name of ['worker.mjs',...['worker','worker-network','protocol','outbox','return-queue','startup','machine','power','accounting'].map(m=>'lib/'+m+'.mjs')]){
     copyFileSync(name,fixture+'/'+name);
   }
   start(fixture+'/worker.mjs','mini-01.env');

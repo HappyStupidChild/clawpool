@@ -9,7 +9,8 @@ import {promisify} from 'node:util';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
 import {EnrollmentError,enroll} from './enroll.mjs';
-import {guardLaunch,hello,internalCa,localFile,parse,savedIds,savedSettings,validate} from './onboard.mjs';
+import {checkLocation,macLogin,preflight,startupRisk} from './worker-preflight.mjs';
+import {guardLaunch,internalCa,localFile,parse,savedIds,savedSettings,validate} from './onboard.mjs';
 import {LocalError,readConfig,saveConfig} from './worker-settings.mjs';
 
 const dir=import.meta.dirname, rootFile=join(dir,'root.crt'), presetFile=join(dir,'../接入配置.txt');
@@ -40,10 +41,10 @@ async function detect(){
 async function service(id,action){
   ensure(process.platform==='darwin'&&process.getuid()!==0,'启动项操作需要在 macOS 上使用普通登录账号。');
   try{
-    await execute(process.execPath,[join(dir,'worker-service.mjs'),action,id],options);
+    await execute(process.execPath,[join(dir,'worker-service.mjs'),action,id],{...options,timeout:155000});
   }catch(e){
     const message=e.stderr?.trim();
-    if(e.code===1&&message&&/^[\p{Script=Han}][^\r\n]{0,160}$/u.test(message))fail(message);
+    if(e.code===1&&message&&/^[\p{Script=Han}][^\r\n]{0,440}$/u.test(message))fail(message);
     fail('启动项操作未完成，请在「管理自启.command」核对实际状态。');
   }
 }
@@ -101,22 +102,23 @@ function manager(clock){
       try{caFingerprint=knownCA()?.fingerprint||''}catch{/* Invalid certificates remain blocked at preflight. */}
       const startup=await inspectStartup({id});
       const initial=config?null:preset();
-      return {version:releaseVersion,system,openclaw,profiles,localReady,startup,config,
+      return {version:releaseVersion,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,
         preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='check'){
       fields(body,['config','ca']);
       pending=null;
+      if(macLogin())checkLocation();
       const config=validateSettings(body.config);
       unused(config.id);
       const {ca,fingerprint}=trust(config.internal,body.ca);
       const {openclaw,localReady}=await detect();
       ensure(localReady,openclaw.issues.join(' ')||'OpenClaw 尚未就绪。');
       ensure(config.agents.every(id=>openclaw.agents.includes(id)),'部分智能体在本机不存在，请重新检测并核对。');
-      const version=await hello(config.url,ca);
+      const result=await preflight(config.url,ca);
       const ticket=random();
       pending={ticket,config,ca,fingerprint,until:clock()+300000};
-      return {version,ticket,fingerprint};
+      return {...result,ticket,fingerprint};
     }
     if(action==='enroll'){
       fields(body,['ticket','code']);
@@ -152,8 +154,8 @@ function manager(clock){
       fields(body,['id']);
       const {config}=profile(body.id);
       const {ca,fingerprint}=trust(config.internal);
-      const version=await hello(config.url,ca);
-      return {message:'调度端 Worker 入口握手通过，实际接单状态以心跳为准。',version,fingerprint};
+      const result=await preflight(config.url,ca,{existing:true});
+      return {message:'调度端 Worker 入口握手通过，实际接单状态以心跳为准。',...result,fingerprint};
     }
     if(action==='service'){
       fields(body,['id','action','confirm']);

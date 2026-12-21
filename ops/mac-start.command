@@ -18,6 +18,9 @@ if [[ "$#" == 1 && "$1" == --check ]]; then
   exit 0
 fi
 (( $# == 0 )) || exit 1
+if [[ ! -e "ops/$id.env" ]]; then
+  node ops/worker-preflight.mjs --check-directory
+fi
 ask() {
   local reply
   print -rn -- "$1 输入 yes 确认，按回车跳过  "

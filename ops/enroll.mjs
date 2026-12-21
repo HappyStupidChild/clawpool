@@ -52,16 +52,23 @@ async function readCode() {
   let code = '';
   if (tty) {
     input.setRawMode(true);
-    process.stderr.write('请输入一次性接入码（隐藏输入），然后按回车 ');
+    process.stderr.write('请单独粘贴 32 位一次性接入码后回车（隐藏输入）。请勿附带配置、yes 或其他内容  ');
   }
   try {
     read: for await (const chunk of input.iterator({ destroyOnReturn: false })) {
-      for (const c of chunk.toString()) {
-        if (c === '\n' || c === '\r') break read;
+      const text = chunk.toString();
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (c === '\n' || c === '\r') {
+          // Inspect only the current terminal paste. Do not consume the next prompt's input.
+          if (tty) requireValue(i === text.length - 1 || text.slice(i) === '\r\n',
+            '检测到残留输入，未提交接入码。请重新开始，到接入码提示时只粘贴 32 位接入码并回车。');
+          break read;
+        }
         if (c === '\x03' || c === '\x04') throw new EnrollmentError('已取消接入');
         if (c === '\b' || c === '\x7f') code = code.slice(0, -1);
         else code += c;
-        requireValue(code.length <= 128, '接入码过长');
+        requireValue(code.length <= 128, '接入码过长，未提交。请只粘贴 32 位接入码并回车。');
       }
     }
   } finally {
@@ -73,7 +80,7 @@ async function readCode() {
     input.destroy();
   }
   code = code.trim();
-  requireValue(/^[A-Za-z0-9_-]{32}$/.test(code), '请核对 32 位一次性接入码');
+  requireValue(/^[A-Za-z0-9_-]{32}$/.test(code), '请核对 32 位一次性接入码，单独粘贴后回车，勿附带配置或 yes。');
   return code;
 }
 
@@ -86,7 +93,7 @@ function redeem({ id, origin, ca }, code) {
     const req = request(origin + '/api/enroll', {
       method: 'POST', agent: false, ca, rejectUnauthorized: true,
       headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(25_000),
     }, res => {
       res.on('error', () => reject(failure));
       if (res.statusCode < 200 || res.statusCode >= 300) {

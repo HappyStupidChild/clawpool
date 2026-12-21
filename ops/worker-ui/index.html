@@ -46,6 +46,10 @@
           <h2 id="heading"><svg class="icon" aria-hidden="true"><use href="#settings"/></svg><span id="configTitle">接入配置</span></h2>
           <span id="stage" class="badge"></span>
         </div>
+        <div id="startupRisk" class="attention" role="alert" hidden>
+          <strong>请先检查安装目录</strong>
+          <p id="startupRiskText"></p>
+        </div>
         <div id="profileRow" hidden>
           <label for="profile">本机已登记节点</label>
           <select id="profile" autocomplete="off"></select>
@@ -113,13 +117,16 @@
             <button id="reset" type="button" hidden>还原修改</button>
             <button id="probe" type="button" hidden>检测调度端</button>
           </div>
-          <p id="probeResult" hidden></p>
+          <div id="probeResult" role="status" hidden>
+            <p id="probeMessage"></p>
+            <dl id="probeFacts"></dl>
+          </div>
         </div>
         <div id="review" hidden>
           <h3>预检通过，请核对授权范围</h3>
           <dl id="summary"></dl>
           <label for="code">一次性接入码</label>
-          <input type="password" id="code" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="输入管理员为本机签发的 32 位接入码">
+          <input type="password" id="code" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="只粘贴管理员为本机签发的 32 位接入码">
           <p id="limit"></p>
           <div class="actions submitRow">
             <button type="button" class="primary" id="enroll">确认登记本机</button>
@@ -158,15 +165,21 @@
             <dt>RustDesk</dt><dd><span class="badge" id="remoteState"></span></dd>
           </dl>
           <p id="serviceHint"></p>
+          <p id="heartbeatHint">进程运行只说明程序已启动。请在调度端「节点管理」核对最近心跳和接单状态。</p>
           <div class="actions" id="serviceActions" hidden>
             <button id="install" type="button" class="primary">安装登录自启</button>
             <button id="repair" type="button">修复并重载</button>
             <button id="uninstall" type="button" class="danger">停用自启</button>
             <button id="gateway" type="button">安装 Gateway 自启</button>
           </div>
+          <details id="privacyGuide">
+            <summary>macOS 15 及以上 · 本地网络权限</summary>
+            <p>通过局域网连接时，终端可以访问调度端，登录服务仍可能被系统拦截。若出现 EHOSTUNREACH，请同时检查网络和权限。</p>
+            <p>打开「系统设置 → 隐私与安全性 → 本地网络」，核对并允许这台 Mac 上运行 Worker 的 node。未弹出提示也请检查此列表。再点「检查接入条件」或「检测调度端」。</p>
+          </details>
           <details>
             <summary>服务与授权说明</summary>
-            <p>每个 macOS 用户只需一个 Worker，登录后启动。重启后仍需解锁并登录。进程运行不代表调度端已接受心跳，请在「节点管理」核对。</p>
+            <p>每个 macOS 用户只需一个 Worker，登录后启动。重启后仍需解锁并登录。</p>
             <p>RustDesk 的远控权限需在客户端和 macOS 中单独确认。</p>
             <p>更改调度端、管理权限、电源操作或结果补传，请打开本机「配置执行机.command」。</p>
           </details>

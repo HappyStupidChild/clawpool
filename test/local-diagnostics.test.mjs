@@ -49,6 +49,17 @@ async function states(io){
   assert.doesNotMatch(JSON.stringify(checks),/127\.0\.0\.1|192\.168|\/Users\/|private-token|test-host/);
   return Object.fromEntries(checks.map(row=>[row.id,row.state]));
 }
+test('dedicated Worker ingress reports its leaf expiry and warns within one hour',async()=>{
+  const {io}=fixture();
+  for(const [minutes,state] of [[360,'ok'],[55,'warn']]){
+    io.checkWorkerLan=()=>({leafExpiresAt:Date.now()+minutes*60000});
+    const {checks}=await inspectLocal(io);
+    const edge=checks.find(x=>x.id==='edge');
+    assert.equal(edge.state,state);
+    assert.match(edge.detail,/证书到期 .*UTC/);
+    assert.ok(edge.detail.length<=40);
+  }
+});
 test('all ten host checks succeed and use only known local service routes',async()=>{
   const {io,called}=fixture();
   assert.deepEqual(Object.values(await states(io)),Array(10).fill('ok'));

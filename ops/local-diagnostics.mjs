@@ -185,7 +185,11 @@ export async function inspectLocal(io=runtime,timeout=4500){
       return group(['edge'],async()=>{
         if(!binding(rows.edge,9443,ip))return error('入口端口与本机配置不一致');
         const verified=await attempt(()=>io.checkWorkerLan(ip,join(here,'worker-lan-root.crt'),{timeout:2000}));
-        return verified?ok('证书、执行机握手和管理端隔离检查通过'):error('请检查入口证书、版本、握手和管理端隔离');
+        if(!verified)return error('请检查入口证书、版本、握手和管理端隔离');
+        const expiry=verified.leafExpiresAt;
+        if(!Number.isFinite(expiry))return ok('证书、执行机握手和管理端隔离检查通过');
+        const date=new Date(expiry).toISOString().slice(0,16).replace('T',' ')+' UTC';
+        return expiry-Date.now()<=3600000?warn('检查续签，证书到期 '+date):ok('握手和隔离通过，证书到期 '+date);
       })();
     },
     worker:()=>agentStatus(jobs?.worker),

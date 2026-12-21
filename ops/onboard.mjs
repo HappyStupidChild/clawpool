@@ -3,8 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, readSync, statfsSync } from 'node:fs';
-import { request as http } from 'node:http';
-import { request as https } from 'node:https';
+import {checkLocation,helloDetails,macLogin,preflight,startupRisk} from './worker-preflight.mjs';
 import { join } from 'node:path';
 import os from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -13,7 +12,7 @@ import { isatty } from 'node:tty';
 import { parseEnv, stripVTControlCharacters } from 'node:util';
 import { cliEnvironment, modelName } from '../lib/machine.mjs';
 import { inspectStartup } from '../lib/startup.mjs';
-import { agentDisplay, isReleaseVersion, maxInventoryAgents, maxWorkerLabels } from '../lib/protocol.mjs';
+import { agentDisplay, maxInventoryAgents, maxWorkerLabels } from '../lib/protocol.mjs';
 import { enroll, EnrollmentError } from './enroll.mjs';
 
 const directory = import.meta.dirname;
@@ -49,12 +48,13 @@ async function line(prompt, limit = 49_152) {
       if (!size || buf[n] === 10 || (tty && buf[n] === 13)) break;
       verify(buf[n] !== 3 && buf[n] !== 4, '已取消接入。');
       if (tty && (buf[n] === 8 || buf[n] === 127)) n = Math.max(0, n - 1);
-      else verify(++n <= limit, '输入过长，请让管理员缩短配置。');
+      else verify(++n <= limit, '本步输入过长，未提交接入码。请按当前提示逐项输入，勿将配置、yes 和接入码一起粘贴。');
     }
     if (tty) {
       // A pasted second line cannot serve as the local confirmation.
       try {
-        verify(!readSync(0, Buffer.alloc(1), 0, 1), '请逐步输入，勿将配置、确认和接入码一起粘贴。');
+        verify(!readSync(0, Buffer.alloc(1), 0, 1),
+          '检测到残留输入，未提交接入码。请重新开始，每次只输入当前提示的一行，等待下一步提示后再继续。请勿把配置、yes 和接入码一起粘贴。');
       } catch (e) { if (e.code !== 'EAGAIN') throw e; }
     }
     return buf.subarray(0, n).toString('utf8').replace(/\r$/, '');
@@ -174,7 +174,7 @@ export function savedSettings(path, id) {
   const csv = raw => [...new Set(raw.split(',').map(x=>x.trim()).filter(Boolean))];
   validate({id,url:env.POOL_URL,agents:csv(env.AGENTS ?? 'main'),tags:csv(env.TAGS ?? ''),slots:Number(env.SLOTS ?? 2),internal});
   if (internal) internalCa();
-  return { internal };
+  return { internal, endpoint:origin(env.POOL_URL) };
 }
 
 function existing(path, id) {
@@ -332,67 +332,19 @@ async function detectLocal(json) {
   const system = hardware(), openclaw = inspectOpenClaw(), profiles = savedIds();
   const startup = await inspectStartup({id:profiles.length === 1 ? profiles[0] : undefined});
   const result = {format:'clawpool-worker-detection-v1',system,openclaw,profiles,startup,
-    localReady:!openclaw.issues.length};
+    startupRisk:startupRisk(),localReady:!openclaw.issues.length};
   const status = {ready:'已启用且运行中',missing:'未发现',disabled:'未启用自动恢复',stopped:'未运行',
     mismatch:'请核对配置',unknown:'无法核对',running:'运行中',installed:'已安装，当前未运行'};
   if (json) console.log(JSON.stringify(result));
   else console.log([summary(system),describeCli(openclaw),'已有执行机配置 · ' + (profiles.length ? preview(profiles) : '未发现'),
     'Worker 登录服务 · ' + status[startup.worker] + '，Gateway 登录服务 · ' + status[startup.gateway],
     'RustDesk · ' + status[startup.remote] + '，远控权限需另行核对',
-    '仅检查本机。未联系调度器、登记或授权。'].join('\n'));
+    ...(result.startupRisk?[result.startupRisk]:[]),'仅检查本机。未联系调度器、登记或授权。'].join('\n'));
   if (!result.localReady) process.exitCode = 1;
 }
 
-export function connectionIssue(code) {
-  if(['EHOSTUNREACH','ENETUNREACH','EACCES','EPERM'].includes(code))
-    return '网络不可达或未获许可，请检查网络路由及 macOS「隐私与安全性 → 本地网络」。';
-  if(code==='ECONNREFUSED')return '端口拒绝连接，请核对 Worker 入口地址、端口和服务状态。';
-  if(['ETIMEDOUT','ABORT_ERR'].includes(code))return '连接超时，请检查网络、防火墙和入口监听。';
-  if(['EAI_AGAIN','ENOTFOUND'].includes(code))return '无法解析主机名，请核对域名和 DNS。';
-  if(/CERT|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(code||''))return 'TLS 证书验证失败，请核对入口、根证书、有效期和系统时间。';
-  return '';
-}
-
-export function hello(endpoint, ca) {
-  const connect = endpoint.startsWith('https:') ? https : http;
-  const failed = new EnrollmentError('无法连接调度器，请核对地址、网络、HTTPS 证书与本机时间。未提交接入码。');
-  const mismatch = new EnrollmentError('未识别执行机入口，请检查反向代理和端口。旧控制端请先升级或按管理员指引使用 ops/enroll.mjs。');
-  return new Promise((resolve, reject) => {
-    // A hello carries no identity or credentials. Never follow redirects.
-    const req = connect(endpoint + '/api/worker/hello', {
-      method: 'POST', agent: false, ca, rejectUnauthorized: true,
-      headers: { 'content-type':'application/json', 'content-length': 2 },
-      signal: AbortSignal.timeout(10_000),
-    }, res => {
-      res.on('error', () => reject(failed));
-      if (res.statusCode !== 200) {
-        reject(mismatch);
-        res.destroy();
-        return;
-      }
-      const chunks = [];
-      let size = 0;
-      res.on('data', chunk => {
-        size += chunk.length;
-        if (size > 4096) {
-          reject(mismatch);
-          res.destroy();
-        } else chunks.push(chunk);
-      });
-      res.on('end', () => {
-        let data;
-        try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* mismatch */ }
-        if (data?.service !== 'ClawPool' || data.purpose !== 'worker' || !isReleaseVersion(data.version)) reject(mismatch);
-        else resolve(data.version);
-      });
-    });
-    req.on('error', error => {
-      const reason=connectionIssue(error.code);
-      reject(reason?new EnrollmentError('无法连接调度器。'+reason+' 未提交接入码。'):failed);
-    });
-    req.end('{}');
-  });
-}
+export {connectionIssue} from '../lib/worker-network.mjs';
+export async function hello(endpoint,ca){return (await helloDetails(endpoint,ca)).version}
 
 async function onboard() {
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -408,10 +360,18 @@ async function onboard() {
   if (detect) return detectLocal(process.argv[3] === '--json');
   if (bundle || process.argv[2] === '--launch') guardLaunch();
   const profiles = bundle || check ? [] : savedIds();
-  if (profiles.length === 1) note('检测到已有执行机 ' + profiles[0] + '。按回车可确认复用，或直接输入 ID。');
-  if (profiles.length > 1) note('检测到多个执行机配置，请输入要启动的 ID。可用 ID 为 ' + preview(profiles));
-  let input = bundle ? localFile(join(directory,'../接入配置.txt'),false).toString('utf8').trim() : (await line(check ? '粘贴单行接入配置（不含接入码）并回车  ' :
-    '粘贴单行接入配置，或手填节点 ID（已登记可直接启动）。输入不回显，按回车核对  ')).trim();
+  let input;
+  if (bundle) {
+    input = localFile(join(directory,'../接入配置.txt'),false).toString('utf8').trim();
+    note('已从安装包读取「接入配置.txt」，无需手动粘贴配置。');
+  } else if (profiles.length === 1) {
+    input = (await line('检测到已有执行机 ' + profiles[0] + '。按回车核对并确认复用，或输入节点 ID。输入不回显  ')).trim();
+  } else if (profiles.length > 1) {
+    input = (await line('检测到多个执行机配置，请输入要启动的节点 ID。可用 ID 为 ' + preview(profiles) + '  ')).trim();
+  } else {
+    input = (await line(check ? '请只粘贴单行接入配置（不含接入码）并回车  ' :
+      '请只粘贴单行接入配置，或手填节点 ID。输入不回显，按回车核对  ')).trim();
+  }
   if (!input && profiles.length === 1) {
     verify(await line('输入 yes 使用 ' + profiles[0] + ' 的已有配置，其他输入取消  ', 16) === 'yes', '已取消启动。');
     input = profiles[0];
@@ -425,6 +385,7 @@ async function onboard() {
   const unused = () => verify(!exists(path), '已存在本机配置，未覆盖。请核对后单独输入节点 ID 启动。');
   if (!json && exists(path)) return existing(path, id);
   unused();
+  if(macLogin())checkLocation();
   const options = validate(item ?? await manual(id));
   const { origin, agents, tags, slots, internal } = options;
   const { ca, fingerprint } = internal ? internalCa() : { ca: rootCertificates };
@@ -433,10 +394,13 @@ async function onboard() {
     '\n  标签 ' + (tags.join('、') || '无') + '\n  并发上限 ' + slots);
   note(internal ? '  内部 CA ops/root.crt，SHA-256 指纹\n  ' + fingerprint :
     origin.startsWith('https:') ? '  使用公网可信证书，不使用 ops/root.crt' : '  本机回环 HTTP，不使用证书');
-  const consent = await line('已核对地址、证书及授权，输入 yes 开始只读预检，其他输入取消  ', 16);
+  const consent = await line('核对地址、证书及授权后，单独输入 yes 并回车开始只读预检。请勿在此输入接入码，其他输入取消  ', 16);
   verify(consent === 'yes', '已取消，未检查网络或提交接入码。');
   localCheck(agents);
-  const version = await hello(origin, ca);
+  if(macLogin())note('将用 Node 在前台和临时登录服务分别握手。若 macOS 请求本地网络权限，请核对并允许本机 Node。');
+  const {version,certificateExpiresAt,background}=await preflight(origin,ca);
+  note(background?'Node 前台、临时登录服务均已握手。':'已检查前台 Node，未验证 macOS 登录服务。');
+  if(certificateExpiresAt)note('调度端服务证书到期时间（UTC） '+certificateExpiresAt);
   unused();
   if (internal) verify(ca.equals(localFile(certificate, false)), '内部 CA 已变化，请重新核对指纹。');
   const ready = '预检通过，已确认 ClawPool 执行机入口 ' + version + '。';
