@@ -1,6 +1,6 @@
 {
   "name": "clawpool",
-  "version": "1.0.0-rc.56",
+  "version": "1.0.0-rc.57",
   "private": true,
   "license": "Apache-2.0",
   "files": [],
@@ -16,6 +16,7 @@
     "deps": "node ops/packages.mjs",
     "verify:sources": "node qa/source-sync.mjs",
     "verify:official": "node qa/official-packages.mjs",
+    "doctor": "node ops/local-watch.mjs check",
     "docker:stack": "node ops/docker-stack.mjs",
     "prepack": "node -e \"console.error('请使用 npm run pack:private 从已提交的 Git 版本打包'); process.exit(1)\"",
     "pack:private": "node ops/npm-pack.mjs",

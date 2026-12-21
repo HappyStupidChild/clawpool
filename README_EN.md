@@ -10,6 +10,8 @@
 
 ## Overview
 
+In RC57 the Worker recognizes existing registrations, discovers local OpenClaw agents and suggests capacity. On a Mac, open `管理自启.command` to manage the per-user login service. The controller dashboard shows the last reported startup state of each Mac. Docker Desktop and LaunchAgents require a user login. See the [Worker guide](docs/worker-quickstart.md) and [scheduler checks](docs/docker-stack.md).
+
 ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Worker and can offer several agents. Workers pull tasks over HTTPS. The dashboard distinguishes an online Worker from a healthy OpenClaw Gateway with authorized agents.
 
 <img src="./docs/images/overview.png" width="100%" alt="ClawPool console with simulated devices and workload">
@@ -26,7 +28,7 @@ From the repository root, use `npm run upstream -- fetch --all` for editable che
 
 Git links under `upstream/src` pin independent repositories. The [server example](ops/server.env.example) and [worker example](ops/worker.env.example) contain no credentials. Generate local configuration with `node ops/init.mjs http://127.0.0.1:4310` for loopback testing or choose a reachable HTTPS worker URL. Keep the resulting files private. Maintainers can run `npm run verify:sources -- --remote` to check the pinned commits and the remote main revision.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.56) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.57) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Track a rollout on a phone
 

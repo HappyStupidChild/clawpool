@@ -1,4 +1,5 @@
 *.env
+/.status/
 *.crt
 *.key
 *.pem

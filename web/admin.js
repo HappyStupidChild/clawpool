@@ -352,7 +352,37 @@ function nodeUsage(usage) {
     '累计 Token':count(usage.tokens),'预估费用':usage.costUsd == null ? '待核算' : '$'+Number(usage.costUsd).toFixed(4)
   })}</section>`;
 }
+// Use the same per-member assessment as the capacity page. Counting the
+// discovered IDs would include agents with no grant, or no free slots.
+function agentDetection(n){
+  const agents=n.machine?.agents;
+  if(!Array.isArray(agents))return null;
+  if(!$('#warning').hidden)return {total:agents.length,ready:'待同步'};
+  const states=agents.map(a=>connectionCapacity(n,a.id,a).state);
+  const ready=states.filter(s=>s==='ready').length;
+  return {total:agents.length,ready:states.includes('unverified')?'待确认':ready};
+}
+function startupView(n,m){
+  if(!canOperate()||pool.demo)return '';
+  const states={ready:'已配置，运行中',missing:'未安装',disabled:'已停用',stopped:'未运行',mismatch:'启动配置不匹配',unknown:'待确认'};
+  const remote={running:'运行中',installed:'已安装，未运行',missing:'未安装',unknown:'待确认'};
+  const record=m.startup;
+  const stale=!n.online||!$('#warning').hidden||!m.checkedAt||Math.abs(pool.now-m.checkedAt)>=90000;
+  const value=(key,labels)=>{
+    const code=record?.[key];
+    if(!code)return '未上报';
+    if(stale)return '待重新检测';
+    return Object.hasOwn(labels,code)?labels[code]:'待确认';
+  };
+  const message=!record?'请升级执行机并刷新设备信息。':stale?'上次探测已过期，等待设备重新上报。':
+    '登录启动需要用户进入 macOS。RustDesk 显示客户端进程状态，远控需另行授权。';
+  return `<section class="panel inset" id="nodeStartup"><h2>登录自启与远程桌面</h2>
+    ${infoRows({'执行机 Worker':value('worker',states),'OpenClaw 网关':value('gateway',states),'RustDesk':value('remote',remote)})}
+    <p>${message}</p><p>在这台 Mac 的执行机包中双击「管理自启.command」，核对登录启动设置。</p>
+  </section>`;
+}
 function deviceOverview(n,m) {
+  const detection=canOperate()?agentDetection(n):null;
   const settings = infoRows({
     '主机名称':m.hostname,'操作系统':m.os,'设备指纹':m.fingerprint,'标签':n.tags.join('、'),
     '上次心跳':n.lastSeen && date(n.lastSeen),'上次探测':m.checkedAt && date(m.checkedAt)
@@ -373,10 +403,11 @@ function deviceOverview(n,m) {
       ${m.error?`<p class="notice">${esc(m.error)}</p>`:''}
       ${infoRows({'OpenClaw 版本':m.version || '未上报','Worker 版本':n.workerVersion || '未上报','网关':typeof m.gateway==='boolean' ? m.gateway?'可达':'不可达':'未上报',
         '默认模型':m.model,'运维权限':managed,'本机并发上限':String(n.localSlots || n.slots),
-        '自动降载':n.autoThrottle?'已开启':'未开启','可接单智能体':n.agents.join('、')})}
+        '自动降载':n.autoThrottle?'已开启':'未开启','参与调度':n.agents.join('、'),
+        ...(detection?{'智能体检测':`发现 ${detection.total} 个 · 当前可接单 ${detection.ready}`}:{})})}
       <div class="tools">${toolsFor(n,'gateway.start','启动网关')}${toolsFor(n,'gateway.restart','重启网关')}
         ${toolsFor(n,'gateway.stop','停止网关')}${toolsFor(n,'model.set','设置模型')}${toolsFor(n,'upgrade','升级 OpenClaw')}</div>
-    </section>${remote}</div>
+    </section>${startupView(n,m)}${remote}</div>
     <div><section class="panel inset">
       <div class="tools"><h2>设备信息</h2>${isAdmin() && validFingerprint(m.fingerprint) ? action('copyFingerprint',n.id,'复制指纹') : ''}</div>${settings}
       ${canOperate() ? '<p>设备本机设置 WORKER_MANAGED=1 才能执行写操作。可用模型、技能、升级版本和允许解绑的智能体分别由 WORKER_MODELS、WORKER_SKILLS、WORKER_UPGRADES 和 WORKER_REMOVABLE 控制。</p>' : ''}

@@ -43,7 +43,7 @@ function workspace(t) {
   const write=(name,data,mode=0o600)=>writeFileSync(path(name),data,{mode});
   const read=name=>readFileSync(path(name),'utf8');
   for(const name of ['bin','lib','ops'])mkdirSync(path(name),{mode:0o700});
-  for(const name of [command,'lib/machine.mjs','lib/protocol.mjs','ops/onboard.mjs','ops/enroll.mjs'])
+  for(const name of [command,'lib/machine.mjs','lib/startup.mjs','lib/protocol.mjs','ops/onboard.mjs','ops/enroll.mjs'])
     copyFileSync(join(import.meta.dirname,'..',name),path(name));
   symlinkSync(process.execPath,path('bin/node'));
   write('bin/openclaw',fake,0o700);
@@ -394,4 +394,144 @@ finally:
   assert.deepEqual(JSON.parse(w.read('started')).AGENTS.split(','),agents);
   assert.deepEqual(w.calls(),probes);
   assert.deepEqual(s.requests.map(r=>r.path),['/api/worker/hello','/api/enroll']);
+});
+
+function localProfile(id) {
+  return 'WORKER_ID='+id+'\nWORKER_TOKEN='+token+'\nPOOL_URL=https://private-manager.invalid\nAGENTS=main\nSLOTS=2\n';
+}
+
+test('local detection limits output to public device facts, valid profile IDs and sanitized CLI fields',async t=>{
+  const w=workspace(t);
+  w.write('ops/laptop.env',localProfile('laptop'));
+  w.write('ops/badslots.env',localProfile('badslots').replace('SLOTS=2','SLOTS=90'));
+  w.write('ops/server.env','ADMIN_TOKEN='+token+'\n');
+  w.write('ops/exposed.env',localProfile('exposed'),0o644);
+  w.write('ops/not-worker.env','OTHER=private-other\n');
+  symlinkSync(w.path('ops/laptop.env'),w.path('ops/link.env'));
+  w.write('list',JSON.stringify([{id:'writer',workspace:'private-ws'},{id:'qa',isDefault:true,model:'private-model'}]));
+  w.write('health','{"ok":true,"sessions":"private-session"}');
+  const result=await w.run('',['--detect','--json']);
+  assert.equal(result.status,0,result.err);
+  safe(result);
+  assert.deepEqual(w.calls(),probes);
+  const report=JSON.parse(result.out);
+  assert.equal(report.format,'clawpool-worker-detection-v1');
+  assert.equal(report.localReady,true);
+  assert.deepEqual(report.profiles,['laptop']);
+  assert.deepEqual(report.openclaw.agents,['writer','qa']);
+  assert.equal(report.openclaw.suggestedAgent,'qa');
+  assert.equal(report.openclaw.gateway,true);
+  assert.equal(report.openclaw.compatible,true);
+  assert.equal(report.openclaw.version,'2026.12.14');
+  assert.ok([1,2,4].includes(report.system.suggestedSlots));
+  assert.deepEqual(Object.keys(report.startup).sort(),['gateway','remote','worker']);
+  assert.equal(w.read('ops/laptop.env'),localProfile('laptop'));
+  assert.doesNotMatch(result.out,/badslots|exposed|not-worker|\.env/);
+});
+
+test('incomplete discovery still reports the other checks and never selects an arbitrary member',async t=>{
+  const w=workspace(t);
+  w.write('list','[{"id":"second"},{"id":"third"}]');
+  w.write('health','{"ok":false,"error":"private-health"}');
+  w.write('version','private-malformed');
+  const result=await w.run('',['--detect','--json']);
+  assert.equal(result.status,1);
+  safe(result);
+  const {localReady,openclaw}=JSON.parse(result.out);
+  assert.equal(localReady,false);
+  assert.equal(openclaw.version,null);
+  assert.equal(openclaw.gateway,false);
+  assert.equal(openclaw.suggestedAgent,null);
+  assert.deepEqual(openclaw.agents,['second','third']);
+  assert.equal(openclaw.issues.length,2);
+  const invalid=await w.run('',['--detect','--check',code]);
+  safe(invalid);
+  assert.equal(invalid.status,1);
+  assert.deepEqual(w.calls(),probes);
+});
+
+test('discovered identity needs confirmation and multiple profiles require an exact choice',async t=>{
+  const w=workspace(t);
+  w.write('ops/mini-a.env',localProfile('mini-a'));
+  const cancelled=await w.run('\nno\n',[]);
+  assert.equal(cancelled.status,1);
+  assert.equal(cancelled.out,'');
+  assert.match(cancelled.err,/检测到已有执行机 mini-a/);
+  const confirmed=await w.run('\nyes\n',[]);
+  assert.equal(confirmed.status,0,confirmed.err);
+  assert.equal(confirmed.out,'mini-a\n');
+  w.write('ops/mini-b.env',localProfile('mini-b'));
+  const ambiguous=await w.run('\nyes\n',[]);
+  assert.equal(ambiguous.status,1);
+  assert.match(ambiguous.err,/mini-a、mini-b/);
+  const explicit=await w.run('mini-b\n',[]);
+  assert.equal(explicit.out,'mini-b\n');
+  for(const r of [cancelled,confirmed,ambiguous,explicit])safe(r);
+  assert.deepEqual(w.calls(),[]);
+  assert.equal(w.read('ops/mini-b.env'),localProfile('mini-b'));
+});
+
+test('login service guard never starts another Worker when the job is loaded or its state is unavailable',async()=>{
+  const {guardLaunch,suggestedSlots}=await import('../ops/onboard.mjs');
+  const home=(await import('node:os')).userInfo().homedir;
+  const check=status=>()=>guardLaunch({platform:'darwin',home,run:(bin,args,options)=>{
+    assert.equal(bin,'/bin/launchctl');
+    assert.deepEqual(args,['print','gui/'+process.getuid()+'/local.clawpool.worker']);
+    assert.equal(options.stdio,'ignore');
+    return {status};
+  }});
+  assert.throws(check(0),/未重复启动/);
+  assert.throws(check(null),/无法核对/);
+  assert.throws(check(1),/无法核对/);
+  assert.doesNotThrow(check(113));
+  assert.doesNotThrow(check(3));
+  assert.equal(suggestedSlots(4,8,120),1);
+  assert.equal(suggestedSlots(8,16,100),2);
+  assert.equal(suggestedSlots(10,32,20),4);
+  assert.equal(suggestedSlots(10,32,2),1);
+});
+
+test('macOS interactive login choice uses a single install and never falls through on partial failure',{
+  skip:process.platform!=='darwin'||!existsSync('/usr/bin/python3')||shell.skip,
+},async t=>{
+  const w=workspace(t);
+  w.write('ops/mini-a.env',localProfile('mini-a'));
+  w.write('ops/worker-service.mjs',`import {appendFileSync,existsSync} from 'node:fs';
+    appendFileSync('actions',JSON.stringify(process.argv.slice(2))+'\\n');
+    if(existsSync('unavailable'))process.exitCode=1;`);
+  const script=`import os,sys,pty,select,subprocess,time
+master,slave = pty.openpty()
+child = subprocess.Popen(['/bin/zsh','-f',sys.argv[1]],stdin=slave,stdout=slave,stderr=slave)
+try:
+    end=time.monotonic()+8
+    out=bytearray()
+    for prompt,reply in [('按回车核对','mini-a'), ('输入 yes 安装登录服务',sys.argv[2])]:
+        while prompt.encode() not in out:
+            assert time.monotonic()<end and child.poll() is None, prompt
+            if select.select([master],[],[],.05)[0]:
+                out.extend(os.read(master,4096))
+        os.write(master,reply.encode()+b'\\r')
+    sys.exit(child.wait(timeout=4))
+finally:
+    if child.poll() is None: child.kill()
+    os.close(master)
+    os.close(slave)
+`;
+  const run=reply=>new Promise(resolve=>{
+    execFile('/usr/bin/python3',['-I','-B','-X','utf8','-c',script,command,reply],{
+      cwd:w.root,env:w.env,timeout:14000,
+    },(err,_,stderr)=>resolve({status:err?err.code:0,stderr}));
+  });
+  const installed=await run('yes');
+  assert.equal(installed.status,0,installed.stderr);
+  assert.equal(w.read('actions'),'["install","mini-a"]\n');
+  assert.equal(existsSync(w.path('started')),false);
+  w.write('unavailable','');
+  const failed=await run('yes');
+  assert.equal(failed.status,1,failed.stderr);
+  assert.equal(existsSync(w.path('started')),false);
+  const declined=await run('');
+  assert.equal(declined.status,0,declined.stderr);
+  assert.equal(JSON.parse(w.read('started')).WORKER_ID,'mini-a');
+  assert.equal(w.read('actions'),'["install","mini-a"]\n'.repeat(2));
 });

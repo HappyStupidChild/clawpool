@@ -41,7 +41,7 @@ async function start(){
   catch {
     console.error('手机提醒配置无效，已关闭并清除旧订阅偏好。请运行 node ops/ntfy.mjs --check 核对。');
   }
-  const {server,pool} = createPoolServer({file:DB_PATH, workers, integration, integrations,noticeTransport,
+  const {server,pool} = createPoolServer({file:DB_PATH,localStatusFile:process.env.CLAWPOOL_STATUS_FILE, workers, integration, integrations,noticeTransport,
     tlsCertificates:plan.map(entry=>entry.certificate),
     appUrl,workerUrl,mobileUrl,admin:ADMIN_TOKEN,metrics:METRICS_TOKEN});
   const dedicated=[];

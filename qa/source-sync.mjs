@@ -6,7 +6,7 @@ import {envExamples,verifyTrackedExample} from '../ops/env-examples.mjs';
 
 const root=resolve(import.meta.dirname,'..');
 const lock='upstream/sources.lock.json';
-const privatePath=/(^|\/)(?:\.git|\.local|\.DS_Store|\.env[^/]*|data|coverage|secrets|node_modules|dist|ntfy\.json(?:\.[^/]*)?)(?:\/|$)|^ops\/(?:lan\/|remote-server\.pub$)|\.(?:key|crt|p12|pfx|db|sqlite3?|pem|log|env|cps|plist)(?:[.-].*)?$/i;
+const privatePath=/(^|\/)(?:\.git|\.local|\.DS_Store|\.env[^/]*|data|coverage|secrets|node_modules|dist|ntfy\.json(?:\.[^/]*)?)(?:\/|$)|^ops\/(?:\.status\/|lan\/|remote-server\.pub$)|\.(?:key|crt|p12|pfx|db|sqlite3?|pem|log|env|cps|plist)(?:[.-].*)?$/i;
 
 export function verifySourceSync(cwd,remote=false){
   const git=(...args)=>execFileSync('git',args,{cwd,encoding:'utf8',timeout:60000,maxBuffer:16*1024*1024,

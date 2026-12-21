@@ -12,7 +12,9 @@ const nodeList=(()=>{
   const fieldId=key=>key[0].toUpperCase()+key.slice(1);
   const fields=()=>Object.keys(fieldNames).filter(key=>key!=='worker'||canOperate());
   let query={},index=1,expanded=false,shown=[],all=[],reviewPage=null;
+  let diagnostics;
   function reset(){
+    diagnostics=null;
     query={};index=1;expanded=false;shown=[];all=[];reviewPage=null;
   }
   function route(){
@@ -26,6 +28,17 @@ const nodeList=(()=>{
   function mount(){
     const field=key=>`<label>${esc(fieldNames[key])}<select id="nf${fieldId(key)}"></select></label>`;
     update($('#content'),`<section id="nfList" aria-label="节点清单">
+      ${isAdmin()&&!pool.demo?`<section class="panel" id="nfHealth" aria-label="调度端自动体检">
+        <div class="nfHealthHead">
+          <div class="nfHealthTitle">${icon('events')}<h2>调度端自动体检</h2><span id="nfVerdict" role="status">正在读取</span></div>
+          <div class="nfButtons">
+            <button type="button" id="nfRead" class="simple" title="读取最近一次体检报告">${icon('refresh')}刷新报告</button>
+            <button type="button" id="nfToggle" aria-controls="nfReport" aria-expanded="false">查看详情</button>
+          </div>
+        </div>
+        <p id="nfHealthHint">正在核对服务和登录启动状态…</p>
+        <div id="nfReport" hidden></div>
+      </section>`:''}
       <div id="nfTools"></div>
       <div class="panel nfPanel">
         <div class="nfHead">
@@ -73,6 +86,7 @@ const nodeList=(()=>{
         <p class="nfFoot">按设备 ID 保留选择。这里只调整本次勾选，不更改设备。</p>
       </dialog>`:''}
     </section>`);
+    diagnostics=get('Health')?localReport(get('Health')):null;
     get('Signal').value=query.signal||'';
     get('Sort').value=query.sort||'';
     get('Expand').onclick=()=>{expanded=!expanded;displayFields();};
@@ -120,6 +134,91 @@ const nodeList=(()=>{
       pick([remove.dataset.nfRemove],false);
       if(batch.size)get('Selected').querySelectorAll('button')[Math.min(i,batch.size-1)]?.focus({preventScroll:true});
     };
+  }
+
+  // Keep the disclosure and refresh controls mounted while replacing only the
+  // read-only report. Late replies must never populate a new route or session.
+  function localReport(panel){
+    const owner=pool.user?.id,token=activeToken;
+    const current=()=>panel.isConnected&&page==='nodes'&&!deviceId&&pool&&!pool.demo&&isAdmin()&&
+      owner===pool.user?.id&&activeToken===token&&sessionStorage.getItem(tokenKey)===token;
+    const labels={
+      startup:'登录启动',docker:'Docker',pool:'调度器',edge:'执行机入口',worker:'本机执行机',
+      openclaw:'OpenClaw',remote:'远程桌面',monitor:'监控',gateway:'模型网关',queues:'任务队列',paperclip:'Paperclip'
+    };
+    const states={error:'异常',warn:'需注意',unknown:'待确认',ok:'正常'};
+    const verdict=get('Verdict'),hint=get('HealthHint'),list=get('Report'),toggle=get('Toggle'),reload=get('Read');
+    const summary=(state,title,text)=>{
+      verdict.dataset.state=state;
+      if(verdict.textContent!==title)verdict.textContent=title;
+      hint.textContent=text;
+    };
+    let latest=null;
+    function emptyReport(title,message){
+      latest=null;
+      summary('unknown',title,message);
+      update(list,'<p>请核对调度端 Mac 上的自动体检服务、网络和登录启动设置，再刷新报告。</p>');
+    }
+    function paint(data){
+      if(!Number.isSafeInteger(data?.checkedAt)||data.checkedAt<=0||!Array.isArray(data.checks)||!data.checks.length)
+        return emptyReport('暂无报告','还未收到调度端 Mac 的检测结果。');
+      const when=date(data.checkedAt);
+      if(data.stale!==false||pool.now-data.checkedAt>=180000||data.checkedAt>pool.now+15000)
+        return emptyReport('报告已过期','上次检测于 '+when+'，当前状态待确认。');
+      latest=data.checkedAt;
+      const checks=Object.entries(labels).map(([id,label])=>{
+        const matches=data.checks.filter(c=>c?.id===id);
+        const item=matches.length===1?matches[0]:null;
+        return typeof item?.state==='string'&&Object.hasOwn(states,item.state)&&typeof item.detail==='string'&&item.detail.trim()?
+          {label,state:item.state,detail:item.detail}:{label,state:'unknown',detail:'缺少有效的检测结果。'};
+      });
+      const order=Object.keys(states);
+      checks.sort((a,b)=>order.indexOf(a.state)-order.indexOf(b.state));
+      const issues=checks.filter(c=>c.state!=='ok');
+      const first=issues.slice(0,3).map(c=>c.label).join('、');
+      summary(checks[0].state,issues.length?issues.length+' 项待处理':checks.length+' 项正常',
+        (first?first+(issues.length>3?'等':'')+' · ':'')+'检测于 '+when+' · 自动刷新');
+      update(list,checks.map(c=>`<div class="nfCheck"><div><strong>${c.label}</strong>
+        <span data-state="${c.state}">${states[c.state]}</span></div><p>${esc(c.detail)}</p></div>`).join(''));
+    }
+    let next=0,busy=false,serial=0;
+    async function read(force=false){
+      if(!current())return;
+      if(!$('#warning').hidden){
+        serial++;busy=false;next=0;
+        reload.setAttribute('aria-disabled','true');
+        reload.removeAttribute('aria-busy');
+        return emptyReport('同步中断','连接恢复后自动读取最新报告。');
+      }
+      if(latest&&pool.now-latest>=180000){
+        emptyReport('报告已过期','上次检测于 '+date(latest)+'，当前状态待确认。');
+        next=0;
+      }
+      if(busy||(!force&&performance.now()<next))return;
+      const ticket=++serial;
+      busy=true;
+      reload.setAttribute('aria-disabled','true');
+      reload.setAttribute('aria-busy','true');
+      try{
+        const data=await request('local-diagnostics');
+        if(ticket===serial&&current())paint(data);
+      }catch{
+        if(ticket===serial&&current())emptyReport('读取失败','暂时无法核对调度端状态，请稍后重试。');
+      }finally{
+        if(ticket===serial){
+          busy=false;next=performance.now()+30000;
+          reload.removeAttribute('aria-disabled');
+          reload.removeAttribute('aria-busy');
+        }
+      }
+    }
+    reload.onclick=()=>read(true);
+    toggle.onclick=()=>{
+      list.hidden=!list.hidden;
+      toggle.setAttribute('aria-expanded',String(!list.hidden));
+      toggle.textContent=list.hidden?'查看详情':'收起详情';
+    };
+    return read;
   }
 
   function displayFields(){
@@ -197,9 +296,11 @@ const nodeList=(()=>{
   function sync(){
     const note=$('#batchSize');
     if(!pool||!note||page!=='nodes'||deviceId||!canOperate())return;
+    diagnostics?.();
     const count=shown.filter(id=>batch.has(id)).length;
     const full=count>0&&count===shown.length;
     const offline=!$('#warning').hidden;
+    for(const count of get('Rows').querySelectorAll('[data-detected]'))count.hidden=offline;
     for(const input of get('Rows').querySelectorAll('[data-select-node]')){
       const id=input.dataset.selectNode;
       input.checked=id?batch.has(id):full;
@@ -245,9 +346,11 @@ const nodeList=(()=>{
   function info(n){
     const v=n.machine?.version,w=n.workerVersion;
     const mismatch=w&&pool.controllerVersion&&w!==pool.controllerVersion;
+    const counts=canOperate()?agentDetection(n):null;
     return `<div class="nfVersion">
       <span>OpenClaw ${esc(v||'未上报')}</span>
       ${canOperate()?`<span class="${mismatch?'nfDifferent':''}">Worker ${esc(w||'未上报')}${mismatch?' · 版本不同':''}</span>`:''}
+      ${counts?`<span data-detected>${n.online?'发现':'上次发现'} ${counts.total} 个智能体 · 可接单 ${counts.ready}</span>`:''}
       <span>空闲 ${nodeFilter.free(n)}</span>
       ${n.online&&n.machine?.diskFreeGB!=null&&n.machine.diskFreeGB<10?`<span class="nfDifferent">磁盘可用 ${esc(n.machine.diskFreeGB)} GB</span>`:''}
     </div>`;

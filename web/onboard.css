@@ -119,3 +119,9 @@
   .obSettings div:is(:first-child,:nth-child(3)) { grid-column:1/-1; }
   .obChecks small { font-size:11px; }
 }
+#enrollForm :is(#obSuggestion,#obSource) {
+  display:flex; align-items:baseline; gap:7px; font-weight:500; color:#1753ae;
+}
+#enrollForm :is(#obSuggestion,#obSource)::before {
+  content:''; flex:none; width:7px; height:7px; border-radius:50%; background:#4068d6;
+}

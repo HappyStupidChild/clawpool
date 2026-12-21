@@ -1,0 +1,225 @@
+// Read-only macOS host checks. Never propagate process output, endpoints, paths or secrets.
+import {execFile} from 'node:child_process';
+import {constants,existsSync,statSync} from 'node:fs';
+import {access,open} from 'node:fs/promises';
+import {request} from 'node:http';
+import {connect} from 'node:net';
+import {homedir,networkInterfaces} from 'node:os';
+import {join,resolve} from 'node:path';
+import {parseEnv,promisify} from 'node:util';
+import {checkWorkerLan} from './check-worker-lan.mjs';
+import {releaseVersion} from '../lib/protocol.mjs';
+
+const here=import.meta.dirname, root=resolve(here,'..');
+const exec=promisify(execFile);
+const services={
+  pool:'pool',edge:'worker-lan-edge',redis:'connectors-redis',temporal:'connectors-temporal',
+  prometheus:'monitor-prometheus',grafana:'monitor-grafana',litellm:'gateway-litellm',
+  db:'gateway-db',hbbs:'remote-hbbs',hbbr:'remote-hbbr'
+};
+const ids=Object.keys(services);
+const agents={worker:'local.clawpool.worker',openclaw:'ai.openclaw.gateway',paperclip:'local.clawpool.paperclip',
+  bullmq:'local.clawpool.bullmq',temporal:'local.clawpool.temporal'};
+const loopback='127.0.0.1';
+
+async function file(path){
+  const fd=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try{
+    const info=await fd.stat();
+    if(!info.isFile()||info.size>65536)throw Error();
+    return await fd.readFile('utf8');
+  }finally{await fd.close()}
+}
+const attempt=async fn=>{try{return await fn()}catch{return null}};
+const run=(bin,args)=>exec(bin,args,{
+  timeout:1400,killSignal:'SIGKILL',maxBuffer:256*1024,encoding:'utf8',
+  env:{HOME:homedir(),PATH:'/usr/bin:/bin:/usr/sbin:/sbin',LANG:'C'}
+}).then(v=>v.stdout.trim());
+
+async function readAgents(home){
+  if(process.platform!=='darwin')return {};
+  // Avoid process environments and service credentials. Query only startup metadata.
+  const [list,disabled]=await Promise.all([
+    run('/bin/launchctl',['list']),
+    attempt(()=>run('/bin/launchctl',['print-disabled','gui/'+process.getuid()]))
+  ]);
+  const running=new Set(list.split('\n').filter(l=>/^[1-9]\d*\s/.test(l)).map(l=>l.trim().split(/\s+/).at(-1)));
+  const rows=await Promise.all(Object.entries(agents).map(async ([key,label])=>{
+    const path=join(home,'Library/LaunchAgents',label+'.plist');
+    const [keep,registered,program]=await Promise.all(['KeepAlive','Label','ProgramArguments.0'].map(
+      name=>attempt(()=>run('/usr/bin/plutil',['-extract',name,'raw','-o','-',path]))
+    ));
+    const executable=program?.startsWith('/')&&await attempt(async()=>{
+      await access(program,constants.X_OK);
+      return statSync(program).isFile();
+    });
+    const enabled=disabled!==null&&!disabled.includes('"'+label+'" => disabled');
+    return [key,{running:running.has(label),keep:!!(keep==='true'&&registered===label&&executable&&enabled)}];
+  }));
+  return Object.fromEntries(rows);
+}
+async function containers(home){
+  const socket=[join(home,'.docker/run/docker.sock'),'/var/run/docker.sock'].find(p=>statSync(p,{throwIfNoEntry:false})?.isSocket());
+  if(!socket)return null;
+  const cli=['/Applications/Docker.app/Contents/Resources/bin/docker','/usr/local/bin/docker','/opt/homebrew/bin/docker','/usr/bin/docker'].find(existsSync);
+  if(!cli)return null;
+  const docker=args=>run(cli,['--host','unix://'+socket,...args]);
+  const names=ids.map(id=>'clawpool-'+services[id]+'-1');
+  const format=['{{.Name}}','{{.State.Status}}','{{if .State.Health}}{{.State.Health.Status}}{{end}}',
+    '{{.HostConfig.RestartPolicy.Name}}','{{json .NetworkSettings.Ports}}',
+    '{{range .Mounts}}{{if eq .Destination "/app/config.yaml"}}{{json .Source}}{{end}}{{end}}'].join('\t');
+  let data;
+  try{data=await docker(['inspect','--type','container','--format',format,...names])}
+  catch(e){
+    // Docker still returns the other rows when one or more services are missing.
+    if(e.killed||!e.stdout?.trim()){
+      return await attempt(()=>docker(['version','--format','{{.Server.Version}}']))?{}:null;
+    }
+    data=e.stdout;
+  }
+  const rows={};
+  for(const line of data.split('\n')){
+    const [name,status,health,restart,ports,source]=line.split('\t');
+    const id=ids[names.indexOf(name.slice(1))];
+    if(!id)continue;
+    rows[id]={status,health,restart,ports:JSON.parse(ports)??{},source:source?JSON.parse(source):null};
+  }
+  return rows;
+}
+
+// Direct requests have no cookies, authentication, redirects, proxy or remote DNS.
+function http(port,path,post=false){
+  return new Promise((ok,fail)=>{
+    const req=request({hostname:loopback,port,path,agent:false,signal:AbortSignal.timeout(1800),
+      method:post?'POST':'GET',headers:post?{'Content-Type':'application/json','Content-Length':2}:{}},res=>{
+      if(res.statusCode!==200){res.destroy();return fail(Error())}
+      const chunks=[];
+      let size=0;
+      res.on('error',fail);
+      res.on('data',chunk=>{
+        if((size+=chunk.length)>65536){res.destroy();fail(Error())}
+        else chunks.push(chunk);
+      });
+      res.on('end',()=>{try{ok(JSON.parse(Buffer.concat(chunks).toString()))}catch{fail(Error())}});
+    });
+    req.on('error',fail);
+    req.end(post?'{}':undefined);
+  });
+}
+function tcp(host,port){
+  return new Promise(ok=>{
+    const socket=connect({host,port,timeout:1200});
+    const finish=success=>{socket.destroy();ok(success)};
+    socket.once('error',()=>finish(false)).once('timeout',()=>finish(false)).once('connect',()=>finish(true));
+  });
+}
+const runtime={
+  containers,readAgents,http,tcp,checkWorkerLan,
+  addresses:()=>Object.values(networkInterfaces()).flat().filter(n=>n?.family==='IPv4').map(n=>n.address),
+  lan:async()=>parseEnv(await file(join(here,'worker-lan.env'))).CLAWPOOL_PRIVATE_IP,
+  client:async()=>!existsSync('/Applications/RustDesk.app/Contents/MacOS/RustDesk')?'absent':
+    await attempt(()=>run('/usr/bin/pgrep',['-U',String(process.getuid()),'-x','RustDesk']))?'running':'stopped',
+  modelConfig:async path=>{
+    if(!['litellm-local.yaml','litellm.yaml'].some(f=>path===join(root,'observability',f)))return 'unknown';
+    const yaml=await file(path);
+    if(/^model_list:\s*\[\]\s*$/m.test(yaml)&&/^ +store_model_in_db: false\s*$/m.test(yaml))return 'empty';
+    return /^ +- model_name: \S/m.test(yaml)?'configured':'unknown';
+  }
+};
+const result=(state,detail)=>({state,detail});
+const ok=detail=>result('ok',detail), warn=detail=>result('warn',detail),
+  error=detail=>result('error',detail), unknown=detail=>result('unknown',detail);
+function healthy(row,id){
+  return row?.status==='running'&&((row.health||['pool','db','redis'].includes(id))?row.health==='healthy':true);
+}
+function binding(row,port,host,protocol='tcp'){
+  const ports=row.ports[port+'/'+protocol];
+  return ports?.length===1&&ports[0].HostIp===host&&ports[0].HostPort===String(port);
+}
+function agentStatus(agent){
+  if(!agent)return unknown('无法读取登录启动项');
+  if(!agent.running)return error('登录服务未运行，请检查启动项');
+  if(!agent.keep)return warn('进程运行中，未确认登录后自动恢复');
+  return ok('进程运行中，已配置登录后自动恢复');
+}
+
+export async function inspectLocal(io=runtime){
+  const home=process.env.CLAWPOOL_USER_HOME||homedir();
+  const [rows,jobs,ip,addresses]=await Promise.all([
+    attempt(()=>io.containers(home)),attempt(()=>io.readAgents(home)),
+    attempt(io.lan),attempt(io.addresses)
+  ]);
+  const valid=ids.filter(id=>healthy(rows?.[id],id));
+  const restart=id=>['unless-stopped','always'].includes(rows?.[id]?.restart);
+  const group=(members,probe)=>async()=>{
+    if(!rows)return unknown('Docker 不可用，等待恢复');
+    if(!members.every(id=>valid.includes(id)))return error('容器缺失、未运行或尚未就绪');
+    const r=await probe();
+    return r.state==='ok'&&!members.every(restart)?warn('容器运行中，请核对自动重启策略'):r;
+  };
+  const port=(id,p)=>binding(rows[id],p,loopback);
+  const check={
+    docker:()=>{
+      if(!rows)return error('无法连接本机 Docker 引擎');
+      if(valid.length!==ids.length)return error(valid.length+' / '+ids.length+' 个容器运行正常');
+      if(!ids.every(restart))return warn('部分容器未配置自动重启');
+      return ok('全部 '+ids.length+' 个容器运行正常，已配置自动重启');
+    },
+    pool:group(['pool'],async()=>{
+      if(!port('pool',4310))return error('请检查控制端的本机端口绑定');
+      const [health,hello]=await Promise.all([io.http(4310,'/healthz'),io.http(4310,'/api/worker/hello',true)]);
+      if(health?.ok!==true||hello?.service!=='ClawPool'||hello.purpose!=='worker')return error('健康检查或执行机握手失败');
+      return hello.version===releaseVersion?ok('健康检查通过，版本与本机源码一致'):warn('运行版本与本机源码不一致');
+    }),
+    edge:async()=>{
+      if(!ip||!addresses)return unknown('无法读取局域网入口配置');
+      if(!addresses.includes(ip))return error('本机网络地址已变化，请更新入口和接入配置');
+      return group(['edge'],async()=>{
+        if(!binding(rows.edge,9443,ip))return error('入口端口与本机配置不一致');
+        const verified=await attempt(()=>io.checkWorkerLan(ip,join(here,'worker-lan-root.crt'),{timeout:2000}));
+        return verified?ok('证书、执行机握手和管理端隔离检查通过'):error('请检查入口证书、版本、握手和管理端隔离');
+      })();
+    },
+    worker:()=>agentStatus(jobs?.worker),
+    openclaw:()=>agentStatus(jobs?.openclaw),
+    remote:group(['hbbs','hbbr'],async()=>{
+      const host=rows.hbbs.ports['21116/tcp']?.[0]?.HostIp;
+      if(!addresses?.includes(host)||!binding(rows.hbbs,21116,host,'udp')||
+        ![21115,21116,21117].every(p=>binding(p===21117?rows.hbbr:rows.hbbs,p,host)))return error('注册或中继绑定异常，请核对本机网络');
+      if(!(await Promise.all([21115,21116,21117].map(p=>io.tcp(host,p)))).every(Boolean))return error('注册或中继端口连接失败');
+      const state=await io.client();
+      if(state==='absent')return warn('注册和中继端口可用，未发现桌面客户端');
+      return state==='running'?ok('注册和中继端口可用，客户端运行中，待实连'):warn('注册和中继端口可用，桌面客户端未运行');
+    }),
+    monitor:group(['grafana','prometheus'],async()=>port('grafana',3000)&&(await io.http(3000,'/api/health'))?.database==='ok'
+      ?ok('监控容器运行中，Grafana 数据库正常'):error('请检查 Grafana 健康状态和本机端口')),
+    gateway:group(['litellm','db'],async()=>{
+      const health=port('litellm',4000)&&await io.http(4000,'/health/readiness');
+      if(health?.status!=='healthy'||health.db!=='connected')return error('模型网关或数据库未就绪');
+      const models=await attempt(()=>io.modelConfig(rows.litellm.source));
+      if(models==='empty')return warn('网关与数据库正常，尚未配置模型');
+      return models==='configured'?ok('网关与数据库正常，未调用模型'):warn('网关与数据库正常，未确认模型清单');
+    }),
+    queues:group(['redis','temporal'],async()=>{
+      if(!port('redis',6379)||!port('temporal',7233)||
+        !(await Promise.all([6379,7233].map(p=>io.tcp(loopback,p)))).every(Boolean))return error('请检查队列服务的本机端口');
+      if(!jobs)return unknown('无法核对队列连接器');
+      if(!jobs.bullmq?.running||!jobs.temporal?.running)return error('队列端口可用，连接器未全部运行');
+      if(!jobs.bullmq.keep||!jobs.temporal.keep)return warn('请核对连接器登录启动项');
+      return ok('队列端口可用，两个连接器均在运行');
+    }),
+    paperclip:async()=>{
+      if((await io.http(3110,'/api/health'))?.status!=='ok')return error('服务尚未就绪');
+      return agentStatus(jobs?.paperclip);
+    }
+  };
+  const checks=await Promise.all(Object.entries(check).map(async ([id,fn])=>({
+    id,...(await attempt(fn)??error('检测失败或超时，请检查本机服务'))
+  })));
+  return {checks};
+}
+if(import.meta.main){
+  const {checks}=await inspectLocal();
+  console.log(JSON.stringify({checks},null,2));
+  if(checks.some(c=>c.state==='error'))process.exitCode=1;
+}

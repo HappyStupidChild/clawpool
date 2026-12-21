@@ -48,6 +48,8 @@ const optional=new Set([
   '启动局域网控制台.command','配置手机提醒.command','配置远程入口.command',
   'ops/README.md','ops/Caddyfile','ops/Caddyfile.apps','ops/Caddyfile.mixed','ops/Caddyfile.wan',
   'ops/Caddyfile.worker-lan','ops/worker-lan.yaml','ops/check-worker-lan.mjs',
+  'ops/offline-images.mjs','ops/mac-start.command','ops/mac-client.mjs','ops/install-rustdesk.command',
+  'ops/worker-service.mjs','ops/local-diagnostics.mjs','ops/local-watch.mjs','ops/login-agent.mjs','管理自启.command',
   'ops/apps.yaml','ops/compose.yaml','ops/mixed.yaml','ops/prometheus.yml','ops/rustdesk.yaml',
   'ops/tls.yaml','ops/wan.yaml','ops/acceptance.mjs','ops/access.mjs','ops/lan-status.mjs',
   'ops/lan.mjs','ops/launchd.mjs','ops/ntfy.mjs','ops/power-policy.mjs','integrations/Caddyfile.callbacks',
@@ -105,7 +107,7 @@ export function packPrivate(cwd=root){
       writeFileSync(join(stage,file),readFileSync(join(runtime,file)));
     }
     const json=(path,value)=>writeFileSync(path,JSON.stringify(value,null,2)+'\n');
-    const scriptNames=['start','worker','prepack','upstream','deps','verify:official','docker:stack'];
+    const scriptNames=['start','worker','prepack','upstream','deps','verify:official','docker:stack','doctor'];
     json(join(runtime,'package.json'),{...meta,files:[],
       scripts:Object.fromEntries(scriptNames.map(key=>[key,scripts[key]]))});
     json(join(stage,'package.json'),{...meta,files:['runtime','clawpool.mjs','release.json',...notices],

@@ -391,7 +391,8 @@
             <button type="button" id="obFill">填入列表</button>
           </div>
         </div>
-        <textarea aria-describedby="obCount" name="ids" rows="2" id="obIds" required placeholder="替每台 Mac 取一个 ID，如 mini-01, mini-02"></textarea>
+        <textarea aria-describedby="obCount obSuggestion enrollHint" name="ids" rows="2" id="obIds" required placeholder="替每台 Mac 取一个 ID，如 mini-01, mini-02"></textarea>
+        <p id="obSuggestion" hidden></p>
         <p id="enrollHint"></p>
       </div>
       <div>
@@ -401,8 +402,9 @@
             <option value="wan">跨网 HTTPS</option>
             <option value="local">同机测试</option>
           </select></label>
-          <label>调度服务器地址<input type="url" name="endpoint" required aria-describedby="networkHelp"></label>
+          <label>调度服务器地址<input type="url" name="endpoint" required aria-describedby="obSource networkHelp"></label>
         </div>
+        <p id="obSource" hidden></p>
         <p id="networkHelp"></p>
         <label class="tick"><input type="checkbox" name="internal">使用内部 CA，核验根证书后放到执行机 ops/root.crt</label>
       </div>

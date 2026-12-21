@@ -4,6 +4,15 @@
 
 **每个集群只运行一个调度器。** 已有原生控制端时，请勿再启动 `pool`。各 Mac 继续在 macOS 上运行 [Worker 和本机 OpenClaw](worker-quickstart.md)，以便使用各自的智能体、桌面和系统权限。
 
+## 调度端自动体检与登录恢复
+
+在调度 Mac 的 Docker Desktop 设置中打开登录时启动。已运行的容器使用 `unless-stopped`，手动停止或移除的容器需要按服务组再次启动。磁盘解锁和登录前，依赖用户会话的服务无法恢复。各执行机请分别按[执行机指南](worker-quickstart.md)设置自启。
+
+在调度端运行 `npm run doctor` 查看本次检查。使用 macOS 普通登录用户运行 `node ops/local-watch.mjs install`，每 60 秒更新一次。管理员可在「节点管理」查看 11 项体检和报告时间。按全套服务检查，仅部署部分组件时请按实际选择判断提示。登录自启只负责启动和退出后的恢复，体检不会擅自重启容器或更改授权。
+
+- `node ops/local-watch.mjs check` 只在终端显示结果，`publish` 立即更新摘要，`uninstall` 移除定时体检及摘要。
+- 控制端只读挂载 `ops/.status`，无需向容器提供宿主机 Docker socket。旧版升级时请先更新控制端镜像和 Compose 配置，再重新创建控制端容器。报告超过 3 分钟即标记过期，版本不匹配时请同步更新调度端代码及镜像。
+
 ## 从零启动单个控制端
 
 先检查，再按需要下载和构建。第一条命令无需启动 Docker Engine，也不需要提供部署密钥。

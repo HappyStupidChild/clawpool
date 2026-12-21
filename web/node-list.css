@@ -85,3 +85,34 @@
   #nfDialog .nfFoot { display:none; }
   #nfDialog button { min-height:32px; padding-block:3px; }
 }
+
+/* Report actions stay in place as the controller publishes a new result. */
+#nfHealth { padding:13px 18px; margin-bottom:15px; background:linear-gradient(110deg,#fff,#f7faff); }
+.nfHealthHead,.nfHealthTitle,.nfCheck > div { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; }
+.nfHealthHead,.nfCheck > div { justify-content:space-between; }
+.nfHealthTitle h2 { font-size:16px; }
+.nfHealthTitle > .icon { color:var(--blue); }
+#nfHealth [data-state] {
+  display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:99px;
+  font-size:12px; font-weight:550; color:#425974; background:#eaf0f8;
+}
+#nfHealth [data-state]::before { content:''; width:6px; height:6px; border-radius:50%; background:currentColor; }
+#nfHealth [data-state=ok] { color:#04735c; background:#e2f7ef; }
+#nfHealth [data-state=warn] { color:#8d4d0a; background:#fff0ce; }
+#nfHealth [data-state=error] { color:#b32442; background:#ffebef; }
+#nfHealthHint { margin-top:4px; font-size:12px; color:#4d6786; }
+#nfHealth #nfRead[aria-disabled=true] { color:var(--muted); cursor:wait; }
+#nfHealth #nfToggle[aria-expanded=true] { background:#e9f1ff; border-color:#c5d9fc; color:#1748a5; }
+#nfReport { margin-top:14px; display:grid; gap:9px; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); }
+#nfReport > p { grid-column:1/-1; color:#415c80; }
+.nfCheck { padding:11px 13px; border:1px solid var(--rule); border-radius:11px; background:white; }
+.nfCheck p { margin-top:4px; font-size:12px; color:#506682; }
+.nfCheck strong { font-size:13px; font-weight:600; }
+@media (max-width:740px){
+  #nfHealth { padding:10px 12px; margin-bottom:10px; }
+  #nfHealth .nfButtons { width:100%; justify-content:space-between; }
+  .nfHealthTitle { gap:6px 7px; }
+  .nfHealthTitle h2 { font-size:15px; }
+  #nfHealthHint { margin-top:0; }
+  #nfReport { margin-top:9px; gap:6px; }
+}

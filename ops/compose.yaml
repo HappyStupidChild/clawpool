@@ -8,11 +8,13 @@ services:
       HOST: 0.0.0.0
       PORT: '4310'
       DB_PATH: /app/data/clawpool.db
+      CLAWPOOL_STATUS_FILE: /run/clawpool-status/report.json
     restart: unless-stopped
     ports:
       - "127.0.0.1:4310:4310"
     volumes:
       - database:/app/data
+      - ./.status:/run/clawpool-status:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

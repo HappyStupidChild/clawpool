@@ -9,10 +9,35 @@ function resetOnboarding(){
   $('#enrollForm').reset();
   $('#obSample').textContent='';
   $('#obCount').textContent='';
+  $('#obSuggestion').hidden=true;
+  $('#obSuggestion').textContent='';
+  $('#obSource').hidden=true;
+  $('#obSource').textContent='';
+  $('#networkHelp').textContent='';
   for(const d of dialog.querySelectorAll('details[open]'))d.open=false;
   $('#obReview').replaceChildren();
   $('#invitations').replaceChildren();
   $('#enrollError').textContent='';
+}
+
+// A suggestion from the visible snapshot, never a reservation. Preview still
+// checks retired IDs, hardware bindings and other changes on the controller.
+function suggestNodeNumber(state){
+  const occupied=new Set();
+  let highest=0;
+  const remember=id=>{
+    const match=/^mini-(\d{1,6})$/i.exec(id);
+    if(!match)return;
+    const number=Number(match[1]);
+    occupied.add(number);
+    highest=Math.max(highest,number);
+  };
+  for(const id of state.registeredNodes||[])remember(id);
+  for(const node of state.nodes)remember(node.id);
+  for(const item of state.enrollments)if(item.claimed||item.expiresAt>state.now)remember(item.id);
+  if(highest<999999)return highest+1;
+  for(let n=1;n<=999999;n++)if(!occupied.has(n))return n;
+  return null;
 }
 function syncTickets(){
   onboardSession?.sync();
@@ -123,6 +148,7 @@ function startOnboarding(dialog,prepared=[]){
     const n=split(f.ids.value).length;
     $('#obCount').textContent=n+' / 100';
     $('#obFill').textContent=n?'替换列表':'填入列表';
+    $('#obSuggestion').hidden=!suggestion||f.ids.value!==suggestion;
   };
   function sequence(){
     if(!inRange(f.start,0,999999)||!inRange(f.count,1,100)||!inRange(f.padding,1,6))return [];
@@ -162,6 +188,13 @@ function startOnboarding(dialog,prepared=[]){
   const privateHost=v=>/^https:\/\/(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(v);
   let mode;
   const addresses=new Map();
+  function describeNetwork(){
+    const matched=!demo&&pool.workerUrl&&f.endpoint.value.trim()===new URL(pool.workerUrl).origin;
+    const source=$('#obSource');
+    source.hidden=!matched;
+    source.textContent=matched?'已识别调度端设置 · '+(mode==='local'?'同机测试':
+      f.internal.checked?'使用内部 CA，请核对证书':'使用系统信任证书'):'';
+  }
   function setNetwork(){
     if(mode)addresses.set(mode,{value:f.endpoint.value,ca:f.internal.checked});
     mode=f.network.value;
@@ -175,8 +208,11 @@ function startOnboarding(dialog,prepared=[]){
     f.internal.checked=addresses.get(mode)?.ca??(lan&&(demo||privateHost(value)));
     f.internal.closest('label').hidden=local;
     $('#networkHelp').textContent=addressHelp[mode];
+    describeNetwork();
   }
   on(f.network,'change',setNetwork);
+  on(f.endpoint,'input',describeNetwork);
+  on(f.internal,'change',describeNetwork);
 
   function config(){
     if(activeToken && [f.ids,f.endpoint,f.agents,f.tags].some(el=>el.value.includes(activeToken)))
@@ -323,8 +359,13 @@ function startOnboarding(dialog,prepared=[]){
   }
   $('#enrollHint').textContent=demo?'演示环境仅预览操作，不会签发接入码。':'用逗号或换行分隔，签发前可逐台核对。';
   if(!demo&&prepared.length)$('#enrollHint').textContent='已带入节点 ID。请重新核对入口、证书、智能体、标签和并发，预览后再决定是否签发。';
-  f.ids.value=demo?'mini-04':prepared.join(', ');
-  f.network.value=pool.workerUrl&&localHost(new URL(pool.workerUrl))?'local':'lan';
+  const next=demo||prepared.length?null:suggestNodeNumber(pool);
+  const suggestion=next?'mini-'+String(next).padStart(2,'0'):'';
+  if(next)f.start.value=next;
+  $('#obSuggestion').textContent=suggestion?'按已登记设备和有效接入码建议，可修改。':'';
+  f.ids.value=demo?'mini-04':prepared.join(', ')||suggestion;
+  const configured=pool.workerUrl&&new URL(pool.workerUrl);
+  f.network.value=configured&&localHost(configured)?'local':configured&&!privateHost(configured.origin)?'wan':'lan';
   $('#obHistory').hidden=demo;
   on($('#obHistory'),'click',()=>{
     if(!active()||demo||busy)return;

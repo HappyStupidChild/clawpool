@@ -9,7 +9,7 @@ export function packWorker(revision=execFileSync('git',['rev-parse','HEAD'],{cwd
   execFileSync('git',['archive','--format=zip','--prefix=ClawPool-Worker/',
     '--output='+output,revision,'--','LICENSE','NOTICE','worker.mjs','lib/worker.mjs',
     '.gitignore','ops/.gitignore','ops/worker.env.example',
-    'lib/protocol.mjs','lib/accounting.mjs','lib/outbox.mjs','lib/return-queue.mjs','lib/machine.mjs','lib/power.mjs','ops/power-policy.mjs','docs/delivery.md','docs/power.md','docs/worker-management.md','ops/enroll.mjs','ops/check-worker-lan.mjs','ops/onboard.mjs','ops/launchd.mjs','docs/worker-quickstart.md',
+    'lib/startup.mjs','lib/protocol.mjs','lib/accounting.mjs','lib/outbox.mjs','lib/return-queue.mjs','lib/machine.mjs','lib/power.mjs','ops/power-policy.mjs','docs/delivery.md','docs/power.md','docs/worker-management.md','ops/enroll.mjs','ops/check-worker-lan.mjs','ops/onboard.mjs','ops/launchd.mjs','ops/login-agent.mjs','ops/worker-service.mjs','管理自启.command','docs/worker-quickstart.md',
     '接入或启动执行机.command','配置执行机.command','ops/worker-settings.mjs'],{cwd});
   console.log('已从提交 '+revision+' 生成 '+output);
 }

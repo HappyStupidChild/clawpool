@@ -283,7 +283,8 @@ function markStale(){
   receipts.sync();
   memberRoster.stale();
   syncFirstAgent();
-  nodeList.sync();
+  if(page==='nodes'&&deviceId&&deviceTab==='summary')render();
+  else nodeList.sync();
   $('#syncText').textContent='上次同步 · '+clock(pool.now);
   $('.sync').classList.add('stale');
   if ($('#enroll').open) syncTickets();

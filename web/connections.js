@@ -54,10 +54,10 @@ function connectionMetrics(filters){
 }
 // Use the same direct, non-desktop assessment as dispatch preview. A Mac's
 // other agents may have room even while this specific member is full.
-function connectionCapacity(n,agent){
+function connectionCapacity(n,agent,knownMember){
   const host=nodeFilter.capacity(n);
   if(!agent)return host;
-  const member=machineAgent(n,agent),dispatch=member?.dispatch;
+  const member=knownMember??machineAgent(n,agent),dispatch=member?.dispatch;
   const result={...host,host,member,agent,free:0,limited:false};
   if(host.room===null)return result;
   const unknown={...result,state:'unverified'};
