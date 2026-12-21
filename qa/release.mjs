@@ -39,7 +39,7 @@ function verifyContents(archive,name){
     assert.doesNotMatch(path,/\/ntfy\.json(?:\.|$)/);
     assert.doesNotMatch(path,/(^|\/)(?:\.git|\.local|\.env|\.DS_Store|node_modules|data|dist)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i);
   }
-  if(name==='Worker')for(const file of ['lib/protocol.mjs','lib/startup.mjs','ops/worker-service.mjs','ops/login-agent.mjs','管理自启.command','lib/outbox.mjs','lib/return-queue.mjs','ops/onboard.mjs','ops/enroll.mjs','docs/delivery.md']){
+  if(name==='Worker')for(const file of ['lib/protocol.mjs','lib/startup.mjs','ops/worker-service.mjs','ops/login-agent.mjs','lib/outbox.mjs','lib/return-queue.mjs','ops/onboard.mjs','ops/enroll.mjs','docs/delivery.md']){
     assert.ok(entries.includes(prefix+file),'missing '+file);
   }
 }
@@ -112,7 +112,8 @@ try {
     assert.ok(statSync(join(control,f)).mode&0o100);
     execFileSync('zsh',['-n',join(control,f)],{env});
   }
-  for(const f of ['接入或启动执行机.command','配置执行机.command']){
+  // The system unzip can replace non-ASCII names in -Z1 output. Verify the extracted scripts.
+  for(const f of ['接入或启动执行机.command','配置执行机.command','管理自启.command']){
     assert.ok(statSync(join(worker,f)).mode&0o100);
     execFileSync('zsh',['-n',join(worker,f)],{env});
   }
