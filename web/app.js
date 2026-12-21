@@ -87,6 +87,7 @@ function signOut(message = '') {
   resetMaintenance();
   $('#jobPreflight').hidden=true;
   resetPricing();
+  resetEnrollmentInbox();
   resetEnrollmentHistory();
   $('#openBudgets').hidden=$('#openLedger').hidden=$('#pricingOpen').hidden=true;
   pool = selected = null;
@@ -141,7 +142,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#aoPage button,[data-app-check],#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=expiryNotices],[data-action=outageNotices],[data-action=outageHistory],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#aoPage button,[data-app-check],#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=expiryNotices],[data-action=outageNotices],[data-action=outageHistory],[data-action=pendingEnrollments],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -196,6 +197,7 @@ async function refresh(includeHistory = true) {
     if (initial) { route(); receipts.resume(); }
     else if(includeHistory||!pressingNavigation())render();
     maintenanceSession?.state(ticket,true);
+    inboxSession?.sync(data);
     if ($('#enroll').open) syncTickets();
     if ($('#composer').open) availability();
     syncEndpoints();
@@ -240,6 +242,8 @@ async function refresh(includeHistory = true) {
 
 function markStale(){
   if(!pool) return;
+  resetEnrollmentInbox();
+  resetEnrollmentHistory();
   resetTargetPicker();
   resetTargetGuides();
   approvalNotices.close(); expiryNotices.close(); outageNotices.close();
@@ -303,6 +307,7 @@ function route() {
   resetPreflight();
   resetMaintenance();
   resetPricing();
+  resetEnrollmentInbox();
   resetEnrollmentHistory();
   resetOnboarding();
   setupRoute();

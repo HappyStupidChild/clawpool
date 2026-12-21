@@ -67,3 +67,24 @@
   #enrollmentHistory .dialogHead,#ehFoot { padding-block:5px; }
   #ehNote { display:none; }
 }
+#ehScope {
+  margin-bottom:16px; padding:10px 13px; background:#f1f6ff;
+  border:1px solid #dae6ff; border-radius:13px;
+}
+#ehScope .ehSpread { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; }
+#ehScope button { grid-column:2; grid-row:1; min-height:44px; padding-inline:11px; }
+#ehScope details { grid-column:1/-1; grid-row:1; min-width:0; }
+#ehScope .ehNone { color:var(--muted); font-size:14px; line-height:44px; }
+#ehScope summary {
+  line-height:22px; min-height:44px; padding:11px 0; font-size:14px; font-weight:650;
+  color:#1f4bb0; cursor:pointer; width:calc(100% - 8.5em);
+}
+#ehScope ul { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; padding:0; list-style:none; }
+#ehScope li {
+  padding:4px 8px; color:#244372; font-size:13px; line-height:1.5; border-radius:7px;
+  background:white; border:1px solid #dbe6fd; max-width:100%;
+}
+#ehScope p { margin:6px 0 0; }
+@media(max-width:420px){
+  #ehScope { padding:9px 10px; }
+}

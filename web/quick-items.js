@@ -41,6 +41,7 @@ function quickFeatures(){
     screen('appOrders','查找各平台的原请求、审批决定和执行结果','jobs','审批历史 审批记录 审批编号 我的审批 原请求号 交付异常 工单追踪');
     add('approvals','apps','应用审批','核对外部平台提交的请求','check','待审批 审批中心 批准 拒绝',()=>openApprovals());
     add('guide','apps','应用接入指南','连接其他 Agent 平台','plug','接入方式 MCP OpenAPI HTTP Dify Coze n8n LangChain 外部',()=>apiGuide());
+    if(!pool.demo)add('pendingEnrollments','nodes','接入待办','核对未报到设备和过期接入码','server','待登记 首次心跳 即将过期 已过期 重新签发 批量清理',()=>openEnrollmentInbox());
     if(!pool.demo)add('batches','nodes','接入批次','检查批量接入进度和配置差异','server','登记 上线 Worker',()=>openEnrollmentHistory());
     add('pricing','usage','模型单价','查看计价规则与历史价格','usage','价格 模型 成本 token',()=>openPricing());
     add('audit','events','审计记录','按账号和时间核对操作','events','追溯 变更 日志',()=>openAudit());

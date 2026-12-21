@@ -52,7 +52,8 @@ const versions={'rc.3':'c7f87df9dfe29dc9ab33a92286312277f5aeb8ec','rc.4':'acfdfb
   'rc.49':'44a9de26dd9c2b79b702762114ca369b530afa3a',
   'rc.50':'2b73f7bd2fbda8f3dcd74d15f23c610428b4bb4f',
   'rc.51':'325ebc7d8fe73852f454f6a5de9a1ef5bcdd0e55',
-  'rc.52':'67c5f8c9d73fffd2de938e245b64a668cc34f5b8'};
+  'rc.52':'67c5f8c9d73fffd2de938e245b64a668cc34f5b8',
+  'rc.53':'94dd5da05bdabb090fa87b526416cfc0046b3ffe'};
 const healthy={pending:0,oldestAt:null,expired:0,blocked:false,fault:false};
 // Keep the upgrade, retry, restart and scheduled dispatch in one known UTC month.
 const start=Date.parse('2024-06-12T10:05:00Z');

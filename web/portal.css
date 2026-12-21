@@ -5,6 +5,43 @@
 #invitations .ticketCode { background:#eaf2ff; color:#103d9d; font-weight:600; }
 .ticketList .entry { gap:12px; }
 .ticketList .entry .simple { color:#ac3643; }
+#warning:not([hidden]) ~ #content .ticketList { display:none; }
+.ticketList button,.ticketList button.simple { min-height:44px; }
+.ticketCounts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:10px 0; }
+.ticketCounts button {
+  border:1px solid transparent; color:#264dba; background:#eff4ff;
+  padding:9px 6px; gap:9px; min-width:0; font-size:13px; font-weight:600;
+}
+.ticketCounts [data-id=claimed] { color:#86500b; background:#fff5df; }
+.ticketCounts [data-id=active] { color:#0f6854; background:#e6f8f2; }
+.ticketCounts [data-id=expired] { color:#475b7a; background:#f1f4f8; }
+.ticketCounts strong { font-weight:700; font-size:22px; line-height:1.25; min-width:0; }
+.ticketCounts span { flex:none; }
+.ticketList > .ticketSoon {
+  margin-top:0;
+  width:100%; padding:8px 10px; color:#804b0e; background:#fff9ee; border-color:#f1d8ad;
+  text-align:left; font-size:13px; font-weight:600;
+}
+.ticketSoon span { margin-right:auto; }
+.ticketList :is(.ticketCounts button,.ticketSoon):hover { border-color:currentColor; }
+.ticketSample { display:flex; align-items:center; gap:15px; padding-block:9px; }
+.ticketSample + .ticketSample { border-top:1px solid #edf1f8; }
+.ticketSample:last-child { padding-bottom:0; }
+.ticketSample strong { min-width:0; }
+.ticketSample span { margin-left:auto; flex:none; font-size:13px; color:#536886; }
+@media(max-width:970px) {
+  .ticketCounts button { flex-direction:column; gap:4px; padding:9px 1px; font-size:12px; }
+}
+@media(max-width:560px) {
+  .ticketList.inset { padding:8px 14px 15px; }
+  .ticketCounts { gap:6px; margin-top:5px; }
+  .ticketList > .ticketSoon { font-size:12px; }
+}
+@media(max-width:375px) {
+  .ticketCounts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .ticketCounts button { flex-direction:row; }
+  .ticketCounts strong { font-size:19px; }
+}
 .jobNote { display:block; white-space:normal; overflow-wrap:anywhere; color:#586781; font-size:12px; margin-top:3px; }
 .welcome.capacity { padding:34px; }
 .welcome h2 { font-size:26px; letter-spacing:-.5px; }

@@ -18,7 +18,13 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.53) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.54) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+
+## Track a rollout on a phone
+
+Administrators can search for **接入待办** to check pending registrations and codes expiring in the next five minutes. Select up to 100 expired entries across pages to review them. Preparing a new batch fills in the device IDs only. Confirming cleanup removes only the selected expired codes. If another administrator replaces one, the entire cleanup stops.
+
+In **接入批次**, filter by device ID, expand the ready list and select **查看试单覆盖**. The controller rechecks that each Mac still belongs to that batch and is ready. Viewing [the report](docs/images/enroll-readiness-mobile.png) does not dispatch any jobs. [Rollout checks](docs/acceptance.md#验证接入待办与批次验收)
 
 ## Check Worker outages on a phone
 

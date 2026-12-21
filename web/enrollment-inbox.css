@@ -1,0 +1,81 @@
+#enrollmentInbox {
+  --eiSpace:22px;
+  width:min(94vw,680px); max-width:100%; max-height:92dvh; padding:0;
+  overflow:hidden; overscroll-behavior:contain; overflow-wrap:anywhere;
+}
+#enrollmentInbox[open] { display:flex; flex-direction:column }
+#enrollmentInbox .dialogHead,#eiFoot {
+  position:static; margin:0; flex:none; padding:14px var(--eiSpace);
+  border-bottom:1px solid var(--rule);
+}
+#enrollmentInbox :is(button,input,select),#eiRows a {
+  min-height:46px; min-width:0; touch-action:manipulation;
+}
+#enrollmentInbox button { padding-inline:12px; font-size:14px; line-height:1.4 }
+#eiClose { width:44px }
+#enrollmentInbox small { font-size:13px; line-height:1.6; color:var(--muted) }
+#eiContent { min-height:0; padding:16px var(--eiSpace); overflow-y:auto; overscroll-behavior:contain }
+#eiFilter,#eiFilter label,#eiFoot,#eiPages,#eiTools,.eiLine,.eiLine label,.eiActions {
+  display:flex; align-items:center; gap:8px;
+}
+#eiFilter label {
+  flex:1; min-width:0; position:relative; margin:0;
+}
+#eiFilter label svg { position:absolute; left:11px; width:17px; color:#53698b; pointer-events:none }
+#eiFilter input { width:100%; padding:7px 4px 7px 34px; font-weight:400 }
+#eiFilter select { width:auto; max-width:47%; padding-inline:10px }
+#eiFilter input,#eiFilter select { font-size:16px; background-color:white }
+#eiHint,#eiStatus { margin:12px 0 5px; font-size:14px; color:#4b6286; line-height:1.65 }
+#eiStatus:not(:empty) { border-radius:10px; padding:10px 13px; background:#ecf4ff; color:#23479a; font-weight:600 }
+#eiStatus:empty { display:none }
+#eiTools { margin-block:10px; justify-content:space-between; min-height:30px; font-size:15px }
+#eiTools #eiPage { padding-inline:5px }
+#eiRows { display:grid; gap:10px }
+#eiRows article,#eiRows li {
+  border:1px solid #dce6f4; border-radius:14px; padding:14px 16px 4px; min-width:0;
+}
+.eiLine { justify-content:space-between }
+.eiLine label { min-width:0; min-height:46px; cursor:pointer; margin:-8px 0 }
+#eiRows input[type=checkbox] {
+  flex:none; min-height:20px; height:20px; width:20px; margin:0; accent-color:#2558d7;
+}
+#eiRows strong { font-size:16px; line-height:1.45 }
+#eiRows .eiSelected { border-color:#729cf8; background:#f3f8ff }
+#eiRows small { margin-top:5px; display:block }
+.eiPill { flex:none; font-size:12px; font-weight:650; padding:4px 9px; border-radius:8px }
+.eiPill.claimed { background:#eaf1ff; color:#2252bd }
+.eiPill.active { background:#e0f7f0; color:#06715e }
+.eiPill.expired { background:#f1f3f8; color:#50617c }
+.eiPill.soon { background:#fff1db; color:#944811 }
+#eiRows .eiActions { justify-content:space-between; margin-top:5px; border-top:1px solid #edf2f8; flex-wrap:wrap }
+#eiRows .eiActions button,#eiRows .eiActions a { font-size:14px; font-weight:600; padding:0 2px }
+#eiRows .eiActions a { display:inline-flex; align-items:center; color:#2454dc; text-decoration:none }
+#eiRows .eiWithdraw { color:#b0382b }
+#eiRows ol { display:grid; gap:8px; list-style:none; margin:10px 0; padding:0 }
+#eiRows li { padding-block:10px }
+#eiRows .eiEmpty { text-align:center; color:var(--muted); padding:26px 0 }
+#eiPages { justify-content:space-between; margin-top:16px; font-size:14px }
+#eiFoot {
+  border:0; border-top:1px solid var(--rule); justify-content:space-between; flex-wrap:wrap;
+  padding-block:10px max(10px,env(safe-area-inset-bottom));
+}
+#eiFoot .eiDanger { background:#b23527; border-color:#b23527; color:white }
+@media (max-width:540px) {
+  #enrollmentInbox { width:100%; max-height:94dvh; --eiSpace:15px; border-radius:18px 18px 0 0; margin:auto auto 0 }
+  #eiRows article { padding:12px 12px 3px }
+  #eiFilter select { padding-inline:5px }
+  #eiFoot button { padding-inline:9px }
+}
+@media (max-width:375px) {
+  #enrollmentInbox { --eiSpace:12px }
+  #eiFilter { flex-wrap:wrap }
+  #eiFilter label { flex-basis:100% }
+  #eiFilter select { width:100%; max-width:none }
+  #eiRows .eiActions button,#eiRows .eiActions a { font-size:13px }
+  #eiFoot { gap:4px }
+}
+@media (max-height:500px) {
+  #enrollmentInbox { max-height:100dvh; margin:auto; border-radius:12px }
+  #enrollmentInbox .dialogHead,#eiFoot { padding-block:5px }
+  #eiTime { display:none }
+}

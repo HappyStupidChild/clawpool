@@ -7,8 +7,19 @@ function resetEnrollmentHistory(){
   if(dialog){dialog.close();dialog.remove();}
 }
 
-function openEnrollmentHistory(){
-  if(!pool||!isAdmin()||pool.demo||enrollmentHistorySession?.open)return;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetEnrollmentHistory();});
+window.addEventListener('pagehide',resetEnrollmentHistory);
+window.addEventListener('offline',resetEnrollmentHistory);
+window.addEventListener('storage',e=>{if(e.key===tokenKey||e.key===null)resetEnrollmentHistory();});
+
+function openEnrollmentHistory(initialNode=''){
+  const token=activeToken,hash=location.hash;
+  const live=()=>pool&&isAdmin()&&!pool.demo&&!document.hidden&&$('#warning').hidden&&
+    token===activeToken&&token===sessionStorage.getItem(tokenKey)&&location.hash===hash;
+  if(!live()||enrollmentHistorySession?.open)return;
+  if(typeof initialNode!=='string')initialNode='';
+  const validID=id=>typeof id==='string'&&executionId(id);
+  if(initialNode&&!validID(initialNode))return toast('请核对节点 ID 后再查看接入批次。');
   const owner=pool.user.id,dialog=document.createElement('dialog');
   enrollmentHistorySession=dialog;
   dialog.id='enrollmentHistory';
@@ -22,8 +33,8 @@ function openEnrollmentHistory(){
   document.body.append(dialog);
   const get=selector=>dialog.querySelector(selector);
   const body=get('#ehBody'),foot=get('#ehFoot');
-  let serial=0,pageNo=1,term='',status='',search='';
-  const active=t=>enrollmentHistorySession===dialog && dialog.open && t===serial && pool?.user.id===owner && isAdmin();
+  let serial=0,pageNo=1,term=initialNode,status='',search='';
+  const active=t=>enrollmentHistorySession===dialog && dialog.open && t===serial && live() && pool.user.id===owner;
   const btn=(id,label,disabled=false)=>`<button type="button" id="eh${id}" ${disabled?'disabled':''}>${label}</button>`;
   const on=(id,fn)=>{const el=get('#eh'+id);if(el)el.onclick=fn;};
   function view(title,html,actions=''){
@@ -35,7 +46,13 @@ function openEnrollmentHistory(){
     on('List',()=>list());
   }
   const base='invitations/batches';
+  const time=n=>Number.isSafeInteger(n)&&n>0&&n<=8640000000000000;
+  const batchID=id=>typeof id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id);
+  const validHeader=row=>batchID(row?.id)&&Number.isSafeInteger(row.seq)&&row.seq>0&&
+    time(row.createdAt)&&time(row.expiresAt)&&row.expiresAt>row.createdAt&&typeof row.actor==='string';
+  const badBatch=Error('批次数据不完整，请重新查询接入进度。');
   async function read(path,retry,render){
+    if(!active(serial))return;
     const t=++serial;
     view('接入批次','<p role="status" class="ehEmpty">正在查询批次…</p>');
     try{
@@ -43,14 +60,19 @@ function openEnrollmentHistory(){
       if(active(t))render(data);
     }catch(e){
       if(!active(t))return;
-      view('接入批次',`<p class="ehEmpty" role="alert">${esc(e.status?e.message:'网络中断，请重新查询接入进度。')}</p>`,
+      view('接入批次',`<p class="ehEmpty" role="alert">${esc(e===badBatch||e.status?e.message:'网络中断，请重新查询接入进度。')}</p>`,
         btn('List','批次列表')+btn('Retry','重试'));
       on('Retry',retry);
     }
   }
   function list(page=pageNo,node=term){
+    if(node&&!validID(node))return toast('请输入完整节点 ID，勿填写接入码或令牌。');
     const query=new URLSearchParams({page,...(node?{node}:{})});
     return read(base+'?'+query,()=>list(page,node),data=>{
+      if(data?.page!==page||!Number.isSafeInteger(data.total)||data.total<0||!Array.isArray(data.items)||
+        data.items.length!==Math.max(0,Math.min(20,data.total-(page-1)*20))||
+        !data.items.every(item=>validHeader(item)&&validID(item.firstNode)&&Number.isSafeInteger(item.count)&&
+          item.count>=1&&item.count<=100))throw badBatch;
       pageNo=page;term=node;
       const last=Math.max(1,Math.ceil(data.total/20));
       const rows=data.items.map((item,i)=>`<button class="ehCard ehLink" data-batch="${i}">
@@ -72,7 +94,7 @@ function openEnrollmentHistory(){
       on('Enroll',()=>{resetEnrollmentHistory();$('#addDevice').click();});
       get('.ehRows').querySelectorAll('[data-batch]').forEach(el=>el.onclick=()=>{
         status=''; search='';
-        detail(data.items[+el.dataset.batch].id);
+        detail(data.items[+el.dataset.batch]);
       });
     });
   }
@@ -103,8 +125,66 @@ function openEnrollmentHistory(){
       ${item.lastSeen?`<div class="ehSpread ehLast"><small>${esc(date(item.lastSeen))} 心跳 · 生效并发 ${item.effectiveSlots}</small>
         <a href="#nodes/${esc(item.id)}">设备详情 ${icon('next')}</a></div>`:''}</article>`;
   }
-  function detail(id){
-    return read(base+'/'+encodeURIComponent(id),()=>detail(id),data=>{
+  // Every batch fixes a roster and a generation per device. A renewed
+  // registration makes that ID inactive in the previous batch.
+  function validDetail(header,data){
+    if(!validHeader(data)||!time(data.now)||!['id','seq','actor','createdAt','expiresAt'].every(k=>data[k]===header[k])||
+      !Array.isArray(data.items)||data.items.length!==header.count)return false;
+    const ids=new Set(),counts=Object.fromEntries(Object.keys(labels).map(k=>[k,0]));
+    const strings=list=>Array.isArray(list)&&list.every(s=>typeof s==='string'&&portalId.test(s));
+    const slots=n=>Number.isInteger(n)&&n>=1&&n<=64;
+    const expected=data.expected;
+    if(expected!==null&&(!strings(expected?.agents)||!expected.agents.length||!strings(expected.tags)||
+      !slots(expected.slots)))return false;
+    for(const item of data.items){
+      if(!validID(item?.id)||ids.has(item.id.toLowerCase())||typeof item.state!=='string'||!Object.hasOwn(labels,item.state))return false;
+      ids.add(item.id.toLowerCase());
+      counts[item.state]++;
+      if(!['ready','review','offline'].includes(item.state))continue;
+      if(!time(item.lastSeen)||!slots(item.localSlots)||!slots(item.effectiveSlots)||
+        !Object.keys(fields).every(k=>strings(item[k])))return false;
+      if(item.state==='ready'&&(item.reason!==null||item.mismatch!==false||item.lastSeen>data.now||
+        expected&&expected.slots!==item.localSlots||Object.keys(fields).some(k=>item[k].length)))return false;
+    }
+    return (!term||ids.has(term.toLowerCase()))&&data.items[0].id===header.firstNode&&
+      Object.keys(labels).every(k=>counts[k]===data.counts?.[k]);
+  }
+  const matching=data=>data.items.filter(item=>(!status||item.state===status)&&
+    item.id.toLowerCase().includes(search.trim().toLowerCase()));
+  const ready=items=>items.filter(x=>x.state==='ready').map(x=>x.id);
+  async function inspect(header,original,ids){
+    if(!ids.length||!active(serial))return;
+    const t=++serial;
+    view('核对试单范围','<p class="ehEmpty" role="status">正在核对本批登记和就绪状态…</p>');
+    const stop=message=>{
+      view('核对试单范围',`<p class="ehEmpty" role="alert">${esc(message)}</p>`,
+        btn('List','批次列表')+btn('Refresh','刷新进度'));
+      on('Refresh',()=>detail(header));
+    };
+    let data;
+    try{data=await request(base+'/'+header.id);}
+    catch{
+      if(active(t))stop('未能重新读取批次。请在网络恢复后刷新进度。');
+      return;
+    }
+    if(!active(t))return;
+    if(!validDetail(header,data)||data.now<original.now||
+       !data.items.every((item,i)=>item.id===original.items[i].id)||
+       JSON.stringify(data.expected)!==JSON.stringify(original.expected))
+      return stop('无法核对原批次，请刷新进度后再试。');
+    const current=ready(matching(data));
+    if(current.length!==ids.length||current.some((id,i)=>id!==ids[i]))
+      return stop('就绪范围已变化。请刷新进度并重新确认设备清单。');
+    resetEnrollmentHistory();
+    if(location.hash!=='#nodes'){
+      history.pushState(null,'','#nodes');
+      route();
+    }
+    openReadiness(ids,'',true,data.id);
+  }
+  function detail(header){
+    return read(base+'/'+header.id,()=>detail(header),data=>{
+      if(!validDetail(header,data))throw badBatch;
       const {items,expected,counts}=data;
       const summary=expected?
         `<details id="ehExpected"><summary>核对签发时的配置 · ${expected.agents.length} 个智能体 · 并发 ${expected.slots}</summary>
@@ -121,20 +201,39 @@ function openEnrollmentHistory(){
         <div id="ehFilters"><input type="search" aria-label="筛选批次内的设备" placeholder="搜索节点 ID" autocomplete="off"
           autocapitalize="none" spellcheck="false" maxlength="64" value="${esc(search)}">
           <select aria-label="接入状态">${options}</select></div>
-        <p class="ehHint" id="ehMatches" role="status"></p><div class="ehRows"></div>`,
+        <p class="ehHint" id="ehMatches" role="status"></p>
+        <section id="ehScope" aria-label="本次投产检查范围">
+          <div class="ehSpread"><span class="ehNone">已就绪 0 台</span>
+            <details><summary></summary><ul></ul></details>
+            <button type="button" id="ehCoverage" class="primary" disabled>查看试单覆盖</button></div>
+          <p id="ehAdvice"></p>
+        </section><div class="ehRows"></div>`,
         btn('List','批次列表')+btn('Refresh',icon('refresh')+'刷新进度'));
       const filter=get('#ehFilters select'),input=get('#ehFilters input');
       filter.value=status;
       function draw(){
         status=filter.value;
         search=input.value;
-        const matches=items.filter(item=>(!status||item.state===status)&&item.id.toLowerCase().includes(search.trim().toLowerCase()));
-        get('#ehMatches').textContent=`${matches.length} 台 · ${clock(data.now)} 更新 · 就绪后仍须投产检查`;
+        const matches=matching(data),ids=ready(matches),details=get('#ehScope details');
+        get('#ehMatches').textContent=`筛选结果 ${matches.length} 台 · ${clock(data.now)} 更新 · 就绪后仍须投产检查`;
+        details.open=false;
+        details.hidden=!ids.length;
+        get('#ehScope .ehNone').hidden=!!ids.length;
+        get('#ehScope summary').textContent=`已就绪 ${ids.length} 台`;
+        get('#ehScope summary').setAttribute('aria-label',`查看 ${ids.length} 台已就绪设备`);
+        get('#ehScope ul').innerHTML=ids.map(id=>`<li>${esc(id)}</li>`).join('');
+        get('#ehAdvice').textContent=ids.length?
+          '仅检查筛选出的已就绪设备。查看报告不会派单。'+
+          (encodeURIComponent(ids.join(',')).length>3500?'如代理拒绝长地址，请按节点 ID 缩小范围。':''):
+          '当前筛选中没有已就绪设备。可调整筛选或刷新进度。';
+        const button=get('#ehCoverage');
+        button.disabled=!ids.length;
+        button.onclick=()=>inspect(header,data,ids);
         get('.ehRows').innerHTML=matches.map(item=>row(item,expected)).join('')||'<p class="ehEmpty">当前条件下没有设备</p>';
         get('.ehRows').querySelectorAll('a').forEach(a=>a.onclick=()=>resetEnrollmentHistory());
       }
       input.oninput=filter.onchange=draw;
-      on('Refresh',()=>detail(id));
+      on('Refresh',()=>detail(header));
       draw();
     });
   }

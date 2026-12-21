@@ -43,7 +43,8 @@ function readinessExport(r,options){
   };
 }
 
-function openReadiness(nodes=[],member='',showCoverage=false){
+function openReadiness(nodes=[],member='',showCoverage=false,sourceBatch=''){
+  if(sourceBatch&&(!pool||!isAdmin()||!nodes.length||pool.demo))return;
   if(!pool || page!=='nodes' || !canOperate() || readinessSession?.dialog.open || document.hidden || !$('#warning').hidden)return;
   resetReadiness();
   const dialog=document.createElement('dialog');
@@ -216,6 +217,7 @@ function openReadiness(nodes=[],member='',showCoverage=false){
     const ticket=screen('投产检查','<p class="rdEmpty" role="status">正在读取控制端状态…</p>',btn('Trials','我的试单'));
     const params=new URLSearchParams({trialDetails:'1'});
     if(nodes.length)params.set('nodes',nodes.join(','));
+    if(sourceBatch)params.set('sourceBatch',sourceBatch);
     for(const [k,v] of Object.entries(next)){
       if(v==='' || (k==='requirePowerStatus' && !admin))continue;
       params.set(k,typeof v==='boolean'?Number(v):v);
@@ -226,7 +228,9 @@ function openReadiness(nodes=[],member='',showCoverage=false){
       if(!valid(ticket))return;
       if(!Array.isArray(data?.nodes) || !Array.isArray(data?.manual) || data.hours!==next.hours ||
         data.agent!==(next.agent||null) || data.requireTrials!==next.requireTrials || data.demo!==pool.demo ||
-        (nodes.length&&(data.nodes.length!==nodes.length||data.nodes.some(n=>!nodes.includes(n.id)))))throw Error();
+        (sourceBatch&&data.sourceBatch!==sourceBatch)||
+        (nodes.length&&(data.nodes.length!==nodes.length||new Set(data.nodes.map(n=>n.id)).size!==nodes.length||
+          data.nodes.some(n=>!nodes.includes(n.id)))))throw Error();
       snapshot=trialCoverage(data,selectedTargets,details?coverage?.position:null);
     }catch(e){
       if(!valid(ticket))return;
@@ -234,7 +238,8 @@ function openReadiness(nodes=[],member='',showCoverage=false){
       report=coverage=null;
       selectedTargets.clear();
       screen('投产检查','',btn('Settings','检查条件')+btn('Trials','我的试单')+btn('Retry','重试读取','primary'));
-      fail(e.status?e.message:'无法读取报告，请检查网络和调度器连接。');
+      fail(e.status===414?'请求地址过长，请缩小设备筛选范围再检查。':
+        e.status?e.message:'无法读取报告，请检查网络和调度器连接。');
       on('Settings',settings);
       on('Retry',()=>loadReport(next,details));
       return;
@@ -591,6 +596,8 @@ function openReadiness(nodes=[],member='',showCoverage=false){
       btn('Report','检查报告')+btn('Verify','复查标准试单','primary'));
     on('Verify',()=>{
       if(!valid(ticket))return;
+      // An explicit switch to an earlier trial uses its own target set.
+      sourceBatch='';
       verifiedBatch=batch.items.map(({node,agent})=>({node,agent}));
       nodes=[...new Set(verifiedBatch.map(t=>t.node))];
       loadReport({...options,agent:'',allAgents:true,requireTrials:true,requireAttempts:true});

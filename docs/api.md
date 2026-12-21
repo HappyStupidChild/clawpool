@@ -332,7 +332,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | POST /api/dispatch/preview | 管理员、运维员 | 只读派单预检，员工与应用范围限管理员 |
 | GET /api/jobs/:id/diagnostics | 管理员、运维员 | 逐台核查可接单范围、技能与并发情况 |
 | GET /api/audit?after=0 | 管理员 | 按 seq 游标读取审计 |
-| GET /api/readiness | 管理员、运维员 | 投产检查，仅读取设备和汇总证据 |
+| GET /api/readiness | 管理员、运维员 | 只读投产检查。[限定原接入批次](#按接入批次检查)仅限管理员 |
 | POST /api/trials | 管理员、运维员 | 逐项确认后发出标准试单，使用 `Idempotency-Key` |
 | GET /api/trials、/api/trials/:id | 管理员、运维员 | 查询本人的试单批次和逐项回执 |
 | GET /api/report | 管理员、运维员、只读用户 | 按 Agent 汇总的累计用量，按当前单价估算 |
@@ -346,12 +346,13 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | POST /api/pricing | 管理员 | 确认设置或撤回控制台单价 |
 | POST /api/invitations/preview | 管理员 | 检查设备 ID 和接入码状态，返回预览版本 |
 | POST /api/invitations | 管理员 | 确认签发，每台一个独立接入码 |
+| POST /api/invitations/clear-expired | 管理员 | [清理过期接入码](#清理过期接入码)，逐项核对原签发记录，整批提交 |
 | GET /api/invitations/batches | 管理员 | 按批次分页或精确匹配节点 ID |
 | GET /api/invitations/batches/:id | 管理员 | 核对接入状态、上报配置和调度策略 |
 | POST /api/worker/hello | 无 | 使用空对象确认执行机入口，不传设备资料和令牌 |
 | POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
 | POST /api/nodes/:id/withdraw | 管理员 | 只撤销已登记且从未发来心跳的动态设备，须提交当前登记标识和节点 ID |
-| POST /api/nodes/:id/revoke | 管理员 | 注销已排空的动态节点或撤销未使用的接入码，请求体为 {}。只撤销尚未使用的接入码时传 `{"invitationOnly":true,"expiresAt":1800000000000}`，用原接入码的到期毫秒值替换示例时间 |
+| POST /api/nodes/:id/revoke | 管理员 | 撤销单个未兑换码时，按[原签发记录](#核对和签发)传 `invitationOnly:true`、`expiresAt` 和 `inviteId`。空对象 `{}` 会请求注销动态节点 |
 | POST /api/nodes/:id/capacity | 管理员、运维员 | 设置 limit 为 1 至本机并发数之间的整数，或 null 恢复本机上限 |
 | GET /api/jobs | 管理员、运维员、员工 | 按关键词、状态和游标分页。员工仅查本人 |
 | GET /api/jobs/receipt | 管理员、运维员、员工 | 请求头使用原 `Idempotency-Key`，只查本账号的任务回执 |
@@ -1106,6 +1107,7 @@ JS
 | 查询参数 | 默认值 | 作用 |
 | --- | --- | --- |
 | `nodes` | 已登记的全部设备 | 逗号分隔的 1 至 100 个不同 ID。第一次心跳未到的登记也参与检查 |
+| `sourceBatch` | 不限定批次 | 仅管理员可用。传入接入批次 ID 时必须同时指定 `nodes`，各节点均须属于原批次且当前已就绪 |
 | `hours` | `24` | 成功证据和最近备份的时间窗口，整数 1 至 8760 |
 | `agent`、`allAgents` | 全部有效 Agent | 填 `agent` 检查每台特定 Agent，不与 `allAgents=1` 同用。只设 `allAgents=0` 表示每台至少一个 |
 | `requireVersion`、`requireOutbox`、`requireAttempts` | `1` | 分别要求 Worker 与调度器同版本、已上报健康且空的本地队列、成功执行轨迹 |
@@ -1114,6 +1116,18 @@ JS
 | `requireBlueprints`、`requirePowerStatus` | `0` | 分别启用全群岗位方案检查、目标设备电源状态上报检查。电源检查仅管理员可用 |
 
 布尔参数仅支持 `1` 和 `0`。返回 `automaticPass,checkedAt,demo,controllerVersion,nodes,blockers,warnings,manual` 及本次检查条件、快照和全群待核查汇总。节点的 `issues` 仅列本机问题。`trialReady` 表示当前是否能尝试派发，不能替代验收结论。`agents[]` 返回 `id,latestSuccess,version`，其中 `latestSuccess` 为匹配当前规则的 ISO 时间或 null。`version` 为目标校验值，仅供提交时核对，用途不同于 Worker 的软件版本号。网页导出会去掉校验值并替换节点和 Agent ID。演示环境始终无法通过正式检查。
+
+#### 按接入批次检查
+
+管理员可在[接入批次详情](#首次连接和交接)中选择 `state=ready` 的设备。将签发响应的 `batchId` 或批次列表的 `items[].id` 原样传给 `sourceBatch`。它是小写 UUID，区别于界面显示的批次序号、单台设备的 `inviteId` 和标准试单请求号。
+
+```http
+GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-01,mini-02&trialDetails=1
+```
+
+控制端用同一时刻的设备状态核验每个 ID 的大小写、原签发记录和就绪状态。成功时报告返回相同的 `sourceBatch`，节点明细只含列出的设备，全群阻断条件仍单独检查。即使其他设备也已就绪，检查范围也不会自动扩大。查看试单覆盖不会发送任务。
+
+未明确指定节点、ID 重复或参数格式错误返回 400，非管理员或演示环境使用此参数返回 403，找不到批次返回 404。任一节点不属于原批次、已换发或不再就绪时返回 409，需重新查询批次并确认范围。若代理拒绝过长的地址，请保留 `sourceBatch`，分组传入更少的 ID。
 
 #### 试单覆盖明细
 
@@ -1430,6 +1444,25 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 2. 返回 `revision` 和按输入顺序排列的 `items`。每行含 `id`、`state`，已签发未兑换的码还返回 `expiresAt`。允许新建 `new`、更新过期码 `expired`，覆盖有效码 `active` 需额外确认。`registered` 已登记、`static` 静态配置、`bound` 原设备占用、`retired` 已退役，均须先移除冲突项并重新预览。
 3. 保持节点列表顺序及配置不变，向 `POST /api/invitations` 发送原请求体并追加 `revision`、`confirm:true` 和布尔值 `replace`。只有存在 `active` 且用户明确同意时才设为 `true`，其余为 `false`。状态发生变化时返回 409，整批停止。旧版仅传 `ids` 的调用仍可直接替换原码。
 4. 成功返回 201 及 `{batchId,invitations}`。`invitations` 中每项有 `id,code,expiresAt,inviteId`。`code` 仅在本次响应出现。请勿记录整个响应，断网后先查询批次。`inviteId` 用于区分同一设备的不同签发，不能用于兑换。管理员的 `GET /api/state` 可通过 `enrollments` 查看待登记状态，通过 `enrollmentRefs` 核对已兑换的新批次关联。要撤销未兑换码，向 `POST /api/nodes/:id/revoke` 提交 `{"invitationOnly":true,"expiresAt":1800000000000,"inviteId":"本次签发标识"}`，时间替换为实际到期毫秒数。请勿传空对象，该操作会注销动态节点。
+
+### 清理过期接入码
+
+仅管理员可在管理入口或手机 HTTPS 入口执行。按[手机接入待办](access.md#手机接入待办)核对 `GET /api/state` 的 `enrollments`。已兑换且等待首次心跳的记录为 `claimed:true`，不参与清理。未兑换的记录中，`expiresAt <= now` 表示已过期，`0 < expiresAt - now <= 300000` 表示有效期剩余 5 分钟以内。两个时间均为控制端的 Unix 毫秒值。
+
+确认后向 `POST /api/invitations/clear-expired` 提交不超过 32 KiB 的 JSON，禁止查询参数和额外字段。`confirm` 必须为 `true`。`items` 包含 1 至 100 个未兑换且已过期的接入码，节点 ID 去重时忽略大小写。请从原记录逐项复制以下三个字段，保持节点 ID 大小写，不传接入码或令牌。
+
+```json
+{
+  "confirm": true,
+  "items": [
+    {"id": "mini-01", "inviteId": "629080cb-7714-4a94-b0b6-b7c68691795e", "expiresAt": 1800000000000}
+  ]
+}
+```
+
+- 成功返回 200 和按请求顺序排列的 `{"cleared":["mini-01"]}`。每台设备分别记录事件和 `invitations/clear-expired` 审计。原接入批次保留，对应项显示 `inactive`。清理不会注销设备或重新签发。
+- 参数错误返回 400，非管理员或演示环境返回 403。任一项仍有效、已登记、已清理、被替换或与原签发记录不符时返回 409，整批不清理。即使新旧码到期时间恰好相同，也要核对 `inviteId`。
+- 响应丢失时，先重读待办、批次和操作审计，再决定是否重新选取。仅凭待办消失无法判断是谁完成了操作。请勿自动重发。
 
 ### 首次连接和交接
 

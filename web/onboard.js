@@ -32,7 +32,7 @@ function initializeOnboarding(){
   });
 }
 
-function startOnboarding(dialog){
+function startOnboarding(dialog,prepared=[]){
   const form=$('#enrollForm'), f=form.elements, review=$('#obReview'), results=$('#invitations');
   const demo=pool.demo,owner=pool.user?.id,events=new AbortController();
   const on=(el,name,fn)=>el.addEventListener(name,fn,{signal:events.signal});
@@ -322,7 +322,8 @@ function startOnboarding(dialog){
     trackOnboarding(session,c,tickets,results,active,settings(c));
   }
   $('#enrollHint').textContent=demo?'演示环境仅预览操作，不会签发接入码。':'用逗号或换行分隔，签发前可逐台核对。';
-  f.ids.value=demo?'mini-04':'';
+  if(!demo&&prepared.length)$('#enrollHint').textContent='已带入节点 ID。请重新核对入口、证书、智能体、标签和并发，预览后再决定是否签发。';
+  f.ids.value=demo?'mini-04':prepared.join(', ');
   f.network.value=pool.workerUrl&&localHost(new URL(pool.workerUrl))?'local':'lan';
   $('#obHistory').hidden=demo;
   on($('#obHistory'),'click',()=>{

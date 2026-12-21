@@ -12,7 +12,7 @@ function resetAudit(){
   current.dialog.remove();
 }
 
-function openAudit(){
+function openAudit(preset=''){
   if(!pool || !isAdmin() || page!=='events' || auditSession?.dialog.open) return;
   resetAudit();
   const dialog=document.createElement('dialog');
@@ -65,6 +65,10 @@ function openAudit(){
   const form=local('#auditSearch'),body=local('.auditBody'),filters=local('#auditFilters');
   const results=local('#auditResults'),status=local('#auditCount'),error=local('#auditError');
   const prev=local('#auditPrev'),next=local('#auditNext'),download=local('#auditExport');
+  if(preset==='enrollmentCleanup'){
+    form.elements.actor.value=pool.user.id;
+    form.elements.action.value='invitations/clear-expired';
+  }
   const compact=matchMedia('(max-width:680px), (max-height:545px)');
   filters.open=!compact.matches;
   let snapshot=null, generation=0, url;

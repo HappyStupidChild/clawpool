@@ -105,16 +105,33 @@ const localAppOrigin=()=>location.protocol==='http:' && ['localhost','127.0.0.1'
 const apiOrigin=()=>pool.appUrl || (localAppOrigin()?location.origin:'http://127.0.0.1:4310');
 
 function pendingTickets(){
-  if (!isAdmin() || !pool.enrollments?.length) return '';
-  return `<section class="panel inset ticketList">
-    <div class="tools"><h2>等待首次连接</h2>${action('firstConnect','','签发接入码')}</div>
-    <p>首次启动 Worker 后，状态会自动更新。丢失或过期的接入码可用相同节点 ID 重新签发。</p>
-    ${pool.enrollments.map(t=>`<div class="entry"><div><strong>${esc(t.id)}</strong><p>${t.claimed?
-      '已注册，等待第一条心跳。请检查执行机窗口是否仍在运行。':
-      t.expiresAt<=pool.now?'接入码已过期':'接入码有效至 '+date(t.expiresAt)}</p></div>
-      ${t.claimed?
-        `<button type="button" class="simple" data-action="clearTicket" data-id="${esc(t.id)}" data-registration="${esc(t.registrationId)}">撤销未上线登记</button>`:
-        `<button type="button" class="simple" data-action="clearTicket" data-id="${esc(t.id)}" data-invite="${esc(t.inviteId)}">撤销接入码</button>`}</div>`).join('')}
+  if(!isAdmin())return '';
+  const counts=enrollmentSummary(pool);
+  if(!counts)return `<section class="panel inset ticketList"><h2>接入待办</h2>
+    <p role="status">暂时无法核对接入状态，请刷新后再试。</p></section>`;
+  if(!counts.all)return '';
+  const filters={all:'全部待办',claimed:'等首次心跳',active:'有效接入码',expired:'已过期'};
+  const sample=pool.enrollments.slice(0,3);
+  const compact=counts.all>sample.length;
+  const preview=t=>`<div class="ticketSample"><strong>${esc(t.id)}</strong>
+    <span>${t.claimed?'等首次心跳':t.expiresAt<=pool.now?'已过期':'待登记'}</span></div>`;
+  const detail=t=>`<div class="entry"><div><strong>${esc(t.id)}</strong><p>${t.claimed?
+    '已注册，等待第一条心跳。请检查执行机窗口是否仍在运行。':
+    t.expiresAt<=pool.now?'接入码已过期':'接入码有效至 '+date(t.expiresAt)}</p></div>
+    ${t.claimed?
+      `<button type="button" class="simple" data-action="clearTicket" data-id="${esc(t.id)}" data-registration="${esc(t.registrationId)}">撤销未上线登记</button>`:
+      `<button type="button" class="simple" data-action="clearTicket" data-id="${esc(t.id)}" data-invite="${esc(t.inviteId)}">撤销接入码</button>`}</div>`;
+  return `<section class="panel inset ticketList" aria-labelledby="ticketTitle">
+    <div class="tools"><h2 id="ticketTitle">接入待办</h2>${action('firstConnect','','签发接入码')}</div>
+    <div class="ticketCounts" role="group" aria-label="按接入状态查看设备">
+      ${Object.entries(filters).map(([key,label])=>`<button type="button" data-action="pendingEnrollments"
+        data-id="${key}" aria-label="查看${label}，${counts[key]} 台">
+        <strong>${counts[key]}</strong><span>${label}</span></button>`).join('')}
+    </div>
+    ${counts.soon?`<button type="button" class="ticketSoon" data-action="pendingEnrollments" data-id="soon">
+      ${icon('clock')}<span>${counts.soon} 个接入码将在 5 分钟内到期</span>${icon('next')}</button>`:''}
+    ${compact?'<p>点数字查看对应设备。这里按 ID 显示前 3 台。</p>':''}
+    ${sample.map(compact?preview:detail).join('')}
   </section>`;
 }
 

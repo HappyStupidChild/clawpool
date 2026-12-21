@@ -273,6 +273,7 @@ function nodeTools() {
     <span>设备可跨网络接入，只需能访问调度服务器的 HTTPS 地址。</span>
     <div class="tools">
       ${isAdmin()?action('endpoints','','接入地址'):''}
+      ${isAdmin()&&!pool.demo?action('pendingEnrollments','all','接入待办'):''}
       ${connectionEntry()}${loadLink()}
       ${coverageEntry('Nodes')}
       ${canOperate()?'<a class="adLink" href="#agents">'+icon('agentsIcon')+'智能体目录</a>':''}
@@ -649,6 +650,7 @@ async function handleWorkspaceAction(control) {
     case 'approvalNotices': return approvalNotices.open();
     case 'expiryNotices': return expiryNotices.open();
     case 'outageNotices': return outageNotices.open();
+    case 'pendingEnrollments': return openEnrollmentInbox(id);
     case 'outageHistory': return openOutageHistory(id);
     case 'readiness': if(canOperate())return openReadiness(id?[id]:[...batch]);return;
     case 'maintenance': return openMaintenance(id?[id]:[...batch]);

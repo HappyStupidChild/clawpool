@@ -59,7 +59,7 @@ node --env-file=ops/server.env --env-file=ops/lan/listener.env ops/access.mjs --
    NODE_EXTRA_CA_CERTS="$PWD/ops/root.crt" node --env-file=ops/mini-01.env worker.mjs
    ```
 
-打开「接入设备 → 接入批次」，确认节点已回传心跳，并逐台核对智能体、标签和并发设置。确认设备在线、可接单后，再发送一个不含敏感数据、无需外部操作的测试任务。真实任务可能产生模型费用。
+批量接入时，先打开[接入待办](access.md#手机接入待办)核对未报到设备和临近到期的接入码。打开「接入设备 → 接入批次」，确认节点已回传心跳，并逐台核对智能体、标签和并发设置。确认设备在线、可接单后，再发送一个不含敏感数据、无需外部操作的测试任务。真实任务可能产生模型费用。
 
 ## 三、排查和证书轮换
 
