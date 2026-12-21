@@ -102,6 +102,19 @@ test('missing restart policy, older controller, empty model list and inactive cl
   assert.equal(x.openclaw,'error');
   assert.equal(x.queues,'error');
 });
+test('blocked discovery and a hung HTTP check expire independently, then the next report recovers',async()=>{
+  const {io}=fixture();
+  const blocked=()=>new Promise(()=>{});
+  const {checks}=await inspectLocal({...io,lan:blocked,http:(port,...args)=>port===3110?blocked():io.http(port,...args)},25);
+  const checked=Object.fromEntries(checks.map(c=>[c.id,c.state]));
+  assert.equal(checked.paperclip,'error');
+  assert.equal(checked.worker,'ok');
+  assert.equal(checked.edge,'unknown');
+  assert.equal(checked.pool,'ok');
+  const recovered=await states(io);
+  assert.equal(recovered.paperclip,'ok');
+  assert.equal(recovered.edge,'ok');
+});
 test('failed probes are isolated, and no raw exception or public endpoint reaches the caller',async()=>{
   const {io}=fixture();
   const failed=async()=>{throw Error('test-host 192.168.1.20 /Users/name private-token')};

@@ -1,6 +1,7 @@
 // Periodic, read-only diagnostics on the scheduler Mac. No credentials or Docker socket enter the controller.
 import {chmodSync,existsSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {homedir} from 'node:os';
+import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 import {inspectLocal} from './local-diagnostics.mjs';
 import {reportOf} from '../lib/local-status.mjs';
@@ -22,22 +23,29 @@ export function diagnosticPlist(){
   <key>Umask</key><integer>63</integer>
 </dict></plist>\n`;
 }
-export function startupCheck(home=homedir(),run=system){
+export function startupCheck(home=homedir(),run=system,interactive=false){
   const file=loginFile('diagnostics',home);
   const row=(state,detail)=>({id:'startup',state,detail});
   try{
-    const settings=JSON.parse(readFileSync(join(home,'Library/Group Containers/group.com.docker/settings-store.json'),'utf8'));
-    if((settings.AutoStart??settings.autoStart)!==true)return row('warn','请在 Docker Desktop 开启登录时启动');
-    if(!existsSync(file))return row('warn','Docker 登录自启已启用，尚未安装定时体检');
+    // Reading another app's protected preferences from launchd can block on a macOS consent dialog.
+    // Only the interactive doctor inspects that setting. Do not infer it from the running engine.
+    if(interactive){
+      const path=join(home,'Library/Group Containers/group.com.docker/settings-store.json');
+      const st=lstatSync(path);
+      if(!st.isFile()||st.size>1048576)throw Error();
+      const settings=JSON.parse(readFileSync(path,'utf8'));
+      if((settings.AutoStart??settings.autoStart)!==true)return row('warn','请在 Docker Desktop 开启登录时启动');
+    }
+    if(!existsSync(file))return row('warn','尚未安装定时体检');
     trusted(file);
     if(readFileSync(file,'utf8')!==diagnosticPlist())return row('warn','定时体检路径已变化，请重新安装');
     if(!run('/bin/launchctl',['list']).split('\n').some(s=>s.trim().split(/\s+/).at(-1)===launchLabel('diagnostics')))return row('warn','定时体检未加载，请重新安装');
-    return row('ok','登录后自动启动 Docker，每分钟核对本机服务');
+    return row('ok',interactive?'登录后自动启动 Docker，每分钟核对本机服务':'体检已设为登录自启，每分钟检查一次。用 npm run doctor 核对 Docker 登录项');
   }catch{return row('unknown','请在 Docker Desktop 及系统登录项核实自启设置')}
 }
-export async function snapshot(){
+export async function snapshot(interactive=false){
   const {checks}=await inspectLocal();
-  const data={version:releaseVersion,checkedAt:Date.now(),checks:[startupCheck(),...checks]};
+  const data={version:releaseVersion,checkedAt:Date.now(),checks:[startupCheck(homedir(),system,interactive),...checks]};
   if(reportOf(data,Date.now()).checkedAt===null)throw Error('体检输出格式不正确');
   return data;
 }
@@ -55,9 +63,16 @@ export function publish(data){
   writeAtomic(report,JSON.stringify({version:releaseVersion,checkedAt:summary.checkedAt,checks:summary.checks})+'\n');
   chmodSync(report,0o644);
 }
+// A child process puts a hard limit on synchronous OS calls as well as stalled I/O.
+export function collectOnce(run=execFileSync){
+  const raw=run(process.execPath,[import.meta.filename,'collect'],{
+    timeout:15000,killSignal:'SIGKILL',maxBuffer:16384,encoding:'utf8',stdio:['ignore','pipe','pipe']
+  });
+  return JSON.parse(raw);
+}
 async function main(){
   const [action='check',extra]=process.argv.slice(2);
-  if(extra!==undefined||!['install','publish','check','uninstall'].includes(action))throw Error('用法 node ops/local-watch.mjs check | install | publish | uninstall');
+  if(extra!==undefined||!['install','publish','check','uninstall','collect'].includes(action))throw Error('用法 node ops/local-watch.mjs check | install | publish | uninstall');
   if(action!=='check')checkMac();
   if(action==='install'||action==='uninstall'){
     if(action==='install')prepare();
@@ -68,12 +83,15 @@ async function main(){
     }
     console.log('登录后自动体检已启用，每 60 秒更新一次');return;
   }
-  const data=await snapshot();
-  if(action==='publish')publish(data);
-  else{
-    for(const {id,state,detail} of data.checks)console.log(id+' · '+state+' · '+detail);
-    if(data.checks.some(c=>c.state==='error'))process.exitCode=1;
+  if(action==='publish'){publish(collectOnce());return}
+  const data=await snapshot(action==='check');
+  if(action==='collect'){
+    // A timed-out probe may still own a socket. Finish once stdout has flushed.
+    process.stdout.write(JSON.stringify(data),()=>process.exit(0));
+    return;
   }
+  for(const {id,state,detail} of data.checks)console.log(id+' · '+state+' · '+detail);
+  if(data.checks.some(c=>c.state==='error'))process.exitCode=1;
 }
 if(import.meta.main)main().catch(e=>{
   console.error(e.status!==undefined||e.code?'无法完成本机检查，请核对登录项和体检目录权限':e.message);

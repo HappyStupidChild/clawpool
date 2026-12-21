@@ -31,6 +31,13 @@ async function file(path){
   }finally{await fd.close()}
 }
 const attempt=async fn=>{try{return await fn()}catch{return null}};
+// Some clients leave an unresolved promise after the peer closes mid-response.
+async function within(fn,ms){
+  let timer;
+  try{
+    return await Promise.race([attempt(fn),new Promise(resolve=>{timer=setTimeout(resolve,ms,null)})]);
+  }finally{clearTimeout(timer)}
+}
 const run=(bin,args)=>exec(bin,args,{
   timeout:1400,killSignal:'SIGKILL',maxBuffer:256*1024,encoding:'utf8',
   env:{HOME:homedir(),PATH:'/usr/bin:/bin:/usr/sbin:/sbin',LANG:'C'}
@@ -143,11 +150,12 @@ function agentStatus(agent){
   return ok('进程运行中，已配置登录后自动恢复');
 }
 
-export async function inspectLocal(io=runtime){
+export async function inspectLocal(io=runtime,timeout=4500){
+  const bounded=fn=>within(fn,timeout);
   const home=process.env.CLAWPOOL_USER_HOME||homedir();
   const [rows,jobs,ip,addresses]=await Promise.all([
-    attempt(()=>io.containers(home)),attempt(()=>io.readAgents(home)),
-    attempt(io.lan),attempt(io.addresses)
+    bounded(()=>io.containers(home)),bounded(()=>io.readAgents(home)),
+    bounded(io.lan),bounded(io.addresses)
   ]);
   const valid=ids.filter(id=>healthy(rows?.[id],id));
   const restart=id=>['unless-stopped','always'].includes(rows?.[id]?.restart);
@@ -214,7 +222,7 @@ export async function inspectLocal(io=runtime){
     }
   };
   const checks=await Promise.all(Object.entries(check).map(async ([id,fn])=>({
-    id,...(await attempt(fn)??error('检测失败或超时，请检查本机服务'))
+    id,...(await bounded(fn)??error('检测失败或超时，请检查本机服务'))
   })));
   return {checks};
 }

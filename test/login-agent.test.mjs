@@ -5,7 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {changeAgent,loginFile,launchLabel} from '../ops/login-agent.mjs';
-import {diagnosticPlist} from '../ops/local-watch.mjs';
+import {diagnosticPlist,startupCheck,collectOnce} from '../ops/local-watch.mjs';
 import {components,localReport,reportOf} from '../lib/local-status.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {createPoolServer} from '../lib/http.mjs';
@@ -92,6 +92,33 @@ test('refuse unmanaged services and linked plists before touching launchd',t=>{
   assert.throws(()=>execute('install'),/权限/);
   assert(!state.calls.includes('bootstrap')&&!state.calls.includes('bootout'));
   assert.doesNotMatch(diagnosticPlist(),/env-file|TOKEN|password/i);
+});
+test('the scheduler checks its own login job without opening Docker Desktop preferences',t=>{
+  const {home}=fixture(t);
+  const path=loginFile('diagnostics',home);
+  mkdirSync(join(home,'Library/LaunchAgents'),{recursive:true});
+  writeFileSync(path,diagnosticPlist(),{mode:0o600});
+  const run=()=>'123 0 '+launchLabel('diagnostics');
+  assert.equal(startupCheck(home,run).state,'ok');
+  assert.equal(startupCheck(home,run,true).state,'unknown');
+  const dir=join(home,'Library/Group Containers/group.com.docker');
+  mkdirSync(dir,{recursive:true});
+  writeFileSync(join(dir,'settings-store.json'),'{"AutoStart":false}');
+  assert.equal(startupCheck(home,run,true).state,'warn');
+  writeFileSync(join(dir,'settings-store.json'),'{"AutoStart":true}');
+  assert.equal(startupCheck(home,run,true).state,'ok');
+  assert.equal(startupCheck(home,()=>'' ).state,'warn');
+});
+test('a stuck diagnostic subprocess has a hard deadline shorter than one schedule interval',()=>{
+  const result=collectOnce((bin,args,options)=>{
+    assert.equal(bin,process.execPath);
+    assert.equal(args.at(-1),'collect');
+    assert.equal(options.timeout,15000);
+    assert.equal(options.killSignal,'SIGKILL');
+    return '{"checks":[]}';
+  });
+  assert.deepEqual(result,{checks:[]});
+  assert.throws(()=>collectOnce(()=>{throw Error('timeout')}),/timeout/);
 });
 const now=Date.now();
 const data={checkedAt:now,version:releaseVersion,additional:'sensitive',checks:components.map(id=>({id,state:'ok',detail:'检测通过',additional:'sensitive'}))};
