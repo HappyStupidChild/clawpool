@@ -33,11 +33,17 @@ function coverageLayout(){
   <div class="panel cvTools">
     <div class="cvIntro">
       <div><h2>有几台 Mac 能接单？</h2><p>逐项检查员工与应用授权，无需建任务。</p></div>
-      <button type="button" id="cvChoose" aria-haspopup="dialog" title="选择要模拟移出的设备">${icon('server')}选择设备</button>
+      <button type="button" id="cvChoose" aria-haspopup="dialog" title="选择计划暂停接单的设备">${icon('server')}选择设备</button>
     </div>
     <div id="cvSimulation" hidden>
-      <div><strong id="cvScenario"></strong><p>只模拟，不暂停接单。显示移出后的覆盖情况。</p></div>
-      <button type="button" id="cvClear">退出模拟</button>
+      <div><strong id="cvScenario"></strong>
+        <p>按当前授权和设备状态计算暂停接单后的影响。评估不会暂停接单或删除设备。</p>
+        <p id="cvNextStep"></p>
+      </div>
+      <div class="cvActions">
+        <button type="button" id="cvClear">退出评估</button>
+        <button type="button" class="primary" id="cvMaintain" aria-haspopup="dialog" disabled hidden>去维护检查</button>
+      </div>
     </div>
     <form id="cvForm" autocomplete="off" role="search">
       <label class="cvSearchBox">${icon('searchIcon')}<input id="cvQ" type="search" placeholder="账号、部门、能力等"
@@ -52,10 +58,10 @@ function coverageLayout(){
       <button type="submit" class="primary" id="cvSearch">查询</button>
       <button type="button" class="simple" id="cvReset">重置</button>
     </form>
-    <details id="cvGuide"><summary>如何判断停机影响</summary>
-      <p>选择 1 至 50 台 Mac，模拟移出后再看「失去覆盖」。这类授权原本有匹配设备，移出后归零。「受影响」包含所有匹配设备减少的授权。「无匹配」也包括原本就没有合适设备的授权。</p>
+    <details id="cvGuide"><summary>如何判断暂停接单的影响</summary>
+      <p>选择 1 至 50 台 Mac，评估后先看「失去覆盖」。这类授权原本有匹配设备，移出后归零。「受影响」包含所有匹配设备减少的授权。「无匹配」也包括原本就没有合适设备的授权。</p>
       <p>一名员工的一个智能体或岗位、一项已发布的应用能力各算一项授权。每项按不同的 Mac 数量统计，多名智能体共用一台 Mac 仍算一台。匹配设备包括繁忙设备，只有一台时没有备用。空位可能重叠，不能跨授权相加。</p>
-      <p>可接单仅反映设备条件。应用额度与逐次审批单独计算，可能同时命中。点击「实际预检」可按当前配置检查设备，不沿用模拟移出条件。</p>
+      <p>可接单仅反映设备条件。应用额度与逐次审批单独计算，可能同时命中。点击「实际预检」可按当前配置检查设备，仍包含评估中选定的设备。</p>
     </details>
     <div id="cvPractice" hidden></div>
   </div>
@@ -118,12 +124,12 @@ function coveragePicker(exclude,apply){
   dialog.id='cvPicker';
   dialog.setAttribute('aria-labelledby','cvPickTitle');
   dialog.innerHTML=`<div class="dialogHead">
-      <h2 id="cvPickTitle" tabindex="-1" autofocus>选择要模拟移出的 Mac</h2>
+      <h2 id="cvPickTitle" tabindex="-1" autofocus>选择计划暂停接单的 Mac</h2>
       <button type="button" class="simple" id="cvClose" aria-label="关闭设备选择">${icon('x')}</button>
     </div>
     <div class="cvPickFind">
       <p>选择 1 至 50 台设备。只计算影响，不修改设备或任务。</p>
-      <input type="search" id="cvFind" autocomplete="off" maxlength="120" aria-label="搜索模拟设备"
+      <input type="search" id="cvFind" autocomplete="off" maxlength="120" aria-label="搜索待评估设备"
         placeholder="搜索设备 ID、名称、部门或资源池" spellcheck="false" autocapitalize="off">
     </div>
     <div id="cvList">
@@ -139,7 +145,7 @@ function coveragePicker(exclude,apply){
     <div class="cvPickFoot">
       <div><span id="cvCount" role="status"></span><button class="simple" id="cvNone" type="button">清空选择</button></div>
       <button type="button" id="cvCancel">取消</button>
-      <button type="button" id="cvApply" class="primary">模拟移出</button>
+      <button type="button" id="cvApply" class="primary">移出影响评估</button>
     </div>`;
   const checks=[...dialog.querySelectorAll('[data-cv-node]')];
   function sync(){
@@ -183,11 +189,11 @@ function renderCoverage(){
   if(!pool||!isAdmin())return;
   if(coverageSession)return coverageSession.sync();
   const host=$('#content'),root=document.createElement('section');
-  const owner=pool.user.id,events=new AbortController();
+  const owner=pool.user.id,account=activeToken,events=new AbortController();
   const get=id=>root.querySelector('#cv'+id);
   let exclude=coverageTransfer?.owner===owner?coverageTransfer.ids:[];
   coverageTransfer=null;
-  let picker=null,filter='',generation=0,current=1,dirty=false,resume=false,stamp=0;
+  let picker=null,filter='',generation=0,current=1,dirty=false,resume=false,stamp=0,received=0;
   const session=coverageSession={sync,refresh:reload,offline,dispose};
   const live=()=>coverageSession===session&&page==='coverage'&&root.isConnected&&pool?.user.id===owner&&isAdmin();
   root.id='cvPage';
@@ -207,6 +213,7 @@ function renderCoverage(){
   function clear(message=''){
     generation++;
     stamp=0;
+    get('Maintain').disabled=true;
     get('Stamp').textContent='';
     get('Error').hidden=true;
     get('Error').querySelector('p').textContent='';
@@ -229,12 +236,27 @@ function renderCoverage(){
     closePicker();
     resetPreflight();
   }
+  function syncMaintenance(){
+    const button=get('Maintain'),hint=get('NextStep');
+    const stale=stamp&&(pool.now-stamp>=60000||performance.now()-received>=60000);
+    const chosen=exclude.map(findNode);
+    const missing=chosen.some(n=>!n);
+    button.hidden=!!pool.demo||!exclude.length;
+    button.disabled=button.hidden||!stamp||stale||missing||!operationOnline()||
+      activeToken!==account||sessionStorage.getItem(tokenKey)!==account;
+    const paused=chosen.length&&chosen.every(n=>n?.paused);
+    button.textContent=paused?'查看排空状态':'去维护检查';
+    hint.textContent=button.hidden?'':missing?'设备清单已变化，请重新选择。':stale?
+      '评估已过期，请刷新后重新核对。':paused?'所选设备已暂停接单。可在节点管理恢复接单。':
+      '如需暂停，进入维护检查并确认。可在节点管理恢复接单。';
+    if(stale)get('Stamp').textContent='快照已超过 1 分钟，请刷新';
+  }
   function sync(){
     if(!live())return;
     if(document.hidden||!$('#warning').hidden)return offline();
     get('Choose').disabled=false;
     get('Simulation').hidden=!exclude.length;
-    const scenario=exclude.length?`模拟移出 ${exclude.length} 台 · ${exclude.slice(0,2).join('、')}${exclude.length>2?' 等':''}`:'';
+    const scenario=exclude.length?`移出影响评估 · ${exclude.length} 台 · ${exclude.slice(0,2).join('、')}${exclude.length>2?' 等':''}`:'';
     if(get('Scenario').textContent!==scenario)get('Scenario').textContent=scenario;
     const pickerLabel=exclude.length?'重选设备':'选择设备';
     if(get('Choose').textContent!==pickerLabel)get('Choose').innerHTML=icon('server')+pickerLabel;
@@ -244,11 +266,11 @@ function renderCoverage(){
       const created=!!appById('approval-lab');
       if(practice.dataset.created!==String(created)){
         practice.dataset.created=created;
-        practice.innerHTML=created?'试试模拟移出 mini-03，检查演练应用的 report 能力是否仍有设备可用。':
+        practice.innerHTML=created?'试试选择 mini-03 评估移出影响，检查演练应用的 report 能力是否仍有设备可用。':
           '<p>首次试用？确认创建模拟应用与 3 条待审批请求，就能在这里检查覆盖。</p><button type="button" id="cvDemo" data-action="approvalDemo">演练应用审批</button>';
       }
     }else practice.replaceChildren();
-    if(stamp&&pool.now-stamp>=60000)get('Stamp').textContent='快照已超过 1 分钟，请刷新';
+    syncMaintenance();
   }
   async function reload(explicit){
     if(!live()||document.hidden||!$('#warning').hidden||(!explicit&&!resume))return;
@@ -265,6 +287,8 @@ function renderCoverage(){
   function show(data,focus){
     const {total,items,counts,pageSize,now,demo}=data;
     stamp=now;
+    received=performance.now();
+    syncMaintenance();
     const simulation=!!exclude.length;
     get('Stamp').textContent=(demo?'演示快照':'快照')+' · '+clock(now);
     get('Status').hidden=true;
@@ -309,7 +333,7 @@ function renderCoverage(){
       const data=await request('dispatch/coverage',query);
       if(ticket!==generation||!live())return;
       if(document.hidden||!$('#warning').hidden)return offline();
-      if(!data?.counts||!Array.isArray(data.items)||!Number.isFinite(data.now)||data.page!==number||
+      if(!data?.counts||!!data.demo!==!!pool.demo||!Array.isArray(data.items)||!Number.isFinite(data.now)||data.page!==number||
         !Number.isInteger(data.total)||!(data.pageSize>0)||!Array.isArray(data.exclude)||
         data.exclude.length!==exclude.length||data.exclude.some((id,i)=>id!==exclude[i]))throw Error();
       const last=Math.max(1,Math.ceil(data.total/data.pageSize));
@@ -349,6 +373,20 @@ function renderCoverage(){
       sync();
       load();
     });
+  };
+  get('Maintain').onclick=()=>{
+    if(!live()||location.hash!=='#coverage'||submitting||document.querySelector('dialog[open]'))return;
+    syncMaintenance();
+    if(get('Maintain').disabled)return;
+    // Only carry the selection. The maintenance dialog fetches its own snapshot
+    // and requires fresh consent before the server may change any intake switch.
+    const ids=[...exclude];
+    history.pushState(null,'','#nodes');
+    route();
+    if(page!=='nodes'||deviceId||!pool||!isAdmin()||pool.user.id!==owner||activeToken!==account)return;
+    for(const id of ids)batch.add(id);
+    nodeList.sync();
+    openMaintenance(ids);
   };
   get('Clear').onclick=()=>{
     exclude=[];

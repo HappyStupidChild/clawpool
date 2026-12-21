@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.59"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.59-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.60"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.60-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-137761?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
@@ -88,7 +88,7 @@ node demo.mjs
 
 找同名智能体时，点顶部放大镜或按 **⌘ K / Ctrl K**，输入 `writer`。在结果中按设备 ID 区分两台 Mac，再输入 `mini-03 writer` 直接定位第三台。切到「任务」，输入 `main` 并点「查询」可以找回示例任务。[更多查找方式](docs/dispatch.md#快速查找)
 
-想知道一台 Mac 停机后谁会受影响，打开[授权覆盖](http://127.0.0.1:4311/#coverage)，点「演练应用审批」并确认创建 3 条模拟请求。点「选择设备」，勾选 `mini-03`，点「模拟移出 → 失去覆盖」。此时 `report` 从 1 台变成 0 台。点「实际预检」可以看到这台 Mac 仍在接单。整个模拟过程不会停机。
+想知道一台 Mac 停机后谁会受影响，打开[授权覆盖](http://127.0.0.1:4311/#coverage)，点「演练应用审批」并确认创建 3 条模拟请求。点「选择设备」，勾选 `mini-03`，点「移出影响评估 → 失去覆盖」。此时 `report` 从 1 台变成 0 台。点「实际预检」可以看到这台 Mac 仍在接单。评估只计算影响。正式环境要暂停新任务，请点「去维护检查」，确认后选择「暂停并跟踪」。
 
 要在一组 Mac 上安排维护，打开[节点管理](http://127.0.0.1:4311/#nodes)，点「筛选与排序」。部门选「运营组」，智能体 ID 选 `writer`。点「选中全部匹配 → 查看已选」，核对 `mini-02` 和 `mini-03` 的设备编号。关闭清单后点「清空选择」。
 
@@ -112,14 +112,14 @@ node demo.mjs
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.59)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.60)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，按部署方式填写 Worker 入口。用「批量编号」生成设备 ID，填写同批 Mac 已有的智能体，预览确认后签发。每台分别交付单行配置和专属一次性接入码，30 分钟内兑换。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.59/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 用运行 OpenClaw 的普通账号双击「接入或启动执行机.command」。粘贴配置，核对目标与证书，输入 `yes`。预检通过后再输入接入码。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.60/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 用运行 OpenClaw 的普通账号双击「执行机控制台.command」。在本机浏览器导入配置，核对证书、智能体和并发，预检通过后再输入接入码。登记后安装登录自启，在调度端检查心跳。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **验证**　在「接入设备 → 接入批次」检查心跳和配置差异。升级后还显示旧版本、或登记后一直没上线时，先用[接入诊断](docs/operations.md#接入诊断)核对。进入设备详情，核对真实硬件、网关、模型和可接单岗位。在「新建任务」选择岗位，先做[派单预检](docs/dispatch.md#派单预检)，再到「节点管理 → 投产检查」查看哪些智能体缺少成功记录。确认权限和费用后，可对受限 Agent 发出标准试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
 5. **交给同事使用**　在「设备设置」填写部门，为可互换的智能体分配相同角色。进入「用户权限 → 添加用户」，给员工授予本部门的岗位或具体智能体。员工用个人令牌从手机或电脑提交任务。[分配和收回权限](docs/operations.md#给员工分配岗位)
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.59 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
+> 当前是 **v1.0.0-rc.60 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
 
 ### 手机与其他 Agent 平台怎么接入
 
@@ -129,9 +129,15 @@ node demo.mjs
 | Dify、n8n、另一套 OpenClaw 等 | `https://192.168.1.50:9444` | [创建应用](docs/apps.md)，交付绑定地址和专属令牌。从「接入示例」复制 MCP 或 OpenAPI 地址 |
 | 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
 
-请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.59/ClawPool-Apps.zip)，无需在执行机上安装它。
+请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.60/ClawPool-Apps.zip)，无需在执行机上安装它。
 
 ## 版本动态
+
+### v1.0.0-rc.60
+
+执行机可用[本机图形控制台](docs/worker-quickstart.md)检测 OpenClaw，按中文名或 ID 搜索智能体并勾选。节点管理新增「接入配置」，管理员可核对签发预期、最近心跳与调度生效范围并修改策略。「本机全局技能」的按钮保留独立空间，窄屏长名称可换行。
+
+<img src="./docs/images/worker-panel.png" alt="执行机图形控制台示例，按智能体名称和 ID 选择接单范围" width="100%">
 
 ### v1.0.0-rc.59
 
@@ -679,12 +685,12 @@ node demo.mjs
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/coverage-mobile.png" width="100%" alt="手机模拟移出一台 Mac 后筛选受影响的授权"></td>
+    <td width="30%"><img src="./docs/images/coverage-mobile.png" width="100%" alt="手机评估移出一台 Mac 后筛选受影响的授权"></td>
     <td width="70%" valign="top">
       <strong>这台 Mac 要升级，哪些员工和应用会失去接单设备？</strong><br><br>
-      管理员在手机或电脑打开「节点管理 → 授权覆盖」，选择计划维护的 Mac，点「模拟移出」。即使还没有人派单，也能看出哪个岗位缺少备机、哪个应用的能力会中断。<br><br>
+      管理员在手机或电脑打开「节点管理 → 授权覆盖」，选择计划维护的 Mac，点「移出影响评估」。即使还没有人派单，也能看出哪个岗位缺少备机、哪个应用的能力会中断。<br><br>
       下图中共有 8 项授权。移出一台 Mac 会影响 3 项，其中 2 项失去全部匹配设备。还有 1 项原本就找不到设备。点「实际预检」逐台查看当前的智能体与技能。<br><br>
-      <img src="./docs/images/coverage.png" width="100%" alt="电脑端查看员工和应用在模拟移出前后的设备数量、原因与处理建议"><br>
+      <img src="./docs/images/coverage.png" width="100%" alt="电脑端查看员工和应用在移出设备前后的匹配数量、原因与处理建议"><br>
       <sub>截图使用模拟数据。每项授权按不同 Mac 计数。模拟不会暂停设备、占用并发或提交任务。</sub><br><br>
       <a href="./docs/operations.md#授权覆盖">操作指南 →</a>　<a href="./docs/access.md#手机查看授权覆盖">手机入口 →</a>　<a href="./docs/api.md#授权覆盖">接口说明 →</a>　<a href="./docs/acceptance.md#验证授权覆盖">现场验收 →</a>
     </td>

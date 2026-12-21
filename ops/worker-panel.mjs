@@ -1,0 +1,247 @@
+// Per-launch, loopback-only UI. It never serves a worker env file, token, raw CLI output or path.
+import {execFile} from 'node:child_process';
+import {createHmac,randomBytes} from 'node:crypto';
+import {lstatSync,readFileSync,writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {join} from 'node:path';
+import {rootCertificates} from 'node:tls';
+import {promisify} from 'node:util';
+import {releaseVersion} from '../lib/protocol.mjs';
+import {inspectStartup} from '../lib/startup.mjs';
+import {EnrollmentError,enroll} from './enroll.mjs';
+import {guardLaunch,hello,internalCa,localFile,parse,savedIds,savedSettings,validate} from './onboard.mjs';
+import {LocalError,readConfig,saveConfig} from './worker-settings.mjs';
+
+const dir=import.meta.dirname, rootFile=join(dir,'root.crt'), presetFile=join(dir,'../接入配置.txt');
+const format='clawpool-worker-v1', loopback='127.0.0.1', execute=promisify(execFile);
+const assets=new Map([['/',['index.html','text/html']],['/style.css',['style.css','text/css']],['/app.js',['app.js','text/javascript']]]);
+const present=file=>!!lstatSync(file,{throwIfNoEntry:false});
+const fail=msg=>{throw new EnrollmentError(msg)};
+const ensure=(ok,msg)=>{if(!ok)fail(msg)};
+const random=()=>randomBytes(32).toString('hex');
+const fields=(body,keys)=>ensure(body&&typeof body==='object'&&!Array.isArray(body)&&
+  Object.keys(body).every(key=>keys.includes(key)),'请求字段无效，请重新打开执行机控制台。');
+function checkDir(){
+  const st=lstatSync(dir);
+  ensure(st.isDirectory()&&st.uid===process.getuid()&&!(st.mode&0o022),'请核对 ops 目录的所有者和写入权限。');
+}
+const options={cwd:join(dir,'..'),encoding:'utf8',maxBuffer:1024*1024,timeout:65000,killSignal:'SIGKILL'};
+async function detect(){
+  let raw;
+  try{raw=(await execute(process.execPath,[join(dir,'onboard.mjs'),'--detect','--json'],options)).stdout}
+  catch(e){
+    if(e.code!==1||!e.stdout)fail('无法完成本机检测，请检查 Node.js、OpenClaw 和执行机文件。');
+    raw=e.stdout;
+  }
+  const report=JSON.parse(raw);
+  ensure(report.format==='clawpool-worker-detection-v1','本机检测版本不匹配。');
+  return report;
+}
+async function service(id,action){
+  ensure(process.platform==='darwin'&&process.getuid()!==0,'启动项操作需要在 macOS 上使用普通登录账号。');
+  try{
+    await execute(process.execPath,[join(dir,'worker-service.mjs'),action,id],options);
+  }catch(e){
+    const message=e.stderr?.trim();
+    if(e.code===1&&message&&/^[\p{Script=Han}][^\r\n]{0,160}$/u.test(message))fail(message);
+    fail('启动项操作未完成，请在「管理自启.command」核对实际状态。');
+  }
+}
+function validateSettings(input){
+  const config=parse(JSON.stringify(input??null));
+  const checked=validate(config);
+  return {...config,url:checked.origin};
+}
+function knownCA(){
+  return present(rootFile)?internalCa():null;
+}
+function trust(internal,text=''){
+  ensure(typeof text==='string'&&Buffer.byteLength(text)<=65536,'请使用 PEM 格式的公有 CA 证书。');
+  if(!internal){
+    ensure(!text,'请先选择使用内部 CA。');
+    return {ca:rootCertificates,fingerprint:''};
+  }
+  const existing=knownCA();
+  const next=text?internalCa(Buffer.from(text.trim()+'\n')):existing;
+  ensure(next,'请先导入公有根证书，或放入 ops/root.crt。');
+  ensure(!existing||existing.fingerprint===next.fingerprint,'原根证书与导入文件不一致，未替换。请先向管理员核实。');
+  return existing??next;
+}
+function preset(){
+  if(!present(presetFile))return null;
+  try{return validateSettings(parse(localFile(presetFile,false).toString('utf8').trim()))}
+  catch{return null}
+}
+const csv=s=>[...new Set(s.split(',').map(v=>v.trim()).filter(Boolean))];
+function manager(clock){
+  let pending;
+  const revisionKey=random();
+  function profile(id){
+    const current=readConfig(dir,id);
+    const {internal}=savedSettings(current.path,id);
+    const e=current.env;
+    const base=validateSettings({format,id,url:e.POOL_URL,internal,agents:csv(e.AGENTS??'main'),
+      tags:csv(e.TAGS??''),slots:Number(e.SLOTS??2)});
+    const revision=createHmac('sha256',revisionKey).update(current.original).digest('hex');
+    return {current,config:{...base,revision,managed:e.WORKER_MANAGED==='1',outbox:e.WORKER_OUTBOX!=='0'}};
+  }
+  function unused(id){
+    guardLaunch();
+    ensure(!present(join(dir,id+'.env')),'本机已有该节点的文件，请先核对原登记，未覆盖。');
+    ensure(!savedIds().length,'此目录已有登记，请先核对原节点。');
+  }
+  return async function handle(action,body){
+    checkDir();
+    if(action==='status'){
+      fields(body,['id']);
+      const {system,openclaw,profiles,localReady}=await detect();
+      ensure(body.id===undefined||profiles.includes(body.id),'未找到该节点，请刷新后重试。');
+      const id=body.id??profiles[0], config=id?profile(id).config:null;
+      let caFingerprint='';
+      try{caFingerprint=knownCA()?.fingerprint||''}catch{/* Invalid certificates remain blocked at preflight. */}
+      const startup=await inspectStartup({id});
+      const initial=config?null:preset();
+      return {version:releaseVersion,system,openclaw,profiles,localReady,startup,config,
+        preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
+    }
+    if(action==='check'){
+      fields(body,['config','ca']);
+      pending=null;
+      const config=validateSettings(body.config);
+      unused(config.id);
+      const {ca,fingerprint}=trust(config.internal,body.ca);
+      const {openclaw,localReady}=await detect();
+      ensure(localReady,openclaw.issues.join(' ')||'OpenClaw 尚未就绪。');
+      ensure(config.agents.every(id=>openclaw.agents.includes(id)),'部分智能体在本机不存在，请重新检测并核对。');
+      const version=await hello(config.url,ca);
+      const ticket=random();
+      pending={ticket,config,ca,fingerprint,until:clock()+300000};
+      return {version,ticket,fingerprint};
+    }
+    if(action==='enroll'){
+      fields(body,['ticket','code']);
+      const record=pending;
+      ensure(record&&body.ticket===record.ticket&&record.until>clock(),'预检已失效，请重新预检。');
+      ensure(typeof body.code==='string'&&/^[a-zA-Z0-9_-]{32}$/.test(body.code),'请填写 32 位一次性接入码。');
+      pending=null;
+      const {config:c,ca,fingerprint}=record;
+      unused(c.id);
+      if(c.internal){
+        if(!present(rootFile))writeFileSync(rootFile,ca,{flag:'wx',mode:0o600});
+        ensure(internalCa().fingerprint===fingerprint,'根证书已变化，未提交接入码。');
+      }
+      await enroll({id:c.id,origin:c.url,agents:c.agents.join(','),tags:c.tags.join(','),
+        slots:c.slots,internal:c.internal,ca},body.code);
+      return {id:c.id,message:'登记完成。请安装登录自启或手动启动 Worker，随后核对调度端心跳。'};
+    }
+    if(action==='save'){
+      fields(body,['id','revision','agents','tags','slots']);
+      const {config,current}=profile(body.id);
+      ensure(body.revision===config.revision,'配置已被其他操作修改，请刷新并重新核对。');
+      const {agents,tags,slots}=body;
+      validate({...config,agents,tags,slots});
+      const added=agents.filter(id=>!config.agents.includes(id));
+      if(added.length){
+        const {openclaw}=await detect();
+        ensure(added.every(id=>openclaw.agents.includes(id)),'新增智能体未在本机检测到，请先在 OpenClaw 核对并重新检测。');
+      }
+      saveConfig(dir,config.id,current,{AGENTS:agents.join(','),TAGS:tags.join(','),SLOTS:String(slots)});
+      return {message:'已保存到本机。暂停接单并等待排空后，修复重载登录服务或重启前台 Worker 才会生效。'};
+    }
+    if(action==='probe'){
+      fields(body,['id']);
+      const {config}=profile(body.id);
+      const {ca,fingerprint}=trust(config.internal);
+      const version=await hello(config.url,ca);
+      return {message:'调度端 Worker 入口握手通过，实际接单状态以心跳为准。',version,fingerprint};
+    }
+    if(action==='service'){
+      fields(body,['id','action','confirm']);
+      const {id,action:verb}=body;
+      ensure(typeof id==='string'&&id===body.confirm,'请手动输入当前节点 ID 确认操作。');
+      ensure(['install','repair','uninstall','gateway'].includes(verb),'不支持此启动项操作。');
+      profile(id);
+      await service(id,verb);
+      return {message:verb==='uninstall'?'已停用登录自启，保留原登记。':verb==='gateway'?
+        '已调用 OpenClaw 官方安装程序，请复查 Gateway。':'已加载登录服务，请在调度端确认新心跳。'};
+    }
+    fail('不支持此操作。');
+  };
+}
+
+async function requestBody(req){
+  const chunks=[];
+  let length=0;
+  for await(const chunk of req){
+    length+=chunk.length;
+    ensure(length<=160*1024,'请求过大，请检查配置与证书。');
+    chunks.push(chunk);
+  }
+  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
+  catch{fail('请发送有效的 JSON 对象。')}
+}
+
+export async function startPanel({clock=Date.now,idleMs=1800000}={}){
+  checkDir();
+  const action=manager(clock),key=random();
+  let origin,working=false,timer;
+  const server=createServer({requestTimeout:15000,headersTimeout:10000},async(req,res)=>{
+    const send=(status,data,type='application/json')=>{
+      res.writeHead(status,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store',
+        'Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff',
+        'Cross-Origin-Resource-Policy':'same-origin','Cross-Origin-Opener-Policy':'same-origin',
+        'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
+      res.end(type==='application/json'?JSON.stringify(data):data);
+    };
+    const reject=()=>send(403,{error:'访问已过期或来源无效，请重新打开执行机控制台。'});
+    try{
+      if(!origin||'http://'+req.headers.host!==origin||req.socket.remoteAddress!==loopback)return reject();
+      if(req.method==='GET'&&assets.has(req.url)){
+        const [file,type]=assets.get(req.url);
+        return send(200,readFileSync(join(dir,'worker-ui',file)),type);
+      }
+      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
+      if(req.headers.origin!==origin||req.headers.authorization!=='Bearer '+key||
+         !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||
+         (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();
+      const body=await requestBody(req);
+      if(working)return send(409,{error:'上一项操作仍在执行，请稍后再试。'});
+      working=true;
+      try{
+        reset();
+        if(req.url==='/api/close'){
+          fields(body,[]);
+          send(200,{message:'已关闭本机控制台，Worker 运行状态不变。'});
+          close();return;
+        }
+        send(200,await action(req.url.slice(5),body));
+      }finally{working=false}
+    }catch(e){
+      const message=e instanceof EnrollmentError||e instanceof LocalError?e.message:'操作未完成，请核对文件、权限与启动项，避免重复登记。';
+      if(!res.headersSent)send(400,{error:message});
+    }
+  });
+  function close(){clearTimeout(timer);server.close()}
+  function reset(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>working?reset():close(),idleMs);
+  }
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(0,loopback,resolve));
+  origin='http://'+loopback+':'+server.address().port;
+  reset();
+  return {server,origin,url:origin+'/#'+key,close};
+}
+if(import.meta.main){
+  process.umask(0o077);
+  if(process.platform!=='darwin'||process.getuid()===0)throw Error('请在 Mac 的普通用户登录会话内启动。');
+  const panel=await startPanel();
+  try{
+    await execute('/usr/bin/open',[panel.url],{timeout:15000});
+    console.log('已在浏览器打开本机执行机控制台。保留本窗口以继续编辑，空闲 30 分钟后关闭。');
+    console.log('关闭控制台不影响已经启动的 Worker。');
+  }catch{
+    panel.close();
+    console.error('未能打开默认浏览器，请检查 macOS 登录会话后重试。');
+    process.exitCode=1;
+  }
+}

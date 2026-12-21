@@ -1,5 +1,5 @@
-// Loopback-only grants and capacity. The browser is allowed to read snapshots
-// and run live previews, never to pause a Mac, edit access or submit work.
+// Loopback-only grants and capacity. Read-only assertions and intentional
+// maintenance writes use separate in-memory controllers.
 import {launchPhone} from './phone-browser.mjs';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
@@ -361,10 +361,97 @@ async function exercise(mobile){
   await p.close();
 }
 
+// Deliberate writes in a separate in-memory controller. The report can
+// navigate to maintenance, but cannot submit its own intake changes.
+async function maintain(){
+  const {base,admin,marker}=await fixture(),before=marker();
+  const p=await browser.newPage({viewport:small,isMobile:true,hasTouch:true,serviceWorkers:'block'});
+  const errors=[],calls=[],selected=nodes.slice(0,2);
+  const mtPreview='nodes/maintenance/preview',pause='nodes/maintenance/confirm-pause',resume='nodes/intake';
+  const tap=sel=>p.locator(sel).first().tap();
+  const wait=sel=>p.waitForSelector(sel,{state:'visible'});
+  const checkSelection=async()=>{
+    const list=await p.locator('[data-select-node]:checked').evaluateAll(rows=>rows.map(el=>el.dataset.selectNode));
+    assert.deepEqual(list.sort(),selected);
+  };
+  p.setDefaultTimeout(12000);
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/*',async route=>{
+    const req=route.request(),address=req.url();
+    if(!address.startsWith(base+'/')){errors.push('External request');return route.abort();}
+    if(req.method()==='GET')return route.continue();
+    const path=address.slice((base+'/api/').length);
+    if(req.method()!=='POST'||![endpoint,mtPreview,pause,resume].includes(path)){
+      errors.push('Unexpected request '+path);return route.abort();
+    }
+    const body=req.postDataJSON();
+    calls.push({path,body});
+    return route.continue();
+  });
+  await p.goto(base+'/#nodes');
+  await p.fill('#login [name=token]',admin);await tap('#login [type=submit]');await wait('#nfList');
+  for(const id of selected)await tap('[data-select-node="'+id+'"]');
+  const assess=async()=>{
+    assert.equal(await p.innerText('#cvBatch'),'移出影响评估');
+    await tap('#cvBatch');await wait('#cvResults');
+    await p.waitForFunction(()=>!document.querySelector('#cvMaintain').disabled);
+    assert.match(await p.innerText('#cvScenario'),/移出影响评估.*2 台/);
+    assert.doesNotMatch(await p.innerText('#cvPage'),/模拟移出|退出模拟/);
+  };
+  await assess();
+  // A stale report cannot even transfer the selection for a new check.
+  assert.equal(await p.evaluate(()=>{
+    pool.now+=60001;coverageSession.sync();
+    return document.querySelector('#cvMaintain').disabled;
+  }),true);
+  assert.match(await p.textContent('#cvNextStep'),/过期/);
+  await tap('#cvRefresh');
+  await p.waitForFunction(()=>!document.querySelector('#cvMaintain').disabled);
+  await p.fill('#cvQ','team-hub');assert.ok(await p.isDisabled('#cvMaintain'));
+  await tap('#cvSearch');
+  await p.waitForFunction(()=>!document.querySelector('#cvMaintain').disabled);
+  await tap('#cvMaintain');await wait('#mtReport');await checkSelection();
+  assert.equal(new URL(p.url()).hash,'#nodes');
+  assert.equal(await p.locator('#mtNodes .mtNode').count(),2);
+  assert.ok(await p.isDisabled('#mtPause'));
+  await tap('#mtBack');await wait('#nfList');await checkSelection();
+  assert.deepEqual(marker(),before);
+  await assess();
+  await tap('#cvMaintain');await wait('#mtReport');
+  await tap('#mtConsent');assert.deepEqual(marker(),before);
+  await tap('#mtPause');await wait('#mtTracking');
+  const paused=marker();
+  assert.deepEqual(paused.nodes.filter(n=>n[1]).map(n=>n[0]).sort(),selected);
+  assert.deepEqual(paused.jobs,before.jobs);
+  assert.equal(paused.audit,before.audit+selected.length);
+  await tap('#mtBack');await wait('#nfList');await checkSelection();
+  await assess();assert.equal(await p.innerText('#cvMaintain'),'查看排空状态');
+  assert.match(await p.innerText('#cvNextStep'),/已暂停接单.*恢复接单/);
+  await tap('#cvMaintain');await wait('#mtTracking');await tap('#mtBack');
+  p.once('dialog',dialog=>dialog.accept());
+  const reply=p.waitForResponse(base+'/api/'+resume);
+  await tap('[data-action=batchResume]');assert.ok((await reply).ok());
+  await p.waitForFunction(()=>!submitting);
+  const restored=marker();
+  assert.deepEqual(restored.nodes,before.nodes);
+  assert.deepEqual(restored.jobs,before.jobs);
+  assert.equal(restored.audit,before.audit+2*selected.length);
+  assert.deepEqual(calls.filter(c=>[pause,resume].includes(c.path)).map(c=>c.path),[pause,resume]);
+  for(const {path,body} of calls.filter(c=>c.path!==endpoint)){
+    assert.deepEqual(body.ids.sort(),selected);
+    if(path===pause)assert.equal(body.confirm,true);
+    if(path===resume)assert.equal(body.paused,false);
+  }
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log('PASS 320px coverage review, stale guard, fresh maintenance preview, consent, audited pause and resume');
+}
+
 try{
   browser=await launchPhone(tmp);
+  await maintain();
   await exercise(false);await exercise(true);
-  console.log('授权覆盖通过。桌面与 320px 手机、26 项授权、跨设备模拟、同名岗位与智能体、实际预检、只读隔离、断网和换号。');
+  console.log('授权覆盖通过。桌面与 320px 手机、26 项授权、移出影响评估、同名岗位与智能体、实际预检、只读隔离、断网和换号。');
 }finally{
   await browser?.close();
   for(const server of servers){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

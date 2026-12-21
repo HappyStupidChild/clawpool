@@ -43,7 +43,7 @@ function skillScopeEditor(n,a) {
   if (operationUnconfirmed()) return;
   if (!Array.isArray(a?.skills) || !a.skills.length) return info('无法配置技能','<p>请刷新设备清单后重试。</p>');
   const baseline = a.skills.filter(s=>s.enabled).map(s=>s.name);
-  edit('设置技能范围',`<p>${esc(n.id)} 上的智能体 <strong>${esc(a.id)}</strong> 将使用完整的勾选清单。此操作不改变其他智能体或本机全局开关。</p>
+  edit('设置技能范围',`<p>${esc(n.id)} 上的智能体 <strong>${esc(nodeAgentText(n,a.id))}</strong> 将使用完整的勾选清单。此操作不改变其他智能体或本机全局开关。</p>
     <fieldset class="picks skillPicks"><legend>允许使用的技能</legend>
       ${a.skills.map(s=>`<label class="tick"><input name="skill" type="checkbox" value="${esc(s.name)}" ${s.enabled?'checked':''} ${s.editable===true?'':'disabled'}>${esc(s.name)}${s.editable===true?'':' · 只读'}</label>`).join('')}
     </fieldset>
@@ -56,7 +56,7 @@ function skillScopeEditor(n,a) {
       if (!included.length && !removed.length) throw Error('技能范围没有变化');
       const current = scopedSkills(findNode(n.id),a.id);
       if (!current || JSON.stringify(current)!==JSON.stringify(a.skills)) throw Error('技能清单已更新，请关闭并重新打开设置');
-      const summary = [`确认覆盖 ${n.id} 上 ${a.id} 的技能范围？`, `修改后允许 ${skills.length} 项技能。`];
+      const summary = [`确认覆盖 ${n.id} 上 ${nodeAgentText(n,a.id)} 的技能范围？`, `修改后允许 ${skills.length} 项技能。`];
       if (included.length) summary.push('新增 '+included.join('、'));
       if (removed.length) summary.push('移除 '+removed.join('、'));
       if (!confirm(summary.join('\n'))) return;
@@ -96,9 +96,9 @@ function agentView(n,a,connected,trial){
   const statusText=inactive||(availability==='busy'?(n.active>=n.slots?'整机已满':'成员已满'):
     availability==='unavailable'?'暂不可用':active?'执行中':'可接单');
   const roles=policy.roles||[];
-  const search=[a.id,...roles,a.model||n.machine?.model,...(a.skills||[]).map(s=>s.name)].join('\n').toLowerCase();
+  const search=[a.id,a.name,...roles,a.model||n.machine?.model,...(a.skills||[]).map(s=>s.name)].join('\n').toLowerCase();
   return {...a,active,limit,paused:!!policy.paused,roles,permitted,trial,availability,free,reason,search,
-    label:a.isDefault?a.id+'（默认）':a.id,statusText};
+    label:(a.name?a.name+'（'+a.id+'）':a.id)+(a.isDefault?'（默认）':''),statusText};
 }
 function agentDetails(n,selected){
   const manager=canOperate(),main=selected.id,reserved=['main','default'].includes(main);
@@ -108,7 +108,7 @@ function agentDetails(n,selected){
   const standard=selected.trial?'标准试单匹配 · '+date(selected.trial):'近 24 小时无匹配的标准试单';
   return `<section class="panel inset roProfile">
     <div class="tools">
-      <h2>${esc(main)}</h2>
+      <h2>${esc(nodeAgentText(n,main))}</h2>
       ${executionLink('Agent',n.id,main)}
       ${offered?button('agentTask',main,'派发任务','primary'):''}
     </div>
@@ -156,7 +156,7 @@ const agentPolicyPath = (node,id)=>`nodes/${encodeURIComponent(node)}/agents/${e
 const agentPolicy = a=>({paused:!!a.policy?.paused,roles:a.policy?.roles || [],limit:a.policy?.limit ?? null});
 function agentSettings(n,a,guard) {
   const initial=agentPolicy(a);
-  edit('智能体调度设置',`<p>仅更改 ${esc(n.id)} 上的 ${esc(a.id)}，其他智能体维持当前设置。</p>
+  edit('智能体调度设置',`<p>仅更改 ${esc(n.id)} 上的 ${esc(nodeAgentText(n,a.id))}，其他智能体维持当前设置。</p>
     <label>并发上限<input type="number" min="1" max="64" name="limit" value="${esc(initial.limit)}" placeholder="留空跟随本机"></label>
     <p>本机当前允许 ${n.slots} 个任务并行，所有智能体共用这些执行位置。</p>
     <label>路由角色<input name="roles" value="${esc(initial.roles.join(', '))}" placeholder="例如 research,writer"></label>
@@ -186,7 +186,7 @@ function agentSettings(n,a,guard) {
 function toggleAgent(n,a) {
   const current = agentPolicy(a);
   return change(agentPolicyPath(n.id,a.id),{...current,paused:!current.paused,expected:current},
-    current.paused?'已恢复向该智能体派单':'已暂停向该智能体派单，在途任务继续执行');
+    nodeAgentText(n,a.id)+(current.paused?' 已恢复派单':' 已暂停派单，在途任务继续执行'));
 }
 
 // A role matches only assigned roles. Each candidate's own skill inventory is authoritative.
@@ -219,7 +219,12 @@ function routeSuggestions() {
   const choices = [...new Set(ids)].sort();
   $('#agentLabel').textContent = byRoleMode?'路由角色':'智能体 ID';
   agent.placeholder = byRoleMode?'例如 research':'如 main';
-  update($('#agentList'),selectItems(choices));
+  const labels=new Map();
+  if(!byRoleMode&&!employee)for(const n of nodes)for(const a of n.machine?.agents||[]){
+    if(!labels.has(a.id))labels.set(a.id,a.name||'');
+    else if(labels.get(a.id)!==(a.name||''))labels.set(a.id,'');
+  }
+  update($('#agentList'),choices.map(id=>option(id,labels.get(id)?labels.get(id)+'（'+id+'）':id)).join(''));
   return choices;
 }
 function initializeRouting() {

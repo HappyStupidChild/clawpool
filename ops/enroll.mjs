@@ -1,4 +1,4 @@
-// One-time invitations are accepted only via stdin, never via argv or a URL.
+// The CLI reads stdin and the loopback panel passes an in-memory value. No codes in argv or URLs.
 import { openSync, closeSync, writeFileSync, readFileSync, unlinkSync, fsyncSync } from 'node:fs';
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
@@ -115,10 +115,11 @@ function redeem({ id, origin, ca }, code) {
   });
 }
 
-export async function enroll(options = settings()) {
+export async function enroll(options = settings(), suppliedCode) {
   const markCa = typeof options.internal === 'boolean';
   const { id, origin, agents, tags, slots } = options;
-  const code = await readCode();
+  const code = suppliedCode === undefined ? await readCode() : suppliedCode;
+  requireValue(typeof code==='string' && /^[A-Za-z0-9_-]{32}$/.test(code), '请核对 32 位一次性接入码');
   const target = new URL(`./${id}.env`, import.meta.url);
   // Reserve the output before spending a single-use invitation. No overwrite or symlink traversal.
   let fd;

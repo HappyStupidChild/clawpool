@@ -11,7 +11,7 @@ const ids=(nodes,criteria,version)=>query(nodes,criteria,version).map(n=>n.id);
 
 test('node filters preserve search fields and use exact raw values for visible departments, tags, agents and versions',()=>{
   const a=node('mac01',{name:'运维 一号',group:'A',department:'财务',agents:['Main','audit'],tags:['vpn','east'],
-    machine:{chip:'M4 Pro',hostname:'Mini01',version:'2026.12.14',agents:[{id:'hidden-by-policy'}]},
+    machine:{chip:'M4 Pro',hostname:'Mini01',version:'2026.12.14',agents:[{id:'hidden-by-policy',name:'隐藏岗位'},{id:'Main',name:'总助'}]},
     reportedAgents:['hidden-by-policy'],workerVersion:'1.0.0-rc.34'});
   const b=node('mac02',{group:'a',department:'财务二部',agents:['audit2'],tags:['vpn2'],machine:null});
   const c=node('mac03',{department:'',group:'',agents:[],machine:{version:''}});
@@ -26,10 +26,11 @@ test('node filters preserve search fields and use exact raw values for visible d
     assert.deepEqual(ids(nodes,{[key]:''}),['claw','worker'].includes(key)?['mac02','mac03']:['mac03']);
   }
   const exact={department:'财务',group:'A',tag:'vpn',agent:'Main',claw:'2026.12.14',worker:'1.0.0-rc.34'};
-  for(const q of ['  MaC01 ','运维 一号','Mini01','m4 PRO','财务','main','eAst','2026.12','RC.34']){
+  for(const q of ['  MaC01 ','运维 一号','Mini01','m4 PRO','财务','main','eAst','2026.12','RC.34','总助']){
     assert.deepEqual(ids(nodes,{...exact,q}),['mac01']);
   }
   assert.deepEqual(ids(nodes,{q:'hidden-by-policy'}),[]);
+  assert.deepEqual(ids(nodes,{q:'隐藏岗位'}),[]);
   assert.deepEqual(ids(nodes,{...exact,agent:'main'}),[]);
   assert.deepEqual(ids(nodes,{q:'财务',group:'a',tag:'vpn'}),[]);
   assert.deepEqual(ids(nodes,{q:'财务',group:'a',tag:'vpn2'}),['mac02']);

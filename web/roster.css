@@ -57,10 +57,34 @@
   display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center;
   gap:0 12px; margin-top:10px; color:var(--muted); font-size:13px;
 }
+/* Overlay scrollbars do not reserve a gutter on macOS. Keep actions and
+   their focus rings inside the list even when the scrollbar is visible. */
+[data-scroll-key="host-skills"] {
+  padding-inline-end:16px;
+  scroll-padding-block:8px;
+}
+[data-scroll-key="host-skills"] .entry {
+  gap:clamp(8px,1.5vw,18px);
+  padding-block:10px;
+}
+[data-scroll-key="host-skills"] .entry > div { flex:1; }
+[data-scroll-key="host-skills"] .entry p { text-wrap:balance; }
+[data-scroll-key="host-skills"] .entry button {
+  white-space:nowrap;
+  padding:6px clamp(8px,1vw,12px);
+  border:1px solid #d3dffc;
+  border-radius:8px;
+  background:#f6f9ff;
+}
+[data-scroll-key="host-skills"] .entry button:hover {
+  background:#eaf1ff;
+  border-color:#a4baf6;
+  text-decoration:none;
+}
 #roBack { display:none; }
 @media (pointer:coarse),(max-width:740px) {
   #roFields :is(input,select),#firstAgent { font-size:16px; min-height:44px; }
-  #roFields button,.roProfile button { min-height:44px; }
+  #roFields button,.roProfile button,[data-scroll-key="host-skills"] .entry button { min-height:44px; }
 }
 @media (max-width:950px) {
   #roFields { padding:10px 12px 2px; gap:5px; }

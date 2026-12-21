@@ -58,8 +58,11 @@ const nodeFilter = (() => {
       if (state && state!==status(n)) return false;
       if (signal && (!Object.hasOwn(signals,signal) || !signals[signal](n,controllerVersion))) return false;
       if (!exact.every(key=>entries(n,key).includes(criteria[key]))) return false;
-      return !q || [n.id,n.name,n.group,n.department,n.machine?.chip,n.machine?.hostname,
-        ...(n.agents || []),...(n.tags || []),n.machine?.version,n.workerVersion].join(' ').toLowerCase().includes(q);
+      if(!q)return true;
+      const visible=new Set(n.agents || []);
+      const names=(n.machine?.agents||[]).filter(a=>visible.has(a.id)).map(a=>a.name);
+      return [n.id,n.name,n.group,n.department,n.machine?.chip,n.machine?.hostname,
+        ...visible,...names,...(n.tags || []),n.machine?.version,n.workerVersion].join(' ').toLowerCase().includes(q);
     });
     if (Object.hasOwn(rankings,sort)) {
       const score = rankings[sort];

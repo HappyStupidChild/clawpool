@@ -35,7 +35,7 @@ function openPreflight(control){
       <div class="pfHeading"><span>${icon('flow')}</span><div>
         <h2 id="pfTitle" tabindex="-1">派单预检 <small>${source}</small></h2>
         <p>${pool.demo?'演示快照':'只读快照'} · 不提交任务，不预留设备</p>
-        ${fromCoverage?'<p>按实际设备预检，不套用模拟移出条件。</p>':''}
+        ${fromCoverage?'<p>按当前设备预检，仍包含影响评估中选定的设备。</p>':''}
       </div></div>
       <button type="button" id="pfClose" class="simple" aria-label="关闭派单预检">${icon('x')}</button>
     </div>

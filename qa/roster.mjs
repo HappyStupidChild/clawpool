@@ -24,6 +24,10 @@ const excluded=['paused','outside','restricted'];
 const active=all.filter(id=>!excluded.includes(id));
 const others=(rows,...except)=>rows.filter(id=>!except.includes(id));
 const machinePath=(node,agent='')=>'nodes/'+node+'/agents'+(agent?'/'+agent:'');
+const hostSkills=['apple-notes','apple-reminders','市场验证.agent','review-content'.padEnd(100,'w'),
+  'automation-agent-with-custom-triggers-and-weekly-reports','camsnap','canvas','clawhub','coding-agent',
+  'discord','eightctl','gemini','gh-issues','github','本地'.repeat(50),'weather']
+  .map((name,i)=>({name,enabled:i%3!==1,eligible:i%4?i%3===0:null}));
 const servers=[];
 let browser;
 
@@ -56,7 +60,7 @@ async function fixture(){
       delivery:{pending:0,oldestAt:null,expired:0,blocked:false,fault:false},
       machine:{fingerprint:(local?'a':'b').repeat(64),ready:true,gateway:true,managed:true,
         checkedAt:++now,version:'2026.12.14',chip:'Apple M4',os:'macOS',ramGB:24,cores:10,diskFreeGB:208,
-        hostname:node,model:'demo/assistant',skills:[],agents:members}});
+        hostname:node,model:'demo/assistant',skills:local?hostSkills:[],agents:members}});
   }
   function writer(paused){
     fleet.agentSettings(first,'writer',{paused,roles:['brief','editorial'],limit:2},master.id);
@@ -144,6 +148,32 @@ async function exercise(mobile){
         .filter(e=>e.clientHeight&&e.getBoundingClientRect().height<43.99)
         .map(e=>[e.id||e.className,e.getBoundingClientRect().height]));
       assert.deepEqual(tiny,[],label+' touch height');
+    }
+  };
+  const globalList='[data-scroll-key="host-skills"]';
+  const checkSkills=async()=>{
+    const label='host skills at '+p.viewportSize().width;
+    const layout=await p.locator(globalList).evaluate(list=>{
+      const rows=[...list.querySelectorAll('.entry')],buttons=rows.map(row=>row.querySelector('button'));
+      const right=list.getBoundingClientRect().left+list.clientWidth;
+      const measure=buttons.map(b=>{
+        const box=b.getBoundingClientRect(),description=b.previousElementSibling;
+        const text=document.createRange();
+        text.selectNodeContents(b);
+        return {gap:box.left-description.getBoundingClientRect().right,gutter:right-box.right,
+          height:box.height,width:box.width,lines:text.getClientRects().length};
+      });
+      const overflow=[list,...list.querySelectorAll('.entry, .entry > *, p')].some(el=>el.scrollWidth>el.clientWidth+1);
+      list.scrollTop=list.scrollHeight;
+      const visible=list.scrollTop>0&&buttons.at(-1).getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom;
+      list.scrollTop=0;
+      return {measure,overflow,visible,presets:buttons.map(b=>b.dataset.preset)};
+    });
+    assert.deepEqual(layout.presets,hostSkills.map(s=>s.name),label+' action targets');
+    assert.ok(layout.visible&&!layout.overflow,label+' scroll and bounds');
+    for(const {gap,gutter,height,width,lines} of layout.measure){
+      assert.ok(gap>=7.9&&gutter>=12&&width>=68&&lines===1,label+' action spacing');
+      if(mobile)assert.ok(height>=44,label+' touch target');
     }
   };
   const member=id=>'.roster a[data-id="'+id+'"]';
@@ -272,11 +302,13 @@ async function exercise(mobile){
   };
   await summary(2);
   await screenshot();
-  if(mobile){
-    for(const [width,height] of [[658,320],[390,844],[820,940],[320,640]]){
-      await p.setViewportSize({width,height});await fit('rotation '+width);
-    }
+  const sizes=mobile?[[658,320],[390,844],[820,940],[320,640]]:[[900,900],[741,840],[1440,1024]];
+  for(const [width,height] of sizes){
+    await p.setViewportSize({width,height});
+    await fit('resize '+width);
+    await checkSkills();
   }
+  console.log('PASS host skill controls, long names, scroll and touch bounds at',sizes.map(([w])=>w).join(', '));
   await filter('busy',['research']);await hidden('[data-action=agentTask]');await hidden('#roTrial');
   assert.match(await text(member('research')),/成员已满/);
   await click('#roLocate');await chosen('writer');await expectRows(all);
@@ -386,9 +418,10 @@ async function exercise(mobile){
   await expectRows(all);
   await hidden('#roTrial');await hidden('[data-action=agentTask]');await hidden('[data-action=profile]');
   assert.equal(await p.locator('#roFilter option[value=untested]').count(),0);
+  assert.equal(await p.locator(globalList+' button').count(),0);
   await search('strategy',[long]);await fit('viewer');
   await switchTo(operator);await wait('#roTrial');await wait('[data-action=agentTask]');
-  await hidden('[data-action=profile]');await chosen('writer');
+  await hidden('[data-action=profile]');await chosen('writer');await checkSkills();
   await switchTo(employee);await hidden('#roSearch');await hidden('.agentPanel');
   assert.equal(await p.locator('.roster a').count(),0);
   assert.equal(writes.length,1);assert.deepEqual(errors,[]);

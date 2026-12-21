@@ -23,7 +23,7 @@ test('npm distribution rejects credentials, installed dependency trees and third
 test('npm runtime includes the operations documented for operators and platform integrators',()=>{
   for(const file of [
     '.gitignore','ops/.gitignore','observability/.gitignore','ops/worker-settings.mjs',
-    '接入或启动执行机.command','配置执行机.command','ops/onboard.mjs',
+    '接入或启动执行机.command','配置执行机.command','执行机控制台.command','ops/worker-panel.mjs','ops/worker-ui/index.html','ops/worker-ui/app.js','ops/worker-ui/style.css','ops/onboard.mjs',
     'fleet/manage.mjs','fleet/templates/analyst/AGENTS.md','fleet/templates/analyst/skills/brief-review/SKILL.md',
     'docs/acceptance.md','docs/recovery.md','docs/platforms.md','docs/operations.md',
     'docs/images/flows-mobile.png','docs/images/flow-canvas.png','docs/images/flow-canvas-mobile.png',

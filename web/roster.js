@@ -41,7 +41,7 @@ function syncFirstAgent(){
   const online=$('#warning').hidden&&n&&hasAgent(n)&&isAdmin()&&n.machine?.ready&&n.machine.gateway;
   const candidates=online?n.machine.agents.filter(a=>n.agents.includes(a.id)&&!a.policy?.paused):[];
   const options=option('','请选择本机智能体')+candidates.map(a=>option(a.id,
-    a.id+(a.isDefault?' · 默认':'')+(a.dispatch?.availability==='busy'?' · 繁忙':''))).join('');
+    (a.name?a.name+'（'+a.id+'）':a.id)+(a.isDefault?' · 默认':'')+(a.dispatch?.availability==='busy'?' · 繁忙':''))).join('');
   const current=select.value;
   if(session.options!==options){
     select.innerHTML=options;
@@ -66,7 +66,7 @@ function syncFirstAgent(){
   const note=!$('#warning').hidden?'连接中断，请恢复后重新选择。':!candidates.length?
     '当前设备没有可供联调的智能体，请检查设备和授权。':session.lost?
     '刚才选择的目标已变化，请重新选择。':!member?'请核对目标。同一台 Mac 可配置多个智能体。':
-    [member.id,member.model||n.machine.model||'跟随本机模型',
+    [member.name?member.name+'（'+member.id+'）':member.id,member.model||n.machine.model||'跟随本机模型',
       member.dispatch?.availability==='busy'?member.dispatch.reason+'，提交后将排队':'当前有空位'].join(' · ');
   if($('#firstHint').textContent!==note)$('#firstHint').textContent=note;
   return eligible;
@@ -96,7 +96,7 @@ const memberRoster=(()=>{
             <div class="sectionHead"><h2>本机智能体</h2><span id="roAdd"></span></div>
             <div id="roSummary"></div>
             <div id="roFields">
-              <label>${icon('searchIcon')}<input id="roSearch" type="search" aria-label="搜索本机智能体 ID、岗位、模型或技能"
+              <label>${icon('searchIcon')}<input id="roSearch" type="search" aria-label="搜索本机智能体名称、ID、岗位、模型或技能"
                 placeholder="搜 ID、岗位、模型或技能" maxlength="192" autocomplete="off" autocorrect="off"
                 spellcheck="false" autocapitalize="none" enterkeyhint="search"></label>
               <div><select id="roFilter" aria-label="筛选本机智能体">${choices}</select>

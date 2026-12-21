@@ -63,7 +63,7 @@ function directoryAgent(row,{role,skill}){
     skills.join('、')+(row.skillCount>skills.length?' 等 '+row.skillCount+' 项':''):'暂无可用技能';
   return `<article class="adAgent" data-node="${esc(node)}" data-agent="${esc(agent)}" data-status="${state}">
     <div class="adIdentity">
-      <div><strong>${esc(agent)}</strong>${row.isDefault?'<span class="adDefault">默认</span>':''}</div>
+      <div><strong>${esc(row.agentName?row.agentName+'（'+agent+'）':agent)}</strong>${row.isDefault?'<span class="adDefault">默认</span>':''}</div>
       <span>${esc(row.name||node)}${row.name&&row.name!==node?' · '+esc(node):''}</span>
       <small>${esc(row.department||'未分配部门')} · ${esc(row.group||'未分配资源池')}</small>
     </div>

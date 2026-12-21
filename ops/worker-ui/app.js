@@ -1,0 +1,549 @@
+'use strict';
+
+const $ = id => document.getElementById(id);
+const sessionKey = 'clawpool.worker.panel';
+const protocol = 'clawpool-worker-v1';
+const validId = id => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) &&
+  !['constructor','prototype'].includes(id.toLowerCase());
+const fields = ['format','id','url','agents','tags','slots','internal'];
+const stateNames = {
+  ready:'已自启 · 运行中', disabled:'已停用', stopped:'未运行', missing:'未安装', unknown:'无法确认',
+  mismatch:'需核对启动项', running:'运行中', installed:'已安装 · 未运行'
+};
+const actions = {
+  install:['安装登录自启','将为当前 macOS 用户安装并启动 Worker。请先退出前台 Worker，避免重复运行。'],
+  repair:['修复并重载','将重新启用并加载此节点的登录服务，读取已保存的配置。请先在调度端暂停接单，等待运行中的任务和结果补传完成。'],
+  uninstall:['停用自启','将停止后台 Worker 并移除登录启动项，保留本机配置和登记。请先在调度端暂停接单，等待任务和结果补传完成。'],
+  gateway:['安装 Gateway 自启','将调用 OpenClaw 官方命令，为当前用户安装 Gateway 登录服务。已有配置不会被覆盖。']
+};
+let token, status, baseline, preflight, timer, pendingService;
+let busy = false, closed = false, conflict = false, pem = '', importedFingerprint = '';
+const selected = new Set(), agents = new Map(), extras = new Set(), labelChoices = new Set();
+
+function set(id, text) {
+  $(id).textContent = text || '';
+  $(id).hidden = !text;
+}
+function badge(id, label, kind='') {
+  set(id,label);
+  $(id).dataset.kind = kind;
+}
+function feedback(text, failed=false, pending=false) {
+  set('error',failed ? text : '');
+  set('notice',failed ? '' : text);
+  $('notice').toggleAttribute('data-pending',pending);
+  if(text && !pending) {
+    const el = $(failed?'error':'notice');
+    if(el.getBoundingClientRect().top < 0) el.scrollIntoView({block:'center'});
+  }
+}
+function rows(id, values) {
+  const parts = [];
+  for(const [key,value] of values) {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = key;
+    dd.textContent = value ?? '未检测到';
+    parts.push(dt,dd);
+  }
+  $(id).replaceChildren(...parts);
+}
+function finish(message) {
+  closed = true;
+  token = null;
+  clearInterval(timer);
+  preflight = null;
+  $('code').value = '';
+  $('json').value = '';
+  try { sessionStorage.removeItem(sessionKey); } catch {}
+  $('workspace').hidden = $('refresh').hidden = $('close').hidden = true;
+  set('stamp','要再次打开，请双击「执行机控制台.command」。');
+  feedback(message);
+}
+async function api(action, body={}) {
+  let response;
+  try {
+    response = await fetch('/api/'+action,{
+      method:'POST',cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'same-origin',
+      headers:{'Content-Type':'application/json', Authorization:'Bearer '+token},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(120000)
+    });
+  } catch {
+    throw Error('未收到本机服务的响应。请重新检测以确认上次操作结果。若面板已退出，请双击「执行机控制台.command」重新打开。');
+  }
+  const data = await response.json().catch(()=>null);
+  if(!response.ok) throw Error(data?.error || '本机服务拒绝了请求，请重新打开面板。');
+  if(!data && action!=='close') throw Error('本机返回了无法识别的结果，请重新检测。');
+  return data;
+}
+async function run(progress, work) {
+  if(busy || closed) return;
+  busy = $('workspace').inert = $('refresh').disabled = $('close').disabled = true;
+  $('workspace').setAttribute('aria-busy','true');
+  feedback(progress,false,true);
+  try {
+    const message = await work();
+    if(!closed) feedback(message);
+  } catch(e) {
+    if(!closed) feedback(e.message || '操作失败，请检查本机服务。',true);
+  } finally {
+    $('workspace').removeAttribute('aria-busy');
+    busy = $('workspace').inert = $('refresh').disabled = $('close').disabled = false;
+  }
+}
+function readSession() {
+  const fragment = location.hash.slice(1);
+  if(location.hash) history.replaceState(null,'',location.pathname);
+  if(fragment) {
+    if(!/^[a-f0-9]{64}$/i.test(fragment)) return;
+    try { sessionStorage.setItem(sessionKey,fragment); } catch {}
+    return fragment;
+  }
+  try { return sessionStorage.getItem(sessionKey); } catch { return null; }
+}
+
+function showHealth(data) {
+  const h = data.system, cli = data.openclaw;
+  set('version',data.version ? 'v'+data.version : '');
+  set('deviceName',h.hostname || '本机');
+  set('chip',[h.chip,h.cores && h.cores+' 核',h.arch].filter(Boolean).join(' · '));
+  rows('resources',[
+    ['物理内存',h.ramGB!=null?h.ramGB+' GiB':null],
+    ['可用磁盘',h.diskFreeGB!=null?h.diskFreeGB+' GiB':null],
+    ['轻量任务建议',h.suggestedSlots ? '从 '+h.suggestedSlots+' 并发起测' : null]
+  ]);
+  badge('localReady',data.localReady?'检测通过':'需检查',data.localReady?'ok':'warn');
+  rows('detection',[
+    ['OpenClaw',cli.version || null],
+    ['Gateway 检查',cli.gateway?'通过':'未通过'],
+    ['本机智能体',cli.agents.length+' 个']
+  ]);
+  const warnings = (cli.issues || []).map(issue=>{
+    const el = document.createElement('li');
+    el.textContent = issue;
+    return el;
+  });
+  $('issues').replaceChildren(...warnings);
+  $('issues').hidden = !warnings.length;
+  for(const service of ['worker','gateway','remote']) {
+    const state = data.startup[service];
+    const kind = ['ready','running'].includes(state) ? 'ok' : ['mismatch','disabled','stopped'].includes(state) ? 'warn' : '';
+    badge(service+'State',stateNames[state] || '无法确认',kind);
+  }
+  const registered = !!data.config;
+  $('serviceActions').hidden = !registered;
+  $('install').hidden = data.startup.worker!=='missing';
+  $('repair').hidden = $('uninstall').hidden = !['ready','stopped','disabled','mismatch'].includes(data.startup.worker);
+  $('gateway').hidden = data.startup.gateway!=='missing';
+  set('serviceHint',!registered?'选定已登记节点后，可在这里管理登录服务。':
+    data.startup.worker==='ready'?'登录后自动运行。修改本地配置后请重载服务。':
+    data.startup.worker==='missing'?'此账号未安装 Worker 登录项。安装前请退出前台实例。':
+    '请核对节点 ID 与原安装路径，避免替换其他实例。');
+  set('stamp','本机检测于 '+new Date().toLocaleTimeString('zh-CN',{hour12:false}));
+}
+
+function indexAgents(cli) {
+  agents.clear();
+  for(const id of cli.agents) if(validId(id)) agents.set(id,{id});
+  for(const a of cli.inventory || []) {
+    if(agents.has(a.id)) agents.set(a.id,a);
+  }
+}
+function updateCount() {
+  set('agentCount','已选 '+selected.size+' · 本机 '+agents.size);
+  const unavailable = [...selected].filter(id=>!agents.has(id));
+  set('missing',unavailable.length?'本机未发现 '+unavailable.slice(0,6).join('、')+
+    (unavailable.length>6?' 等 '+unavailable.length+' 项':'')+'。请核对 ID 和 OpenClaw 清单，未识别的智能体无法通过预检。':'');
+}
+function drawAgents() {
+  const query = $('agentSearch').value.trim(), term = query.toLowerCase();
+  const ids = new Set([...selected,...agents.keys(),...extras]);
+  const nodes = [];
+  for(const id of ids) {
+    const item = agents.get(id);
+    const name = item?.name?.trim();
+    if(term && !id.toLowerCase().includes(term) && !name?.toLowerCase().includes(term) && !item?.model?.toLowerCase().includes(term)) continue;
+    const label = document.createElement('label'), box = document.createElement('input'), title = document.createElement('span');
+    label.className = 'agent';
+    box.type = 'checkbox';
+    box.value = id;
+    box.checked = selected.has(id);
+    box.autocomplete = 'off';
+    title.textContent = name || id;
+    if(name && name!==id) {
+      const small = document.createElement('small');
+      small.textContent = id;
+      title.append(small);
+    }
+    if(item?.model) {
+      const model = document.createElement('small');
+      model.textContent = item.model;
+      title.append(model);
+    }
+    label.append(box,title);
+    if(!item||item.isDefault) {
+      const hint = document.createElement('span');
+      hint.className = 'badge';
+      hint.textContent = item?'默认':'未发现';
+      hint.dataset.kind = item?'info':'warn';
+      label.append(hint);
+    }
+    nodes.push(label);
+  }
+  if(!nodes.length) {
+    const empty = document.createElement('p');
+    empty.textContent = term?'没有匹配项。可输入完整智能体 ID。':'未发现本机智能体，请检查 OpenClaw 或输入 ID。';
+    nodes.push(empty);
+  }
+  $('agents').replaceChildren(...nodes);
+  $('addAgent').hidden = !validId(query) || ids.has(query);
+  updateCount();
+}
+$('agentSearch').oninput = drawAgents;
+$('agents').onchange = event=>{
+  const box = event.target;
+  if(box.type!=='checkbox') return;
+  if(box.checked && selected.size>=256) {
+    box.checked = false;
+    feedback('每台执行机最多可授权 256 个智能体。',true);
+    return;
+  }
+  if(box.checked) selected.add(box.value);
+  else selected.delete(box.value);
+  updateCount();
+};
+$('addAgent').onclick = ()=>{
+  const id = $('agentSearch').value.trim();
+  if(!validId(id)||agents.has(id)) return;
+  if(selected.size>=256) return feedback('最多可选择 256 个智能体。',true);
+  extras.add(id);
+  selected.add(id);
+  $('agentSearch').value = '';
+  drawAgents();
+};
+function tags() {
+  const text = $('tags').value.trim();
+  return text ? text.split(/[,，\s]+/).filter(Boolean) : [];
+}
+function drawTags() {
+  const known = new Set([...(status.knownTags||[]),...(status.config?.tags||[]),...(status.preset?.tags||[]),...labelChoices]);
+  const list = [...known].filter(validId);
+  const current = tags();
+  $('tagOptions').replaceChildren(...list.map(tag=>{
+    const b = document.createElement('button');
+    b.type='button';
+    b.dataset.tag=tag;
+    b.textContent=tag;
+    b.setAttribute('aria-pressed',String(current.includes(tag)));
+    return b;
+  }));
+  $('tagOptions').hidden = !list.length;
+}
+$('tagOptions').onclick = event=>{
+  const tag = event.target.dataset.tag;
+  if(!tag) return;
+  const current = tags();
+  $('tags').value = (current.includes(tag)?current.filter(x=>x!==tag):[...current,tag]).join(', ');
+  $('tags').oninput();
+};
+$('tags').oninput = ()=>{
+  const values = new Set(tags());
+  for(const b of $('tagOptions').children) b.setAttribute('aria-pressed',String(values.has(b.dataset.tag)));
+};
+
+function draft() {
+  return {format:protocol,id:$('nodeId').value.trim(),url:$('url').value.trim(),
+    agents:[...selected],tags:tags(),slots:Number($('slots').value),internal:$('internal').checked};
+}
+function validate(c) {
+  if(!validId(c.id)||c.id.toLowerCase()==='server') throw Error('请填写有效的节点 ID。');
+  let url;
+  try { url = new URL(c.url); } catch { throw Error('请输入完整的调度端 Worker 入口。'); }
+  if(typeof c.url!=='string'||c.url.length>2048||!/^https?:\/\/[^/?#\s@]+\/?$/.test(c.url)||
+    !(url.protocol==='https:'||(!c.internal&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)))||
+    typeof c.internal!=='boolean') throw Error('请填写 HTTPS 根地址，不含路径、账号或参数。同机回环才可使用 HTTP。');
+  const list = items=>Array.isArray(items)&&items.length<=256&&items.every(validId)&&new Set(items).size===items.length;
+  if(!list(c.agents)||!c.agents.length) throw Error('请至少选择一个智能体，不能重复，最多 256 个。');
+  if(!list(c.tags)) throw Error('请检查标签。支持 1 到 64 位字母、数字、下划线或短横线，不能重复，最多 256 项。');
+  if(!Number.isInteger(c.slots)||c.slots<1||c.slots>64) throw Error('并发上限需为 1 到 64 的整数。');
+}
+function changed() {
+  if(!baseline) return false;
+  const c = draft();
+  return !!pem||!!$('json').value.trim()||fields.some(k=>JSON.stringify(c[k])!==JSON.stringify(baseline[k]));
+}
+function showCA() {
+  const internal = $('internal').checked;
+  const fingerprint = importedFingerprint || status.caFingerprint;
+  $('caImport').hidden = !internal;
+  $('caDetails').hidden = !internal||!fingerprint;
+  set('fingerprint',internal?fingerprint:'');
+  set('caHint',pem?'已读取指定的公有根证书，请与管理员核对下方指纹。':
+    fingerprint?'已检测到本机 ops/root.crt，请核对指纹。':'请选择 PEM 格式的公有根证书，请勿导入私钥。');
+  if(internal&&!status.config) $('caDetails').open = true;
+}
+function fill(c) {
+  for(const k of ['id','url','agents','tags','slots','internal']) {
+    if(c[k]===undefined) throw Error('配置缺少必要字段。');
+  }
+  $('nodeId').value = c.id;
+  $('url').value = c.url;
+  $('internal').checked = c.internal;
+  $('slots').value = c.slots;
+  $('tags').value = c.tags.join(', ');
+  labelChoices.clear();
+  for(const tag of c.tags) labelChoices.add(tag);
+  $('agentSearch').value = $('json').value = '';
+  selected.clear();
+  extras.clear();
+  for(const id of c.agents) {
+    selected.add(id);
+    if(!agents.has(id)) extras.add(id);
+  }
+  drawAgents();
+  drawTags();
+  showCA();
+}
+function editMode() {
+  clearInterval(timer);
+  preflight = null;
+  $('code').value = '';
+  $('review').hidden = true;
+  const registered = !!status.config;
+  const waiting = !registered && status.profiles.length>0;
+  $('edit').hidden = waiting;
+  $('pick').hidden = !waiting;
+  $('nodeId').readOnly = $('url').readOnly = registered;
+  $('caRow').hidden = $('importRow').hidden = $('check').hidden = registered;
+  $('save').hidden = $('reset').hidden = $('probe').hidden = !registered;
+  $('profileRow').hidden = !status.profiles.length;
+  $('profile').disabled = status.profiles.length===1 && registered;
+  $('save').disabled = conflict;
+  set('configTitle',registered?'本机配置':'接入配置');
+  badge('stage',registered?'已登记':waiting?'请选择节点':'1 / 2 · 填写配置',registered?'ok':'info');
+  set('scopeNote',registered?'保存后仅更新本机文件。请在调度端暂停接单，等运行任务与结果补传完成，再重载 Worker 并核对心跳。':
+    '请与管理员签发的授权范围保持一致。预检只验证本机和调度端，暂不使用接入码。');
+  set('agentHint',registered?'各智能体共享整机并发。调度端的授权与并发限制仍然生效。':'只允许所选智能体接单。本机检测不会授权整个清单。');
+  set('authInfo',registered?[status.config.internal?'内部 CA':status.config.url.startsWith('https:')?'系统证书':'同机回环',
+    status.config.managed?'已开启受限管理':'只读探测',status.config.outbox?'开启结果补传':'仅内存交付'].join(' · '):'');
+}
+function render(data, preserve=false) {
+  const same = status && data.config?.id===status.config?.id && (!!data.config||!data.profiles.length);
+  const keep = preserve && same && (changed()||!data.config);
+  conflict = !!(keep && data.config && (conflict || status.config.revision!==data.config.revision));
+  status = data;
+  showHealth(data);
+  indexAgents(data.openclaw);
+  const options = data.profiles.map(id=>new Option(id,id));
+  if(!data.config) options.unshift(new Option('选择本机已登记的节点',''));
+  $('profile').replaceChildren(...options);
+  $('profile').value = data.config?.id || '';
+  set('probeResult','');
+  editMode();
+  if(keep) {
+    drawAgents();
+    drawTags();
+    showCA();
+  } else if(data.config||!data.profiles.length) {
+    pem = importedFingerprint = '';
+    const suggested = [...agents.values()].find(a=>a.isDefault)?.id || data.openclaw.suggestedAgent;
+    baseline = data.config || data.preset || {
+      format:protocol,id:'',url:'',internal:false,agents:agents.has(suggested)?[suggested]:[],tags:[],
+      slots:data.system.suggestedSlots || 1
+    };
+    fill(baseline);
+  } else {
+    baseline = null;
+  }
+  $('workspace').hidden = false;
+}
+async function load(id, keep=false) {
+  const data = await api('status',id ? {id} : {});
+  render(data,keep);
+  if(conflict) throw Error('其他操作已更改此节点配置。已保留当前选择，请先记录修改，再点「还原修改」加载最新配置。');
+}
+async function afterWrite(id,message) {
+  try { await load(id); }
+  catch(e) {
+    $('workspace').hidden = true;
+    throw Error(message+' 重新检测失败。'+e.message+' 请勿重复提交。');
+  }
+  return message;
+}
+$('refresh').onclick = ()=>run('正在检测本机 OpenClaw 和登录服务…',async()=>{
+  const checked = !!preflight;
+  await load(status?.config?.id,true);
+  return checked?'检测结果已更新，请重新检查接入条件。':'本机检测已更新。';
+});
+$('profile').onchange = ()=>{
+  const id = $('profile').value;
+  $('profile').value = status.config?.id || '';
+  if(!id||id===status.config?.id||changed()&&!window.confirm('切换节点将放弃尚未保存的修改。继续吗？')) return;
+  run('正在读取节点配置…',()=>load(id));
+};
+$('reset').onclick = ()=>{
+  render(status);
+  feedback('已还原为本机已保存的配置。');
+};
+function importConfig(text) {
+  if(text.length>49152 || (text.match(/"(?:[^"\\]|\\.)*"[ \t]*:/g)||[]).length!==fields.length)
+    throw Error('请使用管理员提供的完整单行 JSON 配置，不含接入码或额外字段。');
+  let c;
+  try { c=JSON.parse(text); } catch { throw Error('无法解析 JSON，请重新复制完整的接入配置。'); }
+  if(!c||c.format!==protocol||Object.keys(c).length!==fields.length||!fields.every(k=>Object.hasOwn(c,k)))
+    throw Error('请使用 ClawPool 执行机配置，不含额外字段。');
+  validate(c);
+  pem = importedFingerprint = '';
+  fill(c);
+  return '已填入 '+c.id+' 的接入配置。请核对地址和接单范围。';
+}
+$('applyJson').onclick = ()=>run('正在检查配置…',()=>{
+  const text=$('json').value.trim();
+  $('json').value='';
+  return importConfig(text);
+});
+function fileAction(field,button,consume) {
+  $(button).onclick = ()=>$(field).click();
+  $(field).onchange = ()=>{
+    const file = $(field).files[0];
+    $(field).value = '';
+    if(!file) return;
+    run('正在读取文件…',async()=>{
+      if(!file.size||file.size>65536) throw Error('请选择大小不超过 64 KiB 的非空文件。');
+      return consume((await file.text()).trim());
+    });
+  };
+}
+fileAction('configFile','importFile',importConfig);
+fileAction('caFile','importCa',async text=>{
+  if(!/^-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+\s+-----END CERTIFICATE-----$/.test(text))
+    throw Error('请仅选择一份 PEM 格式的公有根证书，不含私钥。');
+  let bytes;
+  try { bytes = Uint8Array.from(atob(text.split('-----')[2].replace(/\s/g,'')),c=>c.charCodeAt(0)); }
+  catch { throw Error('无法解码该证书，请向管理员核对。'); }
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  importedFingerprint = [...digest].map(n=>n.toString(16).padStart(2,'0')).join(':').toUpperCase();
+  pem = text+'\n';
+  showCA();
+  return '请与管理员提供的 SHA-256 指纹逐字核对。';
+});
+$('internal').onchange = ()=>{
+  if(!$('internal').checked) pem=importedFingerprint='';
+  showCA();
+};
+
+function review(c,check) {
+  if(!check.ticket) throw Error('未获得有效预检结果，请重新检测。');
+  const until = Date.now()+300000;
+  preflight = {ticket:check.ticket,until};
+  $('edit').hidden = true;
+  $('review').hidden = false;
+  badge('stage','2 / 2 · 登记设备','ok');
+  const values = [
+    ['节点 ID',c.id],['调度端',c.url],['版本',check.version],['智能体',c.agents.map(id=>agents.get(id)?.name?agents.get(id).name+'（'+id+'）':id).join('、')],
+    ['标签',c.tags.join('、')||'无'],['整机并发',c.slots],
+    ['证书',c.internal?'内部 CA':c.url.startsWith('https:')?'系统证书':'同机回环']
+  ];
+  if(check.fingerprint) values.push(['CA 指纹',check.fingerprint]);
+  rows('summary',values);
+  const tick = ()=>{
+    const secs = Math.ceil((until-Date.now())/1000);
+    if(secs<=0) {
+      clearInterval(timer);
+      $('code').value = '';
+      $('enroll').disabled = $('code').disabled = true;
+      set('limit','预检结果已过期，请返回并重新检查。');
+    } else {
+      set('limit','请在 '+Math.floor(secs/60)+' 分 '+(secs%60)+' 秒内完成本次登记。接入码的有效期以调度端为准。');
+    }
+  };
+  $('code').disabled = $('enroll').disabled = false;
+  $('code').value = '';
+  timer = setInterval(tick,1000);
+  tick();
+  $('heading').scrollIntoView({block:'start'});
+}
+$('check').onclick = ()=>run('正在检查本机智能体和调度端连接，尚未使用接入码…',async()=>{
+  if($('json').value.trim()) throw Error('单行配置尚未应用，请先点击「应用配置」或清空该栏。');
+  const config = draft();
+  validate(config);
+  if(config.internal&&!pem&&!status.caFingerprint) throw Error('请先选择并核对内部 CA 公有根证书。');
+  const result = await api('check',{config,ca:config.internal?pem:''});
+  review(config,result);
+});
+$('back').onclick = ()=>{
+  editMode();
+  feedback('');
+};
+$('enroll').onclick = ()=>run('正在向调度端登记，请勿关闭此页面…',async()=>{
+  const code = $('code').value.trim();
+  $('code').value = '';
+  if(!preflight||Date.now()>=preflight.until) throw Error('预检结果已过期，请返回并重新检查。');
+  if(!/^[a-zA-Z0-9_-]{32}$/.test(code)) throw Error('请核对 32 位接入码，仅含英文字母、数字、下划线或短横线。');
+  const {ticket} = preflight;
+  let result;
+  try { result = await api('enroll',{ticket,code}); }
+  finally { editMode(); }
+  return afterWrite(result.id,result.message);
+});
+$('code').onkeydown = e=>{
+  if(!e.isComposing && e.key==='Enter') {e.preventDefault();$('enroll').click();}
+};
+$('save').onclick = ()=>run('正在保存本机配置…',async()=>{
+  if(conflict) throw Error('请重新加载当前配置。');
+  const config = draft();
+  validate(config);
+  const {id,revision} = status.config;
+  const {agents,tags,slots} = config;
+  const result = await api('save',{id,revision,agents,tags,slots});
+  return afterWrite(id,result.message);
+});
+$('probe').onclick = ()=>run('正在验证已登记的 Worker 入口…',async()=>{
+  set('probeResult','');
+  const {message,version,fingerprint} = await api('probe',{id:status.config.id});
+  set('probeResult',[message,version?'调度端版本 '+version:'',fingerprint?'CA 指纹 '+fingerprint:''].filter(Boolean).join(' · '));
+  return message;
+});
+
+const dialog = $('serviceDialog');
+for(const [verb,[label,hint]] of Object.entries(actions)) {
+  $(verb).onclick = ()=>{
+    if(!status?.config || busy || closed) return;
+    if(changed()||conflict) return feedback('请先保存本机配置或还原修改，再管理登录服务。',true);
+    pendingService = {id:status.config.id,action:verb};
+    set('serviceTitle',label);
+    set('serviceText',hint);
+    set('confirmLabel','请输入节点 ID「'+status.config.id+'」确认');
+    set('serviceError','');
+    $('confirm').value = '';
+    $('serviceApply').textContent = label;
+    $('serviceApply').className = verb==='uninstall'?'danger':'primary';
+    dialog.showModal();
+    $('confirm').focus();
+  };
+}
+$('serviceCancel').onclick = ()=>dialog.close();
+dialog.onclose = ()=>{pendingService=null;$('confirm').value='';};
+$('serviceForm').onsubmit = e=>{
+  e.preventDefault();
+  const confirm = $('confirm').value.trim(), plan = pendingService;
+  if(!plan || plan.id!==confirm || plan.id!==status.config?.id) {
+    set('serviceError','输入与当前节点 ID 不一致，请重新核对。');
+    return;
+  }
+  dialog.close();
+  run('正在更新本机登录服务…',async()=>{
+    const result = await api('service',{...plan,confirm});
+    return afterWrite(plan.id,result.message);
+  });
+};
+$('close').onclick = ()=>{
+  if((changed()||preflight) && !window.confirm('关闭面板将放弃尚未提交的内容。确认关闭吗？')) return;
+  run('正在关闭本机面板…',async()=>{
+    const result = await api('close');
+    finish(result?.message || '本机控制台已关闭，Worker 运行状态不变。');
+  });
+};
+window.addEventListener('pagehide',()=>{$('code').value='';});
+token = readSession();
+if(!/^[a-f0-9]{64}$/i.test(token || '')) finish('本页面缺少有效的本机访问凭据。');
+else run('正在检测本机硬件、OpenClaw 和登录服务…',()=>load());

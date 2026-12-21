@@ -335,7 +335,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | GET /api/jobs/late | 管理员、运维员 | 补传证据列表，仅元数据 |
 | GET /api/jobs/:id/attempts/:attempt/late | 管理员 | 审计后返回指定尝试的补传原文 |
 | POST /api/agents/directory | 管理员、运维员 | 只读查询智能体、岗位覆盖与共享空位 |
-| POST /api/dispatch/coverage | 管理员 | 只读查询当前授权与模拟移出设备后的覆盖情况 |
+| POST /api/dispatch/coverage | 管理员 | 只读查询当前授权及排除指定设备后的覆盖情况 |
 | POST /api/dispatch/preview | 管理员、运维员 | 只读派单预检，员工与应用范围限管理员 |
 | GET /api/jobs/:id/diagnostics | 管理员、运维员 | 逐台核查可接单范围、技能与并发情况 |
 | GET /api/audit?after=0 | 管理员 | 按 seq 游标读取审计 |
@@ -356,6 +356,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | POST /api/invitations/clear-expired | 管理员 | [清理过期接入码](#清理过期接入码)，逐项核对原签发记录，整批提交 |
 | GET /api/invitations/batches | 管理员 | 按批次分页或精确匹配节点 ID |
 | GET /api/invitations/batches/:id | 管理员 | 核对接入状态、上报配置和调度策略 |
+| GET /api/nodes/:id/enrollment | 管理员 | [核对当前登记的签发配置](#核对当前登记的签发配置) |
 | POST /api/worker/hello | 无 | 使用空对象确认执行机入口，不传设备资料和令牌 |
 | POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
 | POST /api/nodes/:id/withdraw | 管理员 | 只撤销已登记且从未发来心跳的动态设备，须提交当前登记标识和节点 ID |
@@ -600,21 +601,21 @@ JS
 | `q` | 字面子串，最多 120 个 UTF-16 码元，无控制字符。忽略首尾空白和大小写，搜索账号 ID、部门、能力 ID、岗位或智能体 ID、标签和技能 |
 | `owner` | 精确匹配员工或应用 ID，区分大小写，结合 `kind` 区分同名账号 |
 | `kind` / `target` | 来源 `employee` 或 `application`。目标 `agent` 或 `role`。空串表示全部 |
-| `exclude` | 模拟移出的已登记设备 ID 数组，最多 50 台，不可重复。空数组只查当前状态 |
+| `exclude` | 仅在评估中排除的已登记设备 ID 数组，最多 50 台，不可重复。空数组只查当前状态。所有查询均不改变接单状态或设备登记 |
 | `filter` | 任选下方一种状态，空串表示全部 |
 | `page` | 1 到 1,000,000 的整数，每页 20 项。超出末页返回空数组 |
 
 响应包含 `now`（毫秒）、`demo`、`exclude`、`page`、`pageSize`、`total`、`counts`、`items`。每次请求读取一次设备快照。按失去覆盖、其他无匹配、单台、多台排列。翻页期间状态可能变化。`total` 为状态过滤后的授权数。`counts` 应用其余查询条件，忽略 `filter` 和 `page`，其中 `all` 为授权总数，`employees` 与 `applications` 为有匹配查询条件的不同员工和应用数。
 
-- `lost` 表示原来有匹配设备，模拟后归零。`affected` 表示匹配台数减少，包含 `lost`。
-- `unavailable`、`single`、`multiple` 分别表示模拟后有 0 台、1 台、至少 2 台匹配。繁忙的设备也算匹配。
+- `lost` 表示原来有匹配设备，排除指定设备后归零。`affected` 表示匹配台数减少，包含 `lost`。
+- `unavailable`、`single`、`multiple` 分别表示排除指定设备后有 0 台、1 台、至少 2 台匹配。繁忙的设备也算匹配。
 - `ready` 表示至少一台可接单，`busy` 表示有匹配但全部繁忙。`quota` 表示应用未完成数或当日用量达到上限，`approval` 表示能力要求逐次审批。不同维度可能重叠。
 
 每项返回 `kind`、`owner`、`department`、`capability`、`agent`、`byRole`、`tag`、`skill`、`desktop`、`approval`、`quota`、`limits`、`lost`、`affected`、`current`、`after`。员工每个授权目标一项，`limits` 为 `null`。有效应用每个已发布能力一项，`limits` 包含 `active`、`maxActive`、`today`、`dailyLimit`，按应用共享，当日用量按 UTC 计算。
 
-`current` 与 `after` 分别描述当前和模拟后的设备状况。两者均返回 `eligible`（匹配台数，等于 `ready + busy`）、`ready`、`busy`、`freeSlots`、`only`（唯一匹配设备 ID，否则为空串）、`availability`（`ready`、`busy` 或 `unavailable`）、`reason`、`action`。每项按不同设备计数，各项空位不能累加。需要逐台解释时使用下方派单预检，预检不接受模拟条件。
+`current` 与 `after` 分别描述当前和排除指定设备后的设备状况。两者均返回 `eligible`（匹配台数，等于 `ready + busy`）、`ready`、`busy`、`freeSlots`、`only`（唯一匹配设备 ID，否则为空串）、`availability`（`ready`、`busy` 或 `unavailable`）、`reason`、`action`。每项按不同设备计数，各项空位不能累加。需要逐台解释时使用下方派单预检，预检不接受 `exclude`。
 
-无效条件返回 400，缺少有效凭据返回 401，管理端角色不允许返回 403，管理员使用 GET 返回 405。模拟设备已不在登记范围返回 409，刷新后重选。请求体过大返回 413。详见[操作指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#授权覆盖)。
+无效条件返回 400，缺少有效凭据返回 401，管理端角色不允许返回 403，管理员使用 GET 返回 405。所选设备已不在登记范围返回 409，刷新后重选。请求体过大返回 413。详见[操作指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#授权覆盖)。
 
 ## 派单预检
 
@@ -1451,6 +1452,14 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 2. 返回 `revision` 和按输入顺序排列的 `items`。每行含 `id`、`state`，已签发未兑换的码还返回 `expiresAt`。允许新建 `new`、更新过期码 `expired`，覆盖有效码 `active` 需额外确认。`registered` 已登记、`static` 静态配置、`bound` 原设备占用、`retired` 已退役，均须先移除冲突项并重新预览。
 3. 保持节点列表顺序及配置不变，向 `POST /api/invitations` 发送原请求体并追加 `revision`、`confirm:true` 和布尔值 `replace`。只有存在 `active` 且用户明确同意时才设为 `true`，其余为 `false`。状态发生变化时返回 409，整批停止。旧版仅传 `ids` 的调用仍可直接替换原码。
 4. 成功返回 201 及 `{batchId,invitations}`。`invitations` 中每项有 `id,code,expiresAt,inviteId`。`code` 仅在本次响应出现。请勿记录整个响应，断网后先查询批次。`inviteId` 用于区分同一设备的不同签发，不能用于兑换。管理员的 `GET /api/state` 可通过 `enrollments` 查看待登记状态，通过 `enrollmentRefs` 核对已兑换的新批次关联。要撤销未兑换码，向 `POST /api/nodes/:id/revoke` 提交 `{"invitationOnly":true,"expiresAt":1800000000000,"inviteId":"本次签发标识"}`，时间替换为实际到期毫秒数。请勿传空对象，该操作会注销动态节点。
+
+### 核对当前登记的签发配置
+
+管理员通过 `GET /api/nodes/:id/enrollment` 只读查询当前已兑换的登记，节点 ID 区分大小写，不接受查询参数。返回 `{id,generation,seq,createdAt,actor,expected}`。其中 `generation` 为签发关联标识，必须与本次 `GET /api/state` 的 `enrollmentRefs[id]` 相同。若不同，请刷新设备列表并重新查询。批次序号为 `seq`，签发时间 `createdAt` 使用 Unix 毫秒，签发人为 `actor`。
+
+`expected` 只包含签发时填写的 `agents,tags,slots`，当时未填写时返回 `null`。静态节点、未兑换、已撤销或无法关联批次的登记返回 404。需要查询旧批次时使用 `GET /api/invitations/batches?node=<节点ID>`。接口不返回接入码、令牌、地址或证书。
+
+用 `state.nodes[]` 里的 `reportedAgents,tags,localSlots` 核对最近心跳，用 `agents,slots` 查看控制端限制后的范围。显示名称取自本机最近上报的 `machine.agents[].name`，保存策略只提交智能体 ID。编辑设备设置、并发或分组策略不会改写原始签发记录。
 
 ### 清理过期接入码
 

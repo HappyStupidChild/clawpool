@@ -245,3 +245,27 @@ button.danger:hover { background:#fff4f5; }
 .rdHelp summary { cursor:pointer; color:var(--blue); padding-block:6px; }
 .rdHelp ol { padding-inline-start:20px; margin:6px 0; }
 .rdHelp li+li { margin-top:8px; }
+
+.neSummary { display:inline-block; margin:4px 0 10px; font-weight:550; }
+#nodeEnrollment .overviewGrid { margin-top:18px; }
+.neHistory { color:var(--muted); }
+.neStages { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:13px; margin-top:17px; }
+.neStages > .neStage { margin:0; }
+.neStage { display:flex; flex-direction:column; min-width:0; padding:15px; border:1px solid var(--rule); border-radius:12px; }
+.neStage:first-child { background:#f7f9fc; }
+.neStage:last-child { border-color:#cbdcff; background:#f6f9ff; }
+.neStage h3 { margin:0; font-weight:600; font-size:15px; }
+.neStage .facts { grid-template-columns:75px minmax(0,1fr); gap:10px 8px; }
+.neStage p { margin-top:auto; font-size:13px; color:var(--muted); }
+.neCompare { background:#ebf8f2; color:#126649; padding:6px 12px; border-radius:8px; width:fit-content; }
+.neDiff { background:#fff5de; color:#805007; }
+#agentsField { display:grid; gap:8px; min-width:0; }
+.neChoices .tick { line-height:1.5; }
+@media(max-width:1020px) {
+  .neStages { grid-template-columns:1fr; }
+  .neStage .facts { margin:13px 0; }
+}
+@media(max-width:520px) {
+  .neStage { padding:12px; }
+  #nodeEnrollment .facts { grid-template-columns:75px minmax(0,1fr); gap:10px; }
+}

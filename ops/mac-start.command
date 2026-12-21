@@ -44,6 +44,9 @@ if ! command -v openclaw >/dev/null; then
   print '请先安装并配置 OpenClaw，再次打开本向导。'
   exit 1
 fi
+if [[ -x ./执行机控制台.command && -t 0 ]] && ask '在本机浏览器打开图形界面配置 Worker 吗？按回车继续使用终端向导。'; then
+  exec ./执行机控制台.command
+fi
 if [[ -e "ops/$id.env" ]]; then
   print "已登记，可选择 $id 复用原配置。若已启用登录服务，请用「管理自启.command」查看运行状态。"
   exec ./接入或启动执行机.command

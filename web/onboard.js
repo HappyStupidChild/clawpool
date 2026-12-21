@@ -63,6 +63,7 @@ function startOnboarding(dialog,prepared=[]){
   const on=(el,name,fn)=>el.addEventListener(name,fn,{signal:events.signal});
   const session=onboardSession={sync(){},mask(){},release(){
     events.abort();
+    $('#obKnownAgents')?.remove();
     clearError();
     form.inert=false;
     $('#previewInvitations').disabled=false;
@@ -213,6 +214,17 @@ function startOnboarding(dialog,prepared=[]){
   on(f.network,'change',setNetwork);
   on(f.endpoint,'input',describeNetwork);
   on(f.internal,'change',describeNetwork);
+
+  // Suggestions are drawn from the visible fleet only. Never import
+  // another device's permissions or change this form without user input.
+  const choices=!demo&&agentChoices(pool.nodes,'仅填入接入配置，不会自动授权。名称来自已有设备，请以目标 Mac 实际安装和允许使用的智能体 ID 为准。');
+  if(choices){
+    const details=document.createElement('details');
+    details.id='obKnownAgents';
+    details.innerHTML='<summary>从已有设备选择智能体 ID</summary>'+choices;
+    form.querySelector('.obAgents').parentElement.append(details);
+    bindAgentChoices(f.agents,details,events.signal);
+  }
 
   function config(){
     if(activeToken && [f.ids,f.endpoint,f.agents,f.tags].some(el=>el.value.includes(activeToken)))

@@ -46,7 +46,7 @@ try{
     const bytes=execFileSync('git',['show',head+':'+src],{cwd:root});
     writeFileSync(join(work,dst),bytes,{mode:dst.endsWith('command')?0o755:0o644});
   }
-  for(const name of ['开始安装.command','RustDesk/install-rustdesk.command','接入或启动执行机.command','配置执行机.command'])chmodSync(join(work,name),0o755);
+  for(const name of ['开始安装.command','RustDesk/install-rustdesk.command','接入或启动执行机.command','配置执行机.command','管理自启.command','执行机控制台.command'])chmodSync(join(work,name),0o755);
   copyFileSync(image,join(rd,disk));
   if(hash(join(rd,disk))!==digest)throw Error('镜像复制失败');
   for(const [repo,rev,name] of [[rust,client,'rustdesk'],[hbb,common,'hbb_common']]){
@@ -57,7 +57,8 @@ try{
   writeFileSync(join(work,'接入配置.txt'),JSON.stringify(worker)+'\n');
   writeFileSync(join(work,'ops/root.crt'),new X509Certificate(readFileSync(cert)).toString());
   writeFileSync(join(work,'请先阅读.txt'),[
-    'ClawPool · Apple 芯片 Mac · '+id,'调度器 '+worker.url,'请通过独立渠道核对 CA 指纹 '+fingerprint,
+    'ClawPool · Apple 芯片 Mac · '+id,
+    '图形方式请双击「执行机控制台.command」，自动读取本包的接入配置和公有证书。需要安装 RustDesk 时可用「开始安装.command」。完成一次登记即可，请勿同时启动两种方式。','调度器 '+worker.url,'请通过独立渠道核对 CA 指纹 '+fingerprint,
     '解压到常用目录，准备 Node.js 24.2+、已配置 main 的 OpenClaw 和健康的 Gateway。双击「开始安装.command」。',
     'RustDesk 独立安装到应用程序。首次初始化填入自建服务器，原有配置不会覆盖。已有客户端请从设置 → 网络导入 RustDesk/导入服务器配置.txt。',
     '默认每次连接由被控 Mac 点击接受。无人值守仅供已获授权的企业设备使用。首次配置时按提示输入「授权 '+id+'」可选择固定密码验证。',

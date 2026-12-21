@@ -15,12 +15,12 @@ const label = s => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(s) &&
   !['constructor','prototype','__proto__'].includes(s.toLowerCase());
 const model = s => !s.includes('..') && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}\/[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,126}$/.test(s);
 const release = s => /^20\d\d\.\d{1,2}\.\d{1,2}(?:-\d{1,4})?$/.test(s);
-class LocalError extends Error {}
+export class LocalError extends Error {}
 function ensure(ok, message) {
   if (!ok) throw new LocalError(message);
 }
 
-function readConfig(directory, id) {
+export function readConfig(directory, id) {
   ensure(typeof id === 'string' && label(id) && id.toLowerCase() !== 'server', '请输入正确的节点 ID');
   const dir = lstatSync(directory);
   ensure(dir.isDirectory() && dir.uid === process.getuid() && !(dir.mode & 0o022), '请确认 ops 目录归本人所有且不允许他人写入');
@@ -46,7 +46,7 @@ function readConfig(directory, id) {
   } finally { closeSync(fd); }
 }
 
-function saveConfig(directory, id, current, changes) {
+export function saveConfig(directory, id, current, changes) {
   const remaining = new Map(Object.entries(changes));
   const lines = current.original.trimEnd().split(/\r?\n/).map(line => {
     const key = line.match(/^\s*(?:export\s+)?(\w+)\s*=/)?.[1];

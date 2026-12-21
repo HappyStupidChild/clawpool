@@ -11,9 +11,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { rootCertificates } from 'node:tls';
 import { isatty } from 'node:tty';
 import { parseEnv, stripVTControlCharacters } from 'node:util';
-import { cliEnvironment } from '../lib/machine.mjs';
+import { cliEnvironment, modelName } from '../lib/machine.mjs';
 import { inspectStartup } from '../lib/startup.mjs';
-import { isReleaseVersion, maxInventoryAgents, maxWorkerLabels } from '../lib/protocol.mjs';
+import { agentDisplay, isReleaseVersion, maxInventoryAgents, maxWorkerLabels } from '../lib/protocol.mjs';
 import { enroll, EnrollmentError } from './enroll.mjs';
 
 const directory = import.meta.dirname;
@@ -75,7 +75,7 @@ function origin(raw) {
   return u.origin;
 }
 
-function parse(text) {
+export function parse(text) {
   const invalid = '请粘贴完整单行接入配置，不能包含接入码、额外字段或重复字段。';
   let item;
   try { item = JSON.parse(text); } catch { throw new EnrollmentError(invalid); }
@@ -87,7 +87,7 @@ function parse(text) {
   return item;
 }
 
-function validate({ id, url, agents, tags, slots, internal }) {
+export function validate({ id, url, agents, tags, slots, internal }) {
   verify(validId(id), '无效或保留的节点 ID。');
   const endpoint = origin(url);
   const list = items => Array.isArray(items) && items.length <= maxWorkerLabels &&
@@ -99,7 +99,7 @@ function validate({ id, url, agents, tags, slots, internal }) {
 }
 
 const exists = path => !!lstatSync(path, { throwIfNoEntry: false });
-function localFile(path, secret) {
+export function localFile(path, secret) {
   const message = secret ? '请检查原节点配置的所有者和 600 权限，禁止使用链接或覆盖已有配置。' :
     '请核对内部公有根证书并放到 ops/root.crt，使用普通文件，禁止使用链接。';
   let fd;
@@ -113,8 +113,7 @@ function localFile(path, secret) {
   finally { if (fd !== undefined) closeSync(fd); }
 }
 
-function internalCa() {
-  const ca = localFile(certificate, false);
+export function internalCa(ca = localFile(certificate, false)) {
   const message = '请在 ops/root.crt 放置一份有效的 PEM 公有根证书，并与管理员核对有效期和指纹。';
   verify(/^-----BEGIN CERTIFICATE-----[\sA-Za-z0-9+/=]+-----END CERTIFICATE-----$/.test(ca.toString().trim()), message);
   let cert;
@@ -226,7 +225,7 @@ function inventoryCheck() {
   verify(rows.every(x => label(x?.id)), listMessage);
   const found = new Set(rows.map(row => row.id));
   verify(found.size === rows.length, listMessage);
-  return rows.map(({id,isDefault}) => ({ id, isDefault: isDefault === true }));
+  return rows.map(a => ({ id:a.id, ...agentDisplay(a), ...(modelName(a.model)?{model:modelName(a.model)}:{}), isDefault: a.isDefault === true }));
 }
 
 function gatewayCheck() {
@@ -320,12 +319,12 @@ function inspectOpenClaw() {
   const suggestedAgent = agents.includes('main') ? 'main' : defaults.length === 1 ? defaults[0].id :
     agents.length === 1 ? agents[0] : null;
   const gateway = checkLocal(gatewayCheck) === true;
-  return { version, compatible, agents, suggestedAgent, gateway, issues };
+  return { version, compatible, agents, inventory:rows||[], suggestedAgent, gateway, issues };
 }
 
 function describeCli(cli) {
   return ['OpenClaw ' + (cli.version || '版本未知') + ' · Gateway ' + (cli.gateway ? '正常' : '未通过检测'),
-    '发现 ' + cli.agents.length + ' 个智能体' + (cli.agents.length ? ' · ' + preview(cli.agents) : ''),
+    '发现 ' + cli.agents.length + ' 个智能体' + (cli.agents.length ? ' · ' + preview(cli.inventory.map(a=>a.name?a.name+'（'+a.id+'）':a.id)) : ''),
     ...cli.issues].join('\n');
 }
 
@@ -344,7 +343,17 @@ async function detectLocal(json) {
   if (!result.localReady) process.exitCode = 1;
 }
 
-function hello(endpoint, ca) {
+export function connectionIssue(code) {
+  if(['EHOSTUNREACH','ENETUNREACH','EACCES','EPERM'].includes(code))
+    return '网络不可达或未获许可，请检查网络路由及 macOS「隐私与安全性 → 本地网络」。';
+  if(code==='ECONNREFUSED')return '端口拒绝连接，请核对 Worker 入口地址、端口和服务状态。';
+  if(['ETIMEDOUT','ABORT_ERR'].includes(code))return '连接超时，请检查网络、防火墙和入口监听。';
+  if(['EAI_AGAIN','ENOTFOUND'].includes(code))return '无法解析主机名，请核对域名和 DNS。';
+  if(/CERT|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(code||''))return 'TLS 证书验证失败，请核对入口、根证书、有效期和系统时间。';
+  return '';
+}
+
+export function hello(endpoint, ca) {
   const connect = endpoint.startsWith('https:') ? https : http;
   const failed = new EnrollmentError('无法连接调度器，请核对地址、网络、HTTPS 证书与本机时间。未提交接入码。');
   const mismatch = new EnrollmentError('未识别执行机入口，请检查反向代理和端口。旧控制端请先升级或按管理员指引使用 ops/enroll.mjs。');
@@ -377,7 +386,10 @@ function hello(endpoint, ca) {
         else resolve(data.version);
       });
     });
-    req.on('error', () => reject(failed));
+    req.on('error', error => {
+      const reason=connectionIssue(error.code);
+      reject(reason?new EnrollmentError('无法连接调度器。'+reason+' 未提交接入码。'):failed);
+    });
     req.end('{}');
   });
 }

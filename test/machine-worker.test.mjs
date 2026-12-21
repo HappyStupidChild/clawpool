@@ -96,7 +96,10 @@ function fixture(t, managed = true) {
 
 test('inventory reports detected agents but only admits local grants and healthy sessions', async t => {
   const { machine, send, state, calls } = fixture(t, false);
+  state.agents[0].identityName='主助理';
+  state.agents[1].name='质检专员';
   const current = await machine.refresh();
+  assert.deepEqual(current.agents.map(a=>a.name),['主助理','质检专员']);
   assert.equal(current.ready, true);
   assert.equal(current.managed, false);
   assert.equal(current.version, '2026.12.14');

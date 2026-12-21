@@ -13,7 +13,7 @@ const commandNames = {
   'skill.disable':'停用技能', backup:'备份主配置', restore:'恢复主配置', upgrade:'升级 OpenClaw'
 };
 const operationName = kind => kind==='agent.skills' ? '设置智能体技能' : powerNames[kind] || commandNames[kind] || kind;
-const deviceTabs = {summary:'运行状态', agents:'智能体与技能', power:'电源与安全', backups:'配置备份', commands:'运维记录', jobs:'执行任务'};
+const deviceTabs = {summary:'运行状态', enrollment:'接入配置', agents:'智能体与技能', power:'电源与安全', backups:'配置备份', commands:'运维记录', jobs:'执行任务'};
 const button = (verb,id,label,style='') =>
   `<button type="button" data-action="${verb}" data-id="${esc(id)}" class="${style}">${label}</button>`;
 const selectItems = values => values.map(s=>option(s,s)).join('');
@@ -21,6 +21,15 @@ const options = labels => Object.entries(labels).map(([key,label])=>option(key,l
 const splitIds = s => [...new Set(s.split(/[\s,，]+/).filter(Boolean))];
 const findNode = id => pool.nodes.find(n=>n.id===id);
 const usableAgents = n => n?.agents || [];
+const showEnrollment = ()=>isAdmin()&&!pool.demo;
+const deviceTabAllowed = tab => (tab!=='commands'||canOperate())&&(tab!=='power'||isAdmin())&&(tab!=='enrollment'||showEnrollment());
+const agentWithId = (name,id)=>name&&name!==id?name+'（'+id+'）':id;
+const nodeAgentText = (n,id)=>agentWithId(machineAgent(n,id)?.name,id);
+const nodeAgentList = (n,ids)=>{
+  if(ids.length<4)return ids.map(id=>nodeAgentText(n,id)).join('、');
+  const names=new Map((n.machine?.agents??[]).map(a=>[a.id,a.name]));
+  return ids.map(id=>agentWithId(names.get(id),id)).join('、');
+};
 const val = (v,unit='') => v===null || v===undefined || v==='' ? '未上报' : esc(v)+unit;
 const endpoint = (section,id,action) => `${section}/${encodeURIComponent(id)}/${action}`;
 const batch = new Set();
@@ -30,6 +39,7 @@ let remoteView=0, remoteOpening=false;
 
 function clearWorkspace() {
   remoteView++;
+  enrollmentView=null;
   resetJobResolution();
   nodeList.reset();
   resetFollowing();
@@ -94,6 +104,7 @@ function configureSession() {
 
 function setupRoute() {
   remoteView++;
+  enrollmentView=null;
   resetJobResolution();
   resetFollowing();
   resetSent();
@@ -124,7 +135,7 @@ function setupRoute() {
   const [name,id,tab] = location.hash.slice(1).replace(/^executions\?.*/, 'executions').split('/');
   page = canOpen(name) ? name : role()==='employee' ? 'jobs' : 'overview';
   deviceId = page==='nodes' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id || '') ? id : '';
-  deviceTab = Object.hasOwn(deviceTabs,tab) && (tab!=='commands' || canOperate()) && (tab!=='power' || isAdmin()) ? tab : 'summary';
+  deviceTab = Object.hasOwn(deviceTabs,tab) && deviceTabAllowed(tab) ? tab : 'summary';
   batch.clear();
   selected = null;
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
@@ -256,7 +267,7 @@ function nodeCards(nodes) {
           ${page==='nodes' ? `<small class="nfMeta">${[n.name && n.id,n.group||n.machine?.chip,n.department].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join(' · ')}</small>` : ''}
         </div></div>
       ${pill(nodeStatus(n))}
-      <div class="roles" title="${esc(n.agents.join('、'))}">${esc(n.agents.slice(0,2).join('、') || '—')}${n.agents.length>2?' +'+(n.agents.length-2):''}</div>
+      <div class="roles" title="${esc(nodeAgentList(n,n.agents))}">${esc(nodeAgentList(n,n.agents.slice(0,2)) || '—')}${n.agents.length>2?' +'+(n.agents.length-2):''}</div>
       <div class="telemetry" data-label="CPU">${spark(n,'cpu','CPU')}</div>
       <div class="telemetry" data-label="内存">${spark(n,'memory','内存')}</div>
       <div class="slotcount" data-label="并发"><strong>${n.active}</strong> / ${n.slots}</div>
@@ -294,7 +305,7 @@ function nodeActions() {
       ${button('readiness','',icon('check')+'投产检查','readinessOpen')}
       ${button('clearBatch','','清空选择','simple batchOnly')}
       ${button('maintenance','',icon('events')+'维护检查','maintenanceOpen batchOnly')}
-      ${isAdmin()?'<button type="button" class="batchOnly" id="cvBatch" data-action="coverageBatch">模拟移出</button>':''}
+      ${isAdmin()?'<button type="button" class="batchOnly" id="cvBatch" data-action="coverageBatch">移出影响评估</button>':''}
       ${button('batchPause','','暂停接单','batchOnly')}
       ${button('batchResume','','恢复接单','batchOnly')}
       ${button('batchCommand','','批量运维','primary batchOnly')}
@@ -313,10 +324,10 @@ function nodeManagement() {
       ${isAdmin()?button('settings',n.id,'设备设置'):''}
       ${isAdmin() && !pool.demo && n.remoteId ? button('connect',n.id,'远程桌面选项'):''}
       ${button('command',n.id,'发起运维','primary')}</div>` : '';
-  const tabs = Object.entries(deviceTabs).filter(([key])=>(key!=='commands'||canOperate()) && (key!=='power'||isAdmin())).map(([id,label])=>
+  const tabs = Object.entries(deviceTabs).filter(([key])=>deviceTabAllowed(key)).map(([id,label])=>
     `<a href="#nodes/${encodeURIComponent(n.id)}/${id}" ${id===deviceTab?'aria-current="page"':''}>${label}</a>`).join('');
   const body = {
-    summary:()=>deviceOverview(n,m),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
+    summary:()=>deviceOverview(n,m),enrollment:()=>deviceEnrollment(n),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
     commands:()=>'<div id="opSlot"></div>',
     jobs:()=>(canOperate()?'<p class="exLocalNote">以下为近期关联或指定本机的任务。核对每一次领取和换机记录，请查看上方「执行记录」。</p>':'')+
       jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
@@ -412,17 +423,123 @@ function deviceOverview(n,m) {
       ${m.error?`<p class="notice">${esc(m.error)}</p>`:''}
       ${infoRows({'OpenClaw 版本':m.version || '未上报','Worker 版本':n.workerVersion || '未上报','网关':typeof m.gateway==='boolean' ? m.gateway?'可达':'不可达':'未上报',
         '默认模型':m.model,'运维权限':managed,'本机并发上限':String(n.localSlots || n.slots),
-        '自动降载':n.autoThrottle?'已开启':'未开启','参与调度':n.agents.join('、'),
+        '自动降载':n.autoThrottle?'已开启':'未开启','参与调度':nodeAgentList(n,n.agents),
         ...(detection?{'智能体检测':`发现 ${detection.total} 个 · 当前可接单 ${detection.ready}`}:{})})}
       <div class="tools">${toolsFor(n,'gateway.start','启动网关')}${toolsFor(n,'gateway.restart','重启网关')}
         ${toolsFor(n,'gateway.stop','停止网关')}${toolsFor(n,'model.set','设置模型')}${toolsFor(n,'upgrade','升级 OpenClaw')}</div>
     </section>${startupView(n,m)}${remote}</div>
     <div><section class="panel inset">
       <div class="tools"><h2>设备信息</h2>${isAdmin() && validFingerprint(m.fingerprint) ? action('copyFingerprint',n.id,'复制指纹') : ''}</div>${settings}
+      ${showEnrollment()?`<a class="neSummary" href="#nodes/${esc(n.id)}/enrollment">核对接入配置与调度限制 ›</a>`:''}
       ${canOperate() ? '<p>设备本机设置 WORKER_MANAGED=1 才能执行写操作。可用模型、技能、升级版本和允许解绑的智能体分别由 WORKER_MODELS、WORKER_SKILLS、WORKER_UPGRADES 和 WORKER_REMOVABLE 控制。</p>' : ''}
       ${isAdmin() && !pool.demo && n.dynamic && !n.active && (!n.online || n.paused) ?
         action('revoke',n.id,'注销设备') : ''}
     </section>${deliveryView(n)}${nodeUsage(n.usage)}</div></div>`;
+}
+
+
+// The batch receipt is immutable. Fetch it once per node and redeemed generation,
+// then compare it with each fresh heartbeat and the server's effective policy.
+let enrollmentView=null;
+async function loadIssuedSettings(view){
+  const {id,generation}=view;
+  const current=()=>enrollmentView===view && pool&&showEnrollment()&&deviceId===id&&
+    deviceTab==='enrollment'&&!!findNode(id)&&pool.enrollmentRefs?.[id]===generation;
+  try{
+    const data=await request(endpoint('nodes',id,'enrollment'));
+    if(!current())return;
+    const list=v=>Array.isArray(v)&&v.length<=256&&v.every(x=>typeof x==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(x));
+    const e=data?.expected;
+    if(data?.id!==id||data.generation!==generation||!Number.isSafeInteger(data.seq)||data.seq<1||
+      !Number.isSafeInteger(data.createdAt)||data.createdAt<1||typeof data.actor!=='string'||
+      (e!==null&&(!list(e?.agents)||!e.agents.length||!list(e.tags)||!Number.isInteger(e.slots)||e.slots<1||e.slots>64)))
+      throw Error('无法确认签发记录');
+    view.receipt=data;
+  }catch(error){
+    if(!current())return;
+    view.failed=true;
+    view.missing=error.status===404;
+  }
+  render();
+}
+function deviceEnrollment(n){
+  if(!showEnrollment())return '';
+  const id=n.id;
+  const generation=Object.hasOwn(pool.enrollmentRefs??{},id)?pool.enrollmentRefs[id]:null;
+  if(generation&&(enrollmentView?.id!==id||enrollmentView.generation!==generation)){
+    enrollmentView={id,generation};
+    void loadIssuedSettings(enrollmentView);
+  }
+  const record=generation?enrollmentView?.receipt:null, expected=record?.expected;
+  const unset=!n.dynamic?'静态配置':!generation||enrollmentView.missing?'未留存':enrollmentView.failed?'读取失败':!record?'读取中…':'未填写';
+  const same=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+  const reported=n.reportedAgents, agents=ids=>nodeAgentList(n,ids)||'无';
+  const restricted=reported.filter(x=>!n.agents.includes(x));
+  const discovered=(n.machine?.agents??[]).map(a=>a.id).filter(x=>!reported.includes(x));
+  const stale=!n.online||!$('#warning').hidden;
+  const changes=expected?[
+    !same(expected.agents,reported)&&'智能体', !same(expected.tags,n.tags)&&'标签',
+    expected.slots!==n.localSlots&&'并发上限'
+  ].filter(Boolean):[];
+  const msg=!expected?'':changes.length?changes.join('、')+'与签发预期不同':'三项上报与签发预期一致';
+  const block=(title,fields,side='')=>`<section class="neStage"><h3>${title}</h3>${infoRows(fields)}${side}</section>`;
+  const labelPolicy=rule=>rule?[
+    rule.maxSlots!=null?'并发 ≤ '+rule.maxSlots:null,
+    rule.allowedAgents!=null?'仅允许 '+agents(rule.allowedAgents):null,
+    rule.autoThrottle?'自动降载':null
+  ].filter(Boolean).join(' · ')||'不额外限制':'未设置';
+  const policy=key=>Object.hasOwn(pool.policies??{},key)?pool.policies[key]:null;
+  const layers=[n.cap,policy('*')?.maxSlots,policy(n.group)?.maxSlots].filter(x=>Number.isInteger(x));
+  const throttle=n.slots<Math.min(n.localSlots,...layers);
+  const history=record?`第 ${record.seq} 批 · ${date(record.createdAt)} · ${record.actor}`:
+    !n.dynamic?'静态登记未使用接入批次。':!generation||enrollmentView.missing?'该登记缺少可关联的签发批次。':
+    enrollmentView.failed?'签发记录暂时无法核实，请重新读取。':'正在核对本次登记…';
+  const schedule=stale?'等待新心跳':n.paused?'已暂停派单':n.maintenance?'维护中':!n.ready?'设备未就绪':`空闲并发 ${n.freeSlots}`;
+  return `<div id="nodeEnrollment">
+    <section class="panel inset">
+      <div class="tools"><h2>接入配置 · ${esc(id)}</h2>
+        ${generation&&enrollmentView.failed?button('enrollmentRetry',id,'重新读取'):''}
+        ${button('nodeBatch',id,'接入批次')}</div>
+      <p class="neHistory">${esc(history)}</p>
+      ${stale?'<p class="notice">设备离线或同步中断，以下为上次收到的数据。</p>':''}
+      ${msg?`<p class="neCompare ${changes.length?'neDiff':''}">${esc(msg)}</p>`:''}
+      <div class="neStages">
+        ${block('签发预期',{
+          '智能体 ID':expected?.agents.join('、')??unset,
+          '能力标签':expected?expected.tags.join('、')||'无':unset,
+          '并发上限':expected?.slots??unset
+        },'<p>签发记录只读。修改设备配置后仍可对照。</p>')}
+        ${block('最近心跳',{
+          '上报智能体':agents(reported),'能力标签':n.tags.join('、')||'无','本机上限':n.localSlots
+        },`<p>${esc(date(n.lastSeen))}</p>`)}
+        ${block('调度生效范围',{
+          '可调度范围':agents(n.agents),'策略排除':agents(restricted),'生效上限':n.slots
+        },`<p>${esc(schedule)} · 具体任务还需满足技能和权限要求。</p>`)}
+      </div>
+    </section>
+    <div class="overviewGrid">
+      <section class="panel inset">
+        <h2>控制端策略</h2>
+        ${infoRows({'部门':n.department||'未设置','设备分组':n.group||'未分组',
+          '单机智能体':n.allowedAgents===null?'不额外限制':agents(n.allowedAgents),
+          '单机并发':n.cap??'跟随本机','分组策略':n.group?labelPolicy(policy(n.group)):'未分组',
+          '集群策略':labelPolicy(policy('*')),
+          '自动降载':n.autoThrottle?(throttle?'已降低上限':'已开启'):'未开启'})}
+        <div class="tools">
+          ${button('settings',id,'编辑设备设置','primary')}${button('capacity',id,'调整并发')}${button('policy','','集群与分组策略')}
+          <a href="#nodes/${esc(id)}/agents">管理智能体 ›</a>
+        </div>
+        <p>本机授权、设备和分组策略、集群限制以及智能体暂停状态共同决定派单范围。修改仅影响后续派单。</p>
+      </section>
+      <section class="panel inset">
+        <h2>执行机本地设置</h2>
+        ${infoRows({'Worker 版本':n.workerVersion||'未上报','公布入口':pool.workerUrl||'未公布',
+          '仅探测到':agents(discovered)})}
+        <p>「仅探测到」指 OpenClaw 有记录但本机未上报为接单成员的智能体。公布入口是调度端当前的地址，签发记录未保存原地址和证书。</p>
+        <p>在控制端暂停接单并等现有任务完成后，在执行机上打开「执行机控制台.command」修改本机智能体、标签和并发。迁移同一调度端的入口请用「配置执行机.command」。保存并重载后，在此核对新心跳。</p>
+      </section>
+    </div>
+  </div>`;
 }
 
 function deviceBackups(n,m) {
@@ -443,17 +560,57 @@ function capacityEditor(n) {
       return '并发上限已更新';
     });
 }
-function rules(data={}) {
+function nodeAgentLabels(nodes,activeOnly=false){
+  const labels=new Map(),different=id=>id+'（各机名称不同）';
+  for(const n of nodes){
+    const names=new Map((n.machine?.agents??[]).map(a=>[a.id,a.name]));
+    const ids=activeOnly?n.agents:new Set([...(n.reportedAgents??[]),...names.keys()]);
+    for(const id of ids){
+      const label=agentWithId(names.get(id),id);
+      labels.set(id,labels.has(id)&&labels.get(id)!==label?different(id):label);
+    }
+  }
+  return labels;
+}
+function agentChoices(nodes,notice='按 ID 保存，勾选不会扩大本机授权。'){
+  const labels=nodeAgentLabels(nodes);
+  if(!labels.size)return '';
+  const items=Array.from(labels).slice(0,256).map(([id,label])=>
+    `<label class="tick"><input type="checkbox" value="${esc(id)}">${esc(label)}</label>`).join('');
+  return `<p>${esc(notice)}${labels.size>256?'仅列出前 256 项，其他 ID 可手动输入。':''}</p>
+    <div class="picks neChoices">${items}</div>`;
+}
+function rules(data={},nodes=[data]) {
   return `<label>智能体范围<select name="scope">
     <option value="all">不额外限制</option>
     <option value="some" ${data.allowedAgents!=null?'selected':''}>仅允许指定 ID</option>
   </select></label>
-  <label id="agentsField">允许接单的智能体<input name="allowedAgents" value="${esc(data.allowedAgents?.join(', ') || '')}" placeholder="多个 ID 用逗号分隔"></label>
+  <div id="agentsField">
+    <label>允许接单的智能体<input name="allowedAgents" value="${esc(data.allowedAgents?.join(', ') || '')}" placeholder="多个 ID 用逗号分隔"></label>
+    ${agentChoices(nodes)}
+  </div>
   <label class="tick"><input type="checkbox" name="autoThrottle" ${(data.localThrottle??data.autoThrottle)?'checked':''}>高负载时自动降低并发</label>
   <p>智能体须同时满足本机授权、单机、分组与集群规则。任一层开启自动降载都会生效。</p>`;
 }
+function bindAgentChoices(ids,root,signal){
+  const boxes=root.querySelectorAll('.neChoices input');
+  const sync=()=>{
+    const selected=new Set(splitIds(ids.value));
+    for(const box of boxes)box.checked=selected.has(box.value);
+  };
+  ids.addEventListener('input',sync,{signal});
+  for(const box of boxes)box.addEventListener('change',()=>{
+    const selected=new Set(splitIds(ids.value));
+    if(box.checked)selected.add(box.value);
+    else selected.delete(box.value);
+    ids.value=[...selected].join(', ');
+    ids.dispatchEvent(new Event('input',{bubbles:true}));
+  },{signal});
+  sync();
+}
 function bindScope() {
-  const scope = editForm.elements.scope;
+  const {scope,allowedAgents:ids}=editForm.elements;
+  bindAgentChoices(ids,$('#agentsField'));
   scope.onchange = ()=>{
     $('#agentsField').hidden = scope.value==='all';
     editForm.elements.allowedAgents.required = scope.value==='some';
@@ -497,7 +654,8 @@ function policyEditor() {
   select.onchange = ()=>{
     const data = Object.hasOwn(policies,select.value)?policies[select.value]:{};
     $('#newGroup').hidden = !!select.value;
-    $('#scopeRules').innerHTML = `<label>每台并发上限<input type="number" name="limit" min="1" max="64" placeholder="留空不额外限制" value="${esc(data.maxSlots)}"></label>`+rules(data);
+    $('#scopeRules').innerHTML = `<label>每台并发上限<input type="number" name="limit" min="1" max="64" placeholder="留空不额外限制" value="${esc(data.maxSlots)}"></label>`+rules(data,
+      pool.nodes.filter(n=>select.value==='*'||n.group===select.value&&select.value));
     bindScope();
   };
   select.onchange();
@@ -554,8 +712,12 @@ function commandFields(kind,nodes,preset) {
     const values = n=> (n.machine?.[key] || []).map(x=>key==='agents'?x.id:key==='skills'?x.name:x);
     return nodes.length ? values(nodes[0]).filter(s=>nodes.every(n=>values(n).includes(s))) : [];
   };
+  const agentOptions=id=>{
+    const label=nodeAgentText(nodes[0],id);
+    return option(id,nodes.every(n=>nodeAgentText(n,id)===label)?label:id+'（各机名称不同）');
+  };
   const pick = (name,title,values,emptyLabel) => `<label>${title}<select name="${name}" ${emptyLabel?'':'required'}>
-    ${emptyLabel?option('',emptyLabel):option('','请选择')}${selectItems(values)}</select></label>`;
+    ${emptyLabel?option('',emptyLabel):option('','请选择')}${name==='agent'?values.map(agentOptions).join(''):selectItems(values)}</select></label>`;
   const model = required=>`<label>模型 ID${required?'':'（可选）'}<input name="model" placeholder="供应商/模型名称" maxlength="192" ${required?'required':''}></label>`;
   const fields = {
     'agent.add':()=>`<label>新智能体 ID<input name="agent" required maxlength="64"></label>${model(false)}<p>创建前请先将新 ID 加入目标设备的 AGENTS 授权列表。</p>`,
@@ -742,6 +904,10 @@ async function handleWorkspaceAction(control) {
     case 'batchPause': return processBatch('pause');
     case 'batchResume': return processBatch('resume');
     case 'batchCommand': return commandEditor([...batch]);
+    case 'enrollmentRetry':
+      if(deviceId===id&&deviceTab==='enrollment'&&showEnrollment()){enrollmentView=null;render()}
+      return;
+    case 'nodeBatch': return showEnrollment()&&node&&openEnrollmentHistory(id);
     case 'policy': return policyEditor();
     case 'settings': return settingsEditor(node);
     case 'capacity': return capacityEditor(node);

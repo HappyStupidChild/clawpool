@@ -14,7 +14,7 @@ function quickFeatures(){
   if(isAdmin()){
     add('enroll','nodes','接入设备','添加 Mac，核对 Worker 入口','server','首次 注册 接入码 局域网 VPN 批量编号',()=>$('#addDevice').click());
     add('endpoints','nodes','接入地址','查看 Worker、手机管理和应用入口','plug','调度器 IP 网址 连接 手机地址 端口 域名 URL 证书 到期 换证 轮换 HTTPS 手机扫码 二维码',showEndpoints);
-    screen('coverage','模拟移出 Mac，检查员工与应用授权','flow','备用 授权覆盖 停机 影响 岗位');
+    screen('coverage','移出影响评估，检查员工与应用授权','flow','备用 授权覆盖 停机 影响 岗位 暂停接单 维护检查');
   }
   if(staff||employee){
     add('compose','jobs','新建任务','选择派单目标，填写指令','add','派单 模板 创建 提交 发送',()=>compose());

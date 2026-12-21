@@ -28,7 +28,7 @@ From the repository root, use `npm run upstream -- fetch --all` for editable che
 
 Git links under `upstream/src` pin independent repositories. The [server example](ops/server.env.example) and [worker example](ops/worker.env.example) contain no credentials. Generate local configuration with `node ops/init.mjs http://127.0.0.1:4310` for loopback testing or choose a reachable HTTPS worker URL. Keep the resulting files private. Maintainers can run `npm run verify:sources -- --remote` to check the pinned commits and the remote main revision.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.59) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. Open **执行机控制台.command** from the Worker archive on each Mac to inspect the local OpenClaw inventory, select agents by name or ID, check the endpoint and manage login startup. Administrators can compare the issued settings with the latest heartbeat and effective limits under **节点管理 → 接入配置**. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.60) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Remote desktop
 
@@ -200,7 +200,7 @@ Under **接入设备 → 接入批次**, administrators can check progress after
 
 On a phone or desktop, sign in as an administrator and open **节点管理 → 授权覆盖**. Simulate removing up to 50 registered Macs. **失去覆盖** shows employee targets and published app capabilities that would lose their last matching Mac. Several agents on the same Mac count as one device. A busy Mac can still serve the next request when a slot frees up. The page lists approval and quota constraints separately.
 
-In the [local demo](http://127.0.0.1:4311/#coverage), confirm **演练应用审批** once to create three mock requests. Select `mini-03` and tap **模拟移出**. The `report` capability drops from one Mac to zero. **实际预检** checks live routing with the Mac still present. The simulation never pauses a Worker or creates jobs. [Phone screenshot](docs/images/coverage-mobile.png) · [Operations guide](docs/operations.md#授权覆盖)
+In the [local demo](http://127.0.0.1:4311/#coverage), confirm **演练应用审批** once to create three mock requests. Select `mini-03` and tap **移出影响评估**. The `report` capability drops from one Mac to zero. **实际预检** checks live routing with the Mac still present. The simulation never pauses a Worker or creates jobs. [Phone screenshot](docs/images/coverage-mobile.png) · [Operations guide](docs/operations.md#授权覆盖)
 
 ### Check a Worker after enrollment or an upgrade
 

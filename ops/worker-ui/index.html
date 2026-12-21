@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light">
+  <title>执行机控制台 · ClawPool</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="mark" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="10" fill="#3568ea"/>
+      <path d="M7 21.5 18 28l11-6.5M7 16.5 18 23l11-6.5" stroke="#a4e8ff" stroke-width="2.5" stroke-linejoin="round" fill="none"/>
+      <path d="m7 12 11-6 11 6-11 6.1z" fill="#fff"/>
+    </symbol>
+    <symbol id="sync" viewBox="0 0 24 24"><path d="M20 10a8.3 8.3 0 1 0-.8 7M20 4v6h-6"/></symbol>
+    <symbol id="exit" viewBox="0 0 24 24"><path d="M12 3v8m-5-5a8.5 8.5 0 1 0 10 0"/></symbol>
+    <symbol id="monitor" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+    <symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h4m5 0h7M4 17h7m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="13.5" cy="17" r="2.5"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6q0 5-8 9-8-4-8-9V6zm-3 9 2 2 4-4"/></symbol>
+    <symbol id="import" viewBox="0 0 24 24"><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5M12 15V4m-4 4 4-4 4 4"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5 5"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+  </svg>
+  <header>
+    <div class="bar wrap">
+      <div class="brand"><svg aria-hidden="true" width="32" height="32"><use href="#mark"/></svg>ClawPool</div>
+      <span id="version"></span>
+      <button id="close" type="button" title="关闭本机面板服务，保留 Worker"><svg class="icon" aria-hidden="true"><use href="#exit"/></svg>关闭面板</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="line title">
+      <div><h1>执行机控制台</h1><p id="stamp">仅管理这台 Mac</p></div>
+      <button id="refresh" type="button"><svg class="icon" aria-hidden="true"><use href="#sync"/></svg>重新检测</button>
+    </div>
+    <noscript>请启用 JavaScript 后再打开执行机控制台。</noscript>
+    <p id="notice" role="status" tabindex="-1" hidden></p>
+    <p id="error" role="alert" tabindex="-1" hidden></p>
+    <div class="layout" id="workspace" hidden>
+      <section class="card" id="editor" aria-labelledby="heading">
+        <div class="line sectionHead">
+          <h2 id="heading"><svg class="icon" aria-hidden="true"><use href="#settings"/></svg><span id="configTitle">接入配置</span></h2>
+          <span id="stage" class="badge"></span>
+        </div>
+        <div id="profileRow" hidden>
+          <label for="profile">本机已登记节点</label>
+          <select id="profile" autocomplete="off"></select>
+        </div>
+        <p id="pick" hidden>请选择已有节点，查看接单范围和登录服务。</p>
+        <div id="edit">
+          <div id="importRow">
+            <label for="json">调度端单行配置</label>
+            <textarea id="json" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="49152" placeholder="在「接入设备」复制配置后粘贴，也可以直接填写下方表单。"></textarea>
+            <div class="actions">
+              <button type="button" id="applyJson">应用配置</button>
+              <button type="button" id="importFile"><svg class="icon" aria-hidden="true"><use href="#import"/></svg>从文件导入</button>
+              <input type="file" id="configFile" accept=".json,.txt" hidden>
+            </div>
+          </div>
+          <div class="pair">
+            <div>
+              <label for="nodeId">节点 ID</label>
+              <input id="nodeId" maxlength="64" placeholder="如 mini-01" autocomplete="off" spellcheck="false" autocapitalize="off">
+            </div>
+            <div>
+              <label for="url">调度端 Worker 入口</label>
+              <input id="url" type="url" maxlength="2048" placeholder="https://主机地址:端口" autocomplete="off" spellcheck="false" autocapitalize="off">
+            </div>
+          </div>
+          <div id="caRow">
+            <label class="tick"><input type="checkbox" id="internal">使用内部 CA</label>
+            <div id="caImport" hidden>
+              <button id="importCa" type="button"><svg class="icon" aria-hidden="true"><use href="#import"/></svg>选择公有根证书</button>
+              <input id="caFile" type="file" accept=".crt,.pem" hidden>
+              <p id="caHint">仅接受 PEM 格式的公有根证书。</p>
+            </div>
+          </div>
+          <p id="authInfo" hidden></p>
+          <details id="caDetails" hidden><summary>内部 CA 指纹 · SHA-256</summary><code id="fingerprint"></code></details>
+          <div class="line agentLine">
+            <label for="agentSearch">允许接单的智能体</label>
+            <span id="agentCount" aria-live="polite"></span>
+          </div>
+          <div class="chooser">
+            <div class="searchRow">
+              <svg class="icon" aria-hidden="true"><use href="#search"/></svg>
+              <input type="search" id="agentSearch" placeholder="搜索名称、ID 或模型，也可输入新 ID" maxlength="120" autocomplete="off" spellcheck="false" autocapitalize="off">
+              <button id="addAgent" class="plain" type="button" hidden>添加 ID</button>
+            </div>
+            <div id="agents" role="group" aria-label="允许接单的智能体"></div>
+          </div>
+          <p id="missing" class="attention" hidden></p>
+          <p id="agentHint"></p>
+          <div class="pair">
+            <div>
+              <label for="slots">并发上限</label>
+              <input id="slots" type="number" inputmode="numeric" min="1" max="64" step="1" required>
+            </div>
+            <div>
+              <label for="tags">能力标签 <span class="sub">可选</span></label>
+              <input id="tags" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="多个标签用逗号分隔" maxlength="16640">
+            </div>
+          </div>
+          <div class="actions" id="tagOptions" role="group" aria-label="已知标签" hidden></div>
+          <p id="scopeNote"></p>
+          <div class="actions submitRow">
+            <button id="check" class="primary" type="button">检查接入条件 <svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
+            <button id="save" class="primary" type="button" hidden>保存配置</button>
+            <button id="reset" type="button" hidden>还原修改</button>
+            <button id="probe" type="button" hidden>检测调度端</button>
+          </div>
+          <p id="probeResult" hidden></p>
+        </div>
+        <div id="review" hidden>
+          <h3>预检通过，请核对授权范围</h3>
+          <dl id="summary"></dl>
+          <label for="code">一次性接入码</label>
+          <input type="password" id="code" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="输入管理员为本机签发的 32 位接入码">
+          <p id="limit"></p>
+          <div class="actions submitRow">
+            <button type="button" class="primary" id="enroll">确认登记本机</button>
+            <button type="button" id="back">返回修改</button>
+          </div>
+        </div>
+      </section>
+
+      <aside>
+        <section class="card" aria-labelledby="deviceName">
+          <div class="device">
+            <svg class="machine" viewBox="0 0 88 66" aria-hidden="true">
+              <path d="M6 31q0-6 7-10l24-13q7-4 15 0l24 13q6 4 6 9v12q0 5-7 8L52 62q-8 4-16 0L13 50q-7-3-7-8Z" fill="#133967" opacity=".14"/>
+              <path d="M6 26h76v12q0 4-5 7L51 58q-7 4-14 0L11 45q-5-3-5-7Z" fill="#81a1bf"/>
+              <path d="M44 31h38v7q0 4-5 7L51 58q-4 2-7 2Z" fill="#577998"/>
+              <path d="M10 20 37 6q7-4 14 0l27 14q8 5 0 10L51 44q-7 4-14 0L10 30q-8-5 0-10Z" fill="#eaf4ff" stroke="#fff" stroke-width="1.5"/>
+              <path d="m34 25 10 5 10-5M34 22l10-5 10 5-10 5z" fill="#7595b3" stroke="#7595b3" stroke-width="1.4"/>
+              <path d="m19 41 7 3.6" stroke="#263f5d" stroke-width="2.4" stroke-linecap="round"/>
+              <circle cx="68" cy="43" r="2" fill="#aefee7"/>
+            </svg>
+            <div><h2 id="deviceName"></h2><p id="chip"></p></div>
+          </div>
+          <dl id="resources"></dl>
+          <div class="line divider">
+            <h2><svg class="icon" aria-hidden="true"><use href="#monitor"/></svg>本机检测</h2>
+            <span class="badge" id="localReady"></span>
+          </div>
+          <dl id="detection"></dl>
+          <ul id="issues" hidden></ul>
+        </section>
+        <section class="card" aria-labelledby="servicesTitle">
+          <h2 id="servicesTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>登录与恢复</h2>
+          <dl id="services">
+            <dt>Worker</dt><dd><span class="badge" id="workerState"></span></dd>
+            <dt>Gateway</dt><dd><span class="badge" id="gatewayState"></span></dd>
+            <dt>RustDesk</dt><dd><span class="badge" id="remoteState"></span></dd>
+          </dl>
+          <p id="serviceHint"></p>
+          <div class="actions" id="serviceActions" hidden>
+            <button id="install" type="button" class="primary">安装登录自启</button>
+            <button id="repair" type="button">修复并重载</button>
+            <button id="uninstall" type="button" class="danger">停用自启</button>
+            <button id="gateway" type="button">安装 Gateway 自启</button>
+          </div>
+          <details>
+            <summary>服务与授权说明</summary>
+            <p>每个 macOS 用户只需一个 Worker，登录后启动。重启后仍需解锁并登录。进程运行不代表调度端已接受心跳，请在「节点管理」核对。</p>
+            <p>RustDesk 的远控权限需在客户端和 macOS 中单独确认。</p>
+            <p>更改调度端、管理权限、电源操作或结果补传，请打开本机「配置执行机.command」。</p>
+          </details>
+        </section>
+      </aside>
+    </div>
+    <footer>仅限本机使用。空闲 30 分钟后面板服务自动退出，关闭面板不会停止 Worker。</footer>
+  </main>
+  <dialog id="serviceDialog" aria-labelledby="serviceTitle">
+    <form id="serviceForm" method="dialog" autocomplete="off">
+      <h2 id="serviceTitle"></h2>
+      <p id="serviceText"></p>
+      <label for="confirm" id="confirmLabel"></label>
+      <input id="confirm" required autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="64">
+      <p id="serviceError" role="alert" hidden></p>
+      <div class="actions">
+        <button id="serviceApply" class="primary" type="submit">确认</button>
+        <button id="serviceCancel" type="button">取消</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

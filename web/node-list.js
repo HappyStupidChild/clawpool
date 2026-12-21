@@ -239,11 +239,11 @@ const nodeList=(()=>{
   function facets(){
     for(const key of fields()){
       const select=get(fieldId(key)),values=nodeFilter.values(pool.nodes,key);
-      const chosen=query[key];
+      const chosen=query[key],labels=key==='agent'?nodeAgentLabels(pool.nodes,true):null;
       // A disappearing value must match zero rows, never broaden to "all".
       const gone=chosen!==undefined&&!values.includes(chosen);
       if(gone)values.push(chosen);
-      update(select,option('','全部')+values.map(raw=>option('='+raw,(raw?'「'+raw+'」':'（未上报或未设置）')+
+      update(select,option('','全部')+values.map(raw=>option('='+raw,(raw?'「'+(labels?.get(raw)||raw)+'」':'（未上报或未设置）')+
         (gone&&raw===chosen?' · 已无匹配':''))).join(''));
       const value=chosen===undefined?'':'='+chosen;
       if(select.value!==value)select.value=value;

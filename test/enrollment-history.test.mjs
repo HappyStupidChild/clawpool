@@ -304,3 +304,38 @@ test('restored registrations use the original ID spelling and may be withdrawn b
   assert.equal((await api('state')).nodes.find(n=>n.id==='Office').paused,false);
   assert.equal((await api('state')).enrollments.length,0);
 });
+
+test('live node receipts are admin-only, immutable and bound to the exact redeemed generation',async t=>{
+  const {api,issue,enroll,beat,restart,restore}=await setup(t,true);
+  const path='nodes/mini/enrollment';
+  await issue(['mini'],{agents:['old'],tags:[],slots:1});
+  const second=await issue(['mini','another']);
+  await api(path,null,undefined,404);
+  const worker=await enroll(second.invitations[0]);
+  const record={id:'mini',generation:second.invitations[0].inviteId,seq:2,createdAt:start,actor:'admin',expected};
+  assert.deepEqual(await api(path),record);
+  assert.equal((await api('state')).enrollmentRefs.mini,record.generation);
+  await api('nodes/MINI/enrollment',null,undefined,404);
+  await api(path+'?ignored=true',null,undefined,400);
+  await api(path,{},undefined,405);
+  for(const token of [worker,null])await api(path,null,token,401);
+  for(const role of ['viewer','employee','operator']){
+    const {token}=await api('users',{id:'user-'+role,role,agents:['main'],department:'QA'},undefined,201);
+    await api(path,null,token,403);
+  }
+  await beat('mini',{tags:['other'],slots:3});
+  await api('nodes/mini/capacity',{limit:2});
+  await api('nodes/mini/settings',{allowedAgents:['main']});
+  assert.deepEqual(await api(path),record);
+  await restart();
+  assert.deepEqual(await api(path),record);
+  await restore();
+  await api(path,null,undefined,404);
+  const next=await issue(['mini'],null);
+  await enroll(next.invitations[0]);
+  assert.deepEqual(await api(path),{...record,generation:next.invitations[0].inviteId,seq:3,expected:null});
+  await api('nodes/mini/revoke',{});
+  await api(path,null,undefined,404);
+  await restart({fixed:key()});
+  await api('nodes/fixed/enrollment',null,undefined,404);
+});
