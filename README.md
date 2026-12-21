@@ -24,13 +24,13 @@
 <p align="center">
   <a href="#项目简介">项目简介</a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="#版本动态">版本动态</a> ·
   <a href="#产品导览">产品导览</a> ·
   <a href="#系统架构">系统架构</a> ·
   <a href="#文档中心">文档中心</a> ·
   <a href="#开发与验收">开发与验收</a> ·
   <a href="#版权与许可">版权与许可</a> ·
-  <a href="#鸣谢">鸣谢</a>
+  <a href="#鸣谢">鸣谢</a> ·
+  <a href="#版本动态">版本动态</a>
 </p>
 
 ## 项目简介
@@ -130,6 +130,288 @@ node demo.mjs
 | 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
 
 请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.62/ClawPool-Apps.zip)，无需在执行机上安装它。
+
+## 产品导览
+
+### 拖动节点编排工作流
+
+在「工作流 → 新建工作流」中点击连线上的加号插入一步，从一个节点的蓝色圆点拖到另一节点调整实际派单顺序。点「表单」可继续编辑同一份草稿。启动前请逐步预检每台 Mac 的接单条件。[画布操作](docs/business.md#多步工作流)
+
+<table><tr>
+  <td width="72%"><img src="docs/images/flow-canvas.png" alt="桌面工作流画布，岗位整理、周报撰写与行动跟进"></td>
+  <td width="28%"><img src="docs/images/flow-canvas-mobile.png" alt="手机上的紧凑工作流画布与步骤设置"></td>
+</tr></table>
+
+截图来自演示环境。画布交互参考 [Dify](https://github.com/langgenius/dify)，由 ClawPool 的顺序工作流引擎执行。
+
+### 从手机安排工作日晨报
+
+<table>
+  <tr>
+    <td width="31%"><img src="./docs/images/schedules-mobile.png" alt="手机查看定时计划、下次运行时间和待复核提醒" width="100%"></td>
+    <td width="69%" valign="top">
+      <b>给一个岗位安排工作日早上九点的简报</b><br><br>
+      在「任务队列 → 定时派单」选个人模板，选择单个智能体或一个角色。核对地区时区、总次数和下次日期，确认后即可关闭网页。<br><br>
+      <b>一次执行失败，次日会怎样</b><br><br>
+      图里的「工作日晨报」已自动暂停。点「待复核」打开原任务，核对实际结果和下一次派单时间，再决定是否恢复。错过 10 分钟的时点会跳过，排队 30 分钟未领会撤回。<br><br>
+      <a href="./docs/schedules.md">用一次模拟派单熟悉流程 →</a><br>
+      <sub>截图使用模拟数据。正式派单可能产生费用。升级不会创建任何计划。</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+  <summary>查看电脑端定时派单</summary>
+  <img src="./docs/images/schedules.png" alt="电脑查看定时计划与复核入口" width="100%">
+</details>
+
+### 第一批 Mac 已上线，哪些智能体还没验证
+
+<table>
+  <tr>
+    <td width="31%"><img src="./docs/images/readiness-mobile.png" alt="手机投产检查将缺少成功轨迹的 writer 放在首行" width="100%"></td>
+    <td width="69%" valign="top">
+      <b>3 台设备、6 个智能体，哪一项还缺记录</b><br><br>
+      这个例子里，上海办公室的 writer 没有近期成功轨迹。打开「节点管理 → 投产检查」，在第一个未通过的设备下就能找到它。<br><br>
+      <b>只测试缺少证据的岗位</b><br><br>
+      先查设备与授权。勾选 writer，核对固定指令和模型额度后再决定是否发送。收到结果后选择「复查标准试单」，确认回复是否匹配。<br><br>
+      <a href="./docs/acceptance.md">投产检查与试单验收 →</a><br>
+      <sub>界面截图使用模拟数据。读取报告不调用模型，正式试单可能计费。</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+  <summary>查看电脑端投产检查</summary>
+  <img src="./docs/images/readiness.png" alt="电脑端投产检查、全群阻断原因和各台 Mac 的版本与智能体明细" width="100%">
+</details>
+
+### 手机上查看集群，审批其他平台的请求
+
+<table>
+  <tr>
+    <td width="27%" valign="top"><img src="./docs/images/mobile.png" alt="手机集群概览和底部导航" width="100%"></td>
+    <td width="73%" valign="top"><img src="./docs/images/apps.png" alt="外部平台的应用授权、审批与使用统计" width="100%"><br><br>
+    <b>一次简报任务如何完成</b><br><br>
+    ① 给指定 Mac 上能写简报的智能体分配同一个角色。<br>
+    ② 管理员在「应用接入」发布 <code>brief</code>，勾选可用 Mac 和逐次审批。<br>
+    ③ 业务平台提交内容和唯一请求号，管理员在手机核对原文并批准。<br>
+    ④ 调度器匹配空闲智能体，业务平台凭任务 ID 查询结果。<br><br>
+    <a href="./docs/apps.md">完整试单步骤 →</a>　<a href="./docs/platforms.md">各平台配置 →</a><br>
+    <sub>演示数据，实际权限与可用技能由所在设备和控制端共同限定。</sub></td>
+  </tr>
+</table>
+
+### 在手机上复用指令、找回任务
+
+<table>
+  <tr>
+    <td width="26%"><img src="./docs/images/template-mobile.png" alt="员工在手机上预览自己的周报模板" width="100%"></td>
+    <td width="26%"><img src="./docs/images/receipt-mobile.png" alt="断网后查询回执，找回原任务并查看状态" width="100%"></td>
+    <td width="48%" valign="top">
+      <b>每周都要提交相似的工作</b><br><br>
+      在「新建任务」填好指令，点「存为模板」。下次从「我的模板」选中它，核对当前资料，指定智能体再提交。<br><br>
+      <b>刚提交就断网了</b><br><br>
+      回到原标签页，先点「查询回执」。找到就能打开详情。也可在「我的任务」中点「搜索历史」查找旧单。<br><br>
+      <a href="./docs/dispatch.md">查看操作和异常处理 →</a><br>
+      <sub>手机浏览器模拟界面，使用示例员工和任务。</sub>
+    </td>
+  </tr>
+</table>
+
+### 设备离线后，任务由哪台 Mac 接手
+
+<table>
+  <tr>
+    <td width="26%"><img src="./docs/images/impact-mobile.png" alt="设备离线时待核查、执行中与指定排队的任务" width="100%"></td>
+    <td width="26%"><img src="./docs/images/attempts-mobile.png" alt="一次跨三台 Mac 的任务执行轨迹" width="100%"></td>
+    <td width="48%" valign="top">
+      <b>Mac 离线了，先处理哪一单</b><br><br>
+      从「查看影响」打开设备，先核对待核查和执行中的任务。指定排队的任务可以直接打开派单诊断。<br><br>
+      <b>重派成功了，第一台还执行过吗</b><br><br>
+      打开「执行轨迹」核对每一次领取。前一次结果不确定时，先到原设备和业务系统核实，避免重复操作。<br><br>
+      <a href="./docs/tracking.md">设备失联处置指南 →</a><br>
+      <sub>手机界面使用模拟数据，旧版没有采集的轨迹会注明缺失。</sub>
+    </td>
+  </tr>
+</table>
+
+### 恢复联网后，怎样核对第一台 Mac 的结果
+
+<table>
+  <tr>
+    <td width="31%"><img src="./docs/images/late-mobile.png" alt="手机核查原任务两次执行和第一台设备补传的结果" width="100%"></td>
+    <td width="69%" valign="top">
+      <b>同一个任务，先后由两台 Mac 处理</b><br><br>
+      示例中的任务允许重派。第一台设备失联，第二台完成了任务。第一台稍后补传成功，控制台把证据放回第 1 次执行，保留第 2 次的结果。<br><br>
+      <b>原业务可能已完成，先核对再决定</b><br><br>
+      打开「节点管理 → 补传结果」查看原设备、智能体和收到时间。管理员可调阅原文。对照业务单据确认是否重复，避免再发一次。<br><br>
+      <a href="./docs/delivery.md">回传队列与核查说明 →</a><br>
+      <sub>截图使用模拟数据。默认任务失联后会等待人工核查。</sub>
+    </td>
+  </tr>
+</table>
+
+### 值班时，先看哪些任务需要人处理
+
+<p align="center">
+  <img src="./docs/images/duty.png" alt="值班概览，展示模拟长队列、待核查任务、备份失败和即将到期的令牌" width="100%">
+  <br><sub>模拟值班场景 · 一台在线机器只有一个智能体能继续接单，另一台已暂停</sub>
+</p>
+
+从「待处理」进入排队列表，选择「诊断」核对每台候选 Mac 的状态。打开任务详情也可以直接检查刚提交的任务。监控接入见[值班手册](observability/README.md)。
+
+<details>
+  <summary>查看管理员审计查询和导出</summary>
+
+  <img src="./docs/images/audit.png" alt="审计记录，按操作人、关键词和时间范围查询模拟数据" width="100%">
+
+  「操作日志」显示近期事件。管理员进入「审计记录」可翻阅更早的审计，筛选后导出当前一页的 JSON。[权限和操作指南](docs/operations.md)
+</details>
+
+### 选中一台 Mac，管理它的 OpenClaw
+
+<p align="center">
+  <img src="./docs/images/device.png" alt="节点详情页，显示设备信息、OpenClaw 状态与维护入口" width="100%">
+  <br><sub>设备详情 · 模拟数据 · 正式环境由管理员绑定 RustDesk ID</sub>
+</p>
+
+| 工作场景 | 控制台操作 |
+| --- | --- |
+| 检查一台 Mac 为什么没接任务 | 比对心跳、Gateway 健康、已发现 Agent、本机授权和集群策略 |
+| 调整一批设备 | 按组设定并发及岗位范围，选中设备提交运维，等待当前任务排空 |
+| 运行桌面自动化 | 标记「独占桌面」，同一台 Mac 的这类任务逐个执行 |
+| 调研、初稿、复核 | 创建 2 至 12 步工作流，把前一步文本交给下一位 Agent |
+| 换手机或办理离职 | 在「用户权限」换发个人令牌，或核对工作后永久停用。两项操作都需要输入用户 ID 确认 |
+| 给员工分配岗位 | 在「用户权限」授权同部门岗位，员工可按岗位派单或定时执行。变更前预览任务影响 |
+| 员工查找业务资料 | 在本部门资料库检索关键词，选择最多三份知识资料交给受权 Agent |
+| Worker 异常时排障 | [RustDesk 远程桌面](docs/remote.md)支持巡检快捷连接、其他维护原因和经批准的无人值守设备 |
+| 核算和恢复 | 设置部门月预算、查看预警、核对月报、导出费用预估、维护模型单价，检查快照与待核查任务 |
+
+### 把验证好的岗位用到多台 Mac
+
+<table>
+  <tr>
+    <td width="73%" valign="top"><img src="./docs/images/blueprints.png" alt="批量对比多个 Mac 上的岗位设置" width="100%"><br><br>
+    <b>从一个已验证的岗位开始</b><br><br>
+    ① 在「智能体与技能」中选中一个 Agent，点「存为岗位方案」。<br>
+    ② 选择目标设备，对比原角色、并发和技能。一次最多确认 50 个智能体。<br>
+    ③ 从概览检查偏差。在「应用记录」中核对整批回退的原值。<br><br>
+    <a href="./docs/blueprints.md">查看前提、应用与恢复步骤 →</a><br>
+    <sub>模拟设备。保留暂停状态，技能只做核验。工作区、账号与模型不随方案复制。</sub></td>
+    <td width="27%" valign="top"><img src="./docs/images/blueprints-mobile.png" alt="在手机上核对待应用的岗位差异" width="100%"></td>
+  </tr>
+</table>
+
+### 单机多智能体
+
+<p align="center">
+  <img src="./docs/images/agents.png" alt="一台模拟 Mac 上的六个 Agent，展示独立并发、角色、任务与技能" width="100%">
+  <br><sub>智能体与技能 · 在一台设备上分别管理岗位、用量和技能</sub>
+</p>
+
+<details>
+  <summary>查看设备电源、开机通道与凭据管理</summary>
+
+  <p align="center">
+    <img src="./docs/images/power.png" alt="模拟设备的电源与安全管理页" width="100%">
+    <br><sub>电源与安全 · 模拟设备，实际操作按本机权限与硬件条件开放</sub>
+  </p>
+
+  关机后，需要独立的开机通道。启用 FileVault 的设备仍需授权解锁，用户级 Worker 依赖用户登录。[接入与验证指南](docs/start-and-unlock.md)
+</details>
+
+## 系统架构
+
+```mermaid
+flowchart LR
+  U[管理员与员工] --> C[ClawPool 控制台与 API]
+  P[手机或平板] -->|管理 HTTPS| C
+  E[其他 Agent 平台] -->|MCP 或 HTTP| S[应用授权、审批与配额]
+  S --> C
+  I[飞书 / 企业微信 / Paperclip] --> R[受限集成入口]
+  Q[BullMQ / Temporal] --> R
+  R --> C
+  C --> D[(SQLite 队列与审计)]
+  D --> B[加密快照]
+  A[Mac A · Worker] -->|内网 HTTPS| C
+  Z[Mac B · Worker] -->|VPN 或公网 HTTPS| C
+  A --> G[本机 OpenClaw · 多 Agent]
+  Z --> H[本机 OpenClaw · 多 Agent]
+  G -.-> L[可选 LiteLLM]
+  H -.-> L
+  M[Prometheus / Grafana] -.-> C
+  U -.->|独立授权| T[RustDesk 远程桌面]
+  C -.->|预先绑定| O[NanoMDM 或 Home Assistant]
+  U -.->|另行认证| V[Bitwarden 企业保险库]
+```
+
+调度器只运行一个实例，执行机主动领取任务。队列、运维和文件保存在控制端，原有模型凭据、工作区和配置副本保留在各台 Mac。第三方服务按需部署，核心控制端和执行端仅使用 Node.js 内置模块。
+
+## 文档中心
+
+| 主题 | 指南 |
+| --- | --- |
+| 手机与应用 | [手机登录与证书](docs/access.md) · [手机提醒](docs/notifications.md) · [首条应用任务](docs/apps.md) · [审批中心](docs/apps.md#应用审批中心) · [MCP 与命令行](docs/mcp.md) · [各平台示例](docs/platforms.md) · [OpenAPI](integrations/openapi.json) |
+| 网络与安装 | [同一办公室](docs/lan.md) · [VPN 与公网](docs/network.md) · [混合接入](docs/mixed.md) · [容器与后台运行](ops/README.md) |
+| 管理 Mac | [执行机接入](docs/worker-quickstart.md) · [接入诊断](docs/operations.md#接入诊断) · [授权覆盖](docs/operations.md#授权覆盖) · [维护检查](docs/operations.md#维护检查) · [本地授权与配置恢复](docs/worker-management.md) · [RustDesk 自托管](docs/remote.md) |
+| 电源与加密 | [关机、定时启动和断电恢复](docs/power.md) · [NanoMDM 与 LOM](docs/lom.md) · [送电、Bitwarden 与 FileVault](docs/start-and-unlock.md) |
+| 派单与计划 | [快速查找](docs/dispatch.md#快速查找) · [手机派单和回执](docs/dispatch.md) · [日报、周报和复核](docs/schedules.md) |
+| 业务与权限 | [调度与权限](docs/operations.md) · [设备任务追踪](docs/tracking.md) · [补传核查](docs/delivery.md) · [工作流与消息](docs/business.md) · [API](docs/api.md) |
+| OpenClaw | [执行与会话](docs/worker.md) · [岗位模板及技能分发](fleet/README.md) · [OpenClaw 官方文档](https://docs.openclaw.ai/) |
+| 基础服务 | [BullMQ 和 Temporal](connectors/README.md) · [LiteLLM、Prometheus、Grafana](observability/README.md) · [部门月预算](docs/ledger.md#设置部门月预算) · [应用月报](docs/ledger.md#应用与能力月报) · [用量月报](docs/ledger.md) · [累计用量](docs/accounting.md) |
+| 生产准备 | [加密快照与恢复演练](docs/recovery.md) · [投产验收](docs/acceptance.md) · [版本变更](CHANGELOG.md) |
+
+## 开发与验收
+
+```sh
+(cd connectors && npm ci --ignore-scripts)
+(cd qa && npm ci --ignore-scripts)
+npm run verify
+# 如需从当前干净的 Git 提交构建并验证三个包
+npm run verify -- --release
+```
+
+`npm run verify` 运行核心、连接器、桌面和手机交互及模拟调度测试。Python 示例测试需要 Python 3.9+。可指定 `PROMTOOL_PATH` 为已校验的 `promtool` 绝对路径，一并执行告警规则检查和时间测试。如需同时验证 WebKit，可在项目根目录使用下列命令。浏览器二进制文件保存在本项目的 `.local/tmp`，仅用于测试。
+
+```sh
+mkdir -p .local/tmp
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/tmp/qa-browsers"
+TMPDIR="$PWD/.local/tmp" node qa/node_modules/playwright-core/cli.js install webkit
+CLAWPOOL_TEST_WEBKIT=1 npm run verify
+```
+
+如果本机已有 Caddy，可设置 `CADDY_PATH` 为可执行文件的绝对路径，`npm run verify` 将额外验证混合入口与应用入口的回环代理。执行机预检测试使用隔离的模拟 OpenClaw、伪终端和回环 HTTPS。
+
+完整 Git 克隆还可运行 `node qa/upgrade.mjs`，从已固定的 rc.3 至 rc.53 提交生成隔离数据库，验证正常升级和灾备恢复。它不会访问真实部署。浏览器测试默认使用 macOS 上的 Google Chrome，其他安装路径设置 `CHROME_PATH`。员工派单演练在 3 个部门的 30 台模拟 Mac 上配置 600 个智能体，并发领取 150 条任务，检查撤权和跨部门隔离。调度验证在回环网络模拟 100 个节点领取 300 个任务，并在 30 台模拟 Mac、600 个 Agent 上验证 60 批标准试单与备份阻断条件。智能体目录测试核对 600 个智能体的 24 页记录、31 个交叠岗位、150 个共享空位和 30 把桌面锁。工作流历史测试逐页核对 2,000 条模拟流程和早期步骤任务号，手机演示覆盖两台 Mac 依次接单。审批测试使用 2,000 条 16,000 字符的合成请求，逐项核对 80 页的顺序与去重，并模拟 300 名管理员分别收到一条合并提醒。应用工单测试包含 64 个应用、10,048 份模拟工单和 24 个并发精确查询。另有 150 份计划在 30 台模拟 Mac 上同时到期的测试，覆盖长时间停机、跳过与撤回。月报验证使用 173,001 条合成记录，覆盖跨月补传、不同分组与导出上限。实际模型吞吐量需要现场压测。打包命令读取 Git 最新提交，发布验证使用本机解压工具和模拟 CLI。真实测试机完成授权和试单后，在调度器本机运行只读检查，可省略 `--nodes` 以检查所有设备。
+
+```sh
+node --env-file=ops/server.env ops/acceptance.mjs --nodes mini-01,mini-02 --all-agents --require-attempts --require-version --require-outbox --hours 24
+```
+
+**当前边界**　控制端宕机期间无法继续派发新任务。快照支持人工灾备恢复。系统级设备管理、企业单点登录、模型硬预算及机外存储由企业已有基础设施负责。知识库提供文本检索与引用，工作流传递文本，跨机浏览器、文件系统及登录状态不会自动迁移。RustDesk 会话由独立客户端授权和审计。
+
+## 版权与许可
+
+Copyright © 2026 ClawPool contributors.
+
+ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协议的前提下使用、修改、商用和再分发。再分发时请附带许可证，保留适用的版权、署名和 [NOTICE](NOTICE) 声明，并在修改过的文件中显著标明变更。专利授权、商标使用限制和免责声明见协议原文。
+
+第三方代码、软件包和独立服务保留各自的版权和许可。控制台的 [二维码代码](web/qrcode.js) 改编自 Project Nayuki 的 QR Code generator v1.8.0，按 MIT 许可分发，原版权、许可和免责声明保留在文件头。
+
+[第三方版权与许可清单](THIRD_PARTY_NOTICES.md) 将署名和许可原文链接到[锁定的上游版本](upstream/sources.lock.json)。Redis 7.4.12 采用 RSALv2 或 SSPLv1，Grafana 和 RustDesk 涉及 AGPL，LiteLLM 与 Bitwarden 的部分目录另有许可。对外提供服务、修改组件或再分发镜像前，请核对实际版本的适用条款。
+
+## 鸣谢
+
+感谢以下项目的作者、维护者和贡献者。
+
+| 领域 | 项目与贡献 |
+| --- | --- |
+| 多智能体与协作 | [OpenClaw](https://github.com/openclaw/openclaw) 提供 Mac 上的智能体执行环境，[Paperclip](https://github.com/paperclipai/paperclip) 提供可选的企业任务入口 |
+| 队列与工作流 | [BullMQ](https://github.com/taskforcesh/bullmq)、[ioredis](https://github.com/redis/ioredis)、[Redis](https://github.com/redis/redis) 与 [Temporal](https://github.com/temporalio/temporal) 支持外部任务分发 |
+| 网关与可观测性 | [LiteLLM](https://github.com/BerriAI/litellm)、[PostgreSQL](https://github.com/postgres/postgres)、[Prometheus](https://github.com/prometheus/prometheus)、[Grafana](https://github.com/grafana/grafana)、[Caddy](https://github.com/caddyserver/caddy) |
+| 设备运维 | [RustDesk](https://github.com/rustdesk/rustdesk)、[NanoMDM](https://github.com/micromdm/nanomdm)、[Home Assistant](https://github.com/home-assistant/core)、[Bitwarden](https://github.com/bitwarden/clients)、[ntfy](https://github.com/binwiederhier/ntfy) |
+| 界面与验证 | [Project Nayuki](https://www.nayuki.io/page/qr-code-generator-library) 提供本地二维码实现，[Playwright](https://github.com/microsoft/playwright) 用于浏览器及移动端验收，[腾讯 WeKnora](https://github.com/Tencent/WeKnora) 为项目主页编排提供参考 |
 
 ## 版本动态
 
@@ -1126,285 +1408,3 @@ node demo.mjs
 
   设备接入、实时负载、任务租约、可选队列、用量报表与中文控制台。[历史发布](https://github.com/HappyStupidChild/clawpool/releases/tag/v0.2.0)
 </details>
-
-## 产品导览
-
-### 拖动节点编排工作流
-
-在「工作流 → 新建工作流」中点击连线上的加号插入一步，从一个节点的蓝色圆点拖到另一节点调整实际派单顺序。点「表单」可继续编辑同一份草稿。启动前请逐步预检每台 Mac 的接单条件。[画布操作](docs/business.md#多步工作流)
-
-<table><tr>
-  <td width="72%"><img src="docs/images/flow-canvas.png" alt="桌面工作流画布，岗位整理、周报撰写与行动跟进"></td>
-  <td width="28%"><img src="docs/images/flow-canvas-mobile.png" alt="手机上的紧凑工作流画布与步骤设置"></td>
-</tr></table>
-
-截图来自演示环境。画布交互参考 [Dify](https://github.com/langgenius/dify)，由 ClawPool 的顺序工作流引擎执行。
-
-### 从手机安排工作日晨报
-
-<table>
-  <tr>
-    <td width="31%"><img src="./docs/images/schedules-mobile.png" alt="手机查看定时计划、下次运行时间和待复核提醒" width="100%"></td>
-    <td width="69%" valign="top">
-      <b>给一个岗位安排工作日早上九点的简报</b><br><br>
-      在「任务队列 → 定时派单」选个人模板，选择单个智能体或一个角色。核对地区时区、总次数和下次日期，确认后即可关闭网页。<br><br>
-      <b>一次执行失败，次日会怎样</b><br><br>
-      图里的「工作日晨报」已自动暂停。点「待复核」打开原任务，核对实际结果和下一次派单时间，再决定是否恢复。错过 10 分钟的时点会跳过，排队 30 分钟未领会撤回。<br><br>
-      <a href="./docs/schedules.md">用一次模拟派单熟悉流程 →</a><br>
-      <sub>截图使用模拟数据。正式派单可能产生费用。升级不会创建任何计划。</sub>
-    </td>
-  </tr>
-</table>
-
-<details>
-  <summary>查看电脑端定时派单</summary>
-  <img src="./docs/images/schedules.png" alt="电脑查看定时计划与复核入口" width="100%">
-</details>
-
-### 第一批 Mac 已上线，哪些智能体还没验证
-
-<table>
-  <tr>
-    <td width="31%"><img src="./docs/images/readiness-mobile.png" alt="手机投产检查将缺少成功轨迹的 writer 放在首行" width="100%"></td>
-    <td width="69%" valign="top">
-      <b>3 台设备、6 个智能体，哪一项还缺记录</b><br><br>
-      这个例子里，上海办公室的 writer 没有近期成功轨迹。打开「节点管理 → 投产检查」，在第一个未通过的设备下就能找到它。<br><br>
-      <b>只测试缺少证据的岗位</b><br><br>
-      先查设备与授权。勾选 writer，核对固定指令和模型额度后再决定是否发送。收到结果后选择「复查标准试单」，确认回复是否匹配。<br><br>
-      <a href="./docs/acceptance.md">投产检查与试单验收 →</a><br>
-      <sub>界面截图使用模拟数据。读取报告不调用模型，正式试单可能计费。</sub>
-    </td>
-  </tr>
-</table>
-
-<details>
-  <summary>查看电脑端投产检查</summary>
-  <img src="./docs/images/readiness.png" alt="电脑端投产检查、全群阻断原因和各台 Mac 的版本与智能体明细" width="100%">
-</details>
-
-### 手机上查看集群，审批其他平台的请求
-
-<table>
-  <tr>
-    <td width="27%" valign="top"><img src="./docs/images/mobile.png" alt="手机集群概览和底部导航" width="100%"></td>
-    <td width="73%" valign="top"><img src="./docs/images/apps.png" alt="外部平台的应用授权、审批与使用统计" width="100%"><br><br>
-    <b>一次简报任务如何完成</b><br><br>
-    ① 给指定 Mac 上能写简报的智能体分配同一个角色。<br>
-    ② 管理员在「应用接入」发布 <code>brief</code>，勾选可用 Mac 和逐次审批。<br>
-    ③ 业务平台提交内容和唯一请求号，管理员在手机核对原文并批准。<br>
-    ④ 调度器匹配空闲智能体，业务平台凭任务 ID 查询结果。<br><br>
-    <a href="./docs/apps.md">完整试单步骤 →</a>　<a href="./docs/platforms.md">各平台配置 →</a><br>
-    <sub>演示数据，实际权限与可用技能由所在设备和控制端共同限定。</sub></td>
-  </tr>
-</table>
-
-### 在手机上复用指令、找回任务
-
-<table>
-  <tr>
-    <td width="26%"><img src="./docs/images/template-mobile.png" alt="员工在手机上预览自己的周报模板" width="100%"></td>
-    <td width="26%"><img src="./docs/images/receipt-mobile.png" alt="断网后查询回执，找回原任务并查看状态" width="100%"></td>
-    <td width="48%" valign="top">
-      <b>每周都要提交相似的工作</b><br><br>
-      在「新建任务」填好指令，点「存为模板」。下次从「我的模板」选中它，核对当前资料，指定智能体再提交。<br><br>
-      <b>刚提交就断网了</b><br><br>
-      回到原标签页，先点「查询回执」。找到就能打开详情。也可在「我的任务」中点「搜索历史」查找旧单。<br><br>
-      <a href="./docs/dispatch.md">查看操作和异常处理 →</a><br>
-      <sub>手机浏览器模拟界面，使用示例员工和任务。</sub>
-    </td>
-  </tr>
-</table>
-
-### 设备离线后，任务由哪台 Mac 接手
-
-<table>
-  <tr>
-    <td width="26%"><img src="./docs/images/impact-mobile.png" alt="设备离线时待核查、执行中与指定排队的任务" width="100%"></td>
-    <td width="26%"><img src="./docs/images/attempts-mobile.png" alt="一次跨三台 Mac 的任务执行轨迹" width="100%"></td>
-    <td width="48%" valign="top">
-      <b>Mac 离线了，先处理哪一单</b><br><br>
-      从「查看影响」打开设备，先核对待核查和执行中的任务。指定排队的任务可以直接打开派单诊断。<br><br>
-      <b>重派成功了，第一台还执行过吗</b><br><br>
-      打开「执行轨迹」核对每一次领取。前一次结果不确定时，先到原设备和业务系统核实，避免重复操作。<br><br>
-      <a href="./docs/tracking.md">设备失联处置指南 →</a><br>
-      <sub>手机界面使用模拟数据，旧版没有采集的轨迹会注明缺失。</sub>
-    </td>
-  </tr>
-</table>
-
-### 恢复联网后，怎样核对第一台 Mac 的结果
-
-<table>
-  <tr>
-    <td width="31%"><img src="./docs/images/late-mobile.png" alt="手机核查原任务两次执行和第一台设备补传的结果" width="100%"></td>
-    <td width="69%" valign="top">
-      <b>同一个任务，先后由两台 Mac 处理</b><br><br>
-      示例中的任务允许重派。第一台设备失联，第二台完成了任务。第一台稍后补传成功，控制台把证据放回第 1 次执行，保留第 2 次的结果。<br><br>
-      <b>原业务可能已完成，先核对再决定</b><br><br>
-      打开「节点管理 → 补传结果」查看原设备、智能体和收到时间。管理员可调阅原文。对照业务单据确认是否重复，避免再发一次。<br><br>
-      <a href="./docs/delivery.md">回传队列与核查说明 →</a><br>
-      <sub>截图使用模拟数据。默认任务失联后会等待人工核查。</sub>
-    </td>
-  </tr>
-</table>
-
-### 值班时，先看哪些任务需要人处理
-
-<p align="center">
-  <img src="./docs/images/duty.png" alt="值班概览，展示模拟长队列、待核查任务、备份失败和即将到期的令牌" width="100%">
-  <br><sub>模拟值班场景 · 一台在线机器只有一个智能体能继续接单，另一台已暂停</sub>
-</p>
-
-从「待处理」进入排队列表，选择「诊断」核对每台候选 Mac 的状态。打开任务详情也可以直接检查刚提交的任务。监控接入见[值班手册](observability/README.md)。
-
-<details>
-  <summary>查看管理员审计查询和导出</summary>
-
-  <img src="./docs/images/audit.png" alt="审计记录，按操作人、关键词和时间范围查询模拟数据" width="100%">
-
-  「操作日志」显示近期事件。管理员进入「审计记录」可翻阅更早的审计，筛选后导出当前一页的 JSON。[权限和操作指南](docs/operations.md)
-</details>
-
-### 选中一台 Mac，管理它的 OpenClaw
-
-<p align="center">
-  <img src="./docs/images/device.png" alt="节点详情页，显示设备信息、OpenClaw 状态与维护入口" width="100%">
-  <br><sub>设备详情 · 模拟数据 · 正式环境由管理员绑定 RustDesk ID</sub>
-</p>
-
-| 工作场景 | 控制台操作 |
-| --- | --- |
-| 检查一台 Mac 为什么没接任务 | 比对心跳、Gateway 健康、已发现 Agent、本机授权和集群策略 |
-| 调整一批设备 | 按组设定并发及岗位范围，选中设备提交运维，等待当前任务排空 |
-| 运行桌面自动化 | 标记「独占桌面」，同一台 Mac 的这类任务逐个执行 |
-| 调研、初稿、复核 | 创建 2 至 12 步工作流，把前一步文本交给下一位 Agent |
-| 换手机或办理离职 | 在「用户权限」换发个人令牌，或核对工作后永久停用。两项操作都需要输入用户 ID 确认 |
-| 给员工分配岗位 | 在「用户权限」授权同部门岗位，员工可按岗位派单或定时执行。变更前预览任务影响 |
-| 员工查找业务资料 | 在本部门资料库检索关键词，选择最多三份知识资料交给受权 Agent |
-| Worker 异常时排障 | [RustDesk 远程桌面](docs/remote.md)支持巡检快捷连接、其他维护原因和经批准的无人值守设备 |
-| 核算和恢复 | 设置部门月预算、查看预警、核对月报、导出费用预估、维护模型单价，检查快照与待核查任务 |
-
-### 把验证好的岗位用到多台 Mac
-
-<table>
-  <tr>
-    <td width="73%" valign="top"><img src="./docs/images/blueprints.png" alt="批量对比多个 Mac 上的岗位设置" width="100%"><br><br>
-    <b>从一个已验证的岗位开始</b><br><br>
-    ① 在「智能体与技能」中选中一个 Agent，点「存为岗位方案」。<br>
-    ② 选择目标设备，对比原角色、并发和技能。一次最多确认 50 个智能体。<br>
-    ③ 从概览检查偏差。在「应用记录」中核对整批回退的原值。<br><br>
-    <a href="./docs/blueprints.md">查看前提、应用与恢复步骤 →</a><br>
-    <sub>模拟设备。保留暂停状态，技能只做核验。工作区、账号与模型不随方案复制。</sub></td>
-    <td width="27%" valign="top"><img src="./docs/images/blueprints-mobile.png" alt="在手机上核对待应用的岗位差异" width="100%"></td>
-  </tr>
-</table>
-
-### 单机多智能体
-
-<p align="center">
-  <img src="./docs/images/agents.png" alt="一台模拟 Mac 上的六个 Agent，展示独立并发、角色、任务与技能" width="100%">
-  <br><sub>智能体与技能 · 在一台设备上分别管理岗位、用量和技能</sub>
-</p>
-
-<details>
-  <summary>查看设备电源、开机通道与凭据管理</summary>
-
-  <p align="center">
-    <img src="./docs/images/power.png" alt="模拟设备的电源与安全管理页" width="100%">
-    <br><sub>电源与安全 · 模拟设备，实际操作按本机权限与硬件条件开放</sub>
-  </p>
-
-  关机后，需要独立的开机通道。启用 FileVault 的设备仍需授权解锁，用户级 Worker 依赖用户登录。[接入与验证指南](docs/start-and-unlock.md)
-</details>
-
-## 系统架构
-
-```mermaid
-flowchart LR
-  U[管理员与员工] --> C[ClawPool 控制台与 API]
-  P[手机或平板] -->|管理 HTTPS| C
-  E[其他 Agent 平台] -->|MCP 或 HTTP| S[应用授权、审批与配额]
-  S --> C
-  I[飞书 / 企业微信 / Paperclip] --> R[受限集成入口]
-  Q[BullMQ / Temporal] --> R
-  R --> C
-  C --> D[(SQLite 队列与审计)]
-  D --> B[加密快照]
-  A[Mac A · Worker] -->|内网 HTTPS| C
-  Z[Mac B · Worker] -->|VPN 或公网 HTTPS| C
-  A --> G[本机 OpenClaw · 多 Agent]
-  Z --> H[本机 OpenClaw · 多 Agent]
-  G -.-> L[可选 LiteLLM]
-  H -.-> L
-  M[Prometheus / Grafana] -.-> C
-  U -.->|独立授权| T[RustDesk 远程桌面]
-  C -.->|预先绑定| O[NanoMDM 或 Home Assistant]
-  U -.->|另行认证| V[Bitwarden 企业保险库]
-```
-
-调度器只运行一个实例，执行机主动领取任务。队列、运维和文件保存在控制端，原有模型凭据、工作区和配置副本保留在各台 Mac。第三方服务按需部署，核心控制端和执行端仅使用 Node.js 内置模块。
-
-## 文档中心
-
-| 主题 | 指南 |
-| --- | --- |
-| 手机与应用 | [手机登录与证书](docs/access.md) · [手机提醒](docs/notifications.md) · [首条应用任务](docs/apps.md) · [审批中心](docs/apps.md#应用审批中心) · [MCP 与命令行](docs/mcp.md) · [各平台示例](docs/platforms.md) · [OpenAPI](integrations/openapi.json) |
-| 网络与安装 | [同一办公室](docs/lan.md) · [VPN 与公网](docs/network.md) · [混合接入](docs/mixed.md) · [容器与后台运行](ops/README.md) |
-| 管理 Mac | [执行机接入](docs/worker-quickstart.md) · [接入诊断](docs/operations.md#接入诊断) · [授权覆盖](docs/operations.md#授权覆盖) · [维护检查](docs/operations.md#维护检查) · [本地授权与配置恢复](docs/worker-management.md) · [RustDesk 自托管](docs/remote.md) |
-| 电源与加密 | [关机、定时启动和断电恢复](docs/power.md) · [NanoMDM 与 LOM](docs/lom.md) · [送电、Bitwarden 与 FileVault](docs/start-and-unlock.md) |
-| 派单与计划 | [快速查找](docs/dispatch.md#快速查找) · [手机派单和回执](docs/dispatch.md) · [日报、周报和复核](docs/schedules.md) |
-| 业务与权限 | [调度与权限](docs/operations.md) · [设备任务追踪](docs/tracking.md) · [补传核查](docs/delivery.md) · [工作流与消息](docs/business.md) · [API](docs/api.md) |
-| OpenClaw | [执行与会话](docs/worker.md) · [岗位模板及技能分发](fleet/README.md) · [OpenClaw 官方文档](https://docs.openclaw.ai/) |
-| 基础服务 | [BullMQ 和 Temporal](connectors/README.md) · [LiteLLM、Prometheus、Grafana](observability/README.md) · [部门月预算](docs/ledger.md#设置部门月预算) · [应用月报](docs/ledger.md#应用与能力月报) · [用量月报](docs/ledger.md) · [累计用量](docs/accounting.md) |
-| 生产准备 | [加密快照与恢复演练](docs/recovery.md) · [投产验收](docs/acceptance.md) · [版本变更](CHANGELOG.md) |
-
-## 开发与验收
-
-```sh
-(cd connectors && npm ci --ignore-scripts)
-(cd qa && npm ci --ignore-scripts)
-npm run verify
-# 如需从当前干净的 Git 提交构建并验证三个包
-npm run verify -- --release
-```
-
-`npm run verify` 运行核心、连接器、桌面和手机交互及模拟调度测试。Python 示例测试需要 Python 3.9+。可指定 `PROMTOOL_PATH` 为已校验的 `promtool` 绝对路径，一并执行告警规则检查和时间测试。如需同时验证 WebKit，可在项目根目录使用下列命令。浏览器二进制文件保存在本项目的 `.local/tmp`，仅用于测试。
-
-```sh
-mkdir -p .local/tmp
-export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/tmp/qa-browsers"
-TMPDIR="$PWD/.local/tmp" node qa/node_modules/playwright-core/cli.js install webkit
-CLAWPOOL_TEST_WEBKIT=1 npm run verify
-```
-
-如果本机已有 Caddy，可设置 `CADDY_PATH` 为可执行文件的绝对路径，`npm run verify` 将额外验证混合入口与应用入口的回环代理。执行机预检测试使用隔离的模拟 OpenClaw、伪终端和回环 HTTPS。
-
-完整 Git 克隆还可运行 `node qa/upgrade.mjs`，从已固定的 rc.3 至 rc.53 提交生成隔离数据库，验证正常升级和灾备恢复。它不会访问真实部署。浏览器测试默认使用 macOS 上的 Google Chrome，其他安装路径设置 `CHROME_PATH`。员工派单演练在 3 个部门的 30 台模拟 Mac 上配置 600 个智能体，并发领取 150 条任务，检查撤权和跨部门隔离。调度验证在回环网络模拟 100 个节点领取 300 个任务，并在 30 台模拟 Mac、600 个 Agent 上验证 60 批标准试单与备份阻断条件。智能体目录测试核对 600 个智能体的 24 页记录、31 个交叠岗位、150 个共享空位和 30 把桌面锁。工作流历史测试逐页核对 2,000 条模拟流程和早期步骤任务号，手机演示覆盖两台 Mac 依次接单。审批测试使用 2,000 条 16,000 字符的合成请求，逐项核对 80 页的顺序与去重，并模拟 300 名管理员分别收到一条合并提醒。应用工单测试包含 64 个应用、10,048 份模拟工单和 24 个并发精确查询。另有 150 份计划在 30 台模拟 Mac 上同时到期的测试，覆盖长时间停机、跳过与撤回。月报验证使用 173,001 条合成记录，覆盖跨月补传、不同分组与导出上限。实际模型吞吐量需要现场压测。打包命令读取 Git 最新提交，发布验证使用本机解压工具和模拟 CLI。真实测试机完成授权和试单后，在调度器本机运行只读检查，可省略 `--nodes` 以检查所有设备。
-
-```sh
-node --env-file=ops/server.env ops/acceptance.mjs --nodes mini-01,mini-02 --all-agents --require-attempts --require-version --require-outbox --hours 24
-```
-
-**当前边界**　控制端宕机期间无法继续派发新任务。快照支持人工灾备恢复。系统级设备管理、企业单点登录、模型硬预算及机外存储由企业已有基础设施负责。知识库提供文本检索与引用，工作流传递文本，跨机浏览器、文件系统及登录状态不会自动迁移。RustDesk 会话由独立客户端授权和审计。
-
-## 版权与许可
-
-Copyright © 2026 ClawPool contributors.
-
-ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协议的前提下使用、修改、商用和再分发。再分发时请附带许可证，保留适用的版权、署名和 [NOTICE](NOTICE) 声明，并在修改过的文件中显著标明变更。专利授权、商标使用限制和免责声明见协议原文。
-
-第三方代码、软件包和独立服务保留各自的版权和许可。控制台的 [二维码代码](web/qrcode.js) 改编自 Project Nayuki 的 QR Code generator v1.8.0，按 MIT 许可分发，原版权、许可和免责声明保留在文件头。
-
-[第三方版权与许可清单](THIRD_PARTY_NOTICES.md) 将署名和许可原文链接到[锁定的上游版本](upstream/sources.lock.json)。Redis 7.4.12 采用 RSALv2 或 SSPLv1，Grafana 和 RustDesk 涉及 AGPL，LiteLLM 与 Bitwarden 的部分目录另有许可。对外提供服务、修改组件或再分发镜像前，请核对实际版本的适用条款。
-
-## 鸣谢
-
-感谢以下项目的作者、维护者和贡献者。
-
-| 领域 | 项目与贡献 |
-| --- | --- |
-| 多智能体与协作 | [OpenClaw](https://github.com/openclaw/openclaw) 提供 Mac 上的智能体执行环境，[Paperclip](https://github.com/paperclipai/paperclip) 提供可选的企业任务入口 |
-| 队列与工作流 | [BullMQ](https://github.com/taskforcesh/bullmq)、[ioredis](https://github.com/redis/ioredis)、[Redis](https://github.com/redis/redis) 与 [Temporal](https://github.com/temporalio/temporal) 支持外部任务分发 |
-| 网关与可观测性 | [LiteLLM](https://github.com/BerriAI/litellm)、[PostgreSQL](https://github.com/postgres/postgres)、[Prometheus](https://github.com/prometheus/prometheus)、[Grafana](https://github.com/grafana/grafana)、[Caddy](https://github.com/caddyserver/caddy) |
-| 设备运维 | [RustDesk](https://github.com/rustdesk/rustdesk)、[NanoMDM](https://github.com/micromdm/nanomdm)、[Home Assistant](https://github.com/home-assistant/core)、[Bitwarden](https://github.com/bitwarden/clients)、[ntfy](https://github.com/binwiederhier/ntfy) |
-| 界面与验证 | [Project Nayuki](https://www.nayuki.io/page/qr-code-generator-library) 提供本地二维码实现，[Playwright](https://github.com/microsoft/playwright) 用于浏览器及移动端验收，[腾讯 WeKnora](https://github.com/Tencent/WeKnora) 为项目主页编排提供参考 |
