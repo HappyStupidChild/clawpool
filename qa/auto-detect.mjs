@@ -70,7 +70,7 @@ try{
   });
   const wait=s=>p.waitForSelector(s,{state:'visible'});
   const login=async token=>{
-    await p.fill('#login [name=token]',token);await p.click('#login [type=submit]');
+    await p.fill('#login [name=token]',token);await p.tap('#login [type=submit]');
     await wait('#shell');
   };
   const text=s=>p.locator(s).innerText();
@@ -82,7 +82,7 @@ try{
   await expectVerdict('暂无报告');
   await p.tap('#nfToggle');
   report(now,'warn');
-  await p.click('#nfRead');await expectVerdict('1 项待处理');
+  await p.tap('#nfRead');await expectVerdict('1 项待处理');
   assert.equal(await p.locator('.nfCheck').count(),components.length);
   assert.match(await text('.nfCheck:first-child'),/尚未配置模型/);
   assert.match(await text('[data-detected]'),/发现 2 个智能体 · 可接单 1/);
@@ -100,9 +100,9 @@ try{
   await p.focus('#search');await p.evaluate(()=>refresh(false));
   assert.equal(await p.evaluate(()=>document.activeElement.id),'search');
   assert.equal(await p.getAttribute('#nfToggle','aria-expanded'),'true');
-  report(now-180000);await p.click('#nfRead');await expectVerdict('报告已过期');
+  report(now-180000);await p.tap('#nfRead');await expectVerdict('报告已过期');
   assert.equal(await p.locator('.nfCheck').count(),0);
-  report(now);await p.click('#nfRead');await expectVerdict(components.length+' 项正常');
+  report(now);await p.tap('#nfRead');await expectVerdict(components.length+' 项正常');
   await controllerOffline(p,true);await expectVerdict('同步中断');
   assert.ok(!await p.isVisible('[data-detected]'));
   await controllerOffline(p,false);await expectVerdict(components.length+' 项正常');
@@ -110,7 +110,7 @@ try{
   console.log('PASS missing, partial health, stale, offline and recovered reports, focus and mobile widths');
 
   await p.setViewportSize({width:320,height:780});
-  await p.click('#addDevice');await wait('#obSuggestion');
+  await p.tap('#addDevice');await wait('#obSuggestion');
   assert.equal(await p.inputValue('#obIds'),'mini-03');
   assert.equal(await p.inputValue('#enroll [name=endpoint]'),workerUrl);
   assert.match(await text('#obSource'),/内部 CA/);await fit();
@@ -119,8 +119,8 @@ try{
   assert.equal(await p.inputValue('#obIds'),'my-mac');
   assert.equal(await p.inputValue('#enroll [name=endpoint]'),'https://workers.example.org');
   assert.ok(!await p.isVisible('#obSuggestion')&&!await p.isVisible('#obSource'));
-  await p.click('#enroll [data-action=close]');
-  await p.click('[data-action=node][data-id="mini-00"]');await wait('#nodeStartup');await fit();
+  await p.tap('#enroll [data-action=close]');
+  await p.tap('[data-action=node][data-id="mini-00"]');await wait('#nodeStartup');await fit();
   assert.match(await text('#nodeStartup'),/已配置，运行中/);
   assert.match(await text('#nodeStartup'),/已停用/);
   await controllerOffline(p,true);
@@ -135,9 +135,9 @@ try{
 
   await p.setViewportSize({width:1280,height:900});
   gate={waiting:Promise.withResolvers(),release:Promise.withResolvers()};
-  await p.click('a.back[href="#nodes"]');await gate.waiting.promise;
+  await p.tap('a.back[href="#nodes"]');await gate.waiting.promise;
   const count=reports;
-  await p.click('#logout');await login(operator);
+  await p.tap('#logout');await login(operator);
   await p.evaluate(()=>{location.hash='nodes';});await wait('#nfList');
   gate.release.resolve();
   await p.evaluate(()=>refresh(false));
