@@ -37,6 +37,35 @@ npm run docker:stack -- status pool
 
 检查通过后，Compose 以 `--no-build --pull never` 启动控制端并执行与普通启动相同的健康检查、认证与版本核验。离线模式仅跳过镜像构建和下载，运行中的模型调用、外部通知及远程节点仍需各自的网络连接。
 
+## 让同一局域网的 Mac 接入本机调度器
+
+保留上面启动的 `pool` 和仅本机可用的 [管理台](http://127.0.0.1:4310)。独立的 `ops/worker-lan.yaml` 通过默认网络 `clawpool_default` 连接调度器。Caddy 只在指定私网地址发布 TCP 9443，按 `ops/Caddyfile.worker-lan` 放行登记、握手、心跳、领任务和交付结果。请在防火墙中仅允许受信任设备访问此端口。
+
+**在调度端设置地址。** 在运行 Docker 的 Mac 上打开「系统设置 → 网络」，查看与执行机互通的活动网口。建议给该网口保留固定租约。在项目根目录下创建 `ops/worker-lan.env`，只写一行 `CLAWPOOL_PRIVATE_IP=<调度端私网IPv4>`，将整个尖括号部分换为实际地址。请勿填写待接入 Mac 的 IP、示例地址或通配监听地址。确认 9443 未被其他入口占用后执行以下命令。
+
+```sh
+unset CLAWPOOL_PRIVATE_IP POOL_NETWORK
+docker compose --env-file ops/worker-lan.env -f ops/worker-lan.yaml up -d
+```
+
+**在调度端验证入口。** 等 Caddy 完成首次签发，再导出公有根证书。已有证书时复用原文件。检查只接受 RFC 1918 私网 IPv4，会核对 TLS、Worker 握手版本及管理页面和 `/api/state` 的 404 响应。无需提供管理员令牌或接入码。
+
+```sh
+test -e ops/worker-lan-root.crt || docker compose --env-file ops/worker-lan.env -f ops/worker-lan.yaml cp edge:/data/caddy/pki/authorities/local/root.crt ops/worker-lan-root.crt
+node ops/check-worker-lan.mjs "$(node --env-file=ops/worker-lan.env -p 'process.env.CLAWPOOL_PRIVATE_IP')" ops/worker-lan-root.crt
+```
+
+核验通过后，把检查输出的 `https://<调度端私网IPv4>:9443` 写入 `ops/server.env` 的 `WORKER_URL`，保留其余设置。等运行中的任务结束，在维护时间应用配置。以下命令复用本机已构建的同版本镜像和数据库卷。
+
+```sh
+npm run docker:stack -- offline pool
+npm run docker:stack -- status pool
+```
+
+**在目标 Mac 验收。** 在管理台「节点管理 → 接入设备」核对局域网地址、内部 CA 和允许的智能体。通过可信渠道发送 `ClawPool-Worker.zip`、单行配置和 `ops/worker-lan-root.crt`。将证书放到解压目录的 `ops/root.crt`，通过独立渠道核对上述 SHA-256 指纹。不要分发 `server.env`、私钥或证书卷。保留 Caddy 的命名卷，避免已接入设备失去信任。
+
+在目标 Mac 的执行机目录运行 `node ops/onboard.mjs --check`，确认跨机连接正常，再单独传递一次性接入码。按[执行机接入指南](worker-quickstart.md)完成登记并核对心跳。新地址只影响向导生成的配置，已登记的本机 Worker 可继续使用回环地址。
+
 ## 命令范围
 
 也可直接运行 `node ops/docker-stack.mjs` 加相同参数。以下命令复用仓库内的 Compose 项目名和端口，适用于默认部署。使用自定义项目名、额外 Compose 文件、Caddy 或其他入口覆盖配置的环境，请继续用[原部署命令](../ops/README.md)管理对应项目。
@@ -56,7 +85,7 @@ npm run docker:stack -- status pool
 | --- | --- | --- |
 | `pool` | [控制端](../ops/compose.yaml)，先生成 `ops/server.env` | 本机 `/healthz` 和容器内认证的 `/api/readiness`，核对控制端版本、非演示模式并显示登记数与自动检查结论。管理员令牌留在容器内 |
 | `redis` | [Redis](../connectors/compose.yaml)，仅限可信开发主机 | 宿主机 6379 可连接，容器内 Redis 返回 `PONG` |
-| `temporal` | [Temporal 1.11.0 开发服务器](https://hub.docker.com/r/temporalio/temporal/tags)，重启会丢失工作流历史 | 宿主机 7233 和 UI 端口 8233 可连接，容器内 CLI 能查询 `default` 命名空间 |
+| `temporal` | [Temporal 1.11.0 开发服务器](https://hub.docker.com/r/temporalio/temporal/tags)，通过命名卷保存工作流历史，仅供本机开发测试 | 宿主机 7233 和 UI 端口 8233 可连接，容器内 CLI 能查询 `default` 命名空间 |
 | `monitor` | [Prometheus 与 Grafana](../observability/compose.yaml)，需要正在运行的 Docker 控制端 | Grafana 的 `/api/health` 数据库状态正常。Prometheus 容器内执行即时查询，要求 ClawPool 采集成功且 45 秒内有槽位指标 |
 | `gateway` | [LiteLLM 与 PostgreSQL](../observability/gateway.yaml)，需配置上游密钥 | 数据库容器健康，网关 [readiness](https://docs.litellm.ai/docs/proxy/health) 同时报告 `healthy` 和 `connected`。不调用付费模型 |
 | `remote` | [RustDesk Server OSS](../ops/rustdesk.yaml)，需显式指定本机 IPv4 和客户端可达地址 | 先启动 hbbs，再启动 hbbr。核查本机 TCP 21115、21116、21117 和 UDP 21116 端口映射。公网可达性、UDP 通信和远控授权会话须从客户端验证 |

@@ -7,6 +7,9 @@ COPY lib/ ./lib/
 COPY ops/recovery.mjs ./ops/
 COPY integrations/openapi.json ./integrations/
 COPY web/ ./web/
+# A private umask on the build host may leave copied modules at 0600.
+# Normalize only application files. Keep the database directory private.
+RUN chmod 0755 /app && chmod -R a+rX package.json LICENSE NOTICE THIRD_PARTY_NOTICES.md server.mjs upstream lib ops integrations web
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4310 DB_PATH=/app/data/clawpool.db
 USER node
 EXPOSE 4310

@@ -82,7 +82,7 @@ function bindings(id,active,host){
   }
 }
 const dataVolumes={
-  pool:'/app/data',redis:'/data',prometheus:'/prometheus',grafana:'/var/lib/grafana',
+  pool:'/app/data',redis:'/data',temporal:'/home/temporal',prometheus:'/prometheus',grafana:'/var/lib/grafana',
   db:'/var/lib/postgresql/data',hbbs:'/root',hbbr:'/root'
 };
 const configs={
@@ -219,6 +219,7 @@ async function waitFor(check,seconds){
 const imageProbe=`
 import {readFileSync} from 'node:fs';
 import {releaseVersion} from '/app/lib/protocol.mjs';
+import '/app/lib/http.mjs';
 const {name,version}=JSON.parse(readFileSync('/app/package.json','utf8'));
 console.log(JSON.stringify({name,version,releaseVersion}));
 `;

@@ -1,0 +1,21 @@
+{
+  auto_https disable_redirects
+  default_sni {$PRIVATE_NAME}
+}
+
+https://{$PRIVATE_NAME}:9443 {
+  tls internal
+  @worker {
+    method POST
+    path /api/enroll /api/worker/hello /api/worker/heartbeat /api/worker/claim /api/worker/finish
+  }
+  handle @worker {
+    request_body {
+      max_size 2097152
+    }
+    reverse_proxy pool:4310
+  }
+  handle {
+    respond 404
+  }
+}

@@ -56,6 +56,8 @@ test('a directory at a file path, a writable config or an absent data volume fai
   }
   const volume={type:'volume',source:'database',target:'/app/data'};
   checkMounts('pool',[volume]);
+  checkMounts('temporal',[{...volume,target:'/home/temporal'}]);
+  assert.throws(()=>checkMounts('temporal',[]),/持久卷/);
   assert.throws(()=>checkMounts('pool',[]),/持久卷/);
   assert.throws(()=>checkMounts('pool',[{...volume,read_only:true}]),/持久卷/);
 });
@@ -91,6 +93,7 @@ test('offline startup checks the local image without credentials, builds, pulls 
   assert.deepEqual(calls[1].slice(0,7),['run','--rm','--pull','never','--network','none','--read-only']);
   assert.ok(!calls[1].some(arg=>['--env','--env-file','--mount','--volume','-v'].includes(arg)));
   assert.ok(calls[1].includes('clawpool-pool'));
+  assert.match(calls[1].at(-1),/import '\/app\/lib\/http\.mjs'/);
   assert.ok(calls[2].includes('--wait'));
   assert.deepEqual(calls[2].slice(-4),['--no-build','--pull','never','pool']);
   assert.ok(!calls[2].includes('--build'));
@@ -182,4 +185,14 @@ test('installed Compose validates real templates without deployment secrets and 
   assert.equal(status.status,1);
   assert.match(status.stderr,/守护进程/);
   assert.doesNotMatch(status.stdout+status.stderr,/never-display-this|API 正常/);
+});
+
+test('local gateway uses the same image and data volume without an upstream model or key',()=>{
+  const local=readFileSync('observability/gateway-local.yaml','utf8');
+  const upstream=readFileSync('observability/gateway.yaml','utf8');
+  const yaml=readFileSync('observability/litellm-local.yaml','utf8');
+  assert.equal(local.slice(local.indexOf('name:')),upstream.replace('./litellm.yaml','./litellm-local.yaml').replace(/^ +OPENAI_API_KEY:.*\n/m,''));
+  assert.match(yaml,/^model_list: \[\]$/m);
+  assert.match(yaml,/store_model_in_db: false/);
+  assert.doesNotMatch(yaml+local,/OPENAI_API_KEY/);
 });

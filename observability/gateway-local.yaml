@@ -1,0 +1,33 @@
+# Bootstrap with an empty model list. Keep project identity, volume and image pins aligned with gateway.yaml.
+name: clawpool-gateway
+services:
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.113.6@sha256:db53654ff4c80691ef9bbd191f5b233fcbdba9c224c16ffcf8e902afef144d7c
+    restart: unless-stopped
+    ports: ["127.0.0.1:4000:4000"]
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    volumes:
+      - ./litellm-local.yaml:/app/config.yaml:ro
+    environment:
+      LITELLM_MASTER_KEY: "${LITELLM_MASTER_KEY:?Missing gateway admin key}"
+      LITELLM_SALT_KEY: "${LITELLM_SALT_KEY:?Missing gateway encryption salt}"
+      DATABASE_URL: "postgresql://litellm:${LITELLM_DB_PASSWORD:?Missing database password}@db:5432/litellm"
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: "${LITELLM_DB_PASSWORD:?Missing database password}"
+      POSTGRES_DB: litellm
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "litellm"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    volumes:
+      - database:/var/lib/postgresql/data
+volumes:
+  database:

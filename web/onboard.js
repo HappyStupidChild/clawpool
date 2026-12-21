@@ -154,7 +154,7 @@ function startOnboarding(dialog,prepared=[]){
     f.ids.focus();
   });
   const addressHelp={
-    lan:'填写调度器的 Worker 入口，如 https://192.168.1.50:9443。设备需能通过内网或 VPN 访问此地址。',
+    lan:'填写运行调度器的那台电脑的内网地址。请勿填写待接入 Mac 的 IP。设备需能通过内网或 VPN 访问此入口。',
     wan:'填写已配置的 Worker 专用 HTTPS 域名。跨网也可走企业 VPN。不要公开管理端口或 OpenClaw 网关。',
     local:'仅当 Worker 和调度器位于同一台 Mac 时使用。其他 Mac 的 127.0.0.1 指向它自己。'
   };
@@ -170,7 +170,7 @@ function startOnboarding(dialog,prepared=[]){
     const configured=pool.workerUrl && new URL(pool.workerUrl);
     const suitable=configured && localHost(configured)===local && (mode!=='wan'||!privateHost(configured.origin));
     const value=suitable?configured.origin:demo||local?preset:'';
-    f.endpoint.placeholder=preset;
+    f.endpoint.placeholder=lan&&!demo?'https://调度端内网IP:9443':preset;
     f.endpoint.value=addresses.get(mode)?.value??value;
     f.internal.checked=addresses.get(mode)?.ca??(lan&&(demo||privateHost(value)));
     f.internal.closest('label').hidden=local;
@@ -192,7 +192,7 @@ function startOnboarding(dialog,prepared=[]){
     }
     const address=f.endpoint.value.trim();
     let u;
-    try{u=new URL(address);}catch{return fail('请填写完整的调度器 Worker 入口，如 https://192.168.1.50:9443。',f.endpoint);}
+    try{u=new URL(address);}catch{return fail('请填写完整的调度器 Worker 入口，包含协议、主机和端口。',f.endpoint);}
     const local=mode==='local',internal=!local&&f.internal.checked;
     if(local!==localHost(u))return fail('回环地址仅适合同机测试。请按设备位置核对接入方式。',f.endpoint);
     if((demo&&u.port==='4311')||(!demo&&/(^|\.)example\.com\.?$/.test(u.hostname)))

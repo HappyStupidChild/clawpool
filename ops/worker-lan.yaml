@@ -1,0 +1,24 @@
+# Independent worker-only LAN ingress, attached to the existing scheduler network.
+name: clawpool-worker-lan
+services:
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${CLAWPOOL_PRIVATE_IP:?Set the private IPv4 of the controller}:9443:9443/tcp"
+    environment:
+      PRIVATE_NAME: "${CLAWPOOL_PRIVATE_IP}"
+    volumes:
+      - ./Caddyfile.worker-lan:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - config:/config
+    networks: [scheduler]
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+networks:
+  scheduler:
+    external: true
+    name: "${POOL_NETWORK:-clawpool_default}"
+volumes:
+  certificates:
+  config:

@@ -181,6 +181,22 @@ docker compose --env-file observability/monitor.env -f observability/compose.yam
 
 这套网关只处理显式配置为 `litellm/pool-chat` 的调用。调度器和 Worker 不会自动修改节点的模型或凭据。提示和结果可能离开企业网络，启用前请核对公司数据规则。
 
+### 首次部署时还没有上游模型密钥
+
+可以先启动 [本机网关](gateway-local.yaml) 和 PostgreSQL，核对管理端及数据库是否正常。这个模板仅发布 `127.0.0.1:4000`，加载[空模型清单](litellm-local.yaml)，不向容器传入 `OPENAI_API_KEY`。请让该字段保持空白。该方式适合新建网关，已有模型或使用数据库维护路由的环境请保留原配置。
+
+```sh
+test -e observability/gateway.env || node observability/setup.mjs gateway
+docker compose --env-file observability/gateway.env -f observability/gateway-local.yaml up -d --wait
+curl --fail --silent --show-error --retry 12 --retry-connrefused --retry-delay 5 http://127.0.0.1:4000/health/readiness
+```
+
+首次启动需等待数据库迁移完成。确认返回的 `status` 为 `healthy`，`db` 为 `connected`，再到[本机管理端](http://127.0.0.1:4000/ui)核对模型列表为空。此时无法通过该网关推理，已配置的 OpenClaw 模型保持原样。
+
+两个模板使用相同的 Compose 项目名和数据库卷。准备接入模型时，保留现有 `gateway.env` 和数据卷，跳过下方初始化命令，在本机填入获准的上游密钥后执行 `npm run docker:stack -- up gateway`。该命令重建网关容器并加载正式配置。请勿同时启动两个模板。
+
+### 配置上游模型与节点
+
 1. 初始化并在本机用安全编辑器填写 `observability/gateway.env` 的 `OPENAI_API_KEY`。示例 [litellm.yaml](litellm.yaml) 使用 OpenAI 的 `gpt-5-mini`，可按供应商权限更换实际模型，保留对外别名 `pool-chat`。跨供应商变更时还需同步 API 密钥、模型参数及客户端能力配置。
 
    ```sh

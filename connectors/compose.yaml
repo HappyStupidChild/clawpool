@@ -1,6 +1,7 @@
 name: clawpool-connectors
 services:
   redis:
+    restart: unless-stopped
     image: redis:7.4-alpine
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     ports:
@@ -13,10 +14,14 @@ services:
       timeout: 3s
       retries: 10
   temporal:
+    restart: unless-stopped
     image: temporalio/temporal:1.11.0
-    command: ["server", "start-dev", "--ip", "0.0.0.0"]
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/clawpool.db"]
+    volumes:
+      - temporal-data:/home/temporal
     ports:
       - "127.0.0.1:7233:7233"
       - "127.0.0.1:8233:8233"
 volumes:
   redis-data:
+  temporal-data:
