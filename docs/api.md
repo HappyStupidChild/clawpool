@@ -361,7 +361,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
 | POST /api/nodes/:id/withdraw | 管理员 | 只撤销已登记且从未发来心跳的动态设备，须提交当前登记标识和节点 ID |
 | POST /api/nodes/:id/revoke | 管理员 | 撤销单个未兑换码时，按[原签发记录](#核对和签发)传 `invitationOnly:true`、`expiresAt` 和 `inviteId`。空对象 `{}` 会请求注销动态节点 |
-| POST /api/nodes/:id/capacity | 管理员、运维员 | 设置 limit 为 1 至本机并发数之间的整数，或 null 恢复本机上限 |
+| POST /api/nodes/:id/capacity | 管理员、运维员 | 设置[单机调度目标](#设备并发和接单授权)，`limit` 为 1 至 64 的整数或 `null`。超出本机授权时仅管理员可确认暂存 |
 | GET /api/jobs | 管理员、运维员、员工 | 按关键词、状态和游标分页。员工仅查本人 |
 | GET /api/jobs/receipt | 管理员、运维员、员工 | 请求头使用原 `Idempotency-Key`，只查本账号的任务回执 |
 | POST /api/schedules/preview | 管理员、运维员、员工 | 按权限和时区预览未来时点 |
@@ -1333,6 +1333,30 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 | `/api/nodes/:id/capacity` | 原先配置的 `cap` 数值或 null |
 | `/api/policies` | 对应名称原有的 `{maxSlots,autoThrottle,allowedAgents}`，未创建时为 null |
 
+## 设备并发和接单授权
+
+RC62 起，管理员和运维员可从 `GET /api/state` 的 `nodes[]` 区分各项设置。
+
+| 字段 | 含义 |
+| --- | --- |
+| `localSlots` | Worker 上报的本机默认并发，来自心跳顶层 `slots` |
+| `slotCeiling` | 本机授权的最高并发。旧 Worker 省略时按 `localSlots` 处理 |
+| `cap` | 已保存的调度目标。为 `null` 时跟随本机默认值 |
+| `slots` | 实际整机并发上限。先取调度目标或本机默认值，再与本机授权、分组、集群上限取最小值，并应用自动降载。降低上限不会终止在途任务 |
+| `machine.agents`、`reportedAgents`、`agents` | 本机发现的清单、Worker 实际放行的 ID、叠加智能体暂停及设备、分组、全局策略后可参与调度的 ID |
+| `machine.followAgents` | 可选布尔值，表示本机是否开启跟随。调度端始终以 `reportedAgents` 核对本机授权 |
+
+**设置并发**　向 `POST /api/nodes/mini-01/capacity` 发送 `{"limit":6,"expected":null}`。若本机只允许 2，默认返回 400。管理员明确确认后可发送 `{"limit":6,"expected":null,"defer":true}`。运维员传 `defer:true` 返回 403。保存后 `cap` 为 6，实际并发仍不超过 2。若本机随后放行 4，最多可用 4。发送 `{"limit":null,"expected":6}` 可恢复跟随本机默认值。`expected` 对比原先的 `cap`，不匹配时返回 409。
+
+**指定智能体**　管理员在 `POST /api/nodes/:id/settings` 的完整设备设置中填写 `allowedAgents`。显式名单中的已发现成员若尚未获本机授权，会随心跳提示执行机用户核对。`null` 表示设备层不额外限制，不申请新增授权。空数组表示该设备不允许任何智能体接单。只改变控制端名单不能代替本机放行。
+
+**心跳协商**　`POST /api/worker/heartbeat` 的 `machine.slotCeiling` 可省略，提供时须为不小于顶层 `slots` 且不超过 64 的整数。`machine.followAgents` 为可选布尔值。顶层 `agents` 只填本机核实并允许接单的 ID。提供有效可调上限的 Worker 会在成功响应中收到以下字段，旧版省略该上限时不返回这两项。
+
+- `dispatchLimit` 为 `min(cap ?? localSlots, slotCeiling)`。Worker 以本机授权为上限，调度端在领取任务时另行核对全部有效策略。
+- `dispatchRequest` 仅在有待核对项时返回。例如 `{"slots":6,"agents":["qc"]}`。没有超限目标时 `slots` 为 `null`，没有待确认成员时 `agents` 为空数组。名单只包含设备显式允许、已发现且 Worker 尚未授权的 ID。此字段只用于本机提示，不会修改执行机配置。
+
+自动跟随仅在本机清单完整核实且不超过 256 个成员时生效，超限或无法完整核实时回退至手动名单。跟随只适用于接单，不扩大运维权限。详见[执行机设置和升级](worker-management.md#接单设置何时生效)。
+
 ## 一个节点内的角色、技能与电源
 
 - `POST /api/nodes/mini-03/agents/writer` 示例请求为 `{"paused":false,"limit":2,"roles":["brief"]}`。上限可为 1 到 64 或 `null`。`roles` 为至多 32 个不重复的 ID。授权交集独立计算。详见完整包的 `docs/operations.md`。
@@ -1461,7 +1485,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 `expected` 只包含签发时填写的 `agents,tags,slots`，当时未填写时返回 `null`。静态节点、未兑换、已撤销或无法关联批次的登记返回 404。需要查询旧批次时使用 `GET /api/invitations/batches?node=<节点ID>`。接口不返回接入码、令牌、地址或证书。
 
-用 `state.nodes[]` 里的 `reportedAgents,tags,localSlots` 核对最近心跳，用 `agents,slots` 查看控制端限制后的范围。显示名称取自本机最近上报的 `machine.agents[].name`，保存策略只提交智能体 ID。编辑设备设置、并发或分组策略不会改写原始签发记录。
+用 `state.nodes[]` 里的 `reportedAgents,tags,localSlots` 核对最近心跳，用 `agents,slots` 查看控制端限制后的范围。另见[设备并发和接单授权](#设备并发和接单授权)中的 `slotCeiling` 和 `cap`。显示名称取自本机最近上报的 `machine.agents[].name`，保存策略只提交智能体 ID。编辑设备设置、并发或分组策略不会改写原始签发记录。
 
 ### 清理过期接入码
 

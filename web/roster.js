@@ -152,7 +152,8 @@ const memberRoster=(()=>{
       ${a.id===state.chosen?'aria-current="page"':''}>
       <div><strong>${esc(a.label)}</strong><small>${esc(a.statusText)}</small></div>
       ${roles?`<p>${esc(roles)}</p>`:''}
-      ${loadBar(a.active,a.limit)}
+      ${a.permitted?loadBar(a.active,a.limit,a.limit===n.slots):
+        a.active?`<p>在途任务 ${a.active} 个</p>`:''}
       ${a.queued?`<p class="roQueue">指定排队 ${a.queued}</p>`:''}
     </a>`;
   }
@@ -243,5 +244,5 @@ const memberRoster=(()=>{
       if(n)render(n,nodeManagement());
     }
   }
-  return {render,dispatch,clear,stale,focusSelected};
+  return {render,dispatch,live,clear,stale,focusSelected};
 })();

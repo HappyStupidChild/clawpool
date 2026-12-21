@@ -67,10 +67,10 @@ function skillScopeEditor(n,a) {
     });
 }
 
-function loadBar(active,limit) {
+function loadBar(active,limit,shared) {
   const n = Number(active), cap = Number(limit);
   if (!Number.isInteger(n) || !Number.isInteger(cap) || !cap) return '<span>未上报并发</span>';
-  return `<div class="agentLoad"><progress aria-label="并发占用" max="${cap}" value="${n}"></progress><span>${n} / ${cap}</span></div>`;
+  return `<div class="agentLoad"><progress aria-label="并发占用" max="${cap}" value="${n}"></progress><span>本成员 ${n} / ${shared?'整机共享':'成员上限'} ${cap}</span></div>`;
 }
 function agentQueue(n,id) {
   const jobs = pool.jobs.filter(j=>(actualAgent(j) || (!j.byRole && j.agent))===id && (actualNode(j)===n.id || j.pin===n.id)).slice(0,10);
@@ -80,13 +80,25 @@ function agentQueue(n,id) {
     <p>${date(j.createdAt)}${j.desktop?' · 桌面任务':''}${j.skill?' · '+esc(j.skill):''}</p></div>
     ${pill(j.status)}</div>`).join('');
 }
+function dispatchScope(n,id){
+  const local=n.reportedAgents?.includes(id),listed=n.allowedAgents?.includes(id);
+  const restrictions=[];
+  for(const [key,label] of [['*','集群策略'],[n.group,'分组策略']]){
+    const ids=key&&Object.hasOwn(pool.policies??{},key)&&pool.policies[key]?.allowedAgents;
+    if(ids&&!ids.includes(id))restrictions.push(label);
+  }
+  return {local,listed,restrictions};
+}
 function agentView(n,a,connected,trial){
   const policy=a.policy||{},permitted=n.agents.includes(a.id)&&!policy.paused;
   const limit=Math.min(policy.limit||n.slots,n.slots),active=a.active??0;
   // The management endpoint shares its assessment with dispatch preview.
   // Read-only accounts get a local explanation without diagnostic data.
   const status=nodeStatus(n);
-  const inactive=!connected?'待同步':policy.paused?'已暂停':!permitted?'未参与调度':
+  const scope=dispatchScope(n,a.id);
+  const excluded=!canOperate()?'未参与调度':!scope.local?(scope.listed?'待本机放行':'本机未授权'):
+    scope.listed===false?'设备未选中':scope.restrictions[0]||'未参与调度';
+  const inactive=!connected?'待同步':policy.paused?'已暂停':!permitted?excluded:
     status!=='online'?nodeStates[status]:'';
   const capacity=Math.max(0,Math.min(limit-active,n.slots-n.active,n.freeSlots??n.slots));
   const availability=inactive?'unavailable':a.dispatch?.availability||(capacity?'ready':'busy');
@@ -97,8 +109,28 @@ function agentView(n,a,connected,trial){
     availability==='unavailable'?'暂不可用':active?'执行中':'可接单');
   const roles=policy.roles||[];
   const search=[a.id,a.name,...roles,a.model||n.machine?.model,...(a.skills||[]).map(s=>s.name)].join('\n').toLowerCase();
-  return {...a,active,limit,paused:!!policy.paused,roles,permitted,trial,availability,free,reason,search,
+  return {...a,active,limit,scope,paused:!!policy.paused,roles,permitted,trial,availability,free,reason,search,
     label:(a.name?a.name+'（'+a.id+'）':a.id)+(a.isDefault?'（默认）':''),statusText};
+}
+function agentGrantHelp(n,a){
+  if(!showEnrollment()||!$('#warning').hidden)return '';
+  const {local,listed,restrictions}=a.scope;
+  const join=!listed&&(!local||listed===false);
+  if(!join&&local&&!restrictions.length)return '';
+  const notes=[];
+  if(!local)notes.push(listed?'已加入设备名单，待本机放行。':'保存接单名单后，还需在执行机放行。');
+  else if(join)notes.push('本机已授权，请将该成员加入设备接单名单。');
+  if(restrictions.length)notes.push('仍受'+restrictions.join('和')+'限制，设备设置无法解除。');
+  if(a.paused)notes.push('成员已暂停，需另行恢复派单。');
+  return `<div class="roGrant">
+    <p>${esc(notes.join(''))}</p>
+    ${!local&&listed?`<p>${esc(workerGrantHint(n))}</p>`:''}
+    <div class="tools">
+      ${join?button('joinDispatch',a.id,'加入接单范围','primary'):''}
+      ${restrictions.length?button('policy','','集群与分组策略'):''}
+      <a href="#nodes/${esc(n.id)}/enrollment">核对接入配置 ›</a>
+    </div>
+  </div>`;
 }
 function agentDetails(n,selected){
   const manager=canOperate(),main=selected.id,reserved=['main','default'].includes(main);
@@ -115,6 +147,7 @@ function agentDetails(n,selected){
     <div class="roStatus" data-availability="${selected.availability}">
       <span class="dot"></span><span>${esc(hint)}</span>
     </div>
+    ${agentGrantHelp(n,selected)}
     ${manager?`<div class="roTrialLine"><span>${esc(standard)}</span>
       <button type="button" id="roTrial" class="simple" ${$('#warning').hidden?'':'disabled'}>${icon('check')}核对标准试单</button></div>`:''}
     ${profileDisplay(n,selected)}
@@ -135,7 +168,7 @@ function profileDisplay(n,a) {
   const rows = {
     '接单状态':a.statusText, '路由角色':a.roles.join('、') || '未分配',
     '模型':a.model || n.machine?.model || '跟随本机',
-    '并发限制':a.policy?.limit ? `单独限制 ${a.policy.limit}，当前有效 ${a.limit}`:'跟随本机，当前上限 '+a.limit,
+    '并发限制':`整机共享 ${n.slots} 个位置`+(a.policy?.limit ? `，成员单独上限 ${a.policy.limit}`:''),
     '执行 / 指定排队': `${a.active} / ${a.queued ?? '—'}`
   };
   if (usage) {
@@ -186,7 +219,7 @@ function agentSettings(n,a,guard) {
 function toggleAgent(n,a) {
   const current = agentPolicy(a);
   return change(agentPolicyPath(n.id,a.id),{...current,paused:!current.paused,expected:current},
-    nodeAgentText(n,a.id)+(current.paused?' 已恢复派单':' 已暂停派单，在途任务继续执行'));
+    nodeAgentText(n,a.id)+(current.paused?' 已解除暂停，接单仍受本机授权和策略限制':' 已暂停派单，在途任务继续执行'));
 }
 
 // A role matches only assigned roles. Each candidate's own skill inventory is authoritative.

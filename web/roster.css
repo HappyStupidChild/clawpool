@@ -104,3 +104,13 @@
   .roTrialLine { margin-top:8px; }
   .roster a { padding-inline:12px; }
 }
+
+.roGrant {
+  margin-top:12px; border:1px solid #d5e0fa; border-radius:10px;
+  padding:12px; background:#f6f9ff; overflow-wrap:anywhere;
+}
+.roGrant p { color:#344f7f; }
+.roGrant p + p { margin-top:5px; }
+.roGrant .tools { margin:8px 0 0; }
+.roGrant .tools a { display:inline-flex; align-items:center; min-height:44px; }
+.roster a[data-availability] { min-height:48px; }

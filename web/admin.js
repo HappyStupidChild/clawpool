@@ -345,8 +345,9 @@ function nodeManagement() {
       <div><p>CPU 负载</p>${spark(n,'cpu','CPU')}</div>
       <div><p>内存占用${m.ramGB ? ' / '+esc(m.ramGB)+' GB' : ''}</p>${spark(n,'memory','内存')}</div>
       <div><p>磁盘可用</p><b>${val(m.diskFreeGB,' GB')}</b></div>
-      <div><p>执行中 / 并发上限</p><b>${n.active} / ${n.slots}</b></div>
+      <div><p>执行中 / 整机并发上限</p><b>${n.active} / ${n.slots}</b></div>
     </div>
+    ${dispatchPending(n)}
     <div class="deviceTabs">${tabs}</div>
   </section>
   ${outageEntry(n.id)}
@@ -422,7 +423,8 @@ function deviceOverview(n,m) {
       ${!n.online ? '<p class="notice">节点离线，下方是最后一次上报的数据。</p>' : ''}
       ${m.error?`<p class="notice">${esc(m.error)}</p>`:''}
       ${infoRows({'OpenClaw 版本':m.version || '未上报','Worker 版本':n.workerVersion || '未上报','网关':typeof m.gateway==='boolean' ? m.gateway?'可达':'不可达':'未上报',
-        '默认模型':m.model,'运维权限':managed,'本机并发上限':String(n.localSlots || n.slots),
+        '默认模型':m.model,'运维权限':managed,'本机默认并发':String(n.localSlots || n.slots),
+        ...(canOperate()?{'本机授权上限':dispatchCeiling(n),'单机并发目标':n.cap??'跟随本机默认'}:{}),
         '自动降载':n.autoThrottle?'已开启':'未开启','参与调度':nodeAgentList(n,n.agents),
         ...(detection?{'智能体检测':`发现 ${detection.total} 个 · 当前可接单 ${detection.ready}`}:{})})}
       <div class="tools">${toolsFor(n,'gateway.start','启动网关')}${toolsFor(n,'gateway.restart','重启网关')}
@@ -489,8 +491,8 @@ function deviceEnrollment(n){
     rule.autoThrottle?'自动降载':null
   ].filter(Boolean).join(' · ')||'不额外限制':'未设置';
   const policy=key=>Object.hasOwn(pool.policies??{},key)?pool.policies[key]:null;
-  const layers=[n.cap,policy('*')?.maxSlots,policy(n.group)?.maxSlots].filter(x=>Number.isInteger(x));
-  const throttle=n.slots<Math.min(n.localSlots,...layers);
+  const layers=[n.cap??n.localSlots,policy('*')?.maxSlots,policy(n.group)?.maxSlots].filter(x=>Number.isInteger(x));
+  const throttle=n.slots<Math.min(dispatchCeiling(n),...layers);
   const history=record?`第 ${record.seq} 批 · ${date(record.createdAt)} · ${record.actor}`:
     !n.dynamic?'静态登记未使用接入批次。':!generation||enrollmentView.missing?'该登记缺少可关联的签发批次。':
     enrollmentView.failed?'签发记录暂时无法核实，请重新读取。':'正在核对本次登记…';
@@ -510,7 +512,7 @@ function deviceEnrollment(n){
           '并发上限':expected?.slots??unset
         },'<p>签发记录只读。修改设备配置后仍可对照。</p>')}
         ${block('最近心跳',{
-          '上报智能体':agents(reported),'能力标签':n.tags.join('、')||'无','本机上限':n.localSlots
+          '上报智能体':agents(reported),'能力标签':n.tags.join('、')||'无','本机默认并发':n.localSlots,'本机授权上限':dispatchCeiling(n)
         },`<p>${esc(date(n.lastSeen))}</p>`)}
         ${block('调度生效范围',{
           '可调度范围':agents(n.agents),'策略排除':agents(restricted),'生效上限':n.slots
@@ -522,7 +524,7 @@ function deviceEnrollment(n){
         <h2>控制端策略</h2>
         ${infoRows({'部门':n.department||'未设置','设备分组':n.group||'未分组',
           '单机智能体':n.allowedAgents===null?'不额外限制':agents(n.allowedAgents),
-          '单机并发':n.cap??'跟随本机','分组策略':n.group?labelPolicy(policy(n.group)):'未分组',
+          '单机并发目标':n.cap??'跟随本机默认','分组策略':n.group?labelPolicy(policy(n.group)):'未分组',
           '集群策略':labelPolicy(policy('*')),
           '自动降载':n.autoThrottle?(throttle?'已降低上限':'已开启'):'未开启'})}
         <div class="tools">
@@ -534,9 +536,12 @@ function deviceEnrollment(n){
       <section class="panel inset">
         <h2>执行机本地设置</h2>
         ${infoRows({'Worker 版本':n.workerVersion||'未上报','公布入口':pool.workerUrl||'未公布',
-          '仅探测到':agents(discovered)})}
+          '仅探测到':agents(discovered),'待本机放行':agents(pendingMembers(n)),
+          '新增智能体':n.machine?.followAgents===true?'自动跟随 OpenClaw，仅授权派单':n.machine?.followAgents===false?'手动选择':'未上报'})}
         <p>「仅探测到」指 OpenClaw 有记录但本机未上报为接单成员的智能体。公布入口是调度端当前的地址，签发记录未保存原地址和证书。</p>
-        <p>在控制端暂停接单并等现有任务完成后，在执行机上打开「执行机控制台.command」修改本机智能体、标签和并发。迁移同一调度端的入口请用「配置执行机.command」。保存并重载后，在此核对新心跳。</p>
+        <p>可在「管理智能体」中选中成员，加入接单范围。自动跟随仍受指定名单和策略限制，不授予运维权限。</p>
+        <p>${esc(workerGrantHint(n))}</p>
+        <p>未用本机配置文件启动的 Worker 需先排空任务，再用该文件重载服务。迁移同一调度端的入口请用「配置执行机.command」。</p>
       </section>
     </div>
   </div>`;
@@ -551,14 +556,52 @@ function deviceBackups(n,m) {
 }
 
 
+const dispatchCeiling=n=>n.slotCeiling??n.localSlots??n.slots;
+const workerGrantHint=n=>(n.slotCeiling==null?'旧版 Worker 请先排空任务，升级至 RC62 或更高版本并重载。':'')+
+  '心跳同步后，在执行机打开「执行机控制台.command」核对并保存。RC62 起通过本机配置启动的 Worker 可自动加载接单授权，无需重启。下一轮探测和心跳后核对生效范围。';
+function pendingMembers(n,ids=n.allowedAgents){
+  const active=new Set(n.reportedAgents),known=new Set(n.machine?.agents?.map(a=>a.id));
+  return [...new Set(ids)].filter(id=>known.has(id)&&!active.has(id));
+}
+function dispatchPending(n){
+  if(!canOperate()||pool.demo)return '';
+  const pending=[],ceiling=dispatchCeiling(n),members=pendingMembers(n);
+  if(n.cap>ceiling)pending.push(`并发目标 ${n.cap}（本机授权 ${ceiling}）`);
+  if(members.length)pending.push(nodeAgentList(n,members.slice(0,2))+(members.length>2?' 等 '+members.length+' 个智能体':''));
+  if(!pending.length)return '';
+  return `<div class="dispatchPending"><strong>待本机放行</strong><span>${esc(pending.join(' · '))}</span>
+    <p>${esc(workerGrantHint(n))}</p></div>`;
+}
+
 function capacityEditor(n) {
-  edit('设置并发上限',`<p>${esc(n.id)} 本机最多允许 ${n.localSlots} 个任务并行，当前有效上限 ${n.slots}。</p>
-    <label>单机调度上限<input type="number" name="limit" min="1" max="${n.localSlots}" placeholder="留空跟随本机" value="${esc(n.cap ?? '')}"></label>
-    <p>分组、集群策略与自动降载可能进一步限制并发。现有任务会继续执行。</p>`,
+  const ceiling=dispatchCeiling(n),max=isAdmin()&&!pool.demo?64:ceiling;
+  edit('设置并发上限',`<p>${esc(n.id)} · 整机共享并发，所有智能体合计当前最多 ${n.slots} 个任务。</p>
+    <p>本机默认 ${n.localSlots}，已授权控制端调整至 ${ceiling}。${max>ceiling?'管理员可先保存更高的目标。':''}</p>
+    <label>单机调度上限（1–${max}）<input type="number" name="limit" min="1" max="${max}" inputmode="numeric"
+      placeholder="留空跟随本机默认" value="${esc(n.cap ?? '')}"></label>
+    <div id="capacityConsent" class="dispatchPending" hidden>
+      <label class="tick"><input type="checkbox" name="defer">确认保存目标，超过本机授权的部分待本机放行</label>
+      <p>保存后最多可调度至 ${ceiling}。${esc(workerGrantHint(n))}</p>
+    </div>
+    <p>留空恢复本机默认。分组、集群策略与自动降载可能进一步限制并发，现有任务会继续执行。</p>`,
     '保存上限',async d=>{
-      await request(endpoint('nodes',n.id,'capacity'),{limit:d.get('limit')?Number(d.get('limit')):null,expected:n.cap});
-      return '并发上限已更新';
+      const limit=d.get('limit')?Number(d.get('limit')):null,defer=limit>ceiling;
+      const current=findNode(n.id);
+      if(!canOperate()||!operationOnline()||!current||dispatchCeiling(current)!==ceiling)
+        throw Error('连接或本机授权已变化，请刷新后重新核对');
+      if(defer&&(!isAdmin()||pool.demo||!d.has('defer')))throw Error('超过本机授权，请由管理员确认保存目标');
+      await request(endpoint('nodes',n.id,'capacity'),{limit,expected:n.cap,...(defer?{defer:true}:{})});
+      return defer?'并发目标已保存，超出部分待本机放行':'并发上限已更新';
     });
+  const {limit,defer}=editForm.elements;
+  limit.oninput=()=>{
+    const show=limit.valueAsNumber>ceiling&&limit.valueAsNumber<=max;
+    $('#capacityConsent').hidden=!show;
+    defer.checked=false;
+    defer.required=show;
+    $('#save').textContent=show?'保存待放行目标':'保存上限';
+  };
+  limit.oninput();
 }
 function nodeAgentLabels(nodes,activeOnly=false){
   const labels=new Map(),different=id=>id+'（各机名称不同）';
@@ -622,19 +665,40 @@ function rulesInput(d) {
   if (allowedAgents && !allowedAgents.length) throw Error('请填写一个或多个智能体 ID');
   return {allowedAgents,autoThrottle:d.has('autoThrottle')};
 }
-function settingsEditor(n) {
+function settingsEditor(n,addId) {
+  const draft=addId?{...n,allowedAgents:[...new Set([...(n.allowedAgents??n.reportedAgents),addId])]}:n;
   const expected={name:n.name,group:n.group,department:n.department,
     allowedAgents:n.allowedAgents,autoThrottle:n.localThrottle};
-  edit('设备设置',`<p>节点 ID 为 ${esc(n.id)}。变更部门前请先排空执行中的任务。</p>
+  edit(addId?'加入接单范围':'设备设置',`${addId?`<p>已预选 ${esc(nodeAgentText(n,addId))}。请核对并保存整份名单。</p>`:''}<p>节点 ID 为 ${esc(n.id)}。变更部门前请先排空执行中的任务。</p>
     <label>设备名称<input name="name" maxlength="64" value="${esc(n.name)}" placeholder="${esc(n.id)}"></label>
     <div class="pair"><label>分组<input name="group" maxlength="64" value="${esc(n.group)}"></label>
     <label>部门<input name="department" maxlength="64" value="${esc(n.department)}"></label></div>
-    ${rules(n)}`,'保存设置',async d=>{
-      await request(endpoint('nodes',n.id,'settings'),{expected,...rulesInput(d),name:d.get('name').trim(),
+    ${rules(draft)}
+    <p id="memberScope" aria-live="polite"></p>`,'保存设置',async d=>{
+      const rules=rulesInput(d),current=findNode(n.id);
+      if(!isAdmin()||!operationOnline()||!current||(addId&&(!memberRoster.live(addId)||
+        (!n.allowedAgents&&current.reportedAgents.some(id=>!n.reportedAgents.includes(id))))))
+        throw Error('设备或成员已变化，请刷新后重新选择');
+      if(rules.allowedAgents?.length>256)throw Error('指定名单最多保存 256 个 ID，请核对范围');
+      const pending=pendingMembers(current,rules.allowedAgents);
+      await request(endpoint('nodes',n.id,'settings'),{expected,...rules,name:d.get('name').trim(),
         group:d.get('group').trim(),department:d.get('department').trim()});
-      return '设备设置已保存';
+      return pending.length?'设备设置已保存，'+pending.length+' 个智能体待本机放行':'设备设置已保存';
     });
   bindScope();
+  if(pool.demo)return;
+  const {scope,allowedAgents}=editForm.elements;
+  const explain=()=>{
+    const hint=$('#memberScope'),specific=scope.value==='some';
+    const pending=specific?pendingMembers(n,splitIds(allowedAgents.value)):[];
+    const reminder=specific?'指定名单只允许所列成员。以后新增的智能体也需手动加入名单。':
+      '不额外限制时，沿用本机授权名单。'+(n.machine?.followAgents===true?'本机已开启自动跟随 OpenClaw，新增成员仅授权派单。':'');
+    hint.classList.toggle('dispatchPending',!!pending.length);
+    hint.textContent=pending.length?reminder+' 待本机放行 · '+nodeAgentList(n,pending)+'。'+workerGrantHint(n):reminder;
+  };
+  scope.addEventListener('change',explain);
+  allowedAgents.addEventListener('input',explain);
+  explain();
 }
 function policyEditor() {
   const policies = pool.policies || {};
@@ -909,8 +973,11 @@ async function handleWorkspaceAction(control) {
       return;
     case 'nodeBatch': return showEnrollment()&&node&&openEnrollmentHistory(id);
     case 'policy': return policyEditor();
-    case 'settings': return settingsEditor(node);
-    case 'capacity': return capacityEditor(node);
+    case 'settings': return isAdmin()&&node&&settingsEditor(node);
+    case 'joinDispatch':
+      if(!showEnrollment()||!memberRoster.live(id))return toast('设备或智能体状态已变化，请刷新后重新选择');
+      return settingsEditor(findNode(deviceId),id);
+    case 'capacity': return canOperate()&&node&&capacityEditor(node);
     case 'remote': return remoteEditor(node);
     case 'connect': return connectEditor(node);
     case 'remoteQuick': return quickDesktop(node,control);

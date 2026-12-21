@@ -6,6 +6,7 @@ cd "${0:A:h}"
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 unset NODE_OPTIONS NODE_EXTRA_CA_CERTS NODE_TLS_REJECT_UNAUTHORIZED
 unset POOL_URL WORKER_TOKEN WORKER_ID AGENTS TAGS SLOTS WORKER_INTERNAL_CA
+unset WORKER_SLOT_CEILING WORKER_FOLLOW_AGENTS
 unset WORKER_MANAGED WORKER_MODELS WORKER_POWER WORKER_REMOVABLE WORKER_SKILLS WORKER_UPGRADES WORKER_OUTBOX
 if ! command -v node >/dev/null; then
   print '请先准备 Node.js 24.2 或更新版本。RustDesk 也可以单独从 RustDesk 目录安装。'

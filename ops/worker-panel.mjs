@@ -8,7 +8,8 @@ import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
-import {EnrollmentError,enroll} from './enroll.mjs';
+import {EnrollmentError,enroll,dispatchOptions} from './enroll.mjs';
+import {localDispatch,readDispatchNotice} from '../lib/dispatch-settings.mjs';
 import {checkLocation,macLogin,preflight,startupRisk} from './worker-preflight.mjs';
 import {guardLaunch,internalCa,localFile,parse,savedIds,savedSettings,validate} from './onboard.mjs';
 import {LocalError,readConfig,saveConfig} from './worker-settings.mjs';
@@ -73,7 +74,6 @@ function preset(){
   try{return validateSettings(parse(localFile(presetFile,false).toString('utf8').trim()))}
   catch{return null}
 }
-const csv=s=>[...new Set(s.split(',').map(v=>v.trim()).filter(Boolean))];
 function manager(clock){
   let pending;
   const revisionKey=random();
@@ -81,10 +81,22 @@ function manager(clock){
     const current=readConfig(dir,id);
     const {internal}=savedSettings(current.path,id);
     const e=current.env;
-    const base=validateSettings({format,id,url:e.POOL_URL,internal,agents:csv(e.AGENTS??'main'),
-      tags:csv(e.TAGS??''),slots:Number(e.SLOTS??2)});
+    let local;
+    try{local=localDispatch(e)}catch{fail('请核对默认并发、可调上限、自动跟随选项和手动名单。')}
+    const {agents,tags,slots,followAgents}=local;
+    const base=validateSettings({format,id,url:e.POOL_URL,internal,agents,tags,slots});
+    const slotCeiling=e.WORKER_SLOT_CEILING?local.slotCeiling:null;
     const revision=createHmac('sha256',revisionKey).update(current.original).digest('hex');
-    return {current,config:{...base,revision,managed:e.WORKER_MANAGED==='1',outbox:e.WORKER_OUTBOX!=='0'}};
+    return {current,config:{...base,followAgents,slotCeiling,revision,managed:e.WORKER_MANAGED==='1',outbox:e.WORKER_OUTBOX!=='0'}};
+  }
+  // Notice timestamps change at each heartbeat. Bind the preview to the requested
+  // scope only, and reject a withdrawn or changed recommendation before writing.
+  function notice(id){
+    const item=readDispatchNotice(dir,id);
+    if(!item)return null;
+    const {slots,agents,seenAt}=item;
+    const revision=createHmac('sha256',revisionKey).update(JSON.stringify([id,slots,[...agents].sort()])).digest('hex');
+    return {slots,agents,seenAt,revision};
   }
   function unused(id){
     guardLaunch();
@@ -103,13 +115,14 @@ function manager(clock){
       const startup=await inspectStartup({id});
       const initial=config?null:preset();
       return {version:releaseVersion,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,
-        preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
+        dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='check'){
-      fields(body,['config','ca']);
+      fields(body,['config','ca','slotCeiling','followAgents']);
       pending=null;
       if(macLogin())checkLocation();
       const config=validateSettings(body.config);
+      const options=dispatchOptions(body,config.slots);
       unused(config.id);
       const {ca,fingerprint}=trust(config.internal,body.ca);
       const {openclaw,localReady}=await detect();
@@ -117,7 +130,7 @@ function manager(clock){
       ensure(config.agents.every(id=>openclaw.agents.includes(id)),'部分智能体在本机不存在，请重新检测并核对。');
       const result=await preflight(config.url,ca);
       const ticket=random();
-      pending={ticket,config,ca,fingerprint,until:clock()+300000};
+      pending={ticket,config,options,ca,fingerprint,until:clock()+300000};
       return {...result,ticket,fingerprint};
     }
     if(action==='enroll'){
@@ -133,22 +146,26 @@ function manager(clock){
         ensure(internalCa().fingerprint===fingerprint,'根证书已变化，未提交接入码。');
       }
       await enroll({id:c.id,origin:c.url,agents:c.agents.join(','),tags:c.tags.join(','),
-        slots:c.slots,internal:c.internal,ca},body.code);
+        slots:c.slots,internal:c.internal,ca,...record.options},body.code);
       return {id:c.id,message:'登记完成。请安装登录自启或手动启动 Worker，随后核对调度端心跳。'};
     }
     if(action==='save'){
-      fields(body,['id','revision','agents','tags','slots']);
+      fields(body,['id','revision','agents','tags','slots','slotCeiling','followAgents','noticeRevision']);
       const {config,current}=profile(body.id);
       ensure(body.revision===config.revision,'配置已被其他操作修改，请刷新并重新核对。');
       const {agents,tags,slots}=body;
       validate({...config,agents,tags,slots});
+      const options=dispatchOptions({...config,...body},slots);
       const added=agents.filter(id=>!config.agents.includes(id));
       if(added.length){
         const {openclaw}=await detect();
         ensure(added.every(id=>openclaw.agents.includes(id)),'新增智能体未在本机检测到，请先在 OpenClaw 核对并重新检测。');
       }
-      saveConfig(dir,config.id,current,{AGENTS:agents.join(','),TAGS:tags.join(','),SLOTS:String(slots)});
-      return {message:'已保存到本机。暂停接单并等待排空后，修复重载登录服务或重启前台 Worker 才会生效。'};
+      if(body.noticeRevision!==undefined)ensure(body.noticeRevision===notice(config.id)?.revision,
+        '调度端建议已变更或撤回，请点「重新检测」并核对最新内容。未保存。');
+      saveConfig(dir,config.id,current,{AGENTS:agents.join(','),TAGS:tags.join(','),SLOTS:String(slots),
+        WORKER_FOLLOW_AGENTS:options.followAgents?'1':'0',WORKER_SLOT_CEILING:String(options.slotCeiling??'')});
+      return {message:'已保存到本机。请在下一轮探测和心跳后核对调度端的生效范围。旧版 Worker 请先排空任务再升级并重载。'};
     }
     if(action==='probe'){
       fields(body,['id']);

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,statSync,appendFileSync} from 'node:fs';
+import {dirname} from 'node:path';
+import {writeDispatchNotice} from '../lib/dispatch-settings.mjs';
 import {workerFixture} from '../qa/worker-fixture.mjs';
 
 test('local Worker UI verifies the launch and preflight, redeems once and edits only the current revision',async t=>{
@@ -30,6 +32,9 @@ test('local Worker UI verifies the launch and preflight, redeems once and edits 
   assert.deepEqual(data.openclaw.inventory.map(x=>x.name),['主助理','质量检查']);
   await api('check',{config:{...config,agents:['missing']}},400);
   await api('check',{config:{...config,url:'https://localhost',internal:true},ca:'invalid'},400);
+  await api('check',{config:{...config,followAgents:true}},400);
+  await api('check',{config,slotCeiling:1},400);
+  await api('check',{config,followAgents:1},400);
   const first=await api('check',{config});
   now+=300001;
   await api('enroll',{ticket:first.ticket,code},400);
@@ -42,16 +47,46 @@ test('local Worker UI verifies the launch and preflight, redeems once and edits 
   const old=read(),id=config.id;
   const {config:saved}=await api('status',{id});
   assert.deepEqual(saved.tags,config.tags);
+  assert.equal(saved.slotCeiling,null);
+  assert.equal(saved.followAgents,false);
   const edit={id,revision:saved.revision,agents:['main','qc'],tags:['writing'],slots:4};
   await api('save',{...edit,url:'https://example.invalid'},400);
   await api('save',{...edit,tags:['invalid,tag']},400);
   await api('save',{...edit,agents:['main','missing']},400);
-  await api('save',edit);
+  for(const bad of [{slotCeiling:3},{slotCeiling:65},{slotCeiling:5.5},{slotCeiling:'8'},{followAgents:'1'},{followAgents:null}]){
+    await api('save',{...edit,...bad},400);
+  }
+  assert.equal(read().AGENTS,'main');
+  writeDispatchNotice(dirname(file),id,{slots:6,agents:['qc']});
+  const {dispatchNotice:proposal}=await api('status',{id});
+  assert.deepEqual(proposal.agents,['qc']);
+  assert.equal(proposal.slots,6);
+  writeDispatchNotice(dirname(file),id,null);
+  const suggested={...edit,noticeRevision:proposal.revision,slotCeiling:6};
+  await api('save',suggested,400);
+  writeDispatchNotice(dirname(file),id,{slots:7,agents:['qc']});
+  await api('save',suggested,400);
+  assert.equal(read().AGENTS,'main');
+  writeDispatchNotice(dirname(file),id,{slots:6,agents:['qc']});
+  await api('save',suggested);
+  assert.equal(read().WORKER_SLOT_CEILING,'6');
+  assert.equal(read().WORKER_FOLLOW_AGENTS,'0');
   assert.equal(read().AGENTS,'main,qc');
   assert.equal(read().SLOTS,'4');
   assert.ok(read().WORKER_TOKEN===old.WORKER_TOKEN);
   await api('save',{...edit,slots:2},400);
+  const {config:modified}=await api('status',{id});
+  assert.equal(modified.slotCeiling,6);
+  await api('save',{...edit,revision:modified.revision,followAgents:true,slotCeiling:64});
+  const {config:following}=await api('status',{id});
+  assert.equal(following.followAgents,true);
+  assert.equal(following.slotCeiling,64);
+  assert.deepEqual(following.agents,edit.agents);
+  await api('save',{...edit,revision:following.revision,followAgents:false,slotCeiling:null});
   const {config:current}=await api('status',{id});
+  assert.equal(current.followAgents,false);
+  assert.equal(current.slotCeiling,null);
+  assert.ok(read().WORKER_TOKEN===old.WORKER_TOKEN);
   appendFileSync(file,'# external change\n');
   await api('save',{...edit,revision:current.revision,slots:3},400);
   assert.equal(read().SLOTS,'4');
@@ -60,4 +95,26 @@ test('local Worker UI verifies the launch and preflight, redeems once and edits 
   await api('service',{id,action:'unsupported',confirm:id},400);
   await api('close');
   assert.equal(panel.server.listening,false);
+});
+
+test('new enrollment records explicit dispatch consent with the original private credential',async t=>{
+  const {panel,close,config,code,read}=await workerFixture();
+  t.after(close);
+  const {origin}=panel;
+  const api=async(path,body)=>{
+    const r=await fetch(origin+'/api/'+path,{method:'POST',headers:{origin,'content-type':'application/json',
+      authorization:'Bearer '+new URL(panel.url).hash.slice(1)},body:JSON.stringify(body)});
+    assert.equal(r.status,200);
+    return r.json();
+  };
+  const {ticket}=await api('check',{config,followAgents:true,slotCeiling:8});
+  await api('enroll',{ticket,code});
+  const stored=read();
+  assert.equal(stored.WORKER_FOLLOW_AGENTS,'1');
+  assert.equal(stored.WORKER_SLOT_CEILING,'8');
+  assert.equal(stored.SLOTS,'2');
+  assert.equal(stored.AGENTS,'main');
+  const {config:saved}=await api('status',{id:config.id});
+  assert.equal(saved.followAgents,true);
+  assert.equal(saved.slotCeiling,8);
 });

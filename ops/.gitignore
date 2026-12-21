@@ -1,6 +1,7 @@
 *.env
 /.status/
 /.worker-probe-*/
+/.worker-notices/
 *.crt
 *.key
 *.pem

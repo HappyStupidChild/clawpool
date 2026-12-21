@@ -94,6 +94,31 @@ function fixture(t, managed = true) {
   return { machine, send, state, calls, path, directory };
 }
 
+test('automatic discovery authorizes dispatch only and retreats to the manual list on incomplete inventory',async t=>{
+  const {machine,state,send}=fixture(t);
+  machine.setDispatch(['main'],true);
+  await machine.refresh();
+  assert.deepEqual(machine.roster,['main','private']);
+  assert.equal((await send('model.set',{agent:'private',model:'demo/large'})).ok,false);
+  assert.equal((await send('agent.skills',{agent:'private',skills:[]})).ok,false);
+  state.agents.push({id:'qc',isDefault:false});
+  await machine.refresh();
+  assert.ok(machine.roster.includes('qc'));
+  state.agents.push({id:'qc',isDefault:false});
+  await machine.refresh();
+  assert.deepEqual(machine.roster,['main']);
+  state.agents.pop();
+  state.agents.push(...Array.from({length:254},(_,i)=>({id:'extra'+i,isDefault:false})));
+  await machine.refresh();
+  assert.deepEqual(machine.roster,['main']);
+  state.agents.splice(3);
+  await machine.refresh();
+  assert.ok(machine.roster.includes('qc'));
+  machine.setDispatch(['main'],false);
+  assert.deepEqual(machine.roster,['main']);
+  assert.equal(machine.refreshDue,true);
+});
+
 test('inventory reports detected agents but only admits local grants and healthy sessions', async t => {
   const { machine, send, state, calls } = fixture(t, false);
   state.agents[0].identityName='主助理';

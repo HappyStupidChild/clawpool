@@ -269,3 +269,14 @@ button.danger:hover { background:#fff4f5; }
   .neStage { padding:12px; }
   #nodeEnrollment .facts { grid-template-columns:75px minmax(0,1fr); gap:10px; }
 }
+
+.dispatchPending {
+  padding:11px 14px; border-radius:10px; background:#fff6e8; color:#814508;
+  font-size:13px; line-height:1.6; overflow-wrap:anywhere;
+}
+.dispatchPending strong { margin-right:10px; }
+.dispatchPending p, #fields .dispatchPending { color:#814508; }
+.dispatchPending p { margin-top:3px; }
+.machineReadings + .dispatchPending { margin:0 14px 12px; }
+#capacityConsent .tick { min-height:44px; color:inherit; cursor:pointer; }
+#memberScope { overflow-wrap:anywhere; }

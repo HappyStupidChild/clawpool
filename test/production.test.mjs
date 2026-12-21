@@ -7,8 +7,10 @@ import { createServer } from 'node:net';
 import { resolve, delimiter } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseEnv } from 'node:util';
+import { readConfig, saveConfig } from '../ops/worker-settings.mjs';
+import { readDispatchNotice } from '../lib/dispatch-settings.mjs';
 
-test('production entrypoints, generated credentials and local OpenClaw protocol fixture', {timeout:20000}, async t=>{
+test('production entrypoints, generated credentials and local OpenClaw protocol fixture', {timeout:70000}, async t=>{
   mkdirSync('.local/tmp',{recursive:true});
   const root = resolve(mkdtempSync('.local/tmp/entry-'));
   const children = [];
@@ -40,7 +42,7 @@ if (process.env.WORKER_TOKEN || args.includes('--deliver')) process.exit(1);
 const stats = {
   '--version': 'OpenClaw 2026.12.14',
   health: {ok:true},
-  agents: [{id:'main',model:'fixture/test',isDefault:true}],
+  agents: [{id:'main',model:'fixture/test',isDefault:true},{id:'qc',name:'质检',model:'fixture/test',isDefault:false}],
   models: {defaultModel:'fixture/test'},
   skills: {skills:[{name:'sample',disabled:false}]},
 };
@@ -60,7 +62,7 @@ console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o
     children.push(child);
   }
   async function until(fn) {
-    for (let i=0;i<120;i++) {
+    for (let i=0;i<200;i++) {
       assert.ok(children.every(c=>c.exitCode===null),'unexpected CLI exit');
       if (await fn()) return;
       await sleep(100);
@@ -75,10 +77,14 @@ console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o
   const {id} = await r.json();
   const fixture=root+'/execution';
   mkdirSync(fixture+'/lib',{recursive:true});
-  for(const name of ['worker.mjs',...['worker','worker-network','protocol','outbox','return-queue','startup','machine','power','accounting'].map(m=>'lib/'+m+'.mjs')]){
+  for(const name of ['worker.mjs',...['worker','worker-network','dispatch-settings','protocol','outbox','return-queue','startup','machine','power','accounting'].map(m=>'lib/'+m+'.mjs')]){
     copyFileSync(name,fixture+'/'+name);
   }
-  start(fixture+'/worker.mjs','mini-01.env');
+  const dir=fixture+'/ops', nodeId='mini-01';
+  mkdirSync(dir,{mode:0o700});
+  copyFileSync('ops/worker-settings.mjs',dir+'/worker-settings.mjs');
+  copyFileSync(root+'/mini-01.env',dir+'/mini-01.env');
+  start(fixture+'/worker.mjs','execution/ops/mini-01.env');
   let result;
   await until(async()=>{
     result = await (await fetch(url+'/api/jobs/'+id,{headers})).json();
@@ -93,4 +99,33 @@ console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o
   assert.equal(report.nodes[0].openClawVersion,'2026.12.14');
   assert.equal(statSync(fixture+'/data/worker-results/outbox.sqlite').mode&0o777,0o600);
   assert.equal(statSync(fixture+'/ops/worker-results.key').mode&0o777,0o600);
+  const current=async()=> (await(await fetch(url+'/api/state',{headers})).json()).nodes[0];
+  const edit=changes=>saveConfig(dir,nodeId,readConfig(dir,nodeId),changes);
+  const post=async(path,body,status=200)=>{
+    const response=await fetch(url+'/api/'+path,{headers,method:'POST',body:JSON.stringify(body)});
+    assert.equal(response.status,status,path);
+    return response.json();
+  };
+  await post('nodes/mini-01/capacity',{limit:5,expected:null,defer:true});
+  await post('nodes/mini-01/settings',{allowedAgents:['main','qc']});
+  await until(()=>readDispatchNotice(dir,nodeId)?.slots===5);
+  assert.deepEqual(readDispatchNotice(dir,nodeId).agents,['qc']);
+  assert.equal((await current()).slots,2);
+  assert.deepEqual((await current()).agents,['main']);
+  const queued=await post('jobs',{agent:'qc',pin:nodeId,prompt:'核对质检'},201);
+  const detail=async()=> (await(await fetch(url+'/api/jobs/'+queued.id,{headers})).json());
+  assert.equal((await detail()).status,'queued');
+  edit({WORKER_SLOT_CEILING:'5',WORKER_FOLLOW_AGENTS:'1'});
+  await until(async()=>{
+    const s=await current();
+    return s.slots===5&&s.agents.includes('qc')&&!readDispatchNotice(dir,nodeId);
+  });
+  await until(async()=> (await detail()).status==='succeeded');
+  assert.equal((await detail()).output,'fixture: 核对质检');
+  edit({WORKER_SLOT_CEILING:'2',WORKER_FOLLOW_AGENTS:'0'});
+  await until(async()=>{
+    const s=await current();
+    return s.slots===2&&!s.agents.includes('qc')&&s.cap===5;
+  });
+  assert.deepEqual((await current()).agents,['main']);
 });

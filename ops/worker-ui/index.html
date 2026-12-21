@@ -85,8 +85,19 @@
           </div>
           <p id="authInfo" hidden></p>
           <details id="caDetails" hidden><summary>内部 CA 指纹 · SHA-256</summary><code id="fingerprint"></code></details>
+          <section id="dispatchNotice" aria-labelledby="dispatchTitle" hidden>
+            <div class="line"><h3 id="dispatchTitle">调度端申请扩大接单范围</h3><span id="noticeTime" class="sub"></span></div>
+            <dl id="noticeScope"></dl>
+            <p id="noticeHint"></p>
+            <button type="button" id="applyDispatch">填入建议</button>
+          </section>
+          <label class="tick" for="followAgents">
+            <input type="checkbox" id="followAgents" autocomplete="off" aria-describedby="followHint">
+            自动跟随本机全部智能体
+          </label>
+          <p id="followHint">开启后，已发现和今后新增的智能体都可接单，不额外授予管理权限。超过 256 个时退回手动名单。</p>
           <div class="line agentLine">
-            <label for="agentSearch">允许接单的智能体</label>
+            <label id="agentTitle" for="agentSearch">手动接单名单</label>
             <span id="agentCount" aria-live="polite"></span>
           </div>
           <div class="chooser">
@@ -95,19 +106,25 @@
               <input type="search" id="agentSearch" placeholder="搜索名称、ID 或模型，也可输入新 ID" maxlength="120" autocomplete="off" spellcheck="false" autocapitalize="off">
               <button id="addAgent" class="plain" type="button" hidden>添加 ID</button>
             </div>
-            <div id="agents" role="group" aria-label="允许接单的智能体"></div>
+            <div id="agents" role="group" aria-labelledby="agentTitle"></div>
           </div>
           <p id="missing" class="attention" hidden></p>
           <p id="agentHint"></p>
-          <div class="pair">
+          <p id="managedHint" class="attention" hidden>本机已启用受限管理。重载 Worker 后，手动名单的调整也会改变受限管理可操作的智能体范围，请核对后保存。</p>
+          <div class="pair capacityFields">
             <div>
-              <label for="slots">并发上限</label>
-              <input id="slots" type="number" inputmode="numeric" min="1" max="64" step="1" required>
+              <label for="slots">本机默认并发</label>
+              <input id="slots" type="number" inputmode="numeric" min="1" max="64" step="1" required aria-describedby="slotHint">
             </div>
             <div>
-              <label for="tags">能力标签 <span class="sub">可选</span></label>
-              <input id="tags" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="多个标签用逗号分隔" maxlength="16640">
+              <label for="slotCeiling">控制端可调上限 <span class="sub">可选</span></label>
+              <input id="slotCeiling" type="number" inputmode="numeric" min="1" max="64" step="1" placeholder="跟随本机默认值" aria-describedby="slotHint">
             </div>
+          </div>
+          <p id="slotHint" aria-live="polite"></p>
+          <div class="tagsField">
+            <label for="tags">能力标签 <span class="sub">可选</span></label>
+            <input id="tags" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="多个标签用逗号分隔" maxlength="16640">
           </div>
           <div class="actions" id="tagOptions" role="group" aria-label="已知标签" hidden></div>
           <p id="scopeNote"></p>

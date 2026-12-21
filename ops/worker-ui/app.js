@@ -16,7 +16,7 @@ const actions = {
   uninstall:['停用自启','将停止后台 Worker 并移除登录启动项，保留本机配置和登记。请先在调度端暂停接单，等待任务和结果补传完成。'],
   gateway:['安装 Gateway 自启','将调用 OpenClaw 官方命令，为当前用户安装 Gateway 登录服务。已有配置不会被覆盖。']
 };
-let token, status, baseline, preflight, timer, pendingService;
+let token, status, baseline, preflight, timer, pendingService, noticeRevision;
 let busy = false, closed = false, conflict = false, pem = '', importedFingerprint = '';
 const selected = new Set(), agents = new Map(), extras = new Set(), labelChoices = new Set();
 
@@ -114,7 +114,7 @@ function showHealth(data) {
   ]);
   const risk = data.startupRisk || '';
   $('startupRisk').hidden = !risk;
-  set('startupRiskText',risk && data.profiles.length ? risk+' 已登记设备请先暂停接单，等任务和结果补传结束，停止原服务后再迁移。请保留原登记。' : risk);
+  set('startupRiskText',risk);
   $('check').disabled = $('install').disabled = !!risk;
   const ready = data.localReady && !risk;
   badge('localReady',ready?'检测通过':'需检查',ready?'ok':'warn');
@@ -142,7 +142,7 @@ function showHealth(data) {
   $('gateway').hidden = data.startup.gateway!=='missing';
   set('serviceHint',risk?'当前目录不适合安装登录服务，请先按「检查安装目录」的提示处理。':
     !registered?'选定已登记节点后，可在这里管理登录服务。':
-    data.startup.worker==='ready'?'登录后自动运行。修改本地配置后请重载服务。':
+    data.startup.worker==='ready'?'登录后自动运行。接单设置保存后请核对新心跳。':
     data.startup.worker==='missing'?'此账号未安装 Worker 登录项。安装前请退出前台实例。':
     '请核对节点 ID 与原安装路径，避免替换其他实例。');
   set('stamp','本机检测于 '+new Date().toLocaleTimeString('zh-CN',{hour12:false}));
@@ -155,6 +155,70 @@ function indexAgents(cli) {
     if(agents.has(a.id)) agents.set(a.id,a);
   }
 }
+function describeAgent(id) {
+  const name=agents.get(id)?.name;
+  return name && name!==id ? name+'（'+id+'）' : id;
+}
+function showScope() {
+  const follow=$('followAgents').checked;
+  const all=follow && agents.size>0 && agents.size<=256;
+  $('followHint').toggleAttribute('data-enabled',follow);
+  set('agentTitle',follow?'手动接单名单 · 回退使用':'手动接单名单');
+  set('agentHint',all?'当前跟随本机 '+agents.size+' 个智能体。关闭跟随后恢复手动名单。':
+    follow?'当前清单为空或超过 256 个，按手动名单接单。':'仅允许勾选的智能体接单。调度端仍可进一步限制范围。');
+  $('managedHint').hidden=!status.config?.managed;
+}
+function ceiling(){
+  return $('slotCeiling').value===''?null:Number($('slotCeiling').value);
+}
+function showSlots(){
+  const slots=Number($('slots').value), max=ceiling();
+  const valid=Number.isInteger(slots)&&slots>=1&&slots<=64;
+  $('slotCeiling').min=String(valid?slots:1);
+  $('slotCeiling').placeholder=valid?'跟随默认值 '+slots:'跟随本机默认值';
+  const invalid=!valid || max!==null && (!Number.isInteger(max)||max<slots||max>64);
+  $('slotHint').toggleAttribute('data-invalid',invalid);
+  set('slotHint',!valid?'本机默认并发应为 1 到 64 的整数。':invalid?'控制端可调上限应为 '+slots+' 至 64 的整数。':
+    '整机共享并发。控制端最多可设为 '+(max??slots)+'，未设置时默认 '+slots+'。分组和集群策略仍生效。');
+}
+$('slots').oninput=$('slotCeiling').oninput=showSlots;
+$('followAgents').onchange=showScope;
+
+function pendingScope(){
+  const {config,dispatchNotice:request}=status;
+  if(!config||!request)return null;
+  const following=config.followAgents && agents.size>0 && agents.size<=256;
+  const additions=request.agents.filter(id=>agents.has(id)&&!following&&!config.agents.includes(id));
+  const slots=request.slots>(config.slotCeiling??config.slots)?request.slots:null;
+  return additions.length||slots?{additions,slots,seenAt:request.seenAt,revision:request.revision}:null;
+}
+function showRequest(){
+  const scope=pendingScope();
+  $('dispatchNotice').hidden=!scope;
+  if(!scope)return;
+  const items=[];
+  if(scope.additions.length)items.push(['新增智能体',scope.additions.map(describeAgent).join('、')]);
+  if(scope.slots)items.push(['可调上限',(status.config.slotCeiling??status.config.slots)+' → '+scope.slots]);
+  rows('noticeScope',items);
+  set('noticeTime',new Date(scope.seenAt).toLocaleTimeString('zh-CN',{hour12:false})+' 收到');
+  set('noticeHint',noticeRevision===scope.revision?'已填入，请核对下方设置后保存。':
+    '填入只会增补名单或提高上限。请核对后保存，不会自动开启跟随。');
+  $('applyDispatch').disabled=conflict;
+}
+$('applyDispatch').onclick=()=>{
+  const scope=pendingScope();
+  if(!scope||conflict)return;
+  const next=new Set([...selected,...scope.additions]);
+  if(next.size>256)return feedback('增补后手动名单超过 256 个，请手动调整。',true);
+  for(const id of scope.additions)selected.add(id);
+  if(scope.slots && scope.slots>Math.max(ceiling()??0,Number($('slots').value)))$('slotCeiling').value=scope.slots;
+  $('agentSearch').value='';
+  noticeRevision=scope.revision;
+  drawAgents();
+  showSlots();
+  showRequest();
+  feedback('建议已填入，尚未保存。请核对智能体和并发设置。');
+};
 function updateCount() {
   set('agentCount','已选 '+selected.size+' · 本机 '+agents.size);
   const unavailable = [...selected].filter(id=>!agents.has(id));
@@ -259,7 +323,8 @@ $('tags').oninput = ()=>{
 
 function draft() {
   return {format:protocol,id:$('nodeId').value.trim(),url:$('url').value.trim(),
-    agents:[...selected],tags:tags(),slots:Number($('slots').value),internal:$('internal').checked};
+    agents:[...selected],tags:tags(),slots:Number($('slots').value),internal:$('internal').checked,
+    slotCeiling:ceiling(),followAgents:$('followAgents').checked};
 }
 function validate(c) {
   if(!validId(c.id)||c.id.toLowerCase()==='server') throw Error('请填写有效的节点 ID。');
@@ -271,12 +336,15 @@ function validate(c) {
   const list = items=>Array.isArray(items)&&items.length<=256&&items.every(validId)&&new Set(items).size===items.length;
   if(!list(c.agents)||!c.agents.length) throw Error('请至少选择一个智能体，不能重复，最多 256 个。');
   if(!list(c.tags)) throw Error('请检查标签。支持 1 到 64 位字母、数字、下划线或短横线，不能重复，最多 256 项。');
-  if(!Number.isInteger(c.slots)||c.slots<1||c.slots>64) throw Error('并发上限需为 1 到 64 的整数。');
+  if(!Number.isInteger(c.slots)||c.slots<1||c.slots>64) throw Error('本机默认并发需为 1 到 64 的整数。');
+  if(c.slotCeiling!=null && (!Number.isInteger(c.slotCeiling)||c.slotCeiling<c.slots||c.slotCeiling>64))
+    throw Error('控制端可调上限应为 '+c.slots+' 至 64 的整数，留空则跟随默认并发。');
 }
 function changed() {
   if(!baseline) return false;
   const c = draft();
-  return !!pem||!!$('json').value.trim()||fields.some(k=>JSON.stringify(c[k])!==JSON.stringify(baseline[k]));
+  return c.followAgents!==(baseline.followAgents??false)||c.slotCeiling!==(baseline.slotCeiling??null)||
+    !!pem||!!$('json').value.trim()||fields.some(k=>JSON.stringify(c[k])!==JSON.stringify(baseline[k]));
 }
 function showCA() {
   const internal = $('internal').checked;
@@ -296,6 +364,12 @@ function fill(c) {
   $('url').value = c.url;
   $('internal').checked = c.internal;
   $('slots').value = c.slots;
+  $('slotCeiling').value = c.slotCeiling??'';
+  $('followAgents').checked = c.followAgents===true;
+  noticeRevision=undefined;
+  showScope();
+  showSlots();
+  showRequest();
   $('tags').value = c.tags.join(', ');
   labelChoices.clear();
   for(const tag of c.tags) labelChoices.add(tag);
@@ -327,9 +401,8 @@ function editMode() {
   $('save').disabled = conflict;
   set('configTitle',registered?'本机配置':'接入配置');
   badge('stage',registered?'已登记':waiting?'请选择节点':'1 / 2 · 填写配置',registered?'ok':'info');
-  set('scopeNote',registered?'保存后仅更新本机文件。请在调度端暂停接单，等运行任务与结果补传完成，再重载 Worker 并核对心跳。':
+  set('scopeNote',registered?'RC62 起，正在运行的 Worker 会重新读取接单设置。保存后请在调度端核对新心跳。旧版请排空任务后升级并重载。':
     '请与管理员签发的授权范围保持一致。预检会检查本机和调度端，可能临时启动登录项验证后台连接，不会使用接入码。');
-  set('agentHint',registered?'各智能体共享整机并发。调度端的授权与并发限制仍然生效。':'只允许所选智能体接单。本机检测不会授权整个清单。');
   set('authInfo',registered?[status.config.internal?'内部 CA':status.config.url.startsWith('https:')?'系统证书':'同机回环',
     status.config.managed?'已开启受限管理':'只读探测',status.config.outbox?'开启结果补传':'仅内存交付'].join(' · '):'');
 }
@@ -349,6 +422,13 @@ function render(data, preserve=false) {
   $('probeFacts').replaceChildren();
   editMode();
   if(keep) {
+    if(noticeRevision && noticeRevision!==data.dispatchNotice?.revision){
+      conflict=true;
+      $('save').disabled=true;
+    }
+    showScope();
+    showSlots();
+    showRequest();
     drawAgents();
     drawTags();
     showCA();
@@ -368,7 +448,7 @@ function render(data, preserve=false) {
 async function load(id, keep=false) {
   const data = await api('status',id ? {id} : {});
   render(data,keep);
-  if(conflict) throw Error('其他操作已更改此节点配置。已保留当前选择，请先记录修改，再点「还原修改」加载最新配置。');
+  if(conflict) throw Error('本机配置或调度端建议已变化。已保留当前选择，请先记录修改，再点「还原修改」加载最新配置。');
 }
 async function afterWrite(id,message) {
   try { await load(id); }
@@ -460,8 +540,9 @@ function review(c,check) {
   $('review').hidden = false;
   badge('stage','2 / 2 · 登记设备','ok');
   const values = [
-    ['节点 ID',c.id],['调度端',c.url],['版本',check.version],['智能体',c.agents.map(id=>agents.get(id)?.name?agents.get(id).name+'（'+id+'）':id).join('、')],
-    ['标签',c.tags.join('、')||'无'],['整机并发',c.slots],
+    ['节点 ID',c.id],['调度端',c.url],['版本',check.version],['接单范围',c.followAgents?'全部现有和未来智能体，超过 256 个时回退':'仅手动名单'],
+    ['手动名单',c.agents.map(describeAgent).join('、')],['标签',c.tags.join('、')||'无'],
+    ['本机默认并发',c.slots],['控制端可调上限',c.slotCeiling??'跟随默认值 '+c.slots],
     ['证书',c.internal?'内部 CA':c.url.startsWith('https:')?'系统证书':'同机回环']
   ];
   values.push(...connectionFacts(check,c.url));
@@ -488,7 +569,8 @@ $('check').onclick = ()=>run('正在检查本机智能体和调度端连接。�
   const config = draft();
   validate(config);
   if(config.internal&&!pem&&!status.caFingerprint) throw Error('请先选择并核对内部 CA 公有根证书。');
-  const result = await api('check',{config,ca:config.internal?pem:''});
+  const {slotCeiling,followAgents,...registration}=config;
+  const result = await api('check',{config:registration,ca:config.internal?pem:'',slotCeiling,followAgents});
   review(config,result);
 });
 $('back').onclick = ()=>{
@@ -514,8 +596,8 @@ $('save').onclick = ()=>run('正在保存本机配置…',async()=>{
   const config = draft();
   validate(config);
   const {id,revision} = status.config;
-  const {agents,tags,slots} = config;
-  const result = await api('save',{id,revision,agents,tags,slots});
+  const {agents,tags,slots,slotCeiling,followAgents} = config;
+  const result = await api('save',{id,revision,agents,tags,slots,slotCeiling,followAgents,noticeRevision});
   return afterWrite(id,result.message);
 });
 $('probe').onclick = ()=>run('正在验证已登记的 Worker 入口…',async()=>{

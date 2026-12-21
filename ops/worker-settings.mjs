@@ -3,6 +3,7 @@
 import { constants, closeSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync,
   renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import {validSkillName} from '../lib/protocol.mjs';
+import {localDispatch} from '../lib/dispatch-settings.mjs';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { checkServerIdentity, connect, rootCertificates } from 'node:tls';
@@ -107,7 +108,7 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
   const { env } = current;
   const existing = origin(env.POOL_URL, false);
   print(`节点 ${id} · ${existing.origin} · ${env.WORKER_MANAGED === '1' ? '允许受限管理' : '只读探测'}`);
-  const choice = await ask('1 启用或调整管理授权   2 关闭管理   3 更改控制端   4 调整接单范围   5 电源权限   6 结果补传   其他退出\n请选择：');
+  const choice = await ask('1 启用或调整管理授权   2 关闭管理   3 更改控制端   4 调整接单范围   5 电源权限   6 结果补传\n7 控制端可调上限与自动跟随智能体   其他退出\n请选择：');
   const changes = {};
   const edit = async (key, title, valid, fallback = '') => {
     const previous = env[key] ?? fallback;
@@ -118,7 +119,15 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     ensure(values.length <= 256 && values.every(valid), '请检查列表格式，使用英文逗号分隔合法值');
     changes[key] = values.join(',');
   };
-  let confirmation;
+  let confirmation, dispatch;
+  if (choice === '4' || choice === '7') {
+    try { dispatch = localDispatch(env); }
+    catch { throw new LocalError('请先核对本机默认并发、可调上限、自动跟随、手动名单和标签的格式。'); }
+    print(`本机默认并发 ${dispatch.slots}，控制端可调上限 ${dispatch.slotCeiling}${env.WORKER_SLOT_CEILING ? '' : '（跟随默认值）'}，自动跟随${dispatch.followAgents ? '已开' : '已关'}。`);
+    print('RC62 及以上版本通过登录服务或单个 --env-file=ops/节点ID.env 启动时，接单设置将在下一轮探测和心跳时更新。其他启动方式需排空任务后重新加载，旧版请先升级。');
+  } else if (['1','2','3','5','6'].includes(choice)) {
+    print('请先暂停派单，排空任务并退出本机 Worker。保存后重新启动 Worker。');
+  }
   if (choice === '1') {
     print('开启后允许管理员操作 Gateway、备份和恢复主配置、创建已预留的智能体。以下清单用英文逗号分隔，回车保留，输入 - 清空。');
     await edit('WORKER_MODELS', '允许的完整模型 ID（provider/model）', model);
@@ -151,11 +160,16 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     confirmation = '切换 ' + id;
   } else if (choice === '4') {
     print('回车保留，输入 - 清空标签。新智能体的 ID 可在这里提前授权。');
-    await edit('AGENTS', '授权智能体', label, 'main');
+    if (dispatch.followAgents) print('自动跟随已开启，手动名单仅用于回退。要限制接单范围，请在选项 7 关闭自动跟随。');
+    if (env.WORKER_MANAGED === '1') print('重载 Worker 后，手动名单的变更也会改变受限管理可操作的智能体范围。');
+    await edit('AGENTS', '手动授权智能体', label, 'main');
     await edit('TAGS', '能力标签', label);
     ensure(changes.AGENTS, '至少保留一个授权智能体');
-    changes.SLOTS = (await ask(`并发上限 1 到 64 [${env.SLOTS ?? 2}]：`)).trim() || env.SLOTS || '2';
-    ensure(/^[1-9]\d?$/.test(changes.SLOTS) && Number(changes.SLOTS) <= 64, '并发必须为 1 到 64 的整数');
+    const max = env.WORKER_SLOT_CEILING ? dispatch.slotCeiling : 64;
+    changes.SLOTS = (await ask(`本机默认并发上限 1 到 ${max} [${dispatch.slots}]：`)).trim() || String(dispatch.slots);
+    ensure(/^[1-9]\d?$/.test(changes.SLOTS) && Number(changes.SLOTS) <= max,
+      `默认并发必须为 1 到 ${max} 的整数。` + (max < 64 ? '请先通过选项 7 提高控制端可调上限。' : ''));
+    print(`本机默认并发将设为 ${changes.SLOTS}，控制端最多可设为 ${env.WORKER_SLOT_CEILING || changes.SLOTS}。`);
     confirmation = '保存 ' + id;
   } else if (choice === '5') {
     ensure(env.WORKER_MANAGED==='1', '请先启用本机管理授权');
@@ -170,6 +184,20 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     ensure(['0','1'].includes(mode), '请选择 1 或 0');
     changes.WORKER_OUTBOX = mode;
     confirmation='补传 '+id;
+  } else if (choice === '7') {
+    print('控制端可在本机授权上限内调整整机并发。回车保留，输入 - 恢复跟随默认值。');
+    const ceiling = (await ask(`控制端可调上限 ${dispatch.slots} 到 64 [${env.WORKER_SLOT_CEILING || '跟随默认值'}]：`)).trim();
+    changes.WORKER_SLOT_CEILING = ceiling === '-' ? '' : ceiling || env.WORKER_SLOT_CEILING || '';
+    const max = changes.WORKER_SLOT_CEILING || String(dispatch.slots);
+    ensure(/^[1-9]\d?$/.test(max) && Number(max) >= dispatch.slots && Number(max) <= 64,
+      `可调上限必须为 ${dispatch.slots} 到 64 的整数，若需更低请先在选项 4 调整默认并发。`);
+    print('自动跟随允许本机 OpenClaw 已发现和今后新增的全部智能体接单，不新增管理权限。超过 256 个时回退到手动名单。');
+    print(`手动名单保留为 ${dispatch.agents.join(',')}。接单仍受调度端策略限制。`);
+    const follow = (await ask(`自动跟随 1 开启、0 关闭，回车保留 [${dispatch.followAgents ? 1 : 0}]：`)).trim();
+    ensure(['','0','1'].includes(follow), '请输入 1 或 0，回车保留现有选择。');
+    changes.WORKER_FOLLOW_AGENTS = follow || (dispatch.followAgents ? '1' : '0');
+    print(`控制端最多可设为 ${max}${changes.WORKER_SLOT_CEILING ? '（固定上限）' : '（跟随默认值）'}，接单范围为${changes.WORKER_FOLLOW_AGENTS === '1' ? '全部现有和未来智能体' : '仅手动名单'}。`);
+    confirmation = '授权 ' + id;
   } else return false;
   if ((await ask(`输入「${confirmation}」确认，其他内容取消：`)).trim() !== confirmation) return false;
   saveConfig(directory, id, current, changes);
@@ -179,12 +207,12 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
 if (import.meta.main) {
   const rl = createInterface({ input: process.stdin, output: process.stdout, historySize: 0 });
   try {
-    console.log('请先暂停派单，排空并退出本机 Worker。工具只修改本机配置，不启动服务。');
+    console.log('工具只修改本机配置，不启动服务。');
     const changed = await configureWorker({
       directory: fileURLToPath(new URL('./', import.meta.url)),
       ask: prompt => rl.question(prompt), print: value => console.log(value),
     });
-    console.log(changed ? '设置已保存。请启动本机 Worker，再到控制台核对状态。' : '已取消，无改动。');
+    console.log(changed ? '设置已保存。请在调度端核对新心跳与生效范围。' : '已取消，无改动。');
   } catch (e) {
     console.error(e instanceof LocalError ? e.message : '未能更新配置，请检查节点 ID、文件类型、所有者和权限。');
     process.exitCode = 1;

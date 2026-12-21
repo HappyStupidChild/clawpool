@@ -122,9 +122,18 @@ function redeem({ id, origin, ca }, code) {
   });
 }
 
+// Local dispatch consent is deliberately separate from the imported registration JSON.
+export function dispatchOptions({followAgents=false,slotCeiling=null},slots) {
+  requireValue(typeof followAgents==='boolean','请核对自动跟随智能体的授权。');
+  requireValue(slotCeiling===null||(Number.isInteger(slotCeiling)&&slotCeiling>=slots&&slotCeiling<=64),
+    '控制端可调上限应为默认并发至 64 的整数，留空则跟随默认并发。');
+  return {followAgents,slotCeiling};
+}
+
 export async function enroll(options = settings(), suppliedCode) {
   const markCa = typeof options.internal === 'boolean';
   const { id, origin, agents, tags, slots } = options;
+  const {followAgents,slotCeiling}=dispatchOptions(options,slots);
   const code = suppliedCode === undefined ? await readCode() : suppliedCode;
   requireValue(typeof code==='string' && /^[A-Za-z0-9_-]{32}$/.test(code), '请核对 32 位一次性接入码');
   const target = new URL(`./${id}.env`, import.meta.url);
@@ -134,13 +143,17 @@ export async function enroll(options = settings(), suppliedCode) {
   catch { throw new EnrollmentError(`无法独占创建 ops/${id}.env，请检查已有文件和目录权限。未提交接入码。`); }
   try {
     const token = await redeem(options, code);
+    const extra=[];
+    if(markCa)extra.push('WORKER_INTERNAL_CA='+(options.internal?'1':'0'));
+    if(followAgents)extra.push('WORKER_FOLLOW_AGENTS=1');
+    if(slotCeiling!==null)extra.push('WORKER_SLOT_CEILING='+slotCeiling);
     writeFileSync(fd, `POOL_URL=${origin}
 WORKER_ID=${id}
 WORKER_TOKEN=${token}
 AGENTS=${agents}
 TAGS=${tags}
 SLOTS=${slots}
-${markCa ? `WORKER_INTERNAL_CA=${options.internal ? 1 : 0}\n` : ''}`);
+${extra.length ? extra.join('\n')+'\n' : ''}`);
     fsyncSync(fd);
   } catch (e) {
     unlinkSync(target);
