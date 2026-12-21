@@ -1,7 +1,9 @@
 {
   "name": "clawpool",
-  "version": "1.0.0-rc.54",
+  "version": "1.0.0-rc.55",
   "private": true,
+  "license": "Apache-2.0",
+  "files": [],
   "type": "module",
   "description": "Mac mini 上的 OpenClaw 多智能体任务调度与监控",
   "engines": { "node": ">=24.2" },
@@ -9,7 +11,14 @@
     "start": "node --env-file-if-exists=ops/server.env server.mjs",
     "demo": "node demo.mjs",
     "worker": "node worker.mjs",
-    "test": "node --test",
+    "test": "node --test \"test/*.test.mjs\" \"fleet/*.test.mjs\"",
+    "upstream": "node ops/upstream.mjs",
+    "deps": "node ops/packages.mjs",
+    "verify:official": "node qa/official-packages.mjs",
+    "docker:stack": "node ops/docker-stack.mjs",
+    "prepack": "node -e \"console.error('请使用 npm run pack:private 从已提交的 Git 版本打包'); process.exit(1)\"",
+    "pack:private": "node ops/npm-pack.mjs",
+    "verify:package": "node qa/npm-package.mjs",
     "verify": "node qa/verify.mjs"
   }
 }

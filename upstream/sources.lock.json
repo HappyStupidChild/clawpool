@@ -1,0 +1,134 @@
+[
+  {
+    "id": "bitwarden",
+    "repo": "bitwarden/clients",
+    "tag": "desktop-v2026.11.2",
+    "commit": "07abacdd9dd21011647c7b679b7ce9a6a7b725a7"
+  },
+  {
+    "id": "bullmq",
+    "repo": "taskforcesh/bullmq",
+    "tag": "v6.7.15",
+    "commit": "d4d536705f40f6d7da6b83e1cebd3d00c8174c6f"
+  },
+  {
+    "id": "caddy",
+    "repo": "caddyserver/caddy",
+    "tag": "v2.11.9",
+    "commit": "0d98caea58f794f88e709b1bef2880996a471bca"
+  },
+  {
+    "id": "grafana",
+    "repo": "grafana/grafana",
+    "tag": "v13.4.0",
+    "commit": "4382f47d9e675888cc1d547a3c6dd559b255a358"
+  },
+  {
+    "id": "home-assistant",
+    "repo": "home-assistant/core",
+    "tag": "2026.12.3",
+    "commit": "88cf139e2cae5a6b00e7c4ee747b0cf28178b572"
+  },
+  {
+    "id": "ioredis",
+    "repo": "redis/ioredis",
+    "tag": "v5.11.1",
+    "commit": "fb224a7609b6d25959e06e31fdab2460d1f75691"
+  },
+  {
+    "id": "litellm",
+    "repo": "BerriAI/litellm",
+    "tag": "v1.113.6",
+    "commit": "f9258a05f27a345f7adbe33398af236babb1e221"
+  },
+  {
+    "id": "nanomdm",
+    "repo": "micromdm/nanomdm",
+    "tag": "v0.9.0",
+    "commit": "54b9eaf13b03e5f5b64965469964717347660fa5"
+  },
+  {
+    "id": "ntfy",
+    "repo": "binwiederhier/ntfy",
+    "tag": "v2.38.4",
+    "commit": "69eb1dca47729c30849bb688e521f7c95dd2aba9"
+  },
+  {
+    "id": "openclaw",
+    "repo": "openclaw/openclaw",
+    "tag": "v2026.12.16",
+    "commit": "012a4574c4f1eb233ebdcdf75fc0b4fcd9786c76"
+  },
+  {
+    "id": "paperclip",
+    "repo": "paperclipai/paperclip",
+    "tag": "v2026.1214.0",
+    "commit": "39ab339c76103f7731d7c6a9e81910985f3516a5"
+  },
+  {
+    "id": "playwright",
+    "repo": "microsoft/playwright",
+    "tag": "v1.66.1",
+    "commit": "4222ebe7f99e30789ee65f29b14ac9f29f7ff9bd"
+  },
+  {
+    "id": "postgres",
+    "repo": "postgres/postgres",
+    "tag": "REL_16_16",
+    "commit": "c0534eb02de050ac1035ad7b3ad7c3f02980f153"
+  },
+  {
+    "id": "prometheus",
+    "repo": "prometheus/prometheus",
+    "tag": "v3.13.7",
+    "commit": "8d4afb1da02452495817b84b30206c3ef13415e2"
+  },
+  {
+    "id": "qrcode",
+    "repo": "nayuki/QR-Code-generator",
+    "tag": "v1.8.0",
+    "commit": "720f62bddb7226106071d4728c292cb1df519ceb"
+  },
+  {
+    "id": "redis",
+    "repo": "redis/redis",
+    "tag": "7.4.12",
+    "commit": "f9bc2f89232fa3fc6147ee732309d2616117b85e"
+  },
+  {
+    "id": "rustdesk",
+    "repo": "rustdesk/rustdesk",
+    "tag": "1.5.5",
+    "commit": "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf"
+  },
+  {
+    "id": "rustdesk-server",
+    "repo": "rustdesk/rustdesk-server",
+    "tag": "1.1.16",
+    "commit": "73523b31cfd25d77dee862e6fc9f5e1fb5e485ef"
+  },
+  {
+    "id": "temporal",
+    "repo": "temporalio/temporal",
+    "tag": "v1.33.0",
+    "commit": "27a8c6b8ba594e23f2664f08d59dc4c5255c8c5b"
+  },
+  {
+    "id": "temporal-cli",
+    "repo": "temporalio/cli",
+    "tag": "v1.11.0",
+    "commit": "956fa894aeadb1b4697efa33d41fe0eaa71878c1"
+  },
+  {
+    "id": "temporal-sdk",
+    "repo": "temporalio/sdk-typescript",
+    "tag": "v1.28.0",
+    "commit": "6f38a51a0b3cea6eb412bf392644522c1607e49a"
+  },
+  {
+    "id": "weknora",
+    "repo": "Tencent/WeKnora",
+    "tag": "v0.9.1",
+    "commit": "71c32af9273482e0dad013d0e3bea2f4d719516c"
+  }
+]

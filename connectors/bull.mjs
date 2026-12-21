@@ -1,7 +1,6 @@
 import { Queue, Worker, UnrecoverableError } from 'bullmq';
-import { createPool, externalId, local, PermanentError, readTask, reportError, runJob, task } from './pool.mjs';
+import { createPool, externalId, local, PermanentError, queueName, readTask, reportError, runJob, task } from './pool.mjs';
 
-const queueName = 'clawpool-v1';
 const warn = () => console.error('Redis 连接异常，请检查 REDIS_URL 与服务状态');
 
 export function redisOptions(env = process.env, worker = false) {
@@ -27,7 +26,7 @@ export async function enqueue(queue, input) {
   const data = task(input);
   const retention = {age: 86400, count: 1000};
   const job = await queue.add('dispatchTask', data, {
-    jobId: externalId(data),
+    jobId: externalId(data, queue.name),
     attempts: 3, backoff: {type: 'exponential', delay: 2000},
     removeOnComplete: retention, removeOnFail: retention
   });
@@ -43,15 +42,16 @@ export async function processJob(api, job) {
 }
 
 async function main(command) {
+  const name = queueName();
   if (command === 'submit') {
     const input = await readTask();
-    const queue = new Queue(queueName, {connection: redisOptions()});
+    const queue = new Queue(name, {connection: redisOptions()});
     queue.on('error', warn);
     try { console.log(JSON.stringify(await enqueue(queue, input))); }
     finally { await queue.close(); }
   } else if (command === 'worker') {
     const api = createPool();
-    const worker = new Worker(queueName, job => processJob(api, job), {
+    const worker = new Worker(name, job => processJob(api, job), {
       connection: redisOptions(process.env, true), concurrency: 4
     });
     worker.on('error', warn);

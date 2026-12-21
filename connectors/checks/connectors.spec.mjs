@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { bundleWorkflowCode } from '@temporalio/worker';
 import { UnrecoverableError } from 'bullmq';
 import { createPoolServer } from '../../lib/http.mjs';
-import { createPool, externalId, PermanentError, runJob, task } from '../pool.mjs';
+import { createPool, externalId, PermanentError, queueName, runJob, task } from '../pool.mjs';
 import { enqueue, processJob, redisOptions } from '../bull.mjs';
 import { activities, start, temporalOptions, workflowsPath } from '../temporal.mjs';
 
@@ -50,6 +50,29 @@ test('BullMQ and Temporal submitters use stable IDs, scoped data and duplicate p
   }}},source);
   assert.equal(bull.jobId,id);
   assert.equal(workflow.workflowId,id);
+});
+
+test('named queues isolate workflow IDs, retain legacy IDs and cannot come from submitted JSON', async () => {
+  assert.equal(queueName({}), 'clawpool-v1');
+  assert.equal(queueName({CONNECTOR_QUEUE: 'ops_A-2'}), 'ops_A-2');
+  for (const name of ['', '_', 'bad:queue', '0'.repeat(65)])
+    assert.throws(() => queueName({CONNECTOR_QUEUE: name}), PermanentError);
+  assert.equal(externalId(input, 'clawpool-v1'), 'clawpool-bfcf0deb328cc57fbd042d6b4a09045845f8012e96090d2d5d40c09c435f9fc2');
+  const data = {...input, CONNECTOR_QUEUE: 'wrong', taskQueue: 'wrong'};
+  const ids = new Set([externalId(data)]);
+  for (const name of ['department-one', 'department-two']) {
+    const bull = await enqueue({name, add: async (_, payload, opts) => {
+      assert.deepEqual(payload, input);
+      return {id: opts.jobId};
+    }}, data);
+    const workflow = await start({workflow: {start: async (_, opts) => {
+      assert.equal(opts.taskQueue, name);
+      assert.deepEqual(opts.args, [input]);
+    }}}, data, name);
+    assert.equal(bull.jobId, workflow.workflowId);
+    ids.add(bull.jobId);
+  }
+  assert.equal(ids.size, 3);
 });
 
 test('integration HTTP, duplicate submission, scoped routing and real lease completion', async t => {

@@ -1,5 +1,15 @@
 # 版本记录
 
+## v1.0.0-rc.55
+
+### 源码、npm 与 Docker
+
+- [统一指南](docs/opensource.md)与 22 个可单独检出的上游 Git 仓库。核对来源、提交与本地改动，避免覆盖二次开发。测试只发现项目自身用例。
+- 用锁文件安装 OpenClaw、Paperclip 和队列依赖。新增临时 OpenClaw 智能体增删验收、ClawPool [私有 npm 包](docs/npm-package.md)与离线安装验证。
+- [Docker 分组管理](docs/docker-stack.md)支持检查模板、拉取镜像、构建控制端和探测运行中服务。固定 Temporal CLI 版本与 LiteLLM 镜像摘要。
+- [真实队列验收](connectors/README.md)覆盖 Redis、BullMQ、Temporal 与控制端。多组身份共用同一队列服务时，须为每组设置独立的 `CONNECTOR_QUEUE`，避免竞争消费。未设置时兼容旧队列，变更前先排空旧任务。
+- 原创代码采用 [Apache-2.0](LICENSE)。各分发包附 LICENSE 和 [NOTICE](NOTICE)。中英文主页补充版权说明和鸣谢，控制端和私有包附[第三方声明](THIRD_PARTY_NOTICES.md)。上游仓库、模型和外部服务独立部署。
+
 ## v1.0.0-rc.54
 
 ### 接入待办与批次验收

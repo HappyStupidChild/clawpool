@@ -13,7 +13,7 @@ services:
       timeout: 3s
       retries: 10
   temporal:
-    image: temporalio/temporal:latest
+    image: temporalio/temporal:1.11.0
     command: ["server", "start-dev", "--ip", "0.0.0.0"]
     ports:
       - "127.0.0.1:7233:7233"

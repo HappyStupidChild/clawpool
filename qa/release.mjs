@@ -93,8 +93,12 @@ try {
     verifyContents(archive,name);
     execFileSync('unzip',['-q',archive,'-d',root],{env});
   }
-  for(const directory of [control,worker,apps])verifyGuides(directory);
-  assert.deepEqual(readdirSync(apps).sort(),['docs','integrations','lib']);
+  for(const directory of [control,worker,apps]){
+    verifyGuides(directory);
+    for(const file of ['LICENSE','NOTICE'])assert.deepEqual(readFileSync(join(directory,file)),readFileSync(join(base,file)));
+  }
+  assert.deepEqual(readFileSync(join(control,'THIRD_PARTY_NOTICES.md')),readFileSync(join(base,'THIRD_PARTY_NOTICES.md')));
+  assert.deepEqual(readdirSync(apps).sort(),['LICENSE','NOTICE','docs','integrations','lib']);
   assert.deepEqual(readdirSync(join(apps,'lib')),['mcp.mjs','protocol.mjs']);
   for(const f of ['配置手机提醒.command','配置远程入口.command','启动局域网控制台.command','启动演示.command']){
     assert.ok(statSync(join(control,f)).mode&0o100);

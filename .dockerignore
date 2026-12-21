@@ -4,6 +4,12 @@
 ops/**
 !ops/recovery.mjs
 !package.json
+!THIRD_PARTY_NOTICES.md
+!LICENSE
+!NOTICE
+!upstream/
+upstream/**
+!upstream/sources.lock.json
 !lib/
 !lib/*.mjs
 !web/

@@ -14,11 +14,17 @@ ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Work
 
 <img src="./docs/images/overview.png" width="100%" alt="ClawPool console with simulated devices and workload">
 
+[Copyright and licensing](#copyright-and-licensing) · [Acknowledgments](#acknowledgments)
+
 ## Quick start
 
 Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.0.1:4311). All three demo workers are simulated, the database is in memory, and no model is called. Keep this unauthenticated preview on loopback.
 
-For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.54) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+[Source, npm and Docker](docs/opensource.md) · [Private npm package](docs/npm-package.md) · [Docker services](docs/docker-stack.md)
+
+From the repository root, use `npm run upstream -- fetch --all` for editable checkouts pinned to upstream commits, `npm run deps -- install --all` for official npm dependencies, or `npm run docker:stack -- check` to inspect the Compose configuration. Only the explicit `up <group>` command starts services. These paths can be combined. Keep one controller per cluster.
+
+For real devices, run one controller. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.55) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Track a rollout on a phone
 
@@ -411,8 +417,20 @@ Keep `ops/worker-results.key` and `data/worker-results` together on the original
 
 ## Verification
 
-Run `node --test` from the repository root. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available. To include mobile navigation, enrollment, batch history, scheduled dispatch, employee access, token rotation, dispatch preflight, application grant changes, approval decisions and recovery, maintenance checks, monthly reports, department budgets and rate editing in WebKit, install the matching Playwright WebKit browser under the project directory and run `CLAWPOOL_TEST_WEBKIT=1 npm run verify` with `PLAYWRIGHT_BROWSERS_PATH` pointing to it.
+Run `npm test` from the repository root to exclude third-party checkouts. Use `npm ci --ignore-scripts` and `npm test` inside `connectors`. For the browser suite, install the locked dependencies in `qa` and run `npm run smoke` with Chrome available. To include mobile navigation, enrollment, batch history, scheduled dispatch, employee access, token rotation, dispatch preflight, application grant changes, approval decisions and recovery, maintenance checks, monthly reports, department budgets and rate editing in WebKit, install the matching Playwright WebKit browser under the project directory and run `CLAWPOOL_TEST_WEBKIT=1 npm run verify` with `PLAYWRIGHT_BROWSERS_PATH` pointing to it.
 
 After installing the locked test dependencies, run `npm run verify` for local checks or `npm run verify -- --release` to build and exercise the three archives from a clean revision. These checks use simulated devices.
 
 This release candidate uses a single SQLite controller. Store snapshot keys and encrypted copies separately. Failover between execution nodes can restart expressly replayable work. Controller recovery is manual. Use the [acceptance checks](docs/acceptance.md) on the target network before sending live workloads.
+
+## Copyright and licensing
+
+Copyright © 2026 ClawPool contributors.
+
+Original ClawPool code is licensed under the [Apache License, Version 2.0](LICENSE). Use, modification, commercial use and redistribution are permitted under its terms. When redistributing, include the license, retain applicable copyright and attribution notices including the [NOTICE](NOTICE) file, and mark changed files prominently. See the license for the patent grant, trademark limitations and warranty disclaimer.
+
+Third-party components retain their respective terms. [The QR code module](web/qrcode.js) adapts Project Nayuki’s QR Code generator v1.8.0 under the MIT license and preserves the original notice. See [third-party notices](THIRD_PARTY_NOTICES.md) for attribution and links to the licenses at the [pinned commits](upstream/sources.lock.json). Redis 7.4.12 uses RSALv2 or SSPLv1. Grafana and RustDesk include AGPL code. Some LiteLLM and Bitwarden directories have separate licenses. Check the terms for the exact build you deploy, modify or redistribute.
+
+## Acknowledgments
+
+Thank you to the maintainers and contributors of OpenClaw, Paperclip, BullMQ, ioredis, Redis, Temporal, LiteLLM, PostgreSQL, Prometheus, Grafana, Caddy, RustDesk, NanoMDM, Home Assistant, Bitwarden and ntfy. We also thank Project Nayuki for local QR generation, Microsoft Playwright for browser testing, and [Tencent WeKnora](https://github.com/Tencent/WeKnora) for the README layout reference. The [attribution table](THIRD_PARTY_NOTICES.md) distinguishes bundled code, optional integrations, tools and design references.

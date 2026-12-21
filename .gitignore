@@ -21,3 +21,6 @@ dist/
 ops/remote-server.pub
 ops/ntfy.json
 ops/ntfy.json.*
+
+# Editable third-party checkouts
+/upstream/src/

@@ -6,7 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.54"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.54-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.55"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.55-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="./LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-137761?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./ops/README.md"><img alt="Docker Compose" src="https://img.shields.io/badge/deploy-Docker%20Compose-3164df?style=flat-square&amp;labelColor=142548"></a>
@@ -27,7 +28,9 @@
   <a href="#产品导览">产品导览</a> ·
   <a href="#系统架构">系统架构</a> ·
   <a href="#文档中心">文档中心</a> ·
-  <a href="#开发与验收">开发与验收</a>
+  <a href="#开发与验收">开发与验收</a> ·
+  <a href="#版权与许可">版权与许可</a> ·
+  <a href="#鸣谢">鸣谢</a>
 </p>
 
 ## 项目简介
@@ -50,6 +53,16 @@
     <td width="33%" valign="top"><strong>03　接入 Mac</strong><br><br>每台机器安装轻量 Worker，沿用已有 OpenClaw，无需登录 GitHub。<br><br><a href="./docs/worker-quickstart.md">执行机指南 →</a></td>
   </tr>
 </table>
+
+### 源码、npm 与 Docker
+
+| 目标 | 从项目根目录运行 | 说明 |
+| --- | --- | --- |
+| 拉取可编辑的 Git 仓库 | `npm run upstream -- fetch --all` | [22 个上游版本](upstream/sources.lock.json)，也可只选 `openclaw paperclip` |
+| 安装官方依赖 | `npm run deps -- install --all` | OpenClaw、Paperclip、BullMQ、Temporal SDK。已有 OpenClaw 的 Mac 可跳过安装 |
+| 检查 Docker 服务 | `npm run docker:stack -- check` | [按组拉取、启动和验证 API](docs/docker-stack.md)，检查本身不会启动服务 |
+
+[三种使用方式与实测范围](docs/opensource.md) · [下载并安装 ClawPool 私有 npm 包](docs/npm-package.md) · [验收真实队列](connectors/README.md)
 
 ### 本机演示
 
@@ -97,14 +110,14 @@ node demo.mjs
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.54)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.55)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，按部署方式填写 Worker 入口。用「批量编号」生成设备 ID，填写同批 Mac 已有的智能体，预览确认后签发。每台分别交付单行配置和专属一次性接入码，30 分钟内兑换。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.54/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 用运行 OpenClaw 的普通账号双击「接入或启动执行机.command」。粘贴配置，核对目标与证书，输入 `yes`。预检通过后再输入接入码。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.55/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。每台 Mac 用运行 OpenClaw 的普通账号双击「接入或启动执行机.command」。粘贴配置，核对目标与证书，输入 `yes`。预检通过后再输入接入码。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **验证**　在「接入设备 → 接入批次」检查心跳和配置差异。升级后还显示旧版本、或登记后一直没上线时，先用[接入诊断](docs/operations.md#接入诊断)核对。进入设备详情，核对真实硬件、网关、模型和可接单岗位。在「新建任务」选择岗位，先做[派单预检](docs/dispatch.md#派单预检)，再到「节点管理 → 投产检查」查看哪些智能体缺少成功记录。确认权限和费用后，可对受限 Agent 发出标准试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
 5. **交给同事使用**　在「设备设置」填写部门，为可互换的智能体分配相同角色。进入「用户权限 → 添加用户」，给员工授予本部门的岗位或具体智能体。员工用个人令牌从手机或电脑提交任务。[分配和收回权限](docs/operations.md#给员工分配岗位)
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.54 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
+> 当前是 **v1.0.0-rc.55 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
 
 ### 手机与其他 Agent 平台怎么接入
 
@@ -114,9 +127,13 @@ node demo.mjs
 | Dify、n8n、另一套 OpenClaw 等 | `https://192.168.1.50:9444` | [创建应用](docs/apps.md)，交付绑定地址和专属令牌。从「接入示例」复制 MCP 或 OpenAPI 地址 |
 | 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
 
-请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.54/ClawPool-Apps.zip)，无需在执行机上安装它。
+请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.55/ClawPool-Apps.zip)，无需在执行机上安装它。
 
 ## 版本动态
+
+### v1.0.0-rc.55
+
+新增[源码、npm、Docker 三条路径](docs/opensource.md)，支持核对 Git 来源和提交、在临时目录用官方 OpenClaw 增删智能体、独立安装 ClawPool 软件包和按服务检查容器。已有安装请先备份，按需选用。不要在运行中的连接器目录重装依赖。
 
 ### v1.0.0-rc.54
 
@@ -1326,3 +1343,25 @@ node --env-file=ops/server.env ops/acceptance.mjs --nodes mini-01,mini-02 --all-
 ```
 
 **当前边界**　控制端宕机期间无法继续派发新任务。快照支持人工灾备恢复。系统级设备管理、企业单点登录、模型硬预算及机外存储由企业已有基础设施负责。知识库提供文本检索与引用，工作流传递文本，跨机浏览器、文件系统及登录状态不会自动迁移。RustDesk 会话由独立客户端授权和审计。
+
+## 版权与许可
+
+Copyright © 2026 ClawPool contributors.
+
+ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协议的前提下使用、修改、商用和再分发。再分发时请附带许可证，保留适用的版权、署名和 [NOTICE](NOTICE) 声明，并在修改过的文件中显著标明变更。专利授权、商标使用限制和免责声明见协议原文。
+
+第三方代码、软件包和独立服务保留各自的版权和许可。控制台的 [二维码代码](web/qrcode.js) 改编自 Project Nayuki 的 QR Code generator v1.8.0，按 MIT 许可分发，原版权、许可和免责声明保留在文件头。
+
+[第三方版权与许可清单](THIRD_PARTY_NOTICES.md) 将署名和许可原文链接到[锁定的上游版本](upstream/sources.lock.json)。Redis 7.4.12 采用 RSALv2 或 SSPLv1，Grafana 和 RustDesk 涉及 AGPL，LiteLLM 与 Bitwarden 的部分目录另有许可。对外提供服务、修改组件或再分发镜像前，请核对实际版本的适用条款。
+
+## 鸣谢
+
+感谢以下项目的作者、维护者和贡献者。
+
+| 领域 | 项目与贡献 |
+| --- | --- |
+| 多智能体与协作 | [OpenClaw](https://github.com/openclaw/openclaw) 提供 Mac 上的智能体执行环境，[Paperclip](https://github.com/paperclipai/paperclip) 提供可选的企业任务入口 |
+| 队列与工作流 | [BullMQ](https://github.com/taskforcesh/bullmq)、[ioredis](https://github.com/redis/ioredis)、[Redis](https://github.com/redis/redis) 与 [Temporal](https://github.com/temporalio/temporal) 支持外部任务分发 |
+| 网关与可观测性 | [LiteLLM](https://github.com/BerriAI/litellm)、[PostgreSQL](https://github.com/postgres/postgres)、[Prometheus](https://github.com/prometheus/prometheus)、[Grafana](https://github.com/grafana/grafana)、[Caddy](https://github.com/caddyserver/caddy) |
+| 设备运维 | [RustDesk](https://github.com/rustdesk/rustdesk)、[NanoMDM](https://github.com/micromdm/nanomdm)、[Home Assistant](https://github.com/home-assistant/core)、[Bitwarden](https://github.com/bitwarden/clients)、[ntfy](https://github.com/binwiederhier/ntfy) |
+| 界面与验证 | [Project Nayuki](https://www.nayuki.io/page/qr-code-generator-library) 提供本地二维码实现，[Playwright](https://github.com/microsoft/playwright) 用于浏览器及移动端验收，[腾讯 WeKnora](https://github.com/Tencent/WeKnora) 为项目主页编排提供参考 |

@@ -1,0 +1,10 @@
+ClawPool
+Copyright 2026 ClawPool contributors
+
+Original ClawPool code is licensed under the Apache License, Version 2.0.
+
+Distributions that include the web console contain an adaptation of
+Project Nayuki's QR Code generator v1.8.0, Copyright (c) Project Nayuki.
+The MIT license and original attribution are retained in web/qrcode.js.
+See THIRD_PARTY_NOTICES.md in the source distribution for details of
+optional integrations, external services and their respective licenses.

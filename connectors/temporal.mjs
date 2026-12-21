@@ -1,9 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { ApplicationFailure, Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
-import { createPool, externalId, local, PermanentError, readTask, reportError, task } from './pool.mjs';
+import { createPool, defaultQueue, externalId, local, PermanentError, queueName, readTask, reportError, task } from './pool.mjs';
 
 export const workflowsPath = fileURLToPath(new URL('./workflow.cjs', import.meta.url));
-const taskQueue = 'clawpool-v1';
 
 export function temporalOptions(env = process.env) {
   const address = env.TEMPORAL_ADDRESS || '127.0.0.1:7233';
@@ -28,9 +27,9 @@ export function activities(api) {
   return {submit: wrap(api.submit), status: wrap(api.status)};
 }
 
-export async function start(client, data) {
+export async function start(client, data, taskQueue = defaultQueue) {
   const input = task(data);
-  const workflowId = externalId(input);
+  const workflowId = externalId(input, taskQueue);
   try {
     await client.workflow.start('dispatchTask', {
       taskQueue, workflowId, args: [input],
@@ -45,11 +44,12 @@ export async function start(client, data) {
 
 async function main(command) {
   const options = temporalOptions();
+  const taskQueue = queueName();
   const namespace = process.env.TEMPORAL_NAMESPACE || 'default';
   if (command === 'submit') {
     const input = await readTask();
     const connection = await Connection.connect(options);
-    try { console.log(JSON.stringify(await start(new Client({connection, namespace}), input))); }
+    try { console.log(JSON.stringify(await start(new Client({connection, namespace}), input, taskQueue))); }
     finally { await connection.close(); }
   } else if (command === 'worker') {
     const api = createPool();

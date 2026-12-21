@@ -1,7 +1,7 @@
 name: clawpool-gateway
 services:
   litellm:
-    image: ghcr.io/berriai/litellm:v1.113.6
+    image: ghcr.io/berriai/litellm:v1.113.6@sha256:db53654ff4c80691ef9bbd191f5b233fcbdba9c224c16ffcf8e902afef144d7c
     restart: unless-stopped
     ports: ["127.0.0.1:4000:4000"]
     command: ["--config", "/app/config.yaml", "--port", "4000"]

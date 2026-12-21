@@ -5,6 +5,14 @@ export class PermanentError extends Error {}
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(value);
 export const local = hostname => ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
 
+export const defaultQueue = 'clawpool-v1';
+
+export function queueName(env = process.env) {
+  const name = env.CONNECTOR_QUEUE ?? defaultQueue;
+  if (!validId(name)) throw new PermanentError('CONNECTOR_QUEUE 须为 1–64 个英文字母、数字、短横线或下划线，首位为字母或数字');
+  return name;
+}
+
 export function task(input) {
   const { requestId, prompt } = input || {};
   if (!validId(requestId)) throw new PermanentError('请求号须为 1–64 个英文字母、数字、短横线或下划线，首位为字母或数字');
@@ -15,8 +23,11 @@ export function task(input) {
 
 // The queue distinguishes changed payloads. ClawPool rejects a different payload
 // under a previously used request ID instead of silently discarding the request.
-export function externalId(input) {
-  return 'clawpool-' + createHash('sha256').update(JSON.stringify(task(input))).digest('hex');
+export function externalId(input, queue = defaultQueue) {
+  // Temporal workflow IDs are unique across the entire namespace, regardless
+  // of task queue. Preserve IDs of jobs submitted before named queues existed.
+  const payload = queue === defaultQueue ? task(input) : [queue, task(input)];
+  return 'clawpool-' + createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
 export async function readTask() {

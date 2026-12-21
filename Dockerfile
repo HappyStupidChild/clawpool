@@ -1,7 +1,8 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
 RUN mkdir /app/data && chown node:node /app/data && chmod 700 /app/data
-COPY package.json server.mjs ./
+COPY package.json LICENSE NOTICE THIRD_PARTY_NOTICES.md server.mjs ./
+COPY upstream/sources.lock.json ./upstream/
 COPY lib/ ./lib/
 COPY ops/recovery.mjs ./ops/
 COPY integrations/openapi.json ./integrations/

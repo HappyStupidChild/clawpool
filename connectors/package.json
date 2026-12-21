@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test checks/*.spec.mjs",
+    "verify:services": "node verify-services.mjs",
     "bull:worker": "node --env-file-if-exists=queue.env --env-file-if-exists=connector.env bull.mjs worker",
     "bull:submit": "node --env-file-if-exists=queue.env bull.mjs submit",
     "temporal:worker": "node --env-file-if-exists=queue.env --env-file-if-exists=connector.env temporal.mjs worker",

@@ -1,0 +1,96 @@
+# 按组部署 Docker 服务
+
+在控制端源码或[私有 npm 包](npm-package.md)解出的项目根目录执行。使用 Node.js 24.2+、本机 Docker Engine 和支持 `config --no-env-resolution`、`up --wait`、环境变量 secrets 的 Compose 插件。可先用 `docker compose version` 确认。远程部署请登录实际 Docker 主机执行，脚本通过该主机的 Unix socket 和本地端口检查服务。
+
+**每个集群只运行一个调度器。** 已有原生控制端时，请勿再启动 `pool`。各 Mac 继续在 macOS 上运行 [Worker 和本机 OpenClaw](worker-quickstart.md)，以便使用各自的智能体、桌面和系统权限。
+
+## 从零启动单个控制端
+
+先检查，再按需要下载和构建。第一条命令无需启动 Docker Engine，也不需要提供部署密钥。
+
+```sh
+npm run docker:stack -- check
+npm run docker:stack -- pull pool
+npm run docker:stack -- build pool
+```
+
+首次在本机试用时创建一次配置。已有 `ops/server.env` 时跳过第一行。多台 Mac 接入时，将示例地址换成节点可访问的 HTTPS 根地址，按[控制端部署](../ops/README.md)配置相应入口。填写地址不会自动部署证书或反向代理。
+
+```sh
+node ops/init.mjs http://127.0.0.1:4310
+npm run docker:stack -- up pool
+npm run docker:stack -- status pool
+```
+
+打开[本机控制台](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。进入「节点管理」接入设备。控制端仅向宿主机回环地址发布管理端口，数据库与快照位于 Docker 命名卷。原生部署的本地数据库不会自动迁入此卷。生产变更前请先暂停接单、备份数据并验证[恢复步骤](recovery.md)。
+
+## 命令范围
+
+也可直接运行 `node ops/docker-stack.mjs` 加相同参数。以下命令复用仓库内的 Compose 项目名和端口，适用于默认部署。使用自定义项目名、额外 Compose 文件、Caddy 或其他入口覆盖配置的环境，请继续用[原部署命令](../ops/README.md)管理对应项目。
+
+| 参数 | 执行动作 |
+| --- | --- |
+| `check` 或 `check 组名` | 用占位值执行 Compose 配置解析，检查镜像引用、构建目录及挂载源。不会加载部署环境文件、下载镜像或测试运行状态 |
+| `pull all` 或 `pull 组名` | 从模板提取镜像，用 Docker 拉取并输出本机镜像 ID。控制端拉取 Dockerfile 中的 Node 基础镜像。全量下载含 LiteLLM，需预留磁盘和带宽 |
+| `build pool` | 按仓库 Dockerfile 构建本机 `clawpool-pool` 镜像。其他组使用上游已发布的镜像 |
+| `up 组名` | 读取该组部署配置，启动或更新该组并等待检查通过。控制端会按当前源码构建。不会自动启动其他组 |
+| `status 组名` | 只读核查容器、发布端口、健康检查和下表中的服务响应。可独立重复执行 |
+
+`up` 和 `status` 必须指定单个组。Docker 无法连接、服务缺失、端口不符、健康状态异常或探测失败时以非零状态退出。启动失败可能已有部分容器在运行，脚本不会自动清除容器和数据卷。可用原 Compose 命令的 `ps`、`logs` 在受控终端排查，避免公开配置或日志中的密钥。
+
+| 组 | 服务与使用前提 | 运行时检查 |
+| --- | --- | --- |
+| `pool` | [控制端](../ops/compose.yaml)，先生成 `ops/server.env` | 本机 `/healthz` 和容器内认证的 `/api/readiness`，核对控制端版本、非演示模式并显示登记数与自动检查结论。管理员令牌留在容器内 |
+| `redis` | [Redis](../connectors/compose.yaml)，仅限可信开发主机 | 宿主机 6379 可连接，容器内 Redis 返回 `PONG` |
+| `temporal` | [Temporal 1.11.0 开发服务器](https://hub.docker.com/r/temporalio/temporal/tags)，重启会丢失工作流历史 | 宿主机 7233 可连接，容器内 CLI 能查询 `default` 命名空间 |
+| `monitor` | [Prometheus 与 Grafana](../observability/compose.yaml)，需要正在运行的 Docker 控制端 | Grafana 的 `/api/health` 数据库状态正常。Prometheus 容器内执行即时查询，要求 ClawPool 采集成功且 45 秒内有槽位指标 |
+| `gateway` | [LiteLLM 与 PostgreSQL](../observability/gateway.yaml)，需配置上游密钥 | 数据库容器健康，网关 [readiness](https://docs.litellm.ai/docs/proxy/health) 同时报告 `healthy` 和 `connected`。不调用付费模型 |
+| `remote` | [RustDesk Server OSS](../ops/rustdesk.yaml)，需显式指定本机 IPv4 和客户端可达地址 | 先启动 hbbs，再启动 hbbr。核查本机 TCP 21115、21116、21117 和 UDP 21116 端口映射。公网可达性、UDP 通信和远控授权会话须从客户端验证 |
+
+`status pool` 返回成功表示控制端及其认证 API 可用。尚未接入任何 Mac 时，设备自动检查仍会显示未通过。上线前请完成[投产验收](acceptance.md)，用真实节点试单并核查工作结果。
+
+## 选择需要的附加服务
+
+**连接器**可选 Redis 或 Temporal。按[连接器说明](../connectors/README.md)准备受限集成和连接器环境文件。两个开发服务仅绑定本机，没有配置访问控制。以下两组命令任选其一，在独立终端启动对应的 Node.js 连接器。
+
+```sh
+npm run docker:stack -- up redis
+npm --prefix connectors run bull:worker
+```
+
+```sh
+npm run docker:stack -- up temporal
+npm --prefix connectors run temporal:worker
+```
+
+企业已有托管服务时直接使用其地址和认证。服务检查不会向队列写入业务任务，需另行提交样例并查收结果。
+
+**监控**首次部署运行以下初始化命令。将生成的 `observability/monitor.env` 里的 `METRICS_TOKEN` 与 `ops/server.env` 对齐，每个文件中只保留一份。详见[监控凭据与网络配置](../observability/README.md)。若新增或修改了控制端令牌，在维护时间执行 `up pool` 使其生效。
+
+```sh
+node --env-file=ops/server.env observability/setup.mjs monitor
+```
+
+```sh
+npm run docker:stack -- up monitor
+npm run docker:stack -- status monitor
+```
+
+**模型网关**首次执行 `node observability/setup.mjs gateway`，在本机编辑 `observability/gateway.env` 填写上游密钥，再启动。按[网关说明](../observability/README.md)为节点签发专用虚拟密钥并配置 OpenClaw。网关健康检查无法证明上游模型额度或权限可用。
+
+```sh
+npm run docker:stack -- up gateway
+npm run docker:stack -- status gateway
+```
+
+**远程协助**请将示例地址换成授权网络中本机实际 IPv4 和客户端可达的 DNS 名称。只在获准的网络开放所需端口，按[远程协助](remote.md)核验并分发服务端公钥。客户端仍需单独安装、配置和授权。
+
+```sh
+export RUSTDESK_HOST=remote.example.com
+export RUSTDESK_BIND=10.1.2.3
+npm run docker:stack -- up remote
+npm run docker:stack -- status remote
+docker compose -f ops/rustdesk.yaml cp hbbs:/root/id_ed25519.pub ops/remote-server.pub
+```
+
+暂停时按该组原 Compose 命令运行 `stop`，例如 `docker compose -f ops/compose.yaml stop pool`。监控和网关需保留对应的 `--env-file`，远程协助需保留以上地址变量。不要删除数据库、监控数据或远程服务身份卷。
