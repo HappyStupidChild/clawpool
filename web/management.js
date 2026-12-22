@@ -57,6 +57,12 @@ function workerConsoleGuide(n){
     <p>空闲 30 分钟后页面会失效，重新双击文件即可。关闭控制台不影响已启动的 Worker。</p>`);
 }
 
+function controllerBuild(){
+  const label=esc(pool.controllerVersion||'版本待确认');
+  return /^[0-9a-f]{40}$/.test(pool.controllerRevision||'')?
+    label+' · 源码 <code title="'+pool.controllerRevision+'">'+pool.controllerRevision.slice(0,9)+'</code>':label;
+}
+
 function renderManagement(){
   const tabIcons={home:'home',configuration:'server',services:'events',backups:'backupIcon',versions:'updateIcon',
     notifications:'bell',dispatch:'controls',storage:'file'};
@@ -88,9 +94,11 @@ function renderManagementLinks(panel,tab){
     [['手机通知',['followNotices','outageNotices','approvalNotices','expiryNotices']]]:
     [['调度端',['mgDispatch','mgStorage','mgServices','certificates','mgBackups','mgVersions','mgNotices','endpoints']],
      ['设备接入与运维',['mgConfiguration','workerConsole','pendingEnrollments','batches','connections','blueprints','readiness','trialCoverage','operationBatches','load','coverage']],
-     ['权限与用量',['users','orgDepartments','orgPositions','apps','appOrders','pricing','budgets','audit']]];
+     ['任务与资料',['agents','jobs','queue','schedules','workflows','files','results','resultAttention','executions']],
+     ['应用与审批',['apps','guide','appUnread','appExpiry','appLimited','appPaused','appOrders','approvals']],
+     ['权限与用量',['users','orgDepartments','orgPositions','targetGuides','usage','ledger','pricing','budgets','audit']]];
   const intro=tab==='notifications'?'分别配置当前账号的提醒内容和接收方式，打开设置不会发送通知。':
-    `当前调度端 ${esc(pool.controllerVersion||'版本待确认')} · ${pool.nodes.filter(n=>n.online).length} / ${pool.nodes.length} 台设备在线`;
+    `当前调度端 ${controllerBuild()} · ${pool.nodes.filter(n=>n.online).length} / ${pool.nodes.length} 台设备在线`;
   function entry({id,icon:glyph,title,subtitle}){
     const element=`<span class="mgGlyph">${icon(glyph)}</span><span><b>${esc(title)}</b><small>${esc(subtitle)}</small></span>${icon('next')}`;
     return `<button type="button" class="mgLink" data-manage="${id}" ${offline?'disabled':''}>${element}</button>`;
@@ -100,9 +108,43 @@ function renderManagementLinks(panel,tab){
     <div><h2>离线告警阈值 · ${esc(policy.minutes)} 分钟</h2>
     <p>全局设置，适用于所有设备。调度器重启后先等待相同时长再记录新中断。派单仍要求 20 秒内收到有效心跳。</p></div>
     <button type="button" id="outagePolicyEdit" ${offline?'disabled':''}>调整阈值</button></section>`:'';
-  update(panel,`<p class="mgIntro">${intro}</p>`+threshold+groups.map(([title,ids])=>
+  // Keep the search field outside the refreshing dashboard body. No names,
+  // queries or aliases are written to URL, history or browser storage.
+  const searchable=tab==='home';
+  if(searchable&&!panel.querySelector('#mgSearch')){
+    panel.innerHTML=`<div class="mgFind"><label for="mgSearch">${icon('settingsGear')}查找管理功能</label>
+      <input id="mgSearch" type="search" autocomplete="off" maxlength="80" placeholder="如 升级、审批、备份">
+      <button type="button" id="mgClear">清除</button>
+      <span id="mgMatches" role="status"></span></div><div id="mgDestinations"></div>`;
+  }
+  const body=searchable?panel.querySelector('#mgDestinations'):panel;
+  update(body,`<p class="mgIntro">${intro}</p>`+threshold+groups.map(([title,ids])=>
     `<section class="mgGroup"><h2>${title}</h2><div class="mgItems">${ids.map(id=>features.get(id)).filter(Boolean).map(entry).join('')}</div></section>`
   ).join(''));
+  if(searchable){
+    const input=panel.querySelector('#mgSearch'),count=panel.querySelector('#mgMatches');
+    function filter(){
+      const words=input.value.trim().toLowerCase().split(/\s+/);
+      let total=0;
+      for(const group of body.querySelectorAll('.mgGroup')){
+        let shown=0;
+        const title=group.querySelector('h2').textContent;
+        for(const link of group.querySelectorAll('[data-manage]')){
+          const entry=features.get(link.dataset.manage);
+          const haystack=[title,entry.title,entry.subtitle,entry.aliases].join(' ').toLowerCase();
+          link.hidden=!words.every(w=>haystack.includes(w));
+          if(!link.hidden)shown++;
+        }
+        total+=shown;
+        group.hidden=!shown;
+      }
+      const message=total?'共 '+total+' 项':'未找到匹配功能，请更换关键词';
+      if(count.textContent!==message)count.textContent=message;
+    }
+    input.oninput=filter;
+    panel.querySelector('#mgClear').onclick=()=>{input.value='';filter();input.focus();};
+    filter();
+  }
   panel.onclick=e=>{
     if(threshold&&e.target.closest('#outagePolicyEdit')){
       return edit('调整全局离线告警阈值',`<label>连续无心跳时长（分钟）
@@ -160,7 +202,7 @@ function renderManagedVersions(panel){
     <a href="https://github.com/openclaw/openclaw/releases" target="_blank" rel="noopener noreferrer">官方版本记录 ↗</a></section>
     <section class="mgVersions panel"><div class="mgHead"><h2>设备版本 · ${pool.nodes.length}</h2>
       <a href="#nodes">批量选择设备 ${icon('next')}</a></div>
-      <p>调度端 ${esc(pool.controllerVersion)} · 「核验版本」只读取设备信息。升级期间网关可能短暂中断，最多等待 30 分钟回执。请先核验，再决定是否升级。</p>
+      <p>调度端 ${controllerBuild()} · 「核验版本」只读取设备信息。升级期间网关可能短暂中断，最多等待 30 分钟回执。请先核验，再决定是否升级。</p>
       ${pool.nodes.map(row).join('')||'<p>暂无已接入的设备。</p>'}</section>`);
   panel.onclick=e=>{
     const probe=e.target.closest('[data-probe-version]')?.dataset.probeVersion;

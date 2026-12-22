@@ -487,6 +487,8 @@ Thank you to the maintainers and contributors of OpenClaw, Paperclip, BullMQ, io
 
 ## Release notes
 
+**Main branch, pending integration checks.** Administrators can [pause new submissions](docs/apps.md#暂停与恢复新单), keep existing receipts available, record the platform, environment and owner, and review each device before granting access. The updated examples and management screens are still pending integration checks and are outside the rc.67 release archives. See the [source change log](CHANGELOG.md#主分支更新).
+
 [v1.0.0-rc.67](CHANGELOG.md#v100-rc67) adds per-device delegation for agent creation, roster and concurrency grants, configured models, installed skills and stable OpenClaw updates. All six scopes default to off. See the [Worker management guide](docs/worker-management.md).
 
 [v1.0.0-rc.66](CHANGELOG.md#v100-rc66) lets administrators accept selected changes to reported agents, tags and local concurrency for one device or restore the original expectations. The original receipt and dispatch permissions stay intact. See the [standalone Worker migration guide](docs/worker-updates.md).

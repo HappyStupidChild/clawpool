@@ -78,6 +78,8 @@
 .cmEvent { padding:14px 0; border-top:1px solid #e7edf6; color:#147158; font-weight:600; }
 .cmEvent.failed { color:#ae2546; }
 .cmEvent.issued { color:#2d58c1; }
+#cmErrors { font-size:13px; padding:6px 10px; min-height:44px; }
+#cmErrors[aria-pressed=true] { background:#fff1f3; border-color:#f3c9d0; color:#a42540; }
 .cmEvent time { margin-left:auto; color:#475f7d; font-size:13px; font-weight:500; }
 .cmEmpty { padding:20px; background:var(--wash); border-radius:8px; }
 #cmHelp { padding:0 21px; }

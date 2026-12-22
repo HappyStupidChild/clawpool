@@ -69,12 +69,16 @@ dialog#editor[open]:has(#wfEditor) {
 #wfEditor .flowStep label { min-width:0; gap:4px; font-size:12px; }
 #wfEditor .flowStep :is(select,input:not([type=checkbox]),textarea) { padding:8px 9px; font-size:14px; }
 #wfEditor .flowStep textarea { min-height:87px; resize:vertical; }
+#wfEditor .wfScope { color:#536984; font-size:12px; line-height:1.55; overflow-wrap:anywhere; }
+#wfEditor .wfTemplateSave small { min-width:0; overflow-wrap:anywhere; }
+#wfEditor #wfCopyTemplate[hidden] { display:none; }
 #wfEditor .flowStep .pair { gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)); }
 #wfEditor [data-action=addStep] { width:100%; margin:14px 0; justify-content:center; }
 #wfEditor .listOnly { display:flex; justify-content:center; background:#f4f7fc; }
 #wfEditor .listOnly #fcInspector { border:0; width:min(100%,680px); }
 @media(max-width:945px){
   #fcMessage { display:none; }
+  #fcMessage[data-feedback] { display:block; top:auto; bottom:58px; left:10px; right:10px; max-width:none; text-align:center; padding:6px; border-radius:8px; color:#fff; background:#243c68ed; }
   .fcBody { grid-template-columns:minmax(0,1fr) 335px; }
   #wfEditor .wfDemoHint { display:none; }
 }
@@ -128,6 +132,11 @@ dialog#editor[open]:has(#wfEditor) {
 #fcInspector #wfShared { background:#f0f5ff; border-color:#dbe6fc; margin-bottom:13px; }
 #wfShared label { font-size:13px; }
 #wfShared textarea { min-height:90px; }
+#wfConsumers { padding:10px; background:#fff; border:1px solid #dbe6fc; border-radius:8px; font-size:12px; line-height:1.55; color:#345279; }
+#wfConsumers ul { margin:6px 0; padding-left:18px; }
+#wfConsumers p { margin:0; color:#734806; font-size:12px; }
+#fcInspector .wfStepInputs .wfCombined { margin:0; padding:8px; color:#345279; border-radius:7px; background:#edf4ff; }
+#fcInspector .wfInputs :is(#wfConsumers,.wfCombined)[hidden] { display:none; }
 #fcInspector .wfInputs .tick { display:flex; margin:0; gap:8px; cursor:pointer; min-height:32px; }
 #fcInspector .wfInputs .tick:has(:checked) { color:#2048a0; }
 #fcInspector .wfInputs>p,.wfSourcesHint { font-size:12px; line-height:1.6; color:#546984; }

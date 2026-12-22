@@ -58,6 +58,13 @@
 #memberChoices { border-radius:11px; border:1px solid var(--rule); max-height:clamp(150px,31dvh,260px); overflow:auto; }
 #memberChoices > p { padding:22px 12px; text-align:center; }
 #memberMore { width:100%; padding:9px; }
+.memberChoiceFilter { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:space-between; }
+#memberShow { width:auto; max-width:100%; min-height:40px; padding:6px 10px; font-size:14px; }
+#memberMatches { color:#51627b; font-size:12px; }
+#memberListFilters { margin:12px 0; }
+@media(max-width:740px) {
+  #memberShow,#memberListFilters select { min-width:0; min-height:44px; font-size:16px; }
+}
 .memberOption { width:100%; display:flex; align-items:center; justify-content:start; gap:11px; text-align:left; padding:10px 14px; border:none; border-radius:0; }
 .memberOption:focus-visible { outline-offset:-3px; }
 .memberOption + .memberOption { border-top:1px solid #e8edf5; }

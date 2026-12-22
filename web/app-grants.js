@@ -1,5 +1,141 @@
 'use strict';
 
+// Department and position names are for display only. The controller matches
+// the exact target ID on the explicitly selected Macs, across departments.
+function grantDirectory(){
+  const departments=new Map(pool.organization?.departments.map(d=>[d.id,d.name]));
+  const positions=new Map(pool.organization?.positions.map(p=>[p.department+'/'+p.id,p.name]));
+  return {
+    department:n=>n.department?agentWithId(departments.get(n.department),n.department):'未设置部门',
+    position:(n,id)=>agentWithId(positions.get((n.department||'')+'/'+id),id)
+  };
+}
+function grantTargets(nodes,byRole){
+  const targets=new Map(),directory=grantDirectory();
+  for(const n of nodes){
+    for(const id of n.agents){
+      const agent=machineAgent(n,id);
+      for(const key of byRole?(agent?.policy?.roles||[]):[id]){
+        if(!targets.has(key))targets.set(key,{names:new Set(),hosts:new Set()});
+        const row=targets.get(key);
+        row.names.add(byRole?directory.position(n,key):agentWithId(agent?.name,key));
+        row.hosts.add(n.id);
+      }
+    }
+  }
+  return targets;
+}
+
+// Keep editable IDs for existing routes (including temporarily missing targets).
+// The adjacent native chooser works on touch devices without datalist support.
+function grantChoice(serial,key,title,initial,max,required=false){
+  const id='agChoice'+serial+key;
+  return `<div class="agChoice">
+    <label for="${id}">${title}</label>
+    <div><input id="${id}" name="${key}" list="${id}List" maxlength="${max}" value="${esc(initial)}"
+      autocomplete="off" autocapitalize="none" spellcheck="false" autocorrect="off"
+      ${required?'required placeholder="选择或输入 ID"':'placeholder="可选，不限"'}>
+      <select data-choose="${key}" aria-label="从已识别项选择${title}"></select></div>
+    <datalist data-suggestions="${key}" id="${id}List"></datalist>
+  </div>`;
+}
+function grantOptions(box,key,values,labels){
+  const input=capField(box,key),select=box.querySelector('[data-choose='+key+']');
+  const html=labels?values.map(v=>option(v,labels(v))).join(''):selectItems(values);
+  update(box.querySelector('[data-suggestions='+key+']'),html);
+  const clear=!input.required&&input.value;
+  update(select,`<option disabled selected value="">${values.length?'选择':'暂无'}</option>`+
+    (clear?option('','不限（清空）'):'')+html);
+  select.disabled=!values.length&&!clear;
+}
+
+// Filter only the presentation, never the authorization. A filter change must
+// neither silently deselect a hidden device nor include a new one in a draft.
+function grantNodeFilter(box){
+  const search=box.querySelector('[data-mac-search]'),toggle=box.querySelector('[data-mac-checked]');
+  const count=box.querySelector('[data-mac-count]'),picks=box.querySelector('.picks');
+  const inputs=[...picks.querySelectorAll('[name=node]')];
+  let selectedOnly=false;
+  function filter(){
+    const words=search.value.trim().toLowerCase().split(/\s+/);
+    const selected=inputs.filter(input=>input.checked).length;
+    let hidden=0,visible=0;
+    for(const input of inputs){
+      const row=input.closest('label');
+      row.hidden=!row.classList.contains('agMissing')&&
+        ((selectedOnly&&!input.checked)||!words.every(word=>row.dataset.search.includes(word)));
+      if(row.hidden&&input.checked)hidden++;
+      if(!row.hidden)visible++;
+      input.disabled=!input.checked&&selected>=256;
+    }
+    count.textContent='已选 '+selected+' 台'+(hidden?'，其中 '+hidden+' 台在筛选外，仍会授权':'')+
+      (selected>=256?' · 最多选择 256 台':'');
+    count.classList.toggle('attention',hidden>0||selected>=256);
+    box.querySelector('[data-mac-none]').hidden=visible>0;
+    toggle.setAttribute('aria-pressed',String(selectedOnly));
+  }
+  search.oninput=filter;
+  search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.preventDefault();};
+  toggle.onclick=()=>{selectedOnly=!selectedOnly;filter();};
+  box.querySelector('[data-mac-clear]').onclick=()=>{
+    search.value='';selectedOnly=false;filter();search.focus();
+  };
+  picks.oninput=e=>{
+    if(e.target.name!=='node')return;
+    filter();
+    if(e.target.closest('label').hidden)toggle.focus();
+  };
+  filter();
+}
+
+function grantRouteIssue(c){
+  if(!c.nodes.length||c.nodes.length>256)return ['node','请勾选 1 至 256 台设备'];
+  if(c.nodes.some(id=>!findNode(id)))return ['node','有设备已不在列表，请核对并取消勾选或重新读取设备清单'];
+  if(!boundAppId(c.agent)||invalidHistoryInput(c.agent))
+    return ['routeTarget','请选择或输入有效的'+(c.byRole?'岗位':'智能体')+' ID'];
+  if(c.tag&&(!portalId.test(c.tag)||aoSecret.test(c.tag)||invalidHistoryInput(c.tag)))
+    return ['tag','设备标签应以英文字母或数字开头，只能包含英文字母、数字、下划线和短横线'];
+  if(c.skill&&(!validSkillName(c.skill)||aoSecret.test(c.skill)||invalidHistoryInput(c.skill)))
+    return ['skill','请核对技能名称，支持中文、英文字母、数字、点、下划线和短横线，不支持连续的点'];
+}
+
+function grantCoverage(box,cap,targets,candidates){
+  const list=box.querySelector('[data-mac-matches]'),warning=box.querySelector('[data-mac-scope]');
+  const matching=candidates.filter(a=>!cap.skill||a.skills.includes(cap.skill));
+  const grouped=new Map(),directory=grantDirectory();
+  for(const {node,id} of matching){
+    if(!grouped.has(node.id))grouped.set(node.id,[]);
+    grouped.get(node.id).push(id);
+  }
+  const different=targets.get(cap.agent)?.names.size>1;
+  const partial=grouped.size<cap.nodes.length;
+  const issue=grantRouteIssue(cap);
+  const note=box.querySelector('[data-readiness]');
+  const online=matching.filter(a=>nodeStatus(a.node)==='online').length;
+  const noRole=cap.byRole&&cap.nodes.length&&!targets.size;
+  note.textContent=issue?.[0]==='routeTarget'&&noRole&&!cap.agent?
+    '所选设备暂无已分配岗位，请先在「智能体与技能」中设置岗位。':
+    issue?issue[1]+'。':!matching.length?'暂无匹配，请核对目标、设备标签和技能状态。':
+      `匹配 ${grouped.size} 台 Mac、${matching.length} 个智能体，其中 ${online} 个位于在线且就绪的设备。剩余并发和桌面占用请看预检。`;
+  note.classList.toggle('attention',!!issue||!online);
+  box.querySelector('[data-action=capPreflight]').disabled=!!issue;
+  warning.hidden=!!issue||(!partial&&!different&&!(cap.byRole&&cap.nodes.length>1));
+  warning.textContent=(different?'同一 ID 在各设备上对应不同名称，请逐台核对。':'')+
+    (cap.byRole&&cap.nodes.length>1?'岗位按 ID 匹配，可能跨部门派单。':'')+
+    (partial?'暂未匹配的设备也在授权范围内，条件满足后可参与派单。':'');
+  list.hidden=!!issue;
+  if(issue)return;
+  list.querySelector('summary').textContent='逐台核对 · '+cap.nodes.length+' 台已选'+(partial?'，'+(cap.nodes.length-grouped.size)+' 台暂无匹配':'');
+  list.querySelector('ul').innerHTML=cap.nodes.map(id=>{
+    const n=findNode(id),ids=grouped.get(id);
+    const reason=n.setupPending?'待设置接单范围':cap.tag&&!n.tags.includes(cap.tag)?'设备标签不匹配':
+      !targets.get(cap.agent)?.hosts.has(id)?'没有参与接单的目标':'目标技能不可用或尚未核实';
+    const agents=ids?(cap.byRole?directory.position(n,cap.agent)+' · ':'')+nodeAgentList(n,ids):reason;
+    return `<li><b>${esc(agentWithId(n.name,n.id))}</b><small>${esc(directory.department(n))} · ${nodeStates[nodeStatus(n)]}</small>
+      <span class="${ids?'':'attention'}">${esc(agents)}</span></li>`;
+  }).join('');
+}
+
 // Keep the proposed scope, preview and consent in one foreground editor. The
 // only value retained across a backgrounded write is its lookup ID in memory.
 let appGrantSession=null;
@@ -108,27 +244,29 @@ function openAppGrants(id,history=false){
     }
   }
   const identity=app=>`<div class="agIdentity">
-    <span>${icon('plug')}</span><div><strong>${esc(app.name)}</strong><p>${esc(id)} · 授权版本 ${app.revision}</p></div>
+    <span>${icon('plug')}</span><div><strong>${esc(app.name)}</strong><p>${esc(id)} · 授权版本 ${app.revision}</p>
+      <p>${esc(appLabels(app).join(' · '))}</p></div>
     <small>${pool.demo?'模拟环境 · ':''}到期 ${esc(date(app.expiresAt))}</small>
   </div>`;
-  const warning=`<div class="agNotice"><strong>原令牌持有者会立即获得新授权。</strong>
+  const warning=paused=>`<div class="agNotice"><strong>原令牌持有者会立即获得新授权。</strong>
+    ${paused?'新单已暂停。修改授权不会恢复新单，恢复后将按新规则派单。':''}
     应用 ID、令牌和到期时间保持不变。不同团队或外部平台请使用独立应用。</div>`;
   function draft(app,values=app,now=pool.now){
     if(!app||app.revokedAt||app.expiresAt<=now||!Number.isSafeInteger(app.revision))
       return screen('无法修改授权','Unavailable','<p>应用已失效或无法核对版本，请返回应用接入查看授权状态和变更记录。</p>');
-    const root=screen('修改授权','Form',`${identity(app)}${warning}
+    const root=screen('修改授权','Form',`${identity(app)}${warning(app.submissionsPaused)}
       <div class="pair">
         ${numberControl('每日提交上限','dailyLimit',values.dailyLimit,100000)}
         ${numberControl('未完成任务上限','maxActive',values.maxActive,1000)}
       </div>
       <p>每日上限在 UTC 零点重置。未完成任务包括待审批、排队和执行中的请求。</p>
       <div id="grantEditor"></div>
-      ${button('capAdd','',icon('add')+'添加一项能力')}
+      <div class="agLine"><small data-cap-count role="status"></small>${button('capAdd','',icon('add')+'添加一项能力')}</div>
       <p>外部平台可见公开能力 ID 与说明，请勿填写敏感信息。独占桌面必须逐次审批。提交前可预检每项能力的派单条件。</p>`,
       '预览变更',async form=>{
         if(!active(root))return;
         const proposal={revision:app.revision,dailyLimit:Number(form.get('dailyLimit')),
-          maxActive:Number(form.get('maxActive')),capabilities:checkedCapabilities(false)};
+          maxActive:Number(form.get('maxActive')),capabilities:checkedCapabilities(false,app.capabilities)};
         root.inert=true;
         let preview;
         try{
@@ -139,13 +277,16 @@ function openAppGrants(id,history=false){
           throw Error(error.status?error.message:'未收到授权预览。草稿已保留，请检查网络后重新预览。');
         }finally{root.inert=false;}
         if(!active(root))return;
+        if(preview?.id===id&&(preview.tokenVersion!==app.tokenVersion||preview.settingsVersion!==app.settingsVersion))
+          return problem('编辑期间应用资料、新单开关或令牌已经变化。请重新读取后核对。');
         if(preview?.id!==id||preview.revision!==app.revision||
+          ![undefined,true,false].includes(preview.submissionsPaused)||
           preview.proposed?.dailyLimit!==proposal.dailyLimit||preview.proposed.maxActive!==proposal.maxActive||
           !Array.isArray(preview.changes)||!['pending','queued','running'].every(k=>Number.isSafeInteger(preview.impact?.[k])&&preview.impact[k]>=0))
           return problem('预览信息不完整。');
         if(preview.confirmation===null)throw Error('授权没有变化，请先修改能力或额度。');
         if(typeof preview.confirmation!=='string'||!preview.confirmation)return problem('无法核对本次授权变更。');
-        review(app,proposal,preview);
+        review({...app,submissionsPaused:!!preview.submissionsPaused},proposal,preview);
       });
     for(const item of values.capabilities)addCap(item,true);
   }
@@ -163,18 +304,18 @@ function openAppGrants(id,history=false){
     const group=(key,label,action)=>`<div data-impact="${key}"><span>${label}</span><b>${impact[key]}</b><small>${action}</small></div>`;
     const quota=(key,label,used)=>`<div><span>${label} · 当前 ${limits[used]}</span>
       <strong>${limits[key]}${limits[key]===proposed[key]?'（不变）':' → '+proposed[key]}</strong></div>`;
-    const root=screen('核对授权变更','Review',`<div class="agTop">${identity(app)}${warning}</div>
+    const root=screen('核对授权变更','Review',`<div class="agTop">${identity(app)}${warning(app.submissionsPaused)}</div>
       <div class="agLine"><h3>任务影响</h3><small>仅统计修改或删除的能力</small></div>
       <div id="agImpact">${group('pending','待审批','将取消')}${group('queued','排队中','将取消')}${group('running','执行中','继续执行')}</div>
       <p>修改说明或超时也会取消该能力的待审批与排队任务。只调整额度会保留已有任务。</p>
       <div class="agRules"><div class="agQuotas">${quota('dailyLimit','每日上限（UTC）','today')}${quota('maxActive','未完成上限','active')}</div>
-        <div id="agApproval" data-direct="${direct.length>0}"><strong>变更后 · ${direct.length} 项自动排队，${proposal.capabilities.length-direct.length} 项逐次审批</strong>
+        <div id="agApproval" data-direct="${direct.length>0}"><strong>${app.submissionsPaused?'恢复新单后':'变更后'} · ${direct.length} 项自动排队，${proposal.capabilities.length-direct.length} 项逐次审批</strong>
           ${switched.length?`<p id="agSwitched"><strong>${esc(switched.join('、'))} 从逐次审批改为自动排队。</strong></p>`:''}
           ${automatic.length?`<p>${esc(automatic.join('、'))} 无需逐次审批，请核对智能体权限。</p>`:''}
           ${direct.length?'':'<p>所有能力均需管理员逐次审批。</p>'}
         </div>
       </div>
-      ${blocked.length?`<p id="agBlocked" role="alert"><strong>按当前用量，保存后将阻止新提交。</strong>${esc(blocked.join(''))}</p>`:''}
+      ${blocked.length?`<p id="agBlocked" role="alert"><strong>按当前用量，${app.submissionsPaused?'恢复新单后仍会':'保存后将'}阻止新提交。</strong>${esc(blocked.join(''))}</p>`:''}
       <div class="agLine"><h3>能力变化 · ${changes.length} 项</h3>${control('Back','返回修改')}</div>
       ${changes.length?`<div class="agChanges">${changes.map(grantDiff).join('')}</div>`:''}
       <label>输入完整应用 ID 确认 · ${esc(id)}

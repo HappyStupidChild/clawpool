@@ -11,6 +11,9 @@ COPY web/ ./web/
 # Normalize only application files. Keep the database directory private.
 RUN chmod 0755 /app && chmod -R a+rX package.json LICENSE NOTICE THIRD_PARTY_NOTICES.md server.mjs upstream lib ops integrations web
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4310 DB_PATH=/app/data/clawpool.db
+ARG CLAWPOOL_SOURCE_REVISION=""
+LABEL org.opencontainers.image.revision="${CLAWPOOL_SOURCE_REVISION}"
+ENV CLAWPOOL_SOURCE_REVISION="${CLAWPOOL_SOURCE_REVISION}"
 USER node
 EXPOSE 4310
 HEALTHCHECK --interval=15s --timeout=4s --start-period=5s --retries=3 \

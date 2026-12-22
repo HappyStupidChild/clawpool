@@ -43,7 +43,8 @@ function installFlowCanvas(draft){
   function say(text){
     clearTimeout(timer);
     message.textContent=text||hint();
-    if(text)timer=setTimeout(()=>message.textContent=hint(),3600);
+    message.toggleAttribute('data-feedback',!!text);
+    if(text)timer=setTimeout(()=>say(),3600);
   }
   function project(){
     world.setAttribute('transform',`translate(${dx} ${dy}) scale(${scale})`);
@@ -92,6 +93,7 @@ function installFlowCanvas(draft){
     all().forEach((r,i)=>{
       r.classList.toggle('fcActive',r===row);
       cards.children[i+1]?.classList.toggle('isActive',r===row);
+      cards.children[i+1]?.setAttribute('aria-pressed',String(r===row));
     });
     if(sidebar){
       inspector.scrollTop+=row.getBoundingClientRect().top-inspector.getBoundingClientRect().top-12;
@@ -118,7 +120,7 @@ function installFlowCanvas(draft){
       const a=out(list[i-1]),b=input(p);
       edges.push(`<path fill="none" stroke="#7695d5" stroke-width="2.2" d="${curve(a,b)}" marker-end="url(#fcArrow)"/>`);
       if(list.length<14){
-        edges.push(`<g data-insert="${i-1}" role="button" tabindex="0" aria-label="在第 ${i-1} 步后插入" transform="translate(${(a[0]+b[0])/2} ${(a[1]+b[1])/2})">
+        edges.push(`<g data-insert="${i-1}" role="button" tabindex="0" aria-label="${i===1?'在第一步前插入':'在第 '+(i-1)+' 步后插入'}" transform="translate(${(a[0]+b[0])/2} ${(a[1]+b[1])/2})">
           <circle r="18" fill="transparent"/><circle r="10" fill="#fff" stroke="#90a9dc"/><path d="M-4 0H4 M0 -4V4" stroke="#325cbd" stroke-width="1.7"/></g>`);
       }
     });
@@ -141,6 +143,7 @@ function installFlowCanvas(draft){
   function draw(){
     handoffs.sync();
     const list=all();
+    if(list.some(row=>!xy.has(row)))return;
     tools.querySelector('#fcCount').textContent=list.length+' / 12 步';
     at('Agent').disabled=at('Role').disabled=list.length>=12;
     cards.innerHTML=terminal('开始','#158773','M21 17L29 23 21 29Z')+list.map((row,i)=>{
@@ -148,7 +151,10 @@ function installFlowCanvas(draft){
       const title=limited(s.agent||'待选择',16),valid=s.agent&&field(row,'prompt').value.trim();
       const color=role?'#704bc5':'#235acf';
       const glyph=role?'M4 9H20V20H4Z M9 9V5H15V9 M4 14H20 M12 13V16':'M4 8H20V20H4Z M12 8V4 M9 13V15 M15 13V15';
-      return `<g class="fcNode${problem?' fcIssue':''}${row===selected?' isActive':''}" data-fc-node="${i}" tabindex="0" role="button" aria-label="步骤 ${i+1}，${role?'岗位':'智能体'}，${title}，交接与产出 ${esc(label)}">
+      const description=esc('步骤 '+(i+1)+'，'+(role?'岗位':'智能体')+' '+(s.agent||'待选择')+'，'+
+        (s.pin?'指定设备 '+s.pin:'自动调度')+'，交接与产出 '+label);
+      return `<g class="fcNode${problem?' fcIssue':''}${row===selected?' isActive':''}" data-fc-node="${i}" tabindex="0" role="button" aria-pressed="${row===selected}" aria-label="${description}">
+        <title>${description}</title>
         <rect class="fcCard" width="192" height="${height}" rx="14"/>
         <rect x="13" y="13" width="29" height="29" rx="9" fill="${color}"/>
         <path d="${glyph}" transform="translate(15.5 15)" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke="white" stroke-width="1.7"/>
@@ -248,7 +254,7 @@ function installFlowCanvas(draft){
     const link=e.target.hasAttribute('data-out');
     if(row)focus(row,true);
     const p=row?xy.get(row):{x:dx,y:dy};
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,base:{...p},row,link,plus};
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,base:{...p},row,link,plus,auto};
     svg.setPointerCapture(e.pointerId);
     if(link)say('拖到目标节点，将目标移到本步之后');
   };
@@ -270,10 +276,19 @@ function installFlowCanvas(draft){
   };
   function finish(e){
     if(!drag||drag.id!==e.pointerId)return;
-    const {row,link,plus,moved,base}=drag;drag=null;
+    const {row,link,plus,moved,base,auto:wasAuto}=drag;drag=null;
     at('Draw').removeAttribute('d');
     for(const g of cards.children)g.classList.remove('fcTo');
-    if(e.type!=='pointerup'||draft.inert)return;
+    if(row&&!rows.contains(row))return;
+    if(e.type!=='pointerup'||draft.inert){
+      // A phone gesture or a lost pointer must not leave an overlapping
+      // node or a partially panned canvas after an interrupted drag.
+      if(moved&&!link&&!plus){
+        if(row){xy.set(row,base);auto=wasAuto;position();}
+        else{dx=base.x;dy=base.y;project();}
+      }
+      return;
+    }
     if(plus&&!moved)insert(Number(plus.dataset.insert));
     else if(link&&moved){
       const target=pick(document.elementFromPoint(e.clientX,e.clientY));
@@ -282,7 +297,7 @@ function installFlowCanvas(draft){
     }else if(row&&moved){
       const p=xy.get(row);
       if(all().some(r=>r!==row&&Math.abs(xy.get(r).x-p.x)<width+8&&Math.abs(xy.get(r).y-p.y)<height+8)){
-        xy.set(row,base);position();say('节点不能重叠，请移到空白处');
+        xy.set(row,base);auto=wasAuto;position();say('节点不能重叠，请移到空白处');
       }
     }
   }

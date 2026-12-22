@@ -13,6 +13,7 @@ def _number(value):
 def _check(result, capability, expected_app_id):
     error = "能力或额度信息异常，请重新查询并核对授权"
     if (not isinstance(result, dict) or type(result.get("demo")) is not bool
+            or type(result.get("submissionsPaused", False)) is not bool
             or not _number(result.get("expiresAt")) or not isinstance(result.get("capabilities"), list)):
         return None, error
     if expected_app_id is not _UNSET:
@@ -58,6 +59,8 @@ def _check(result, capability, expected_app_id):
     if cap is None:
         return None, "能力未授权"
     reasons = []
+    if result.get("submissionsPaused"):
+        reasons.append("应用已暂停新单，仍可核对原回执")
     if not daily:
         reasons.append("今日额度已用完，UTC 零点重置")
     if not active:

@@ -102,6 +102,34 @@ function openLedger(budget,scope){
   const qualities={all:'全部',unpriced:'未计价',unreported:'未回传',legacy:'旧记录'};
   const defaultZone='Asia/Shanghai';
   const defaults=()=>({month:localMonth(defaultZone),zone:defaultZone,group:'department',quality:'all',filters:{},page:1});
+  // The scheduler can canonicalize a legacy IANA spelling. Match canonical
+  // names, never just the current UTC offset (which can differ in another month).
+  function sameZone(a,b){
+    if(a===b)return true;
+    if(typeof a!=='string'||typeof b!=='string')return false;
+    try{
+      const canonical=timeZone=>new Intl.DateTimeFormat('en-US',{timeZone}).resolvedOptions().timeZone;
+      return canonical(a)===canonical(b);
+    }catch{return false;}
+  }
+  function matchesPage(data,q,page){
+    return data?.month===q.month&&sameZone(data.zone,q.zone)&&data.group===q.group&&data.page===page&&
+      Number.isSafeInteger(data.generatedAt)&&Number.isSafeInteger(data.total)&&data.total>=0&&
+      Array.isArray(data.items)&&data.items.length===Math.min(20,Math.max(0,data.total-20*(page-1)));
+  }
+  function matchesTotals(row,quality){
+    if(!row||!['reported','succeeded','failed','uncertain','unreported','priced','unpriced','legacy'].every(k=>
+      Number.isSafeInteger(row[k])&&row[k]>=0))return false;
+    return row.succeeded+row.failed+row.uncertain===row.reported&&row.priced+row.unpriced===row.reported&&
+      row.legacy<=row.unpriced&&['tokens','knownTokens'].every(k=>row[k]===null||Number.isSafeInteger(row[k])&&row[k]>=0)&&
+      ['costUsd','knownCostUsd'].every(k=>row[k]===null||Number.isFinite(row[k])&&row[k]>=0)&&
+      (quality==='all'||row[quality]===row.reported+row.unreported);
+  }
+  function matchesGroups(data,q){
+    return matchesTotals(data.summary,q.quality)&&new Set(data.items.map(row=>row.key)).size===data.items.length&&
+      data.items.every(row=>(row.key===null||typeof row.key==='string')&&matchesTotals(row,q.quality)&&
+        (!Object.hasOwn(q.filters,q.group)||(row.key??'')===q.filters[q.group]));
+  }
   function keyName(dimension,key){
     if(key==null || key==='')return ['app','capability'].includes(dimension)?
       '无'+groups[dimension]+'归属':'未记录'+groups[dimension];
@@ -161,14 +189,18 @@ function openLedger(budget,scope){
     </div>`;
   }
   function filters(q){
+    const changed=Object.entries(initial.filters).some(([k,v])=>q.filters[k]!==v)||
+      parent&&(initial.month!==q.month||!sameZone(initial.zone,q.zone));
+    const original=parent?'预算所选的部门、月份或时区':scope?.capability?'原应用或能力':'原应用';
+    const note=changed?`<div class="lgAllScope" role="status"><span>已更改${original}范围，汇总与导出均按当前筛选计算。</span>
+      ${btn('RestoreScope',parent?'回到预算月报':'回到原应用月报')}</div>`:'';
     const tags=Object.entries(q.filters).map(([key,value])=>{
       const label=esc(keyName(key,value));
       const extra=key==='app' && Object.hasOwn(q.filters,'capability')?'及所选能力':'';
       return `<button type="button" data-lg-remove="${key}" aria-label="取消${groups[key]}筛选 ${label}${extra}">
         <span>${groups[key]} · ${label}</span>${icon('x')}</button>`;
     }).join('');
-    if(tags)return `<div class="lgFilters">${tags}${btn('Clear','清空筛选','simple')}</div>`;
-    return scope?'<p class="lgAllScope">全部来源 · 当前未限定应用范围</p>':'';
+    return note+(tags?`<div class="lgFilters">${tags}${btn('Clear','清空筛选','simple')}</div>`:'');
   }
   function controls(q,s){
     const tabs=Object.entries(groups).map(([id,label])=>`<button type="button" data-lg-group="${id}" aria-pressed="${id===q.group}">${label}</button>`).join('');
@@ -177,6 +209,7 @@ function openLedger(budget,scope){
       return `<button type="button" data-lg-quality="${id}" aria-pressed="${id===q.quality}">${label}${count==null?'':`<b>${number(count)}</b>`}</button>`;
     }).join('');
     return `<div class="lgChecks" role="group" aria-label="核对记录">${quality}</div>
+      ${q.group==='agent'&&!Object.hasOwn(q.filters,'node')?'<p class="lgShared">智能体按 ID 汇总，同一 ID 在多台设备的用量会合并。选择智能体后按设备查看明细。</p>':''}
       <div class="lgRow lgOptions"><div role="group" aria-label="汇总方式" class="lgTabs">${tabs}</div>
         <span>${Object.hasOwn(q.filters,q.group)?'切换分组查看构成':'选择一行查看构成'}</span>
         ${s.reported+s.unreported?btn('Entries',icon('jobs')+'执行明细'):''}
@@ -306,9 +339,7 @@ function openLedger(budget,scope){
     let data;
     try{
       data=await request('ledger/entries?'+params({...q,page}));
-      if(data?.month!==q.month || data.zone!==q.zone || data.group!==q.group || data.page!==page ||
-        !Number.isSafeInteger(data.total) || data.total<0 || !Array.isArray(data.items) ||
-        data.items.length!==Math.min(20,Math.max(0,data.total-20*(page-1))) ||
+      if(!matchesPage(data,q,page) ||
         new Set(data.items.map(row=>row.jobId+'/'+row.attempt)).size!==data.items.length ||
         !data.items.every(item=>entryMatches(item,q)))throw Error();
     }catch(e){
@@ -346,12 +377,12 @@ function openLedger(budget,scope){
     let data;
     try{
       data=await request('ledger?'+params(q));
-      if(!data?.summary || !Array.isArray(data.items))throw Error();
+      if(!matchesPage(data,q,q.page)||!matchesGroups(data,q))throw Error();
     }catch(e){
       if(!valid(ticket))return;
       screen(period(q),btn('Retry','重试读取','primary'));
       bindPeriod(q);
-      fail(e.status?e.message:'暂时无法连接控制端，请检查网络后再试。');
+      fail(e.status?e.message:'未能核对月报范围和数据，请检查连接后重新查询。');
       on('Retry',()=>read(q));
       return;
     }
@@ -374,6 +405,7 @@ function openLedger(budget,scope){
     const change=patch=>read({...q,page:1,...patch});
     const clear=()=>change({filters:{},quality:'all'});
     on('Clear',clear);on('Unfilter',clear);
+    on('RestoreScope',()=>read(initial));
     on('Entries',()=>readEntries(q,1));
     on('Prev',()=>change({page:data.page-1}));
     on('Next',()=>change({page:data.page+1}));
@@ -434,7 +466,16 @@ function openLedger(budget,scope){
     try{
       const file=await request('ledger/export?'+params(q,false),{format});
       if(!valid(ticket))return;
-      if(typeof file?.content!=='string' || typeof file.filename!=='string')throw Error();
+      if(typeof file?.content!=='string'||!file.content||file.filename!=='ClawPool-'+q.month+'-'+q.group+'.'+format||
+        file.mime!==(format==='json'?'application/json':'text/csv'))throw Error();
+      if(format==='json'){
+        const report=JSON.parse(file.content);
+        const selection={...q.filters,...(q.quality==='all'?{}:{quality:q.quality})};
+        if(report.month!==q.month||report.group!==q.group||!sameZone(report.zone,q.zone)||
+          !report.filters||Object.keys(report.filters).length!==Object.keys(selection).length||
+          !Object.entries(selection).every(([key,value])=>report.filters[key]===value)||
+          !Array.isArray(report.items)||report.items.length!==report.total||!matchesGroups(report,q))throw Error();
+      }
       if(download)URL.revokeObjectURL(download);
       const url=download=URL.createObjectURL(new Blob([file.content],{type:file.mime}));
       const link=document.createElement('a');

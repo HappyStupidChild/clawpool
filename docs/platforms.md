@@ -32,6 +32,8 @@
 
 ## 读取能力与额度
 
+本次源码更新后的接入示例会核对能力清单顶层的 `submissionsPaused`。为 `true` 时停止提交新业务，仍可核对原回执。旧版没有此字段时沿用原逻辑，字段存在但类型不对时先核查响应。管理员可先在「应用接入」暂停新单，让调用方完成清单核对，再决定何时恢复。更换旧流程时请同时更新调用平台中已复制的代码或已导入的流程。
+
 使用 RC51 及以上版本。通过 HTTP `GET /api/v1/apps/sales-dify/capabilities`、OpenAPI `listCapabilities` 或 MCP `clawpool_capabilities` 读取同一份能力清单。MCP 调用成功时可取 `structuredContent`。下面的示例中设备有空位，但应用的一个未完成名额已被占用，**请暂停新提交**。
 
 ```json

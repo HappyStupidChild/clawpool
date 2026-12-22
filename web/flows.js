@@ -329,7 +329,7 @@ function renderFlows(){
       if(!live()||ticket!==catalogTicket)return;
       library.innerHTML=`<div class="wfCaption"><strong>我的流程模板 · ${items.length} / 50</strong>
         ${flowBtn('ReloadTemplates','刷新','simple')}</div>
-        <p>从新建工作流的步骤设置区保存模板。打开后可修改并更新模板，只有点击「启动工作流」才会派单。</p>
+        <p>在工作流的步骤设置区保存模板。打开后可更新原模板，或修改名称后另存为新模板。只有点击「启动工作流」才会派单。</p>
         ${items.map((row,i)=>`<div class="wfTemplateItem">
           <div><strong>${esc(row.name)}</strong><br><small>${row.total} 步 · 第 ${row.revision} 版 · ${esc(date(row.updatedAt))}</small></div>
           <div><button type="button" data-wft-open="${i}">打开编辑</button>
@@ -366,14 +366,10 @@ function renderFlows(){
   function create(example=false,template=null){
     if(!visible()||editor.open||submitting||checking||sending||pending())return;
     if(example&&!pool.demo)return;
-    const roles=new Set();
-    for(const n of pool.nodes)for(const a of n.machine?.agents||[])for(const id of a.policy?.roles||[])if(roles.size<200)roles.add(id);
     edit(example?'体验示例 · 工作流画布':template?'编辑流程模板':'新建工作流',`<div id="wfEditor">
       ${example?'<p class="wfDemoHint">演示草稿 · 可逐步预检。点击启动工作流后才会模拟执行。</p>':''}
       <label>流程名称<input name="name" required maxlength="64"></label>
       <p>设置 2 至 12 步，每步最多 2,000 字。连线表示执行顺序，各步接收的内容由「交接与产出」决定。请核对接收设备和智能体的资料权限。</p>
-      <datalist id="flowAgents">${selectItems(list(pool.nodes,'agents').slice(0,200))}</datalist>
-      <datalist id="flowRoles">${selectItems([...roles])}</datalist>
       <div id="steps"></div>${button('addStep','','添加步骤')}</div>`,'启动工作流',submit);
     addStep();
     addStep();
@@ -418,46 +414,59 @@ function renderFlows(){
         item.include.checked=step.handoff.includeShared;
         item.output.value=step.handoff.publish||'';
       }
-      handoff.sync();
+      handoff.repaint();
     }
     if(!example){
       const box=document.createElement('div');
       box.className='wfTemplateSave';
-      box.innerHTML=`${flowBtn('SaveTemplate',template?'更新模板':'保存为模板')}
+      box.innerHTML=`${flowBtn('SaveTemplate',template?'更新模板':'保存为模板')}${flowBtn('CopyTemplate','另存为新模板')}
         <small role="status">仅自己可用。保存指令、派单条件、前序选择和产出文件名。请勿填写机密信息。</small>`;
       $('#fcInspector').prepend(box);
-      const save=box.querySelector('button'),note=box.querySelector('small');
-      save.onclick=async()=>{
+      const save=$('#wfSaveTemplate'),copy=$('#wfCopyTemplate'),note=box.querySelector('small');
+      copy.hidden=!template;
+      if(template)note.textContent='正在编辑「'+template.name+'」第 '+template.revision+' 版。更改流程名称后可另存一份，保留原模板。';
+      save.onclick=()=>saveTemplate(false);
+      copy.onclick=()=>saveTemplate(true);
+      async function saveTemplate(duplicate){
         if(!live()||sending||submitting||!editor.open||save.disabled)return;
+        let requested=false;
         try{
           const {shared,name,steps}=readDraft();
+          if(duplicate&&(!template||name===template.name)){
+            draft.querySelector('[name=name]').focus();
+            throw Error('请先为副本填写新的流程名称。原模板会保留。');
+          }
           if(shared||steps.some(step=>step.handoff.jobs.length||step.handoff.files.length))
             throw Error('模板不能保存共享背景、历史结果或资料。请移除这些来源，再保存模板。');
           for(const step of steps){
             delete step.handoff.jobs;
             delete step.handoff.files;
           }
-          save.disabled=true;
+          const updating=!duplicate&&template;
+          save.disabled=copy.disabled=draft.inert=true;
           $('#save').disabled=true;
           $('#editError').textContent='';
           note.textContent='保存中…';
-          const result=await request(templatePath+(template?'/'+template.id:''),
-            {name,steps,...(template?{revision:template.revision}:{})});
+          requested=true;
+          const result=await request(templatePath+(updating?'/'+template.id:''),
+            {name,steps,...(updating?{revision:template.revision}:{})});
           if(!live())return;
           if(!library.hidden)loadTemplates();
+          if(!draft.isConnected)return;
           template=result;
+          copy.hidden=false;
           save.textContent='更新模板';
-          note.textContent='已保存第 '+result.revision+' 版，尚未启动。';
+          note.textContent='已保存第 '+result.revision+' 版，尚未启动。'+(duplicate?'当前编辑的是副本「'+result.name+'」，原模板已保留。':'');
         }catch(err){
           if(live()&&draft.isConnected){
             $('#editError').textContent=err.message;
-            note.textContent='保存未确认，请核对「我的模板」。';
+            if(requested)note.textContent=err.status&&err.status<500?'未保存，请按提示核对。':'保存未确认，请核对「我的模板」。';
           }
         }finally{
-          save.disabled=false;
+          save.disabled=copy.disabled=draft.inert=false;
           if(live()&&draft.isConnected)$('#save').disabled=false;
         }
-      };
+      }
     }
     function readDraft(){
       const name=draft.querySelector('[name=name]').value.trim();
@@ -629,6 +638,75 @@ function renderFlows(){
   else {load(filters);checkLink();}
 }
 
+// Shared by the workflow and schedule editors. IDs remain the routing key.
+// An installed but unauthorized agent must never become a suggestion.
+function taskTargetChoices(devices,{byRole,pin,tag,agent},limit=Infinity){
+  const groups=new Map(),tags=new Set(),skills=new Set();
+  for(const n of devices){
+    if(pin&&pin!==n.id)continue;
+    for(const t of n.tags||[])if(tags.size<limit)tags.add(t);
+    if(tag&&!n.tags?.includes(tag))continue;
+    const roster=new Map((n.machine?.agents||[]).map(a=>[a.id,a]));
+    for(const id of n.agents||[]){
+      const a=roster.get(id);
+      if(a?.policy?.paused)continue;
+      for(const target of byRole?(a?.policy?.roles||[]):[id]){
+        if(target!==agent&&groups.size>=limit&&!groups.has(target))continue;
+        if(!groups.has(target))groups.set(target,{nodes:new Set(),names:new Set()});
+        const group=groups.get(target);
+        group.nodes.add(n.id);
+        if(!byRole&&a?.name&&a.name!==id)group.names.add(a.name);
+        if(target===agent)for(const skill of a?.skills||[])
+          if(skillReady(skill)&&skills.size<limit)skills.add(skill.name);
+      }
+    }
+  }
+  return {groups,tags,skills};
+}
+
+// Suggestions come from the same device and agent as this step. They never
+// replace an ID in a template, even if a device has stopped reporting it.
+function flowSuggestions(row,index){
+  const input=name=>row.querySelector('[name='+name+']');
+  const lists={};
+  for(const key of ['agent','tag','skill']){
+    const list=lists[key]=document.createElement('datalist');
+    list.id='wfPick'+index+'_'+key;
+    row.append(list);
+    input(key).setAttribute('list',list.id);
+  }
+  const hint=document.createElement('small');
+  hint.className='wfScope';
+  row.querySelector('.wfStepInputs').before(hint);
+  const names=new Map(pool.nodes.map(n=>[n.id,n.name]));
+  for(const item of input('pin').options){
+    const name=names.get(item.value);
+    if(name&&name!==item.value)item.textContent=agentWithId(name,item.value);
+  }
+  let last='';
+  return ({agent,byRole,pin,tag})=>{
+    // The generic route switch resets the datalist on change.
+    if(input('agent').getAttribute('list')!==lists.agent.id)input('agent').setAttribute('list',lists.agent.id);
+    const key=JSON.stringify([agent,byRole,pin,tag]);
+    if(last===key)return;
+    last=key;
+    const {groups,tags,skills}=taskTargetChoices(pool.nodes,{agent,byRole,pin,tag},200);
+    const fill=(list,html)=>{if(list.innerHTML!==html)list.innerHTML=html;};
+    fill(lists.agent,[...groups].map(([id,g])=>{
+      const label=g.names.size>1?'多个名称':g.names.values().next().value;
+      return option(id,[label,g.nodes.size>1?g.nodes.size+' 台设备':''].filter(Boolean).join(' · ')||id);
+    }).join(''));
+    fill(lists.tag,selectItems([...tags]));
+    fill(lists.skill,selectItems([...skills].sort()));
+    const match=groups.get(agent);
+    hint.hidden=!agent;
+    hint.textContent=!agent?'':!match?'当前清单未匹配此目标。请核对设备、标签和接单授权。':
+      (match.names.size>1?'各设备上的名称不同。':match.names.size?[...match.names][0]+' · ':'')+
+      '目标匹配 '+match.nodes.size+' 台设备。'+(match.nodes.size>1?'如需固定设备，请选择执行节点。':'')+
+      '技能与空闲情况请预检。';
+  };
+}
+
 // A customized source is an opaque step identity. Its index is calculated only
 // when rendering and submitting. Deletion never rebinds it to a replacement.
 function flowHandoffs(draft,inspector,redraw){
@@ -641,6 +719,7 @@ function flowHandoffs(draft,inspector,redraw){
       placeholder="说明业务目标、已有决定或需要统一的要求"></textarea></label>
     <p>最多 4,000 字。默认发送给每一步，可在各步「交接与产出」中取消。</p>
     <div id="wfSharedPicker"></div>
+    <div id="wfConsumers" hidden></div>
     <p>与本步来源合并后，相同资料只传一次。超限或资料失效时停止交接，请核对接收方的资料权限。</p>`;
   inspector.prepend(shared);
   let lastError='';
@@ -648,6 +727,7 @@ function flowHandoffs(draft,inspector,redraw){
   const sharedPicker=createHandoffPicker({root:shared.querySelector('#wfSharedPicker'),mode:'shared',onChange:redraw});
   context.oninput=redraw;
   const count=v=>v.jobs.length+v.files.length;
+  let nextRow=0;
   function setup(row){
     const box=document.createElement('details');
     box.className='wfInputs wfStepInputs';
@@ -662,6 +742,7 @@ function flowHandoffs(draft,inspector,redraw){
       </div>
       <p class="wfSourceError" role="alert" hidden></p>
       <div class="wfStepPicker"></div>
+      <p class="wfCombined" hidden></p>
       <label class="wfPublish">产出文件（选填）
         <input type="text" data-wf-publish placeholder="例如 report.xlsx" maxlength="100" autocapitalize="none" spellcheck="false"></label>
       <p>仅填文件名，限 PDF、DOCX、XLSX、PPTX、PNG、JPG、JPEG、TXT、MD、CSV 或 JSON。新版 Worker 需同时返回文字和文件，文件最大 1 MiB。引用此步时会一起传递。</p>`;
@@ -670,6 +751,7 @@ function flowHandoffs(draft,inspector,redraw){
     const output=get('[data-wf-publish]');
     output.oninput=redraw;
     const item={box,output,ref:{},manual:null,include:get('[data-wf-shared]'),options:get('.wfSourceList'),
+      suggest:flowSuggestions(row,++nextRow),
       picker:createHandoffPicker({root:get('.wfStepPicker'),mode:'step',onChange:redraw})};
     get('[data-wf-auto]').onclick=()=>{item.manual=null;redraw();};
     get('[data-wf-clear]').onclick=()=>{item.manual=new Set();redraw();};
@@ -695,9 +777,22 @@ function flowHandoffs(draft,inspector,redraw){
     const refs=list.map((row,i)=>{
       if(!state.has(row))setup(row);
       const {ref,output}=state.get(row),s=flowStepRoute(row);
+      state.get(row).suggest(s);
       ref.label=`步骤 ${i+1} · ${s.byRole?'岗位 ':''}${s.agent||'待填写'}${s.pin?' · '+s.pin:''}${output.value?' · '+output.value:''}`;
       return ref;
     });
+    const consumers=shared.querySelector('#wfConsumers');
+    consumers.hidden=!hasShared;
+    if(hasShared){
+      const recipients=refs.filter((_,i)=>state.get(list[i]).include.checked);
+      const summary=recipients.length?
+        '<strong>直接接收共享内容的步骤 · '+recipients.length+' / '+list.length+'</strong>'+
+          '<ul>'+recipients.map(ref=>'<li>'+esc(ref.label)+'</li>').join('')+'</ul>'+
+          '<p>未直接接收的步骤仍可能通过前序结果获得内容。未指定设备时会自动调度。</p>':
+        '<p>当前没有步骤直接接收共享内容。请检查各步设置。</p>';
+      if(consumers.innerHTML!==summary)consumers.innerHTML=summary;
+    }else consumers.replaceChildren();
+    const sharedMeta=sharedPicker.metadata();
     for(const [i,row] of list.entries()){
       const item=state.get(row),{box,manual,include,options}=item;
       const earlier=item.candidates=refs.slice(0,i);
@@ -705,18 +800,23 @@ function flowHandoffs(draft,inspector,redraw){
       const missing=[...sources].filter(ref=>!earlier.includes(ref));
       const steps=earlier.flatMap((ref,index)=>sources.has(ref)?[index+1]:[]);
       const selected=item.picker.value(),publish=item.output.value;
-      const invalid=publish&&(publish.length>100||publish.trim()!==publish||!publish.isWellFormed()||
-        /[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(publish)||!/^.+\.(?:pdf|docx|xlsx|pptx|png|jpg|jpeg|txt|md|csv|json)$/i.test(publish));
+      const invalid=publish&&!validArtifactName(publish);
       item.output.setAttribute('aria-invalid',String(!!invalid));
       item.handoff={steps,includeShared:include.checked,...selected,...(publish?{publish}:{})};
       // Only selected predecessors contribute their published files. A
       // previous step's own input attachments are never inherited implicitly.
+      const upstream=steps.filter(n=>state.get(list[n-1]).output.value).length;
       row.toggleAttribute('data-needs-files',!!publish||item.picker.needsFiles()||
-        (include.checked&&sharedPicker.needsFiles())||steps.some(n=>state.get(list[n-1]).output.value));
+        (include.checked&&sharedPicker.needsFiles())||upstream>0);
+      const combined=handoffBudget([include.checked?sharedMeta:[],item.picker.metadata()],
+        include.checked?sharedValue.context.length:0,upstream);
+      const meter=box.querySelector('.wfCombined');
+      meter.hidden=!combined.detail||(!upstream&&!(include.checked&&hasShared));
+      meter.textContent=meter.hidden?'':'合并去重后 · '+combined.detail+' 最终用量以交接时为准。';
       const tooMany=key=>new Set([...(include.checked?sharedValue[key]:[]),...selected[key]]).size>6;
       const problem=invalid?'请填写支持的产出文件名，最多 100 字符，不能有路径、不可见字符或首尾空格。':
         missing.length?missing.map(ref=>refs.includes(ref)?ref.label+' 已移到本步之后':'原'+ref.label+' 已移除').join('、')+
-        '。请重新勾选来源，或点击「全部取消」。':tooMany('jobs')||tooMany('files')?'合并共享及本步来源后，历史结果和资料各限 6 项。':'';
+        '。请重新勾选来源，或点击「全部取消」。':tooMany('jobs')||tooMany('files')?'合并共享及本步来源后，历史结果和资料各限 6 项。':combined.problem;
       item.problem=problem;
       const error=box.querySelector('.wfSourceError');
       error.hidden=!problem;
@@ -763,7 +863,7 @@ function flowHandoffs(draft,inspector,redraw){
     });
     return {shared,handoffs};
   }
-  return {sync,read,get:row=>state.get(row),destroy(){
+  return {sync,repaint:redraw,read,get:row=>state.get(row),destroy(){
     sharedPicker.destroy();
     for(const item of state.values())item.picker.destroy();
     state.clear();

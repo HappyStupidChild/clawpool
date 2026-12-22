@@ -8,9 +8,21 @@ const nodeFilter = (() => {
       'loopback-tls':'本机回环 HTTPS','private-tls':'私网 HTTPS',https:'HTTPS'})[m?.transport];
     return label?label+(m.transportInferred?'（推断）':''):'待确认';
   }
+  // Remote updates and the six delegated operations are independent. An
+  // older Worker not reporting either capability has not denied it.
+  function grants(n){
+    const m=n.machine,d=m?.delegation;
+    if(!d)return [m?.managed===false?'unmanaged':'unknown'];
+    const granted=['create','agents','slots','models','skills','upgrades'].filter(k=>d[k]===true);
+    return granted.length?['delegated',...granted]:['fixed'];
+  }
+  function updateMode(n){
+    const report=n.machine?.workerUpdate;
+    return report?.enabled===true?'enabled':report?.enabled===false?'disabled':'unknown';
+  }
   const fields = {
     department:n=>n.department, group:n=>n.group, tag:n=>n.tags, agent:n=>n.agents,
-    claw:n=>n.machine?.version, worker:n=>n.workerVersion, transport
+    claw:n=>n.machine?.version, worker:n=>n.workerVersion, transport,grants,updateMode
   };
   const keys = Object.keys(fields);
   function entries(n,key) {
@@ -51,10 +63,17 @@ const nodeFilter = (() => {
     disk:n=>n.online && (n.lowDisk??(Number.isFinite(n.machine?.diskFreeGB) && n.machine.diskFreeGB>=0 && n.machine.diskFreeGB<10)),
     different:(n,version)=>version && n.workerVersion && n.workerVersion!==version,
     unreported:n=>!n.workerVersion,
+    commissioning:n=>n.setupPending===true,
+    ceiling:n=>Number.isInteger(n.cap)&&n.cap>(n.slotCeiling??n.localSlots??n.slots),
+    startup:n=>['worker','gateway'].some(key=>
+      ['missing','disabled','stopped','mismatch'].includes(n.machine?.startup?.[key])),
     delivery:n=>n.delivery?.blocked || n.delivery?.fault || n.delivery?.pending>0
   };
   const telemetry = (n,value) => !n.online ? -2 : Number.isFinite(value) ? value : -1;
-  const rankings = {cpu:n=>telemetry(n,n.cpu), memory:n=>telemetry(n,n.memory), free, active:n=>n.active ?? 0};
+  const rankings = {cpu:n=>telemetry(n,n.cpu), memory:n=>telemetry(n,n.memory), free, active:n=>n.active ?? 0,
+    disk:n=>n.online&&Number.isFinite(n.machine?.diskFreeGB)&&n.machine.diskFreeGB>=0?
+      -n.machine.diskFreeGB:Number.NEGATIVE_INFINITY,
+    seen:n=>Number.isSafeInteger(n.lastSeen)&&n.lastSeen>0?-n.lastSeen:Number.NEGATIVE_INFINITY};
   function query(nodes,criteria={},controllerVersion) {
     const {status:state,signal,sort} = criteria;
     const q = (criteria.q || '').trim().toLowerCase();

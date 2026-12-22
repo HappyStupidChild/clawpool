@@ -17,6 +17,7 @@
 }
 #adDirectory :is(div,article,section,b,strong,span,small,button) { min-width:0; }
 #adDirectory small,.adCapabilities,.adFree { font-size:12px; color:var(--adMuted); }
+#adDirectory .adSharedId { color:var(--adAmber); line-height:1.5; }
 #adDirectory strong,.adBadge,.adTabs button { font-weight:650; }
 #adDirectory button { font-size:13px; }
 #adDirectory button:disabled { cursor:not-allowed; }

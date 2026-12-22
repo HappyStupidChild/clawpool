@@ -129,9 +129,10 @@ function openPreflight(control){
     if(kind!=='application')return '';
     const {dailyLimit,today,maxActive,active}=scope.limits;
     const blocked=today>=dailyLimit||active>=maxActive;
-    return `<div id="pfQuota" data-blocked="${blocked}">
+    return `<div id="pfQuota" data-blocked="${blocked||!!scope.submissionsPaused}">
       <strong>${esc(scope.appId)} / ${esc(scope.capability)} · ${scope.approval?'逐次审批':'自动排队'}</strong>
       <p>今日提交（UTC）${num(today)} / ${num(dailyLimit)}　未完成 ${num(active)} / ${num(maxActive)}</p>
+      ${scope.submissionsPaused?'<p><strong>应用已暂停新单。</strong>已有任务按原流程处理，下方仅展示设备状态。</p>':''}
       ${blocked?'<p><strong>应用额度已满，不能提交新任务。</strong>下方仅展示设备状态。</p>':''}
     </div>`;
   }

@@ -10,7 +10,7 @@ function resetBudgets(){
 }
 function openBudgets(){
   if(!pool||!canOperate()||budgetDialog?.open)return;
-  const owner=pool.user.id,admin=isAdmin(),origin=page;
+  const owner=pool.user.id,admin=isAdmin(),origin=page,token=activeToken;
   const dialog=budgetDialog=document.createElement('dialog');
   dialog.id='budgetsDialog';
   dialog.setAttribute('aria-labelledby','bdTitle');
@@ -29,7 +29,7 @@ function openBudgets(){
   const btn=(name,label,style='')=>`<button type="button" id="bd${name}" class="${style}">${label}</button>`;
   const on=(name,fn)=>{const b=get(name);if(b)b.onclick=fn;};
   const active=()=>budgetDialog===dialog && dialog.open && pool?.user?.id===owner &&
-    page===origin && canOperate() && admin===isAdmin();
+    page===origin && canOperate() && admin===isAdmin() && token===activeToken && token===sessionStorage.getItem(tokenKey);
   let seq=0,pending=false,data,search='',filter='all',size=12;
   const valid=t=>active()&&t===seq;
   const statuses={all:'全部状态',exceeded:'达到预算',warning:'预警',incomplete:'用量不完整',ok:'正常',unconfigured:'未设置'};
@@ -117,7 +117,7 @@ function openBudgets(){
     const word=search.trim().toLowerCase();
     const rows=data.items.filter(r=>nameOf(r).toLowerCase().includes(word)&&
       (filter==='all'||(filter==='incomplete'?r.incomplete:r.status===filter)));
-    get('Matches').textContent='共 '+rows.length+' 项';
+    get('Matches').textContent='匹配 '+rows.length+' / '+data.items.length+' 项';
     get('Cards').innerHTML=rows.length?rows.slice(0,size).map(card).join(''):
       `<div class="bdEmpty">${data.items.length?'没有符合筛选条件的部门。':admin?'尚无部门记录。可直接新增部门预算。':'尚无部门记录。'}</div>`;
     get('More').hidden=size>=rows.length;
@@ -129,17 +129,23 @@ function openBudgets(){
       if(b.hasAttribute('data-bd-ledger'))openLedger({month:data.month,department:rows[b.dataset.bdLedger].department});
     };
   }
-  async function list(month,notice=''){
+  async function list(month,notice='',retained=null){
     if(!active())return;
     const ticket=screen('部门月预算','<p class="bdEmpty" role="status">正在核对各部门用量…</p>');
     let latest;
     try{
       latest=await request('budgets'+(month?'?month='+month:''));
-      if(!latest?.summary||!Array.isArray(latest.items)||!monthPattern.test(latest.month)||
+      if(!latest?.summary||!Array.isArray(latest.items)||latest.zone!=='Asia/Shanghai'||!monthPattern.test(latest.month)||
           (month&&latest.month!==month))throw Error();
-    }catch(e){if(valid(ticket))readError(e,()=>list(month,notice));return;}
+    }catch(e){if(valid(ticket))readError(e,()=>list(month,notice,retained));return;}
     if(!valid(ticket))return;
     data=latest;
+    if(admin&&retained?.month===data.month&&retained.action==='set'){
+      const current=data.items.find(r=>r.department===retained.department);
+      if(current&&!current.editable)notice='当前部门仅供核对，未带入草稿。';
+      else if(current&&sameLimits(current,retained))notice='当前额度与上次提交的草稿一致，请查看变更历史核对。';
+      else return editBudget(current,retained,true);
+    }
     const s=data.summary;
     const stat=(key,title)=>`<div><strong>${num(s[key])}</strong><span>${title}</span></div>`;
     screen('部门月预算',`
@@ -155,7 +161,7 @@ function openBudgets(){
       <div id="bdList">
         ${notice?`<p class="bdNotice" role="status">${esc(notice)}</p>`:''}
         <div class="bdSummary">${stat('configured','已设置')}${stat('exceeded','达到预算')}${stat('warning','预警')}${stat('incomplete','用量不完整')}</div>
-        <div class="bdLine bdSub"><span>未设置 ${s.unconfigured} 项 · 数据不完整的部门可同时触发提醒</span></div>
+        <div class="bdLine bdSub"><span>以上统计含当月全部部门 · 未设置 ${s.unconfigured} 项 · 数据不完整的部门可同时触发提醒</span></div>
         <div class="bdFilters">
           <div class="find">${icon('searchIcon')}<input type="search" id="bdSearch" aria-label="搜索部门" placeholder="搜索部门" value="${esc(search)}"></div>
           <select id="bdFilter" aria-label="预算状态">${options(statuses)}</select>
@@ -198,7 +204,9 @@ function openBudgets(){
     cards();
   }
 
-  const identity=department=>`<div class="bdIdentity"><small>${data.month} · 上海时间</small><h3>${esc(department)}</h3></div>`;
+  const identity=department=>`<div class="bdIdentity"><small>${data.month} · 上海时间</small><h3>${esc(nameOf({department}))}</h3></div>`;
+  const limitFields=['limitUsd','limitTokens','warningPct'];
+  const sameLimits=(a,b)=>limitFields.every(k=>a[k]===b[k]);
   const back=()=>btn('Back','返回列表');
   const limits=row=>`<div><span>费用限额</span><b>${row.limitUsd==null?'未设置':usd(row.limitUsd)}</b></div>
     <div><span>Token 限额</span><b>${row.limitTokens==null?'未设置':num(row.limitTokens)}</b></div>
@@ -229,18 +237,23 @@ function openBudgets(){
       </article>`).join('')||'<p class="bdEmpty">该部门本月没有预算变更记录。</p>'}</div>`,back());
   }
 
-  function editBudget(item,draft=item){
+  function editBudget(item,draft=item,restored=false){
     if(!active()||!admin||(item&&!item.editable))return;
     const existing=item&&configured(item);
     const ticket=screen(existing?'编辑部门预算':'新增部门预算',`
       <form id="bdForm" autocomplete="off">
         <div class="bdLine bdEditHead"><strong>${data.month} · 上海时间</strong>
           ${btn('Copy','带入上月预算','simple')}</div>
-        <label>部门名称<input name="department" list="bdDepartments" placeholder="选择已有部门或输入新部门"
+        ${restored?`<div class="bdRecovered"><b>已带入上次提交的草稿，尚未保存</b>
+          ${existing?`<p>下列为刚读取的当前预算，请对照输入框核对差异。</p><div class="bdLimits">${limits(item)}</div>`:'<p>当前尚未设置预算。</p>'}
+        </div>`:''}
+        <label>部门标识<input name="department" list="bdDepartments" placeholder="选择已有部门或输入完整标识"
+          maxlength="100" autocapitalize="none" spellcheck="false"
           value="${esc(draft?.department)}" ${item?'readonly':''} required>
         </label>
         <datalist id="bdDepartments">${data.items.filter(r=>r.editable&&!configured(r)).map(r=>option(r.department,nameOf(r))).join('')}</datalist>
         <p id="bdCopyStatus" role="status">上月预算可带入草稿，确认后才会保存。各月单独设置。</p>
+        <button type="button" id="bdUndoCopy" hidden>撤销带入，恢复原草稿</button>
         <div class="bdEditGrid">
           <label>月费用限额 · 美元<input name="limitUsd" inputmode="decimal" placeholder="留空则不设置" value="${esc(draft?.limitUsd)}"></label>
           <label>月 Token 限额<input name="limitTokens" inputmode="numeric" placeholder="留空则不设置" value="${esc(draft?.limitTokens)}"></label>
@@ -251,20 +264,33 @@ function openBudgets(){
       </form>`,back()+(existing?btn('Remove','删除预算','bdDanger'):'')+
       '<button id="bdNext" type="submit" form="bdForm" class="primary">预览变更</button>');
     const form=get('Form'),f=form.elements;
+    let beforeCopy=null;
+    const restoreCopy=get('UndoCopy');
+    restoreCopy.onclick=()=>{
+      if(!valid(ticket)||!beforeCopy||form.inert||beforeCopy.department!==f.department.value)return;
+      for(const key of limitFields)f[key].value=beforeCopy[key];
+      beforeCopy=null;restoreCopy.hidden=true;error.textContent='';
+      get('CopyStatus').textContent='已恢复带入前的草稿，尚未保存。';
+    };
     const previous=shift(data.month,-1);
     get('Copy').disabled=!monthPattern.test(previous);
     const department=()=>{
       const name=f.department.value;
-      if(!name||name.length>100||name!==name.trim()||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)){
+      if(!name||name.length>100||name!==name.trim()||!name.isWellFormed()||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)){
         fail('部门名称须为 1 至 100 个字符，请移除控制字符和首尾空格。');
         return;
       }
+      if(token&&name.includes(token)){fail('请移除部门标识中的凭据。');return;}
       if(!item&&!data.items.some(row=>row.department===name)){
         try{checkedDepartmentInput(name);}catch(err){fail(err.message);return;}
       }
       return name;
     };
-    f.department.oninput=()=>{get('CopyStatus').textContent='请核对部门与额度。更换部门会保留已填入的数值。';};
+    form.oninput=()=>{error.textContent='';};
+    f.department.oninput=()=>{
+      beforeCopy=null;restoreCopy.hidden=true;
+      get('CopyStatus').textContent='请核对部门与额度。更换部门会保留已填入的数值。';
+    };
     on('Copy',async()=>{
       const name=department();
       if(!name||form.inert)return;
@@ -276,9 +302,14 @@ function openBudgets(){
       try{
         const source=await request('budgets?month='+previous);
         if(!valid(ticket))return;
-        if(source?.month!==previous)throw Error();
+        if(source?.month!==previous||source.zone!==data.zone||name!==f.department.value)throw Error();
         const row=source.items.find(r=>r.department===name&&configured(r));
         if(!row){status.textContent='该部门上月未设置预算，草稿未更改。';return;}
+        const snapshot=Object.fromEntries(new FormData(form));
+        if(limitFields.some(k=>snapshot[k]!==String(row[k]??''))){
+          beforeCopy=snapshot;
+          restoreCopy.hidden=false;
+        }
         f.limitUsd.value=row.limitUsd??'';
         f.limitTokens.value=row.limitTokens??'';
         f.warningPct.value=row.warningPct;
@@ -309,19 +340,28 @@ function openBudgets(){
       if(!/^\d+$/.test(pct)||+pct<1||+pct>99)return fail('预警线须为 1 至 99 的整数。');
       const next={action:'set',month:data.month,department:name,revision:target?.revision??0,
         limitUsd:amount?+amount:null,limitTokens:tokens?+tokens:null,warningPct:+pct};
-      if(target&&['limitUsd','limitTokens','warningPct'].every(k=>target[k]===next[k]))return fail('预算没有变化，请先修改额度或预警线。');
+      if(target&&sameLimits(target,next))return fail('预算没有变化，请先修改额度或预警线。');
       review(item,next);
     };
   }
 
   function review(item,bodyData,draft=bodyData){
     const removing=bodyData.action==='remove',previous=item&&configured(item);
+    const usage=data.items.find(row=>row.department===bodyData.department)?.usage;
+    const projected={...bodyData,usage};
+    const costs=bodyData.limitUsd!==null,counts=bodyData.limitTokens!==null;
+    const usageNote=!usage?'当月清单中没有这个部门标识。保存只会登记预算，不会创建组织部门，请核对拼写。':
+      (costs&&usage.costUsd==null||counts&&usage.tokens==null)?'部分执行未回传或未计价，实际用量可能更高。':'';
     const ticket=screen(removing?'核对删除预算':'核对预算变更',`
       <div id="bdReview">
         ${identity(bodyData.department)}
+        ${data.month!==data.currentMonth?`<p class="bdGap">当前选择${data.month<data.currentMonth?'历史':'未来'}月份，保存不会修改本月预算。</p>`:''}
         ${previous?`<h3>当前预算 · 版本 ${item.revision}</h3><div class="bdLimits">${limits(item)}</div>`:''}
         ${removing?'<p class="bdWarning">将停止该部门当月的预算提醒。用量、月报和历史变更记录保留。</p>':
           `<h3>保存后</h3><div class="bdLimits bdNew">${limits(bodyData)}</div>
+          ${usage?`<h3>按已知用量预览</h3><p>截至 ${esc(when(data.generatedAt))}（上海时间）</p>
+            ${costs?meter(projected,true):''}${counts?meter(projected,false):''}`:''}
+          ${usageNote?`<p class="bdGap">${usageNote}</p>`:''}
           <p>仅变更此部门在所选月份的提醒。超过限额仍可派单，不会中止执行中的任务。</p>`}
         <label class="tick"><input type="checkbox" id="bdConsent">我已核对月份、部门和${removing?'删除影响':'限额'}</label>
       </div>`,btn('EditBack','返回修改')+btn('Confirm',removing?'确认删除':'确认保存',removing?'bdRemove':'primary'));
@@ -347,8 +387,9 @@ function openBudgets(){
           ${identity(bodyData.department)}
           <p>${unknown?'未收到确认，操作可能已生效。请读取最新预算，必要时查看变更历史。系统不会自动重复提交。':
             esc(problem.message)+'。请重新读取后核对。'}</p>
-        </div>`,btn('Reload','读取最新预算','primary'));
+        </div>`,(removing?'':btn('Recover','对照草稿'))+btn('Reload','读取最新预算','primary'));
         on('Reload',()=>{search='';filter='all';list(bodyData.month);});
+        on('Recover',()=>list(bodyData.month,'',bodyData));
         return;
       }
       filter='all';search='';size=12;

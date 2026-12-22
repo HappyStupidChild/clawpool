@@ -109,7 +109,7 @@ function ldChart(period,metric){
 function ldRow(item,rank,windowMs){
   const {node,agent,name,registered,online,attempts,busyMs}=item;
   const kind=agent?'智能体':'Mac';
-  const title=agent||name||node;
+  const title=agent?agentWithId(item.agentName,agent):name||node;
   const sub=agent?[node,name!==node&&name].filter(Boolean).join(' · '):title===node?'':node;
   const ratio=busyMs/windowMs*100;
   const percent=ratio===0?'0':ratio<0.1?'<0.1':ratio>99.9&&ratio<100?'>99.9':String(+ratio.toFixed(1));
@@ -183,7 +183,8 @@ function ldValid(data,scope){
       (view==='nodes'?r.agent===null:typeof r.agent==='string'&&executionId(r.agent))&&
       typeof r.name==='string'&&typeof r.registered==='boolean'&&typeof r.online==='boolean'&&
       (r.attempts===0?r.lastAt===null:count(r.lastAt)&&r.lastAt<=data.now)&&
-      (!scope.q||[r.node,r.name,r.agent].some(s=>s?.toLowerCase().includes(scope.q.toLowerCase())))&&
+      (r.agentName===undefined||r.registered&&view==='agents'&&typeof r.agentName==='string')&&
+      (!scope.q||[r.node,r.name,r.agent,r.agentName].some(s=>s?.toLowerCase().includes(scope.q.toLowerCase())))&&
       (scope.filter==='all'||scope.filter===(!r.registered?'history':r.attempts?'used':'unused')))&&
     new Set(items.map(r=>r.node+'/'+r.agent)).size===items.length;
 }

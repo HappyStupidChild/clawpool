@@ -15,6 +15,7 @@ const statuses=[...live,'succeeded','failed','review','cancelled'];
 function catalog(data,appId) {
   if(appId!==undefined)valid(data.appId===appId,'能力清单未确认指定的应用 ID，请核对应用入口和控制端版本');
   const {capabilities,limits,expiresAt,demo}=data;
+  valid(!Object.hasOwn(data,'submissionsPaused')||typeof data.submissionsPaused==='boolean');
   valid(Array.isArray(capabilities) && obj(limits) && int(expiresAt) && typeof demo==='boolean');
   const {dailyLimit,maxActive,today,active}=limits;
   valid([dailyLimit,maxActive,today,active].every(int)&&dailyLimit>0&&dailyLimit<=100000&&maxActive>0&&maxActive<=1000);
@@ -36,7 +37,8 @@ function catalog(data,appId) {
       typeof approval==='boolean'&&typeof desktop==='boolean'&&(!desktop||approval)&&int(timeoutSec)&&timeoutSec>0);
     ids.add(id.toLowerCase());
     return {id,description,availability,approval,desktop,timeoutSec};
-  }),limits:{dailyLimit,maxActive,today,active},...(quota?{quota}:{}),expiresAt,demo};
+  }),limits:{dailyLimit,maxActive,today,active},...(quota?{quota}:{}),
+    ...(data.submissionsPaused?{submissionsPaused:true}:{}),expiresAt,demo};
 }
 function job(data,expected) {
   const {id,capability,requestId,status,createdAt,updatedAt,reason,output,duplicate}=data;
@@ -124,10 +126,12 @@ export function appClient(env=process.env,signal) {
       const {availability,approval}=cap;
       const {dailyRemaining,activeRemaining,blockers}=data.quota??submissionQuota(data.limits,0);
       const reasons=[];
+      if(data.submissionsPaused)reasons.push('应用已暂停新单，仍可核对原回执');
       if(!dailyRemaining)reasons.push('今日额度已用完，UTC 零点重置');
       if(!activeRemaining)reasons.push('未完成任务已达上限，请先核对待审批、排队和执行中的任务');
       if(availability!=='ready')reasons.push('能力繁忙或暂不可用');
       return {...(appId!==undefined?{appId}:{}),capability,availability,approval,demo:data.demo,expiresAt:data.expiresAt,
+        ...(data.submissionsPaused?{submissionsPaused:true}:{}),
         ready:!reasons.length,reason:reasons.join('。')||'本次检查通过，提交时将重新核对额度',
         dailyRemaining,activeRemaining,blockers,...(data.quota?{checkedAt:data.quota.checkedAt,dailyResetAt:data.quota.dailyResetAt}:{})};
     },

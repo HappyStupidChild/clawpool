@@ -73,6 +73,9 @@
 .scTimes span { color:#536484; font-size:13px; }
 .scTimes ol { gap:7px; padding:0; margin:11px 0; list-style:none; flex-wrap:wrap; }
 .scTimes li { padding:7px 10px; gap:8px; font-size:13px; border:1px solid var(--rule); border-radius:8px; }
+.scTimes li div,.scTimes p,.scTimes .scRow span,#scTargetNote { min-width:0; overflow-wrap:anywhere; }
+.scTimes li small { display:block; margin-top:4px; font-size:12px; color:#536484; font-weight:400; }
+.scTimes p { font-size:12px; margin-top:6px; }
 .scTimes svg { width:16px; height:16px; color:#6081bb; }
 .scTimes li:first-child { color:#174ec4; border-color:#c9dcff; background:#f2f7ff; font-weight:600; }
 .scRuns { list-style:none; margin:8px 0; padding:0; }

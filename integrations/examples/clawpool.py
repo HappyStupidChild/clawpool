@@ -60,6 +60,14 @@ def _count(value):
     return type(value) is int and 0 <= value <= 2**53-1
 
 
+def _submissions_paused(catalog):
+    # Older controllers omit the field. A malformed switch must never read as open.
+    paused = catalog.get("submissionsPaused", False)
+    if type(paused) is not bool:
+        raise ClawPoolError("能力清单的新单开关格式异常，请核对应用状态")
+    return paused
+
+
 def _quota(catalog):
     """Compute from limits on older controllers. Never invent a controller timestamp."""
     limits = catalog.get("limits")
@@ -103,6 +111,9 @@ def capacity(catalog, capability):
     if "appId" in catalog:
         quota["appId"] = _app_id(catalog["appId"])
     reasons = []
+    if _submissions_paused(catalog):
+        quota["submissionsPaused"] = True
+        reasons.append("应用已暂停新单，仍可核对原回执")
     if "daily" in quota["blockers"]:
         reasons.append("今日额度已用完，UTC 零点重置")
     if "active" in quota["blockers"]:
@@ -159,6 +170,8 @@ class Client:
                 raise ClawPoolError("ClawPool HTTP 403 · 请核对应用 ID、令牌归属和能力授权")
             if self._app_id is not None and res.status == 404:
                 raise ClawPoolError("ClawPool HTTP 404 · 请核对应用绑定入口、控制端版本和任务 ID")
+            if res.status == 423 and path == "jobs":
+                raise ClawPoolError("ClawPool HTTP 423 · 应用已暂停新单，请核对原回执，勿自动重投")
             if res.status not in (200, 201):
                 raise ClawPoolError(f"ClawPool HTTP {res.status}，请按接入指南核对请求和状态")
             data = res.read(1024 * 1024 + 1)
@@ -223,6 +236,8 @@ class Client:
                    "demo": data["demo"], "expiresAt": data["expiresAt"]}
         if self._app_id is not None:
             catalog["appId"] = self._app_id
+        if _submissions_paused(data):
+            catalog["submissionsPaused"] = True
         if "quota" in data:
             catalog["quota"] = quota
         return catalog
@@ -319,7 +334,7 @@ def main():
                      "每个命令可用 --app-id 或 CLAWPOOL_EXPECT_APP_ID 指定应用。")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("capabilities")
-    check = actions.add_parser("capacity", allow_abbrev=False, help="只读检查指定能力的新任务额度与设备状态",
+    check = actions.add_parser("capacity", allow_abbrev=False, help="只读检查应用新单开关、指定能力的额度与设备状态",
                                description="检查有效时返回 0，能否提交新任务请读取 ready。不会预留额度或提交任务。")
     check.add_argument("--capability", action="append", default=[], help="唯一的能力 ID")
     create = actions.add_parser("submit", help="从标准输入读取任务正文")

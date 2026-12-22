@@ -21,7 +21,7 @@
       "get": {
         "operationId": "listCapabilities",
         "summary": "列出可调用的 Mac 能力",
-        "description": "获取授权能力、设备可用性、审批要求和应用共享额度。新请求先检查 quota.blockers 和目标 availability。额度用完仍可查原回执。",
+        "description": "获取授权能力、设备可用性、审批要求和应用共享额度。新请求先检查 submissionsPaused、quota.blockers 和目标 availability。暂停新单或额度用完仍可查原回执。",
         "responses": {
           "200": {
             "description": "当前应用的能力清单",
@@ -50,7 +50,7 @@
       "post": {
         "operationId": "submitJob",
         "summary": "向已授权的 Mac 能力提交一项任务",
-        "description": "提交前确认调用者授权。响应仅代表受理，使用 getJob 取得最终状态。提交结果不确定时，先用原请求号调用 lookupReceipts 核对，禁止自动重投。",
+        "description": "提交前确认调用者授权。应用暂停新单时返回 HTTP 423，仍可查旧回执。响应仅代表受理，使用 getJob 取得最终状态。提交结果不确定时，先用原请求号调用 lookupReceipts 核对，禁止自动重投。",
         "requestBody": {
           "required": true,
           "content": {
@@ -115,6 +115,10 @@
                 }
               }
             }
+          },
+          "423": {
+            "description": "应用已暂停新单，可查询或撤回已有任务。请勿自动重发。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "default": {
             "description": "HTTP 400 参数无效，401/403 缺少权限，404 任务不可见，409 请求冲突或状态变化，429 配额或频率超限。",
@@ -355,6 +359,11 @@
             "items": {
               "$ref": "#/components/schemas/Capability"
             }
+          },
+          "submissionsPaused": {
+            "type": "boolean",
+            "default": false,
+            "description": "为 true 时暂停新任务。保留原任务、回执和撤回权限，独立于额度与设备状态。"
           },
           "quota": {
             "type": "object",

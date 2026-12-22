@@ -44,10 +44,19 @@ function skillScopeEditor(n,a) {
   if (!Array.isArray(a?.skills) || !a.skills.length) return info('无法配置技能','<p>请刷新设备清单后重试。</p>');
   const baseline = a.skills.filter(s=>s.enabled).map(s=>s.name);
   edit('设置技能范围',`<p>${esc(n.id)} 上的智能体 <strong>${esc(nodeAgentText(n,a.id))}</strong> 将使用完整的勾选清单。此操作不改变其他智能体或本机全局开关。</p>
+    <div class="pair" id="skillScopeFilters">
+      <label>查找技能<input id="skillScopeQuery" type="search" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="输入技能名称"></label>
+      <label>筛选范围<select id="skillScopeMode">
+        <option value="">全部技能</option><option value="chosen">已勾选</option><option value="editable">可调整</option>
+        <option value="locked">只读</option><option value="unready">已允许但暂不可用</option><option value="changed">本次更改</option>
+      </select></label>
+    </div>
+    <div id="skillScopeReview"><small id="skillScopeCount" role="status"></small>
+      <button id="skillScopeReset" type="button" class="simple">撤销更改</button></div>
     <fieldset class="picks skillPicks"><legend>允许使用的技能</legend>
       ${a.skills.map(s=>`<label class="tick"><input name="skill" type="checkbox" value="${esc(s.name)}" ${s.enabled?'checked':''} ${s.editable===true?'':'disabled'}>${esc(s.name)}${s.editable===true?'':' · 只读'}</label>`).join('')}
     </fieldset>
-    <p>仅本机允许管理的技能可更改，灰色项目保留原有设置。可用性还取决于依赖和全局开关。</p>`,
+    <p>筛选仅改变显示，保存时会一并提交隐藏项的更改。只读项保留原有设置。可用性还取决于依赖和全局开关。</p>`,
     isAdmin()?'提交修改':'申请审批',async d=>{
       const picked = new Set(d.getAll('skill'));
       const skills = a.skills.filter(s=>s.editable===true ? picked.has(s.name) : s.enabled).map(s=>s.name);
@@ -59,12 +68,39 @@ function skillScopeEditor(n,a) {
       const summary = [`确认覆盖 ${n.id} 上 ${nodeAgentText(n,a.id)} 的技能范围？`, `修改后允许 ${skills.length} 项技能。`];
       if (included.length) summary.push('新增 '+included.join('、'));
       if (removed.length) summary.push('移除 '+removed.join('、'));
-      if (!confirm(summary.join('\n'))) return;
+      if (!confirm(summary.join('\n'))) return false;
       const result = await submitOperation({nodes:[n.id],kind:'agent.skills',args:{agent:a.id,skills}});
       if (!result) return;
       location.hash = `nodes/${n.id}/commands`;
       return result.status==='pending'?'已提交申请，等待审批':'技能变更已加入运维队列';
     });
+  const query=$('#skillScopeQuery'),mode=$('#skillScopeMode'),reset=$('#skillScopeReset');
+  const boxes=[...editForm.querySelectorAll('.skillPicks [name=skill]')];
+  function filter(){
+    const term=query.value.trim().toLowerCase();
+    let visible=0,total=0,added=0,removed=0;
+    boxes.forEach((box,i)=>{
+      const s=a.skills[i],changed=box.checked!==!!s.enabled;
+      if(box.checked)total++;
+      if(changed){if(box.checked)added++;else removed++;}
+      const matches={'':true,chosen:box.checked,editable:!box.disabled,locked:box.disabled,
+        unready:s.enabled&&!skillReady(s),changed}[mode.value]&&s.name.toLowerCase().includes(term);
+      box.parentElement.hidden=!matches;
+      if(matches)visible++;
+    });
+    reset.disabled=!added&&!removed;
+    $('#skillScopeCount').textContent=(visible?'显示 '+visible+' / '+boxes.length+' 项':'无匹配技能')+
+      ' · 共勾选 '+total+' 项 · 新增 '+added+'，移除 '+removed;
+  }
+  reset.onclick=()=>{
+    for(const [i,box] of boxes.entries())box.checked=!!a.skills[i].enabled;
+    if(mode.value==='changed')mode.value='';
+    filter();
+  };
+  query.oninput=mode.onchange=filter;
+  query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.preventDefault();};
+  $('.skillPicks').onchange=filter;
+  filter();
 }
 
 function loadBar(active,limit,shared) {

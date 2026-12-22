@@ -409,3 +409,31 @@
 }
 
 .exEntry [data-action=expiryNotices],.exBoard [data-action=expiryNotices] { min-height:44px; }
+.appLabels {
+  display:flex; align-items:center; justify-content:space-between; gap:8px 16px; flex-wrap:wrap;
+  margin:0 23px 14px; padding:12px 14px; background:#f5f8fd; border-radius:12px;
+  color:#30476a; font-size:13px; line-height:1.65;
+}
+.appLabels > div { min-width:0; }
+.appLabels span { display:block; font-size:12px; color:#485c79; }
+.appLabels .tools { display:flex; flex-wrap:wrap; gap:8px; }
+.appLabels button,.appIdentity button { min-height:42px; }
+.appList a .appPaused { font-weight:650; color:#895207; }
+.exEntry a[aria-current] { text-decoration:underline; text-underline-offset:4px; }
+.appFormLabels,.appEntryCheck,.appHelp { border:1px solid var(--rule); background:#f7faff; padding:13px; border-radius:12px; }
+.appFormLabels,.appEntryCheck { display:grid; min-width:0; gap:10px; }
+.appFormLabels label,.appFormLabels select,.appEntryCheck select { min-width:0; width:100%; }
+.appFormLabels small,.appEntryCheck small,.appHelp dd { color:#485c79; line-height:1.65; }
+.appEntryCheck code,.appIdentityLine { overflow-wrap:anywhere; }
+.appEntryCheck code { font-size:13px; color:#264a9e; user-select:all; }
+#guideExamples:not([hidden]),#guideExamples [data-mode]:not([hidden]) { display:grid; min-width:0; gap:14px; }
+.appHelp summary { cursor:pointer; font-weight:600; font-size:14px; color:#234b99; }
+.appHelp dl { margin:0; font-size:13px; }
+.appHelp dt { font-weight:600; margin:12px 0 4px; }
+.appHelp dd { margin:0; }
+@media(max-width:800px){
+  .appLabels { margin-inline:15px; padding:12px; }
+  .appLabels .tools { width:100%; }
+  .appLabels button { flex:1; min-height:44px; }
+  .appFormLabels .pair { grid-template-columns:minmax(0,1fr); }
+}

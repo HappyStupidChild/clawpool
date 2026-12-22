@@ -110,6 +110,7 @@ function aoRow(j,expanded){
     <div class="aoSource">
       <h3>${icon('plug')}${esc(app?.name||appId)}</h3>
       <small>${esc(appId)} <span>/</span> ${esc(capability)}</small>
+      ${app?.environment||app?.platform?`<small>当前 · ${esc(appLabels(app).slice(0,2).join(' · '))}</small>`:''}
     </div>
     <div class="aoRequest"><strong>${esc(requestId)}</strong><small>提交 ${esc(date(j.createdAt))}</small></div>
     <div class="aoState">${pill(status)}${warning?`<small class="aoIssue">${esc(warning)}</small>`:''}</div>
@@ -126,6 +127,7 @@ function aoRow(j,expanded){
       <div>任务 ID<strong>${id}</strong></div>
       <div>审批号<strong>${d?.decisionId||(d?'未记录':'暂无')}</strong></div>
       <div>更新于<strong>${esc(date(j.updatedAt))}</strong></div>
+      ${app?.ownerLabel?`<div>当前负责人<strong>${esc(app.ownerLabel)}</strong></div>`:''}
     </div>
   </article>`;
 }

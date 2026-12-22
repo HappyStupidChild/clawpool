@@ -88,6 +88,13 @@ function rsList(data,scope,personal){
     </div>`:''}`;
 }
 const resultCanHandoff=j=>j.canHandoff===true&&!j.outputWarning&&!j.artifactRemoved&&['manual','workflow'].includes(j.source);
+function rsHandoffHint(j){
+  if(resultCanHandoff(j)||j.artifactRemoved)return '';
+  const reason=j.outputWarning?'此结果标记为「'+rsWarnings[j.outputWarning]+'」，请先核对原任务。':
+    !['manual','workflow'].includes(j.source)?'仅本人手动派发的任务和工作流步骤支持直接交接。':
+    '仅本人发起且来源、权限和内容均有效的结果支持交接。';
+  return `<p class="rsHandoffHint">暂不可交给下一位。 ${esc(reason)}</p>`;
+}
 function rsPreviewBody(j,personal){
   return `<div class="rsInfo">
       <div class="rsIdentity"><div>${rsTarget(j)}</div><small>${esc(j.id)}</small></div>
@@ -99,7 +106,7 @@ function rsPreviewBody(j,personal){
     <div class="rsBar rsActions">${rsStar(j.starred)}
       ${resultCanHandoff(j)?'<button type="button" id="rsHandoff">交给下一位</button>':''}
       <button type="button" id="rsDetail">任务详情${icon('next')}</button></div>
-    ${artifactPanel(j)}${resultText(j)}`;
+    ${rsHandoffHint(j)}${artifactPanel(j)}${resultText(j)}`;
 }
 
 const rsAdminFields=['node','assignedAgent','appId','capability'];
@@ -308,7 +315,9 @@ function renderResults(){
     }
   }
   function lockActions(){
-    for(const button of root.querySelectorAll('.rsStar,.rsOpen,#rsDetail,#rsHandoff'))button.disabled=!!write;
+    const removing=!!body.querySelector('.artifactPanel[data-removing]');
+    for(const button of root.querySelectorAll('.rsStar,.rsOpen,#rsDetail,#rsHandoff'))
+      button.disabled=!!write||removing&&button.id==='rsHandoff';
   }
   async function star(row,wasStarred){
     if(write||!ready())return;
@@ -368,7 +377,8 @@ function renderResults(){
       case 'rsClose':return close();
       case 'rsPreviewRetry':return preview&&open(preview.row);
       case 'rsHandoff':{
-        if(!preview?.canHandoff||!ready()||write||!dialog.open||!dialog.contains(b))return;
+        if(!preview?.canHandoff||!ready()||write||!dialog.open||!dialog.contains(b)||
+          body.querySelector('.artifactPanel[data-removing],.artifactRemoved'))return;
         const {id,agent}=preview.row,artifact=preview.artifact;
         close();
         return compose('','',undefined,undefined,{jobs:[{id,agent,artifact}]});

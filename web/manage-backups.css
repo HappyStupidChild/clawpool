@@ -24,6 +24,9 @@
 .mbMark .icon { height:26px; width:26px; }
 #mbTitle { color:var(--mb-accent); font-size:19px; }
 #mbSummary,#mbCount { margin-top:3px; }
+#mbFind { width:8.5em; min-width:0; max-width:100%; font-size:16px; min-height:44px; padding:7px 10px; }
+#mbVerification { flex:1 0 100%; margin:0; color:#496282; font-size:13px; }
+#mbVerification[data-failed=true] { color:#a42642; }
 .mbMetrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:#f4f7fc;
   border-radius:11px; margin:18px 0 13px; padding:13px 0; }
 .mbMetrics>div { display:grid; align-content:start; gap:2px; padding:0 18px; }
@@ -153,6 +156,6 @@
 @container backup (max-width:540px) {
   .mbListTools { width:100%; }
   #mbJump { flex-wrap:nowrap; }
-  #mbPageNumber { flex:1; }
+  #mbPageNumber,#mbFind { flex:1; }
   #mbInventoryTitle { scroll-margin-top:76px; }
 }

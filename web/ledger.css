@@ -67,7 +67,11 @@
 .lgOptions > span { margin-left:auto; }
 #lgEntries { color:#1d4fc2; border-color:#ccdbfc; background:#f4f7ff; gap:6px; }
 #lgEntries:hover { background:#e7efff; }
-.lgBody .lgAllScope { margin-bottom:12px; color:#85490e; }
+.lgBody .lgAllScope { display:flex; align-items:center; justify-content:space-between; gap:6px 12px;
+  flex-wrap:wrap; margin-bottom:12px; padding:9px 12px; background:#fff4e2; border-radius:10px; color:#85490e; font-size:13px; }
+.lgAllScope span { flex:1 1 220px; }
+#lgRestoreScope { min-height:44px; }
+.lgBody .lgShared { margin:-6px 0 14px; color:#465d80; font-size:13px; }
 .lgFilters { flex-wrap:wrap; gap:7px; margin-bottom:13px; }
 .lgFilters button:not(.simple) { border-color:#d3e2ff; background:#f2f7ff; color:#194ebb; padding:6px 10px; text-align:left; max-width:100%; }
 .lgFilters button span { overflow-wrap:anywhere; min-width:0; }

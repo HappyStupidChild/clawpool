@@ -53,10 +53,11 @@ function resetOperations(logout=false){
 
 // Pass the batch only to the next authenticated view. No search term,
 // actor or operation ID is written to the URL or browser storage.
-function openOperationBatch(id){
+function openOperationBatch(id,member){
   if(!validRef(id)||!pool||!canOperate()||document.hidden||!$('#warning').hidden||
     activeToken!==sessionStorage.getItem(tokenKey))return;
-  operationTarget={owner:pool.user.id,id};
+  if(member&&(!portalId.test(member.id)||!portalId.test(member.node)))return;
+  operationTarget={owner:pool.user.id,id,member:member&&{id:member.id,node:member.node,batchId:id}};
   location.hash='commands';
 }
 
@@ -285,15 +286,16 @@ function renderOperations(node=''){
   root.innerHTML=operationsLayout(node);
   host.replaceChildren(root);
   const field=name=>root.querySelector('#op'+name);
-  const owner=pool.user.id, access=role(), hash=location.hash;
+  const owner=pool.user.id, access=role(), hash=location.hash,token=activeToken;
   const session=operationsSession={dispose,sync,refresh:reload,offline,act,receipt};
-  const live=()=>operationsSession===session&&location.hash===hash&&pool?.user.id===owner&&role()===access&&root.isConnected;
+  const live=()=>operationsSession===session&&location.hash===hash&&pool?.user.id===owner&&role()===access&&root.isConnected&&
+    token===activeToken&&token===sessionStorage.getItem(tokenKey);
   const signature=()=>JSON.stringify([pool.commandCounts,pool.commands.map(c=>[c.id,c.status,c.updatedAt])]);
   const criteria=()=>({q:field('Q').value.trim(),node:node||field('Node').value.trim(),
     batchId:field('Batch').value.trim(),kind:field('Kind').value,status:field('Status').value,mine:field('Mine').checked});
   let listSeq=0, detailSeq=0, lookupSeq=0, currentPage=1;
   let signatureAtLoad='', dirty=false, loading=false, stale=false, deciding=false;
-  let dialog=null, inspected='', detailClock, listClock, activeBatch='';
+  let dialog=null, inspected='', detailClock, listClock, activeBatch='',memberTarget=null;
   const signal=new AbortController(), listener={signal:signal.signal};
   const ticker=setInterval(tick,1000);
   window.addEventListener('offline',offline,listener);
@@ -320,6 +322,7 @@ function renderOperations(node=''){
   }
   function hide(){
     listSeq++; loading=false;
+    memberTarget=null;
     clearLookup();
     field('Find').reset();
     field('Find').hidden=true;
@@ -343,6 +346,7 @@ function renderOperations(node=''){
   }
   function listError(message){
     listSeq++; stale=true; loading=false;
+    memberTarget=null;
     field('Results').innerHTML=`<div id="opListError" class="panel opNotice" role="alert">${esc(message)}
       ${operationButton('ListRetry','重新查询')}</div>`;
   }
@@ -383,12 +387,24 @@ function renderOperations(node=''){
       if(!quiet||!operationView(hash))rememberOperationView(hash,{filter,page:target});
       loading=false;
       tick();
+      // A batch may span two result pages. Filter to its unique device, then
+      // check the returned operation before opening the existing detail view.
+      if(memberTarget){
+        const expected=memberTarget;
+        memberTarget=null;
+        if(filter.node===expected.node&&filter.batchId===expected.batchId&&!document.hidden){
+          const match=data.items.find(c=>c.id===expected.id&&c.node===expected.node&&c.batchId===expected.batchId);
+          if(match)void inspect(match.id);
+          else toast('批次与设备记录不匹配，请刷新后核对操作号。');
+        }
+      }
     }catch(error){
       if(live()&&seq===listSeq)listError(error.status?error.message:'未能读取运维记录，请稍后重试。');
     }
   }
   function editCriteria(){
     listSeq++; loading=false; dirty=true;
+    memberTarget=null;
     field('Criteria').hidden=true;
     field('Results').innerHTML=empty('筛选条件已修改，点击查询更新结果。');
   }
@@ -646,7 +662,11 @@ function renderOperations(node=''){
 
   receipt();
   const saved=operationView(hash);
-  if(!node&&operationTarget?.owner===owner)field('Batch').value=operationTarget.id;
+  if(!node&&operationTarget?.owner===owner){
+    field('Batch').value=operationTarget.id;
+    memberTarget=operationTarget.member;
+    if(memberTarget)field('Node').value=memberTarget.node;
+  }
   else if(saved?.filter){
     const {filter}=saved;
     field('Q').value=filter.q;

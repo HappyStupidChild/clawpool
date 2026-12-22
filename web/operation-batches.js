@@ -95,7 +95,10 @@ function obMemberDetails(row,selected,node,now){
         <div class="obDevice"><span>${String(i+1).padStart(2,'0')}</span><strong>${esc(m.node)}</strong>${m.node===node?'<em>当前设备</em>':''}</div>
         <div class="obMemberStatus"><i></i>${commandStates[m.status]}</div>
         <small class="obDeadline">${expired?'截止时间已到，请刷新核对':m.deadlineAt!==null?'截止 '+esc(date(m.deadlineAt)):'更新 '+esc(date(m.updatedAt))}</small>
-        <small class="obOpId">操作号　${esc(m.id)}</small>
+        <div class="obDrill">
+          <small class="obOpId">操作号　${esc(m.id)}</small>
+          <button type="button" class="simple obInspectOne" data-member="${esc(m.id)}" aria-label="查看 ${esc(m.node)} 的操作详情">操作详情${icon('next')}</button>
+        </div>
       </div>`;
     }).join('')}
     <div class="obClose"><button type="button" class="simple obCollapse">收起设备${icon('next')}</button></div>
@@ -184,7 +187,7 @@ function renderOperationBatches(){
   const signature=()=>JSON.stringify([pool.commandCounts,pool.commands.map(c=>[c.id,c.status,c.updatedAt])]);
   let scope=restored?.scope||{page:1,q:'',node,mine:false,filter:''},expanded=restored?.expanded||'',selected=restored?.selected||'';
   let lastMarkup='',retryRead=false;
-  let focusBatch=restored?.id||'',snapshot=null,revision=0,lastSignature='',dirty=false,resume=false,loading=false;
+  let focusBatch=restored?.id||'',focusMember=restored?.memberId||'',snapshot=null,revision=0,lastSignature='',dirty=false,resume=false,loading=false;
   q.value=scope.q;
   mine.checked=scope.mine;
 
@@ -228,12 +231,13 @@ function renderOperationBatches(){
     const card=results.querySelector(`[data-batch="${id}"]`);
     const element=card?.querySelector(selector)||card?.querySelector('.obExpand')||field('Retry')||results;
     element.focus({preventScroll:true});
-    if(scroll)(element.closest('.obRow')||element).scrollIntoView({block:'start'});
+    if(scroll)(element.closest('.obMember,.obRow')||element).scrollIntoView({block:'start'});
   }
   function paint(scroll=false){
     const b=document.activeElement,card=b?.closest('.obRow');
     const same=card&&results.contains(card);
-    const selector=b?.dataset.state?'button[data-state="'+b.dataset.state+'"]':
+    const selector=b?.dataset.member?'button[data-member="'+CSS.escape(b.dataset.member)+'"]':
+      b?.dataset.state?'button[data-state="'+b.dataset.state+'"]':
       b?.matches('.obInspect')?'.obInspect':'.obExpand';
     if(!snapshot.items.some(row=>row.batchId===expanded)){
       expanded='';selected='';
@@ -249,8 +253,8 @@ function renderOperationBatches(){
       else if(!scroll&&b?.matches('#obPages button'))results.querySelector('#'+b.id)?.focus({preventScroll:true});
     }
     if(focusBatch){
-      focus(focusBatch,'.obInspect',true);
-      focusBatch='';
+      focus(focusBatch,focusMember?'button[data-member="'+CSS.escape(focusMember)+'"]':'.obInspect',true);
+      focusBatch=focusMember='';
     }else if(scroll){
       results.focus({preventScroll:true});
       results.scrollIntoView({block:'start'});
@@ -297,7 +301,7 @@ function renderOperationBatches(){
       return notice('搜索词最多 120 个字符，请勿输入令牌或控制字符。');
     }
     scope={page:1,node,q:q.value.trim(),mine:mine.checked,filter};
-    expanded=selected=focusBatch='';
+    expanded=selected=focusBatch=focusMember='';
     dirty=false;
     void read();
   }
@@ -344,9 +348,11 @@ function renderOperationBatches(){
     const card=b.closest('.obRow');
     const row=snapshot.items.find(row=>row.batchId===card?.dataset.batch);
     if(!row)return;
-    if(b.matches('.obInspect')){
-      rememberOperationView(hash,{scope,id:row.batchId,expanded,selected});
-      return openOperationBatch(row.batchId);
+    if(b.matches('.obInspect,.obInspectOne')){
+      const member=row.members.find(m=>m.id===b.dataset.member&&m.node===b.closest('.obMember')?.dataset.node);
+      if(b.matches('.obInspectOne')&&!member)return;
+      rememberOperationView(hash,{scope,id:row.batchId,expanded,selected,memberId:member?.id});
+      return openOperationBatch(row.batchId,member);
     }
     toggle(row,b);
   });

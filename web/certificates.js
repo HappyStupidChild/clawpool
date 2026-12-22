@@ -151,11 +151,12 @@ function syncEndpoints(){
 
 // The dashboard uses only the scheduler Mac's timestamped, sanitized observation.
 // A configured public URL can refer to a different proxy. Never infer its trust.
+const certificateStale=r=>!$('#warning').hidden||!!r&&(r.stale||!r.checkedAt||pool.now-r.checkedAt>=180000);
 function caddyVerdict(){
   const r=pool.certificateMonitor;
   if(!$('#warning').hidden)return ['unknown','同步中断','与调度端断开连接，恢复后将自动核对最新报告。'];
   if(!r)return ['unknown','暂无报告','在调度端启用每分钟自动体检，并核对体检服务与控制端是否已同步更新。'];
-  if(r.stale||pool.now-r.checkedAt>=180000)return ['warn','报告已过期','超过 3 分钟没有新报告。请检查调度端 Mac 的自动体检服务，以下为上次记录。'];
+  if(certificateStale(r))return ['warn','报告已过期','超过 3 分钟没有新报告。请检查调度端 Mac 的自动体检服务，以下为上次记录。'];
   if(r.mode==='paused'&&r.trusted&&r.state!=='warn')return ['warn','自动续签已暂停',
     r.pausedUntil>pool.now?'预计在 '+date(r.pausedUntil)+' 恢复。也可以现在开启自动续签。':'暂停期限已到，请核对 Caddy 是否恢复自动管理。'];
   if(r.mode==='renewing')return ['unknown','正在续签','正在核对是否已切换到新证书，请等待自动检测。'];
@@ -190,11 +191,13 @@ function renderCertificateMonitor(){
   if(!pool||!isAdmin()||pool.demo)return;
   const r=pool.certificateMonitor;
   const [tone,label,note]=caddyVerdict();
-  const stale=!$('#warning').hidden||r?.stale;
+  const stale=certificateStale(r);
   const events=r?.events||[],last=events.find(e=>e.kind==='renewed');
+  const failures=events.filter(e=>e.kind==='failed').length;
+  const onlyFailures=failures>0&&$('#cmErrors')?.getAttribute('aria-pressed')==='true';
   const latest=last?date(last.at):'暂无成功记录';
   const due=r?.expectedRenewAt;
-  const windowText=r?.mode==='paused'?'暂停中':r?.mode!=='auto'||!due?'暂无法估算':stale?'等待最新报告':due<=pool.now?'已到预计续签时间':date(due);
+  const windowText=stale?'等待最新报告':r?.mode==='paused'?'暂停中':r?.mode!=='auto'||!due?'暂无法估算':due<=pool.now?'已到预计续签时间':date(due);
   const expiry=r?.leaf?.until;
   const remaining=!expiry?'未获取到叶证书':stale?'以最新报告为准':
     expiry<=pool.now?'已过期':'剩余 '+elapsedLabel(expiry,pool.now);
@@ -235,7 +238,8 @@ function renderCertificateMonitor(){
           ${chain('root','根证书','Worker 核对证书链时使用的信任依据。')}
         </ol>
       </section>
-      <section class="panel cmBox"><div class="cmBar"><h2>续签历史</h2><span>${events.length} 条记录</span></div>
+      <section class="panel cmBox"><div class="cmBar"><h2>续签历史</h2><span>${events.length} 条记录</span>
+        ${failures?`<button type="button" id="cmErrors" aria-controls="cmHistory" aria-pressed="${onlyFailures}">仅看失败（${failures}）</button>`:''}</div>
         <p>保留近 14 天内最多 32 条记录，日志轮转可能造成缺失。</p>
         <ol id="cmHistory" data-scroll-key="certificate-events" aria-label="签发与续签记录" ${events.length>5?'tabindex="0"':''}>
           ${events.map(e=>`<li class="cmEvent ${e.kind}">${icon(e.kind==='failed'?'x':'check')}<span>${names[e.kind]}</span><time>${esc(date(e.at))}</time></li>`).join('')}
@@ -254,9 +258,21 @@ function renderCertificateMonitor(){
     </details>
   </div>`);
   bindCertificateControls();
+  const errors=$('#cmErrors');
+  if(errors){
+    const filter=enabled=>{
+      errors.setAttribute('aria-pressed',String(enabled));
+      for(const item of $('#cmHistory').children)item.hidden=enabled&&!item.classList.contains('failed');
+    };
+    filter(onlyFailures);
+    errors.onclick=()=>{
+      filter(errors.getAttribute('aria-pressed')!=='true');
+      $('#cmHistory').scrollTop=0;
+    };
+  }
   $('#cmHelp').open=!!open;
   $('#cmHistory').scrollTop=scroll;
-  if(['cmNodes','cmHelpToggle','cmHistory','cmSwitch','cmRenew'].includes(focused))$('#'+focused)?.focus({preventScroll:true});
+  if(['cmNodes','cmHelpToggle','cmHistory','cmSwitch','cmRenew','cmErrors'].includes(focused))$('#'+focused)?.focus({preventScroll:true});
 }
 
 const cmActions={pause:'暂停自动续签',enable:'开启自动续签',renew:'立即续签'};
@@ -266,14 +282,15 @@ function certificateOptions(r){
   const paused=r?.mode==='paused';
   const waiting=last&&(r?.checkedAt<=last.checkedAt||r?.checkedAt<(last.claimedAt??last.createdAt));
   const available=pool.certificateControlAvailable===true;
-  const blocked=!$('#warning').hidden||!r||r.stale||pool.now-r.checkedAt>=180000?'需要连接调度端并取得最新报告。':
+  const blocked=!r||certificateStale(r)?'需要连接调度端并取得最新报告。':
     locked?'请等待当前操作完成。':waiting?'等待下一份检测报告。':
     !available||!['paused','auto'].includes(r.mode)?'仅支持已核实的 Docker 专用入口，请核对体检服务和入口配置。':
+    paused&&!r.pausedUntil?'没有有效的暂停期限，请等待下一份检测报告。':
     !r.root||r.root.until<=pool.now||r.root.from>pool.now?'请先核对根证书与系统时间。':'';
-  const cannotSwitch=blocked||(!paused&&pool.certificateCooldowns?.pause>pool.now?'两次暂停需间隔 1 分钟。':!paused&&(!r?.trusted||r.leaf?.until-pool.now<7200000||r.root?.until-pool.now<7200000)?
+  const cannotSwitch=blocked||(!paused&&pool.certificateCooldowns?.pause>pool.now?'两次暂停需间隔 1 分钟，最早 '+date(pool.certificateCooldowns.pause)+' 再次申请。':!paused&&(!r?.trusted||r.leaf?.until-pool.now<7200000||r.root?.until-pool.now<7200000)?
     '证书未通过验证或剩余不足 2 小时，无法暂停。':'');
   const cannotRenew=blocked||(!r?.trusted&&r?.reason!=='expired'?'请先修复入口连接或证书信任。':
-    pool.certificateCooldowns?.renew>pool.now?'两次手动续签需间隔 5 分钟。':'');
+    pool.certificateCooldowns?.renew>pool.now?'两次手动续签需间隔 5 分钟，最早 '+date(pool.certificateCooldowns.renew)+' 再次申请。':'');
   return {paused,cannotSwitch,cannotRenew};
 }
 
@@ -281,13 +298,14 @@ function certificateControls(r){
   const {paused,cannotSwitch,cannotRenew}=certificateOptions(r);
   const last=pool.certificateAction;
   const on=r?.mode==='auto';
-  const previous=r&&(r.stale||!$('#warning').hidden)?'上次记录 · ':'';
+  const previous=r&&certificateStale(r)?'上次记录 · ':'';
   const results={queued:'已提交，等待调度端领取',running:'正在执行，等待核验',
     succeeded:'已成功',expired:'请求超时，结果待核对',failed:'操作失败'};
   const failures={changed:'目标或配置已变化，请核对最新报告。',unavailable:'无法控制入口，请检查 Docker 和 Caddy 配置。',
     failed:'未能核实变更，请检查入口及日志。',timeout:'未收到执行结果，请核对最新报告。'};
   const blocked=[...new Set([cannotSwitch,cannotRenew].filter(Boolean))].join(' ');
   const detail=last?cmActions[last.action]+' · '+results[last.status]+' · '+date(last.finishedAt||last.createdAt)
+    +(['queued','running'].includes(last.status)&&last.expiresAt?' · 请求截止 '+date(last.expiresAt):'')
     +(failures[last.result]?' · '+failures[last.result]:''):'';
   return `<section class="panel" id="cmControl" aria-label="续签控制">
     <div class="cmControls">
@@ -321,13 +339,14 @@ function bindCertificateControls(){
   };
   function confirmAction(action){
     if(!allowed(action)||dialog.open)return;
-    const owner=pool.user.id;
+    const owner=pool.user.id,token=activeToken;
     $('#cmTitle').textContent=cmActions[action]+'？';
     $('#cmDecision').textContent=decision[action];
     $('#cmError').textContent='';
     apply.textContent=action==='pause'?'暂停 1 小时':'确认'+cmActions[action];
     apply.disabled=cancel.disabled=false;
-    const current=()=>dialog.open&&apply.onclick===send&&pool?.user.id===owner;
+    const current=()=>dialog.open&&apply.onclick===send&&page==='certificates'&&pool?.user.id===owner&&
+      token===activeToken&&token===sessionStorage.getItem(tokenKey)&&isAdmin()&&!pool.demo;
     cancel.onclick=()=>dialog.close();
     dialog.oncancel=e=>{if(cancel.disabled)e.preventDefault()};
     async function send(){

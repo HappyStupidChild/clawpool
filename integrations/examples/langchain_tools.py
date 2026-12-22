@@ -23,7 +23,7 @@ def bind_tools(capability, request_id, client=None, *, include_receipt=False, in
 
     @tool
     def submit_mac_task(prompt: str) -> dict:
-        """Submit once. Pending or queued is not success. For result_review stop and request human verification."""
+        """Submit once. Pending or queued is not success. Stop on HTTP 423 (paused) or result_review. Never retry automatically."""
         job = api.submit(capability, prompt, request_id)
         return _view(job, submission=True)
 
@@ -49,7 +49,7 @@ def bind_tools(capability, request_id, client=None, *, include_receipt=False, in
     if include_capacity:
         @tool
         def check_mac_capacity() -> dict:
-            """Check this capability before a new submission. Stop if ready is false. Never resubmit to find an existing job."""
+            """Check before submitting. Stop if ready is false, including paused submissions. Existing receipts remain accessible."""
             return capacity(api.capabilities(), capability)
 
         tools.append(check_mac_capacity)

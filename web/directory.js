@@ -55,7 +55,7 @@ function directorySummary(summary,roles){
   return `<div id="adSummary" class="panel">${cols.map(c=>metric(...c)).join('')}
     ${metric(summary.nodes,'涉及 Mac')+metric(summary.freeSlots,'空闲并发','adBlue')}</div>`;
 }
-function directoryAgent(row,{role,skill}){
+function directoryAgent(row,{role,skill},ids){
   const {agent,node,policy,availability:state}=row;
   const list=role?[role,...policy.roles.filter(id=>id!==role)]:policy.roles;
   const skills=skill&&!row.skills.includes(skill)?[skill,...row.skills.slice(0,4)]:row.skills;
@@ -65,6 +65,7 @@ function directoryAgent(row,{role,skill}){
     <div class="adIdentity">
       <div><strong>${esc(row.agentName?row.agentName+'（'+agent+'）':agent)}</strong>${row.isDefault?'<span class="adDefault">默认</span>':''}</div>
       <span>${esc(row.name||node)}${row.name&&row.name!==node?' · '+esc(node):''}</span>
+      ${ids?.size>1&&ids.has(node)?`<small class="adSharedId">全局有 ${ids.size} 台 Mac 上报相同 ID，请核对设备</small>`:''}
       <small>${esc(row.department||'未分配部门')} · ${esc(row.group||'未分配资源池')}</small>
     </div>
     <div class="adCapabilities">
@@ -276,6 +277,11 @@ function renderDirectory(){
   }
   function render(data,filters){
     const {view,page,pageSize,total,summary,items,unreportedNodes,now}=data;
+    const shared=new Map();
+    if(view==='agents'){
+      for(const {agent} of items)shared.set(agent,new Set());
+      for(const n of pool.nodes)for(const a of n.machine?.agents||[])shared.get(a.id)?.add(n.id);
+    }
     const roles=view==='roles',count=Math.max(1,Math.ceil(total/pageSize));
     const note=roles?'可承接设备包含繁忙的 Mac。岗位间可能共用设备，空位不可相加。':
       '执行数 / 并发上限。同机智能体共享并发，空闲并发按 Mac 合并。';
@@ -286,7 +292,7 @@ function renderDirectory(){
       <div class="adCaption"><span>${note}${filters.desktop?' 独占桌面每台最多一个空位。':''}</span>
         <small>${esc(clock(now))} 查询 · 60 秒后需刷新</small></div>
       ${unreportedNodes?`<p class="adMissing">此设备范围内另有 ${unreportedNodes} 台 Mac 未上报清单，未计入统计。</p>`:''}
-      ${items.length?`<div class="panel adRows">${items.map(row=>roles?directoryRole(row):directoryAgent(row,filters)).join('')}</div>`:
+      ${items.length?`<div class="panel adRows">${items.map(row=>roles?directoryRole(row):directoryAgent(row,filters,shared.get(row.agent))).join('')}</div>`:
         `<p class="panel adNotice">${emptyHint}</p>`}
       <div class="adPaging"><span>共 ${appCount(total)} 项 · 第 ${page} / ${count} 页</span>
         ${page>2?'<button type="button" id="adFirst" class="simple">首页</button>':''}

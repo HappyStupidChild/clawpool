@@ -1,4 +1,12 @@
 /* Shared controls for the live device list and the selection review. */
+#skillScopeReview { display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+#skillScopeReview small { color:#425f86; }
+#skillScopeReset { min-height:40px; }
+#skillScopeFilters :is(label,input,select) { min-width:0; max-width:100%; }
+@media(max-width:480px){
+  #skillScopeFilters { grid-template-columns:minmax(0,1fr); }
+  #skillScopeFilters :is(input,select),#skillScopeReset { min-height:44px; font-size:16px; }
+}
 #nfList { overflow-wrap:anywhere; }
 #nfList :is(div,span,label,article,select) { min-width:0; }
 #nfList :is(button,select):disabled { cursor:not-allowed; }
@@ -20,7 +28,10 @@
 #nfFields select { width:100%; color:var(--ink); font-size:14px; min-height:38px; padding:7px 8px; }
 #nfFields p { grid-column:1/-1; font-size:12px; }
 #nfApplied { margin-top:10px; gap:6px; }
-#nfApplied span { color:#254bad; background:#eaf0ff; border-radius:6px; padding:3px 8px; font-size:12px; }
+#nfApplied button { color:#254bad; background:#eaf0ff; border:0; border-radius:7px; padding:5px 9px; font-size:12px;
+  min-height:32px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+#nfApplied button:hover { background:#dbe6ff; }
+#nfApplied button .icon { flex:none; width:14px; height:14px; }
 #nfBar { margin:13px 0; scroll-margin-top:90px; }
 .nfButtons { gap:8px; }
 #nfPages button { padding-inline:9px; }
@@ -52,6 +63,7 @@
   #nfFields { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @media(max-width:740px){
+  #nfApplied button { min-height:44px; }
   #nfList .nfButtons button,.nfEnd button,#nfList .toolbar button,#nfDialog button { min-height:44px; }
   .nfPanel { padding:12px; }
   #nfFields { gap:10px; }

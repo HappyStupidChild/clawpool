@@ -22,7 +22,7 @@ function queueStatTitle(title){
 const queueStates={ready:'可领取',busy:'资源繁忙',unavailable:'暂不可用'};
 const queueCauses={
   ready:'等待领取',desktop:'桌面占用',capacity:'并发已满',skill:'技能不符',agent:'智能体不匹配',
-  health:'运行异常',delivery:'回传受阻',tag:'标签不符',paused:'暂停或维护',offline:'设备离线',
+  health:'运行异常',delivery:'文件交接或回传受阻',tag:'标签不符',paused:'暂停或维护',offline:'设备离线',
   scope:'无可选设备',authority:'授权变更',expired:'等待过期处理'
 };
 const queueSources={manual:'普通派单',employee:'员工派单',app:'外部应用',integration:'集成接口',workflow:'工作流',schedule:'定时计划',trial:'投产试单'};
@@ -54,7 +54,7 @@ function queueLayout(){
     <div id="qaFilters">
       <label>派单来源<select id="qaSource">${option('','全部来源')}${options(queueSources)}</select></label>
       <label>固定设备<input id="qaPin" list="qaNodes" maxlength="64" placeholder="精确设备 ID" spellcheck="false"></label>
-      <datalist id="qaNodes">${selectItems(pool.nodes.slice(0,256).map(n=>n.id))}</datalist>
+      <datalist id="qaNodes">${pool.nodes.slice(0,256).map(n=>option(n.id,n.name||n.id)).join('')}</datalist>
       <label>接单状态<select id="qaAvailability">${option('','全部状态')}${options(queueStates)}</select></label>
       <label>主要原因<select id="qaCause">${option('','全部原因')}${options(queueCauses)}</select></label>
       <div class="qaChecks">
@@ -129,7 +129,7 @@ function queueList(data,filter){
 function queueAgent(a,n){
   const note=[a.reason!==n.reason&&a.reason,a.action!==n.action&&a.action].filter(Boolean).join(' · ');
   return `<div class="qaAgent" data-id="${esc(a.id)}">
-    <div><strong>${esc(a.id)}</strong>${n.candidate===a.id?'<small>本机候选</small>':''}</div>
+    <div><strong>${esc(a.label||a.id)}</strong>${n.candidate===a.id?'<small>本机候选</small>':''}</div>
     <small>占用 ${a.active} / ${a.limit} · 空闲 ${a.freeSlots}</small>
     ${queueBadge(a.availability)}${note?`<p>${esc(note)}</p>`:''}
   </div>`;
@@ -187,7 +187,7 @@ function queueDetail(j){
     <section class="qaOptions">
       <div class="qaCaption"><h3>授权范围内的设备</h3><small>快照 · ${clock(j.now)}</small></div>
       <p>共 ${s.total} 台 · 可领取 ${s.ready} · 繁忙 ${s.busy} · 不可用 ${s.unavailable} · 空闲 ${s.freeSlots}</p>
-      ${j.options.length>8?`<div class="qaLocal">
+      ${j.options.length>8||j.options.some(n=>n.agents.length>8)?`<div class="qaLocal">
         <input id="qaMatch" placeholder="查找设备或智能体" aria-label="查找设备或智能体" type="search" autocomplete="off">
         <select id="qaFilter" aria-label="按设备状态筛选">${option('','全部设备')}${options(queueStates)}</select></div>`:''}
       <div id="qaOptions"></div>
@@ -273,7 +273,7 @@ function renderQueueAnalysis(){
     field('Results').innerHTML=`<div id="qaListError" class="qaNotice panel" role="alert">
       <p>${esc(message)}</p>${queueButton('ListRetry','重新查询')}</div>`;
   }
-  async function load(pageNumber){
+  async function load(pageNumber,correctPage=true){
     if(!live())return;
     const filter=read(),{q,pin,source,availability,cause,longWait,desktop,byRole}=filter;
     if([q,pin].some(v=>invalidHistoryInput(v)||/cp_[a-z0-9_-]{43}/i.test(v))||pin&&!portalId.test(pin))
@@ -290,6 +290,12 @@ function renderQueueAnalysis(){
     try{
       const result=await request('queue/analysis',{page:current,...filter});
       if(!live()||version!==ticket)return;
+      // Workers can drain the entire last page between two snapshots.
+      // Reposition once, without turning an explicit query into polling.
+      if(correctPage&&current>1&&!result.items.length){
+        const last=Math.max(1,Math.ceil(result.total/result.pageSize));
+        if(last<current)return load(last,false);
+      }
       field('Results').innerHTML=queueList(result,filter);
       timestamp=result.now;
       sync();
@@ -379,6 +385,14 @@ function renderQueueAnalysis(){
   function showOptions(body,rows,now){
     const box=body.querySelector('#qaOptions'),more=body.querySelector('#qaMore');
     const search=body.querySelector('#qaMatch'),state=body.querySelector('#qaFilter');
+    // Only enrich agents in this job's authorized inspection. Never match
+    // an unrelated agent installed on the same Mac.
+    const devices=new Map(pool.nodes.map(n=>[n.id,n]));
+    for(const row of rows){
+      const roster=devices.get(row.id)?.machine?.agents||[];
+      const names=new Map(roster.map(a=>[a.id,a.name]));
+      for(const agent of row.agents)agent.label=agentWithId(names.get(agent.id),agent.id);
+    }
     let filtered=[],shown=0;
     function append(){
       const end=Math.min(filtered.length,shown+12);
@@ -409,8 +423,16 @@ function renderQueueAnalysis(){
     }
     function filter(){
       const q=search?.value.trim().toLowerCase();
-      filtered=rows.filter(n=>(!state?.value||n.availability===state.value)&&
-        (!q||[n.id,n.name,...n.agents.map(a=>a.id),...(n.occupants||[]).map(a=>a.agent)].some(v=>v?.toLowerCase().includes(q))));
+      const match=label=>label?.toLowerCase().includes(q);
+      filtered=rows.flatMap(n=>{
+        if(state?.value&&n.availability!==state.value)return [];
+        if(!q||match(n.id)||match(n.name))return [n];
+        const hits=n.agents.filter(a=>match(a.label));
+        if(!hits.length)return (n.occupants||[]).some(a=>match(a.agent))?[n]:[];
+        // Put matching agents on the first page without hiding other
+        // candidates or changing the scheduler's actual selection.
+        return [{...n,agents:[...hits,...n.agents.filter(a=>!match(a.label))]}];
+      });
       shown=0;
       box.innerHTML=filtered.length?'':`<p>${rows.length?'没有符合当前筛选的设备。':'当前没有可展示的候选设备。'}</p>`;
       append();

@@ -79,7 +79,10 @@
 .obDevice em { font-size:12px; color:#224eb5; font-style:normal; }
 .obMemberStatus { justify-self:end; font-size:13px; }
 .obDeadline { text-align:right; }
-.obOpId { grid-column:1/-1; }
+.obMember { scroll-margin-top:85px; }
+.obDrill { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:4px 12px; flex-wrap:wrap; }
+.obDrill small { flex:1 1 240px; }
+.obDrill .obInspectOne { min-height:34px; margin-left:auto; }
 .obClose { border-top:1px solid var(--rule); justify-content:center; min-height:44px; }
 #obPages { padding:14px 0; }
 .obFoot { padding:10px 2px; font-size:12px; line-height:1.8; }

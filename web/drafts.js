@@ -5,7 +5,7 @@
 function initializeDrafts(){
   const composer=$('#composer'),shelf=$('#draftShelf'),content=$('#draftContent'),note=$('#draftNote');
   const error=$('#draftError'),back=$('#draftBack'),save=$('#draftSave');
-  let saved=null,screen=null,pending=null,baseline='',initialRefs=null;
+  let saved=null,screen=null,pending=null,baseline='',initial=null;
   const ordinary=()=>composer.open&&pool&&(canOperate()||role()==='employee')&&
     !form.dataset.reusing&&!form.dataset.guided&&!form.dataset.queueDemo;
   const current=t=>t===screen&&shelf.open&&ordinary()&&location.hash===t.hash&&reuseCurrent(t);
@@ -27,7 +27,7 @@ function initializeDrafts(){
     suspend();
     saved=pending=null;
     baseline='';
-    initialRefs=null;
+    initial=null;
     note.hidden=true;
     note.replaceChildren();
     delete form.dataset.personalDraft;
@@ -61,7 +61,7 @@ function initializeDrafts(){
     if(jobHandoffValue())return true;
     const data=read();
     return !!pending||(saved?baseline!==JSON.stringify(data)||!!saved.missing:
-      !!(data.prompt.trim()||data.title||initialRefs!==null&&JSON.stringify(data.knowledge)!==initialRefs));
+      !!(data.prompt.trim()||data.title||initial!==null&&JSON.stringify(data)!==initial));
   }
   function showError(text){
     $('#formError').textContent=text;
@@ -71,9 +71,9 @@ function initializeDrafts(){
     const handoff=!!jobHandoffValue();
     save.disabled=handoff;
     if(!saved){
-      // A citation offered by the library is the initial selection. Protect
-      // explicit additions, removals, reordered references and passage edits.
-      initialRefs??=JSON.stringify(selectedKnowledge());
+      // A preselected device or library citation belongs to the starting
+      // form. Protect changes to routing even before the first instruction.
+      initial??=JSON.stringify(read());
       return;
     }
     $('#draftCompare').disabled=!!pending||handoff;
@@ -264,7 +264,8 @@ function initializeDrafts(){
     if(another&&(dirty()||saved?.revision!==row.revision)){
       error.textContent='当前表单仍在编辑这份草稿，请先退出编辑再删除。';return;
     }
-    if(!confirm('删除「'+(row.title||'未命名草稿')+'」？删除后不能恢复。'))return;
+    const identity=employeeLabel(row.byRole)+' · '+(row.agent||'待选择')+' · 第 '+row.revision+' 版';
+    if(!confirm('删除「'+(row.title||'未命名草稿')+'」？\n'+identity+'\n'+date(row.updatedAt)+' · '+row.id+'\n删除后不能恢复。'))return;
     lock(t,true);
     try{
       const result=await request(idPath(row.id)+'/delete',{revision:row.revision});
@@ -387,7 +388,9 @@ function initializeDrafts(){
       <p>${pending?'将使用上次保存的原内容和版本重试，之后的改动需要再保存一次。':
         pool.demo?'演示账号共用，重启后清空。请只填写模拟数据。':
         '指令、标题、目标与资料引用保存在调度器，换设备登录同一账号即可继续。请勿保存凭据或隐私信息。'}</p>
-      ${role()==='employee'?'':'<p>草稿保留调度设置，重新打开时关闭自动重试和失联重派。</p>'}
+      ${role()==='employee'?'':`<p class="drScope">${esc([data.pin===reusePinPlaceholder?'原设备不可用':data.pin?'固定设备 '+data.pin:'自动调度',
+        data.tag&&'标签 '+data.tag,data.skill&&'技能 '+data.skill,data.desktop&&'独占桌面'].filter(Boolean).join(' · '))}</p>
+        <p>草稿保留调度设置，重新打开时关闭自动重试和失联重派。</p>`}
       ${handoff?'<p class="drWarn">交接说明、历史结果和交接资料无法存入草稿。放弃更改会清除本次交接。</p>':
         !data.prompt.trim()?'<p class="drWarn">填写指令后才能保存草稿。可点「继续编辑」保留已选资料。</p>':
         !ready?'<p class="drWarn">请先确认网络、指令、失效资料和执行节点，再保存草稿。</p>':''}

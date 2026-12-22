@@ -55,6 +55,11 @@
 #msConflict { padding:14px; margin-top:13px; border-radius:10px; background:#fff5e2; }
 #msConflict,#msConflict p { color:#82440d; font-size:13px; }
 #msChanged { margin:4px 0 9px; }
+#msPreview { margin-top:13px; padding:10px 14px; border-radius:10px; font-size:13px; line-height:1.7; color:#264e8a; background:#edf4ff; }
+#msPreview.msCaution { color:#82440d; background:#fff5e2; }
+#msServices .msFilterBar { margin-top:12px; }
+#msFilter { min-height:44px; font-size:16px; min-width:0; width:auto; max-width:100%; padding:6px 10px; }
+#msCount { color:#4d6383; font-size:13px; }
 #msContainers article { padding:12px 14px; border-radius:10px; border:1px solid var(--rule); }
 #msContainers article>p { padding-top:8px; }
 #msContainers h3 { gap:3px 9px; }

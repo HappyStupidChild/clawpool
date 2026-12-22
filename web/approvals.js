@@ -137,7 +137,7 @@ function openApprovals(appId='',direct=null,record=false){
     const text=(id,label,hint)=>`<label>${label}<input id="ap${id}" placeholder="${hint}" spellcheck="false" autocapitalize="off"></label>`;
     return `<div id="apFilters">
       <div class="apInputs">
-        <label>来源应用<select id="apApp">${option('','全部应用')+pool.apps.map(a=>option(a.id,a.name+' · '+a.id)).join('')}</select></label>
+        <label>来源应用<select id="apApp">${option('','全部应用')+pool.apps.map(a=>option(a.id,a.name+' · '+a.id+(a.environment?' · '+appEnvironments[a.environment]:''))).join('')}</select></label>
         ${text('Capability','能力 ID','精确匹配')}
         ${text('Request','原请求号','区分大小写')}
       </div>
@@ -284,7 +284,10 @@ function openApprovals(appId='',direct=null,record=false){
     }
   }
   function identity(job){
-    return infoRows({'来源应用':job.name+' · '+job.appId,'原请求号':job.requestId,'任务 ID':job.id,
+    const app=appById(job.appId);
+    return infoRows({'来源应用':job.name+' · '+job.appId,
+      ...(app&&(app.platform||app.ownerLabel||app.environment)?{'当前应用资料':appLabels(app).join(' · ')}:{}),
+      '原请求号':job.requestId,'任务 ID':job.id,
       '提交时间':date(job.createdAt),'能力 ID':job.capability});
   }
   function setupReading(root,prompt){
@@ -325,7 +328,8 @@ function openApprovals(appId='',direct=null,record=false){
       <section class="apBox">${identity(job)}</section>
       <section class="apBox"><div class="apBar"><h3>授权范围</h3>
         <span class="apTag" data-available="${rule.availability==='ready'}">${esc(capStatusNames[rule.availability]||'待确认')}</span></div>
-        ${infoRows({'任务范围':rule.description,'允许设备':rule.nodes.join('、'),'派单方式':(rule.byRole?'岗位 ':'指定智能体 ')+rule.agent,
+        ${appById(job.appId)?.submissionsPaused?'<p class="apWarning">应用已暂停新单。此请求此前已受理，批准后仍可执行。</p>':''}
+        ${infoRows({'任务范围':rule.description,'允许设备':rule.nodes.map(id=>agentWithId(findNode(id)?.name,id)).join('、'),'派单方式':(rule.byRole?'岗位 ':'指定智能体 ')+rule.agent,
           '所需技能':rule.skill||'不限','节点标签':rule.tag||'不限','独占桌面':rule.desktop?'是':'否','超时限制':rule.timeoutSec+' 秒'})}</section>
       <div class="apBar"><h3>完整任务指令</h3>
         <button type="button" id="apExpand" class="simple" aria-expanded="false" hidden>展开全文</button></div>

@@ -109,7 +109,7 @@ function coverageRow(item,simulation){
       data-action="${app?'appPreflight':'memberPreflight'}" data-id="${esc(owner)}"
       data-capability="${esc(capability)}" data-target="${byRole?'role':'agent'}:${esc(agent)}">实际预检${icon('next')}</button>
     ${app?`<div class="cvLimits">
-      ${quota?'<b>额度已满</b>':''}${approval?'<b>逐次审批</b>':''}
+      ${item.submissionsPaused?'<b>已暂停新单</b>':''}${quota?'<b>额度已满</b>':''}${approval?'<b>逐次审批</b>':''}
       <small>应用未完成 ${limits.active}/${limits.maxActive} · 今日 ${limits.today}/${limits.dailyLimit}（UTC）</small>
     </div>`:''}
     ${state==='ready'?'':`<p class="cvCause"><strong>${esc(after.reason)}</strong> · ${esc(after.action)}</p>`}

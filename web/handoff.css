@@ -10,6 +10,9 @@
 .handoffPicker .handoffChosen button { display:flex; align-items:center; gap:5px; min-height:28px; padding:5px 8px; font-size:12px; color:#2c4886; background:#eff4ff; border-color:#dce6fc; }
 .handoffChosen span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .handoffPicker .handoffNotice { margin:0; padding:7px 9px; color:#865318; background:#fff6e6; border-radius:8px; line-height:1.6; font-size:12px; }
+.handoffPicker .handoffBudget { margin:0; font-size:12px; color:#375678; line-height:1.6; }
+.handoffPicker .handoffBudget.handoffInvalid { color:#a33524; }
+.handoffPicker .handoffPublish[aria-invalid=true] { border-color:#bb4622; }
 .handoffPanel { display:grid; grid-template-columns:minmax(0,1fr); gap:9px; border:1px solid var(--rule); border-radius:12px; padding:10px; }
 .handoffPicker .handoffPanel[hidden],.handoffPicker [hidden] { display:none; }
 .handoffPicker .handoffPanel p,.handoffPicker .handoffError { margin:0; line-height:1.55; font-size:12px; color:#516481; }

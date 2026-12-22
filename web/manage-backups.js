@@ -72,6 +72,8 @@ function managedBackupView(root){
         <div><h2 id="mbInventoryTitle" tabindex="-1">本机加密快照</h2><p id="mbCount"></p></div>
         <div class="mbListTools">
           <label id="mbJump" hidden>跳页<select id="mbPageNumber" aria-label="跳转到快照页"></select></label>
+          <label>本页编号<input type="search" id="mbFind" aria-label="按本页快照编号末八位搜索" placeholder="末八位" maxlength="8"
+            spellcheck="false" autocomplete="off" autocapitalize="none"></label>
           <label>筛选本页
             <select id="mbFilter">
               <option value="all">全部</option><option value="pending">待校验</option>
@@ -80,6 +82,7 @@ function managedBackupView(root){
             </select>
           </label>
         </div>
+        <p id="mbVerification" role="status" hidden></p>
       </div>
       <div id="mbList" aria-live="off"></div>
       <div id="mbPager" hidden>
@@ -124,6 +127,12 @@ function managedBackupView(root){
   };
   const when=ms=>ms==null?'暂无记录':date(ms);
   const checkOf=item=>item.failedAt!=null?'failed':item.verifiedAt!=null?'passed':'pending';
+  // The API returns at most 50 records. Never infer global verification
+  // coverage or the last verified copy from a single page of a larger set.
+  const onlyVerified=item=>item&&data.pages===1&&checkOf(item)==='passed'&&
+    data.items.every(row=>row.id===item.id||checkOf(row)!=='passed');
+  const checkNames={pending:'待校验',failed:'校验失败',passed:'校验通过'};
+  const receiptKey=task=>task?JSON.stringify([task.id,task.startedAt,task.finishedAt]):'';
   const operation=t=>t.action==='verify'?'校验':t.automatic?'自动备份':'手动备份';
   const itemFor=id=>data?.items.find(row=>row.id===id);
   const lock=()=>!online()||!data?.configured||!data.available||!!data.active||writing||blockedUntilRead;
@@ -227,14 +236,25 @@ function managedBackupView(root){
     if(!data?.configured||!data.available){
       previousRows='';
       el('List').replaceChildren();
-      filter.disabled=true;
+      text('Verification','');
+      filter.disabled=el('Find').disabled=true;
       return;
     }
-    filter.disabled=false;
-    const rows=data.items.filter(item=>['all',checkOf(item),item.manual?'manual':'auto'].includes(filter.value));
+    filter.disabled=el('Find').disabled=false;
+    const suffix=el('Find').value.trim().toLowerCase();
+    const rows=data.items.filter(item=>['all',checkOf(item),item.manual?'manual':'auto'].includes(filter.value)&&
+      item.id.slice(-8).includes(suffix));
+    const passed=data.items.filter(item=>checkOf(item)==='passed');
+    const failed=data.items.filter(item=>checkOf(item)==='failed').length;
+    const pending=data.items.length-passed.length-failed;
+    const newest=passed.reduce((at,item)=>Math.max(at,item.createdAt),0);
+    el('Verification').dataset.failed=String(!!failed);
+    text('Verification',data.items.length?(data.pages>1?'本页':'本机')+
+      '校验通过 '+passed.length+' 份 · 待校验 '+pending+' 份 · 失败 '+failed+' 份。'+
+      (newest?'已通过校验的最新快照创建于 '+when(newest)+'。':'请先校验一份快照，确认有可用的恢复点。')+
+      (failed?'请保留失败的原文件并核对密钥。':''):'');
     text('Count',data.pages>1?'共 '+data.count+' 份，第 '+data.page+' / '+data.pages+' 页。本页显示 '+rows.length+' / '+data.items.length+' 份。':
       '当前密钥下共 '+data.count+' 份，显示 '+rows.length+' 份。');
-    const names={pending:'待校验',failed:'校验失败',passed:'校验通过'};
     const html=rows.map(item=>{
       const state=checkOf(item),at=item.failedAt??item.verifiedAt;
       const busy=data.active?.action==='verify'&&data.active.id===item.id;
@@ -245,8 +265,9 @@ function managedBackupView(root){
           <div><strong>${esc(when(item.createdAt))}</strong>
             <small>${item.manual?'手动':'自动或命令行'} · ${esc(bytes(item.bytes))} · <code>${esc(item.id.slice(-8))}</code></small></div>
         </div>
-        <div class="mbCheck"><strong data-check="${state}"><span class="dot"></span>${names[state]}</strong>
-          <small>${at!=null?esc(when(at)):'尚未检查此副本'}</small></div>
+        <div class="mbCheck"><strong data-check="${state}"><span class="dot"></span>${checkNames[state]}</strong>
+          <small>${at!=null?esc(when(at)):'尚未检查此副本'}</small>
+          ${wait&&!busy?`<small>可再次校验时间 ${esc(when(item.verifyAllowedAt))}</small>`:''}</div>
         <div class="mbRowActions">
           <button type="button" data-mb-verify="${esc(item.id)}" ${blocked(item.id)?'disabled':''}
             aria-label="${title} ${esc(when(item.createdAt))} 的快照"${wait?' title="可再次校验时间 '+esc(when(item.verifyAllowedAt))+'"':''}>${title}</button>
@@ -308,11 +329,13 @@ function managedBackupView(root){
     el('Backup').disabled=blocked();
     el('Refresh').disabled=writing||!online();
     const task=d?.active,last=d?.last;
-    el('Outcome').dataset.result=task?'busy':last?.ok?'ok':'error';
-    text('Outcome',task?operation(task)+'进行中，开始于 '+when(task.startedAt)+'。':notice?notice:
-      last&&!last.automatic?operation(last)+(last.ok?'成功':'失败')+' · '+when(last.finishedAt)+
-        (last.ok?'':last.action==='verify'?'。请保留原文件，核对密钥并校验其他副本。':'。请核对存储空间和目录权限。'):'');
-    if(notice&&!task)el('Outcome').dataset.result='ok';
+    if(notice&&(task||!ready||!blockedUntilRead&&receiptKey(last)!==notice.prior))notice='';
+    const receipt=last&&!last.automatic?operation(last)+(last.ok?'成功':'失败')+
+      (last.id?' · 编号末八位 '+last.id.slice(-8):'')+' · '+when(last.finishedAt)+
+      (last.ok?'':last.action==='verify'?'。请保留原文件，核对密钥并校验其他副本。':'。请核对存储空间和目录权限。'):'';
+    el('Outcome').dataset.result=task?'busy':receipt&&!last.ok?'error':'ok';
+    text('Outcome',task?operation(task)+'进行中，开始于 '+when(task.startedAt)+'。':
+      [notice?.message,notice&&blockedUntilRead?'':receipt].filter(Boolean).join(' '));
     syncPlan();
     renderRows();
     if(dialog.open&&!writing&&decision&&!sameTarget()){
@@ -360,11 +383,14 @@ function managedBackupView(root){
     const {action,id}=decision;
     if(action==='schedule')return !el('Save').disabled&&samePlan(decision.plan,planPayload())&&
       data?.schedule?.revision===decision.plan.revision;
-    if(action==='backup')return !blocked()&&decision.prior===data.manualId;
+    if(action==='backup')return !blocked()&&decision.prior===data.manualId&&decision.priorCheck===copyStatus(itemFor(data.manualId));
     const item=itemFor(id);
     if(!item||item.revision!==decision.revision)return false;
-    if(action==='delete')return !deleteBlocked(item)&&decision.lastCopy===(data.count===1);
+    if(action==='delete')return !deleteBlocked(item)&&decision.lastCopy===(data.count===1)&&decision.priorCheck===copyStatus(item);
     return !blocked(id);
+  }
+  function copyStatus(item){
+    return item?[item.revision,checkOf(item),onlyVerified(item)].join('/'):'';
   }
   function ask(action,id){
     if(!online()||dialog.open||writing)return;
@@ -385,15 +411,22 @@ function managedBackupView(root){
     }else if(action==='backup'){
       if(blocked())return;
       decision.prior=data.manualId;
+      const prior=itemFor(data.manualId);
+      decision.priorCheck=copyStatus(prior);
       title='立即创建加密快照？';
-      message='完成后会替换上一份后台手动快照。自动计划和定时保留份数保持不变。两次手动备份至少间隔 5 分钟。';
+      message=(data.manualId?'完成后会替换上一份后台手动快照，编号末八位 '+data.manualId.slice(-8)+'。':'')+
+        (onlyVerified(prior)?'这是当前唯一通过校验的本机快照，请先保留机外副本。':'')+
+        '自动计划和定时保留份数保持不变。两次手动备份至少间隔 5 分钟。';
       label='确认备份';
     }else if(action==='delete'){
       if(deleteBlocked(item))return;
       decision.lastCopy=data.count===1;
+      decision.priorCheck=copyStatus(item);
       title='删除本机快照？';
       message='即将永久删除 '+when(item.createdAt)+' 创建的'+(item.manual?'手动':'定时或命令行')+
-        '快照，大小 '+bytes(item.bytes)+'，编号末八位 '+item.id.slice(-8)+'。此操作不可恢复，不影响正在使用的数据库。';
+        '快照，大小 '+bytes(item.bytes)+'，编号末八位 '+item.id.slice(-8)+'，'+checkNames[checkOf(item)]+'。'+
+        (!decision.lastCopy&&onlyVerified(item)?'这是当前唯一通过校验的本机快照，请先校验其他副本。':'')+
+        '此操作不可恢复，不影响正在使用的数据库。';
       label=decision.lastCopy?'继续核对':'确认删除';
     }else{
       if(!item||blocked(id))return;
@@ -443,7 +476,8 @@ function managedBackupView(root){
         setPlan(result);
         toast(result.enabled?'已保存自动备份计划。':'计划已保存，自动备份已关闭。');
       }else if(action==='delete'){
-        notice='已删除编号末八位为 '+id.slice(-8)+' 的本机快照。';
+        notice={message:'已删除编号末八位为 '+id.slice(-8)+' 的本机快照。',
+          prior:data?.last?.id===id?'':receiptKey(data?.last)};
         toast('快照已删除。');
       }else if(online()&&data){
         data.active=result;
@@ -502,6 +536,7 @@ function managedBackupView(root){
     syncPlan();
   };
   filter.onchange=renderRows;
+  el('Find').oninput=renderRows;
   el('Refresh').onclick=()=>{text('Error','');read(true)};
   el('Backup').onclick=()=>ask('backup');
   el('List').onclick=e=>{

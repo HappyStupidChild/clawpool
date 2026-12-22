@@ -16,10 +16,20 @@ const renderManagedServices=(()=>{
     dead:'异常退出',removing:'移除中',missing:'未发现',unknown:'待确认'};
   const health={healthy:'健康',unhealthy:'不健康',starting:'检查中',none:'未设探针',unknown:'待确认'};
   const restart={always:'始终', 'unless-stopped':'除手动停止外','on-failure':'仅失败时',no:'不自动重启',unknown:'待确认'};
+  // Use the same probe requirements as dockerSummary in lib/service-policy.
+  function containerTone(row){
+    if(['unknown','missing'].includes(row.status))return row.required?'error':'unknown';
+    if(row.status!=='running'||row.health==='unhealthy')return 'error';
+    if(row.health==='unknown'||row.health==='none'&&['pool','db','redis'].includes(row.id))return 'unknown';
+    if(row.health==='starting'||!['always','unless-stopped'].includes(row.restart))return 'warn';
+    return 'ok';
+  }
   const badge=(state,text)=>`<span class="msBadge" data-state="${state}">${esc(text)}</span>`;
   const equal=(values,ids)=>values.size===ids.length&&ids.every(id=>values.has(id));
   const goodReport=data=>Number.isSafeInteger(data?.revision)&&[data.required,data.locked,data.containers,data.checks].every(Array.isArray)
     &&data.checks.length===12&&data.containers.length===10&&data.required.includes('pool')&&
+    data.containers.every(c=>typeof c?.required==='boolean'&&Object.hasOwn(projects,c.project)&&
+      Object.hasOwn(status,c.status)&&Object.hasOwn(health,c.health)&&Object.hasOwn(restart,c.restart))&&
     [...data.required,...data.locked].every(id=>Object.hasOwn(names,id))&&
     [...groups,'startup','docker'].every(id=>data.checks.some(c=>c.id===id&&Object.hasOwn(labels,c.state)));
   function mount(root){
@@ -41,6 +51,7 @@ const renderManagedServices=(()=>{
             <span class="msDetail"></span></span><span class="msResult"></span></label>`).join('')}</div>
         <div id="msConflict" hidden><p>体检范围已被更新。你的选择仍保留，请对照最新设置后再保存。</p>
           <div id="msChanged"></div><button type="button" id="msMerge">保留我的改动并核对</button></div>
+        <div id="msPreview" role="status" hidden></div>
         <div class="msHead msActions"><p role="status" id="msNote"></p>
           <div><button type="button" id="msDiscard" disabled>放弃更改</button>
             <button type="button" class="primary" id="msSave" disabled>保存范围</button></div></div>
@@ -48,7 +59,13 @@ const renderManagedServices=(()=>{
       <section class="panel msBox" aria-labelledby="msDockTitle">
         <div class="msHead"><h2 id="msDockTitle">${icon('server')}Docker 容器</h2>
           <a href="#certificates">证书管理 ${icon('next')}</a></div>
-        <p>按 Compose 项目分组。未设探针表示 Docker 没有配置健康检查，服务连通性请结合上方体检判断。</p>
+        <p>按 Compose 项目分组。必需项按已生效的范围标注。未设探针表示 Docker 没有配置健康检查，服务连通性请结合上方体检判断。</p>
+        <div class="msHead msFilterBar">
+          <select id="msFilter" aria-label="按容器状态筛选">
+            <option value="">全部容器</option><option value="required">必需容器</option>
+            <option value="attention">必需且待处理</option><option value="optional">可选容器</option>
+          </select><small id="msCount" role="status"></small>
+        </div>
         <div id="msContainers"></div>
       </section>
     </div>`;
@@ -77,6 +94,17 @@ const renderManagedServices=(()=>{
       }
       get('Conflict').hidden=!changed;
       if(changed)get('Changed').textContent='最新必需项 · '+latest.required.map(id=>names[id]).join('、');
+      const preview=get('Preview');
+      preview.hidden=!dirty()||changed;
+      if(!preview.hidden){
+        const added=groups.filter(id=>draft.has(id)&&!base.required.includes(id));
+        const removed=base.required.filter(id=>!draft.has(id));
+        const affected=limited()?[]:latest.checks.filter(c=>removed.includes(c.id)&&c.state!=='ok');
+        const describe=ids=>ids.map(id=>names[id]).join('、');
+        preview.textContent=[added.length?'将纳入 '+describe(added):'',removed.length?'将移出 '+describe(removed):'',
+          affected.length?'移出后，'+describe(affected.map(c=>c.id))+' 的异常或待确认状态将不再计入体检汇总。':''].filter(Boolean).join(' · ');
+        preview.classList.toggle('msCaution',!!affected.length);
+      }
       get('Read').disabled=offline||saving||reading;
       get('Merge').disabled=locked||reading;
       const first=latest?.revision===0;
@@ -116,18 +144,25 @@ const renderManagedServices=(()=>{
         label.querySelector('.msDetail').textContent=row?.detail??'暂无记录';
         update(label.querySelector('.msResult'),badge(held?'unknown':row.state,held?'待确认':labels[row.state]));
       }
-      update(get('Containers'),Object.entries(projects).map(([project,label])=>{
-        const members=rows.filter(c=>c.project===project);
+      const filter=get('Filter'),mode=filter.value;
+      filter.disabled=held;
+      const visible=rows.filter(c=>!mode||(mode==='optional'?!c.required:
+        c.required&&(mode==='required'||!held&&containerTone(c)!=='ok')));
+      get('Count').textContent=held?'等待最新报告':'显示 '+visible.length+' / '+rows.length+' 个容器';
+      const cardsByProject=Object.entries(projects).map(([project,label])=>{
+        const members=visible.filter(c=>c.project===project);
+        if(!members.length)return '';
         const cards=members.map(row=>{
-          const tone=held||['unknown','missing'].includes(row.status)?'unknown':
-            row.status!=='running'||row.health==='unhealthy'?'error':
-            row.health==='starting'||!['always','unless-stopped'].includes(row.restart)?'warn':'ok';
+          const tone=held?'unknown':containerTone(row);
           return `<div class="msUnit"><span><b>${esc(row.name)}</b>${badge(tone,held?'待确认':status[row.status])}</span>
-            <dl><div><dt>健康检查</dt><dd>${esc(health[row.health])}</dd></div>
-              <div><dt>自动重启</dt><dd>${esc(restart[row.restart])}</dd></div></dl></div>`;
+            <dl><div><dt>体检范围</dt><dd>${row.required?'必需':'可选'}</dd></div>
+              <div><dt>自动重启</dt><dd>${held?'待确认':esc(restart[row.restart])}</dd></div>
+              <div><dt>健康检查</dt><dd>${held?'待确认':esc(health[row.health])}</dd></div>
+              <div><dt>容器状态</dt><dd>${labels[tone]}</dd></div></dl></div>`;
         }).join('');
-        return `<article><h3>${label}<small>${project}</small></h3>${cards||'<p>暂无记录</p>'}</article>`;
-      }).join(''));
+        return `<article><h3>${label}<small>${project}</small></h3>${cards}</article>`;
+      }).join('');
+      update(get('Containers'),cardsByProject||'<p>'+(held?'等待最新报告。':mode==='attention'?'当前必需容器均正常。':'没有匹配的容器。')+'</p>');
       sync();
     }
     async function read(force=false){
@@ -160,6 +195,7 @@ const renderManagedServices=(()=>{
       }
     }
     get('Read').onclick=()=>read(true);
+    get('Filter').onchange=()=>{if(current())paint();};
     get('Groups').onchange=e=>{
       if(!current()||limited()||saving||conflict()||!controls.includes(e.target))return sync();
       const {checked,value}=e.target;

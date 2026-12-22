@@ -19,6 +19,12 @@ function personalTokenCleared(){
 }
 function clearPersonalToken(notice=false){
   personalTokenEpoch++;
+  const app=document.getElementById('appSecret');
+  if(app){
+    app.replaceChildren();
+    if(notice&&editor.open)info('应用令牌显示已清除',
+      '<p>离开页面后不再显示令牌。已签发的令牌仍然有效。如未保存，请在应用详情核对令牌版本后轮换。</p>');
+  }
   const box=document.getElementById('accountSecret');
   if(!box)return;
   box.querySelector('.secret')?.replaceChildren();
@@ -33,7 +39,7 @@ function initializeAccountPrivacy(){
   });
   // Allow immediate dismissal even while the post-write dashboard refresh is pending.
   const dismiss=event=>{
-    if(!document.getElementById('accountSecret'))return;
+    if(!document.getElementById('accountSecret')&&!document.getElementById('appSecret'))return;
     event.preventDefault();
     event.stopImmediatePropagation();
     clearPersonalToken();

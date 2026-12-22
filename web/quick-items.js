@@ -52,6 +52,9 @@ function quickFeatures(){
     }
     add('targetGuides','users','派单说明','按部门设置员工看到的业务名称和说明','people','智能体 岗位 别名 使用说明',()=>openTargetGuides());
     add('appExpiry','apps','到期巡检','查看即将到期和刚过期的应用令牌','clock','应用到期 过期 令牌 轮换');
+    add('appPaused','apps','暂停新单的应用','核对暂停状态，在对应应用中恢复新单','plug','恢复接单 维护 暂停接入');
+    add('appUnread','apps','未读绑定清单','核对签发或轮换后尚未读取清单的应用','plug','未联调 配置 接口 绑定');
+    add('appLimited','apps','额度已满的应用','核对每日提交与未完成任务的上限','usage','配额 限额 超限');
     add('expiryNotices','apps','到期提醒','设置应用令牌的手机提醒','bell','应用到期通知 ntfy 推送',()=>expiryNotices.open());
     add('approvalNotices','apps','审批提醒','选择应用或运维待审请求的手机提醒','bell','审批通知 ntfy 待审 推送',()=>approvalNotices.open());
     screen('appOrders','查找各平台的原请求、审批决定和执行结果','jobs','审批历史 审批记录 审批编号 我的审批 原请求号 交付异常 工单追踪');
@@ -146,8 +149,9 @@ function quickItems(q=''){
   if(isAdmin())for(const app of pool.apps){
     const caps=app.capabilities.map(c=>c.id);
     const match=firstMatch(caps);
-    const subtitle=[app.id,appStatusNames[appStatus(app)],match&&'能力 '+match].filter(Boolean).join(' · ');
-    include({kind:'app',id:app.id,title:app.name||app.id,subtitle,icon:'plug'},[app.id,app.name,...caps]);
+    const info=app.platform||app.environment||app.ownerLabel?appLabels(app):[];
+    const subtitle=[app.id,appStatusNames[appStatus(app)],app.submissionsPaused&&app.revokedAt==null&&'已暂停新单',match&&'能力 '+match,...info].filter(Boolean).join(' · ');
+    include({kind:'app',id:app.id,title:app.name||app.id,subtitle,icon:'plug'},[app.id,app.name,...info,...caps]);
   }
   return ranks.flat();
 }
@@ -165,7 +169,7 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgConfiguration:'/configuration',mgDispatch:'/dispatch',mgStorage:'/storage',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgNotices:'/notifications',myArtifacts:'/files',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',outages:'/?state=outages'};
+    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgConfiguration:'/configuration',mgDispatch:'/dispatch',mgStorage:'/storage',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgNotices:'/notifications',myArtifacts:'/files',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',appPaused:'/?state=paused',appUnread:'/?state=unread',appLimited:'/?state=limited',outages:'/?state=outages'};
     go('#'+entry.destination+(filters[entry.id]||''));
     return entry.open?.();
   }

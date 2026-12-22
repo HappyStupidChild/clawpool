@@ -5,12 +5,23 @@
 const nodeList=(()=>{
   const size=12;
   const get=id=>$('#nf'+id);
-  const fieldNames={department:'部门',group:'资源分组',tag:'标签',agent:'智能体 ID',claw:'OpenClaw 版本',worker:'Worker 版本',transport:'接入方式'};
+  const fieldNames={department:'部门',group:'资源分组',tag:'标签',agent:'智能体 ID',claw:'OpenClaw 版本',worker:'Worker 版本',transport:'接入方式',
+    grants:'调度端托管',updateMode:'Worker 远程升级'};
+  const facetLabel=(key,raw)=>{
+    if(key==='grants')return ({unknown:'未上报托管范围',unmanaged:'未启用受控管理',fixed:'仅固定授权',delegated:'已托管至少一项'})[raw]||
+      '已托管 · '+delegationNames[raw];
+    if(key==='updateMode')return ({enabled:'已允许远程升级',disabled:'未授权或暂不可用',unknown:'未上报升级能力'})[raw];
+    return raw;
+  };
   const signals={free:'有空闲并发',busy:'已无空闲并发',pressure:'资源紧张',disk:'磁盘空间不足'};
-  const extra={different:'Worker 版本与控制端不同',unreported:'未上报 Worker 版本',delivery:'回传积压或异常'};
-  const ordering={cpu:'CPU 从高到低',memory:'内存从高到低',free:'空闲并发从多到少',active:'执行中从多到少'};
+  const extra={different:'Worker 版本与控制端不同',unreported:'未上报 Worker 版本',delivery:'回传积压或异常',
+    ceiling:'并发目标待放行',startup:'上次发现登录自启异常'};
+  const ordering={cpu:'CPU 从高到低',memory:'内存从高到低',free:'空闲并发从多到少',active:'执行中从多到少',
+    disk:'在线设备磁盘可用空间从少到多',seen:'最近心跳从早到晚'};
   const fieldId=key=>key[0].toUpperCase()+key.slice(1);
-  const fields=()=>Object.keys(fieldNames).filter(key=>key==='transport'?!pool.demo:key!=='worker'||canOperate());
+  const fields=()=>Object.keys(fieldNames).filter(key=>['grants','updateMode'].includes(key)?isAdmin()&&!pool.demo:
+    key==='transport'?!pool.demo:key!=='worker'||canOperate());
+  const conditions=()=>({...signals,...(canOperate()?extra:{}),...(isAdmin()&&!pool.demo?{commissioning:'待勾选接单设置'}:{})});
   let query={},index=1,expanded=false,shown=[],all=[],reviewPage=null;
   let diagnostics;
   function reset(){
@@ -54,9 +65,9 @@ const nodeList=(()=>{
         </div>
         <div id="nfFields" hidden>
           ${fields().map(field).join('')}
-          <label>当前状况<select id="nfSignal">${option('','不限')+options(canOperate()?{...signals,...extra}:signals)}</select></label>
+          <label>当前状况<select id="nfSignal">${option('','不限')+options(conditions())}</select></label>
           <label>排列顺序<select id="nfSort">${option('','按设备 ID')+options(ordering)}</select></label>
-          <p><span id="nfLimits"></span>空闲并发按整台设备计算，实际派单还要核对岗位、技能与权限。${isAdmin()&&!pool.demo?'<a href="#management/dispatch">调整阈值</a>':''}</p>
+          <p><span id="nfLimits"></span>空闲并发按整台设备计算，实际派单还要核对岗位、技能与权限。${isAdmin()&&!pool.demo?'托管与远程升级分别按最近一次上报筛选，执行前仍需核对当前授权。<a href="#management/dispatch">调整阈值</a>':''}</p>
         </div>
         <div id="nfApplied" hidden></div>
       </div>
@@ -92,6 +103,14 @@ const nodeList=(()=>{
     get('Signal').value=query.signal||'';
     get('Sort').value=query.sort||'';
     get('Expand').onclick=()=>{expanded=!expanded;displayFields();};
+    get('Applied').onclick=e=>{
+      const key=e.target.closest('[data-nf-clear]')?.dataset.nfClear;
+      if(!key||!Object.hasOwn(query,key))return;
+      delete query[key];
+      if(key==='signal'||key==='sort')get(fieldId(key)).value='';
+      index=1;render();
+      (get('Applied').querySelector('button')||get('Expand')).focus({preventScroll:true});
+    };
     get('Reset').onclick=()=>{
       query={};index=1;
       $('#search').value=$('#status').value=get('Signal').value=get('Sort').value='';
@@ -233,12 +252,12 @@ const nodeList=(()=>{
     for(const key of fields()){
       const raw=query[key];
       if(raw===undefined)continue;
-      labels.push(fieldNames[key]+' · '+(raw||'（未上报或未设置）'));
+      labels.push([key,fieldNames[key]+' · '+(facetLabel(key,raw)||'（未上报或未设置）')]);
     }
-    if(query.signal)labels.push(signals[query.signal]||extra[query.signal]);
-    if(query.sort)labels.push(ordering[query.sort]);
+    if(query.signal)labels.push(['signal',conditions()[query.signal]]);
+    if(query.sort)labels.push(['sort',ordering[query.sort]]);
     get('Applied').hidden=expanded||!labels.length;
-    update(get('Applied'),labels.map(label=>`<span>${esc(label)}</span>`).join(''));
+    update(get('Applied'),labels.map(([key,label])=>`<button type="button" data-nf-clear="${key}" aria-label="取消${esc(label)}">${esc(label)}${icon('x')}</button>`).join(''));
   }
   function facets(){
     for(const key of fields()){
@@ -247,7 +266,7 @@ const nodeList=(()=>{
       // A disappearing value must match zero rows, never broaden to "all".
       const gone=chosen!==undefined&&!values.includes(chosen);
       if(gone)values.push(chosen);
-      update(select,option('','全部')+values.map(raw=>option('='+raw,(raw?'「'+(labels?.get(raw)||raw)+'」':'（未上报或未设置）')+
+      update(select,option('','全部')+values.map(raw=>option('='+raw,(raw?'「'+(labels?.get(raw)||facetLabel(key,raw))+'」':'（未上报或未设置）')+
         (gone&&raw===chosen?' · 已无匹配':''))).join(''));
       const value=chosen===undefined?'':'='+chosen;
       if(select.value!==value)select.value=value;
@@ -359,6 +378,8 @@ const nodeList=(()=>{
       ${canOperate()?`<span class="${mismatch?'nfDifferent':''}">Worker ${esc(w||'未上报')}${mismatch?' · 版本不同':''}</span>`:''}
       ${counts?`<span data-detected>${n.online?'发现':'上次发现'} ${counts.total} 个智能体 · 可接单 ${counts.ready}</span>`:''}
       <span>空闲 ${nodeFilter.free(n)}</span>
+      ${query.sort==='seen'?`<span>最近心跳 ${n.lastSeen?esc(date(n.lastSeen)):'未上报'}</span>`:''}
+      ${query.sort==='disk'&&n.online&&!n.lowDisk?`<span>可用磁盘 ${Number.isFinite(n.machine?.diskFreeGB)?esc(n.machine.diskFreeGB)+' GB':'未上报'}</span>`:''}
       ${n.online&&(n.lowDisk??(n.machine?.diskFreeGB!=null&&n.machine.diskFreeGB<10))?`<span class="nfDifferent">磁盘可用 ${esc(n.machine.diskFreeGB)} GB</span>`:''}
     </div>`;
   }

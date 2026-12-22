@@ -168,7 +168,7 @@ function setupRoute() {
   $('#filters').hidden = ['overview','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','management','coverage','files'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
-    nodes:'搜设备或智能体',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
+    nodes:'搜设备或智能体',jobs:'搜索本页任务、应用或技能',apps:'搜应用、平台、负责人、能力或设备',usage:'搜索部门或智能体',
     events:'搜索最近 200 条日志',commands:'搜索节点、操作或发起人',users:'搜索用户、部门、智能体或岗位',
     workflows:'搜索工作流或发起人'
   })[page] || '';
@@ -1423,7 +1423,7 @@ async function handleWorkspaceAction(control) {
     case 'endpoints': return showEndpoints();
     case 'resolveJob': case 'firstConnect': case 'firstJob': case 'openGuide': case 'copyText': case 'clearTicket':
     case 'approvalDemo': case 'appCreate': case 'appRotate': case 'appRevoke': case 'appReview': case 'appReject':
-    case 'appEdit': case 'appGrantHistory': case 'approvals': case 'appDecision':
+    case 'appEdit': case 'appSettings': case 'appIntake': case 'appGrantHistory': case 'approvals': case 'appDecision':
     case 'appConnect': case 'appLedger': case 'appReceipts': case 'appJobs': case 'appClone': case 'capAdd': case 'capRemove':
       return portalAction(control);
     case 'coverageBatch': return startCoverageBatch();

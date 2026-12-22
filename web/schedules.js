@@ -67,6 +67,7 @@ function openSchedules(initialId=''){
   const stateTag=s=>`<span class="scTag ${esc(s.status)}">${esc(stateNames[s.status]||s.status)}</span>`;
   const weekday='一二三四五六日';
   const workdays=[1,2,3,4,5],daily=[...workdays,6,7];
+  const local=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
   const frequency=days=>days.length===7?'每天':days.join()===workdays.join()?'周一至周五':(days.length===1?'每周':'周')+days.map(d=>weekday[d-1]).join('、');
   const target=s=>(s.byRole?(employee?'岗位 ':'角色 '):'智能体 ')+esc(s.agent)+(employee?'':' · '+(s.pin?'指定 '+esc(s.pin):'自动调度'));
   const time=(ms,zone)=>{
@@ -241,9 +242,13 @@ function openSchedules(initialId=''){
     for(const card of dialog.querySelectorAll('[data-schedule]'))card.onclick=()=>readOne(card.dataset.schedule);
   }
   function slotList(slots,zone){
+    // Convert each server-provided instant independently. Offsets can
+    // change over a single preview when daylight saving starts or ends.
+    const other=zone!==local;
     return `<div class="scTimes">
       <div class="scRow"><h3>接下来 ${slots.length} 次</h3><span>${esc(zone)}</span></div>
-      <ol>${slots.map(ms=>`<li>${icon('clock')}${time(ms,zone)}</li>`).join('')}</ol>
+      ${other?`<p>第二行是当前设备时间（${esc(local)}），派单仍按计划时区执行。</p>`:''}
+      <ol>${slots.map(ms=>`<li>${icon('clock')}<div>${time(ms,zone)}${other?`<small>本地 ${time(ms,local)}</small>`:''}</div></li>`).join('')}</ol>
     </div>`;
   }
   function overviewCard(s){
@@ -351,8 +356,20 @@ function openSchedules(initialId=''){
     const ids=new Set(pool.registeredNodes);
     return pool.nodes.filter(n=>ids.has(n.id));
   }
+  // Authorization and routing use stable IDs. Different Macs may display
+  // different names for the same ID, or share a name across distinct IDs.
+  function targets(byRole,pin){
+    return taskTargetChoices(registered(),{byRole,pin}).groups;
+  }
+  function scopeNote(group,byRole,pin){
+    if(!group)return '当前清单中没有匹配的目标，请核对接单授权。';
+    const devices=[...group.nodes];
+    const names=group.names.size>1?'同一 ID 在不同设备上的名称不同。':'';
+    const detail=devices.length<=3?devices.join('、'):devices.slice(0,3).join('、')+' 等 '+devices.length+' 台';
+    return names+'设备范围内已发现 '+detail+'。'+(pin?'仅派给指定设备。':
+      '触发时按'+(byRole?'岗位':'智能体 ID')+'自动匹配。需固定设备时请在派单内容中选择。');
+  }
   function composeSchedule(draft,copied=false){
-    const local=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     const zones=[...new Set([local,'Asia/Shanghai','Asia/Hong_Kong','Asia/Tokyo','Asia/Singapore','Europe/London',
       'America/New_York','America/Los_Angeles','UTC',...(Intl.supportedValuesOf?.('timeZone')||[])])];
     if(draft?.zone && !zones.includes(draft.zone))zones.push(draft.zone);
@@ -410,19 +427,21 @@ function openSchedules(initialId=''){
     const byRole=()=>fields.mode.value==='role';
     function targetOptions(preferred){
       const select=fields.agent,mode=byRole();
-      const nodes=registered().filter(n=>!fields.pin.value || fields.pin.value===n.id);
-      const ids=nodes.flatMap(n=>n.agents.flatMap(id=>{
-        const a=machineAgent(n,id);
-        if(a?.policy?.paused)return [];
-        return mode?a?.policy?.roles||[]:[id];
-      }));
-      const choices=[...new Set(ids)].sort();
+      const groups=targets(mode,fields.pin.value),choices=[...groups.keys()].sort();
       const label=mode?'路由角色':'智能体';
       get('#scAgentLabel').textContent=label;
-      select.innerHTML=option('',choices.length?'请选择'+label:'暂无可选'+label)+selectItems(choices);
+      select.innerHTML=option('',choices.length?'请选择'+label:'暂无可选'+label)+choices.map(id=>{
+        const {nodes,names}=groups.get(id);
+        const title=names.size>1?id+' · 多个名称':agentWithId(names.values().next().value,id);
+        return option(id,title+(nodes.size>1?' · '+nodes.size+' 台设备':''));
+      }).join('');
       select.value=choices.includes(preferred)?preferred:'';
-      get('#scTargetNote').textContent=choices.length?'当前范围有 '+choices.length+' 个可选'+label+'。触发前请确保设备在线。':
-        mode?'请先在节点管理为智能体设置角色。':'请核对节点接入、智能体授权和暂停状态。';
+      select.onchange=()=>{
+        get('#scTargetNote').textContent=select.value?scopeNote(groups.get(select.value),mode,fields.pin.value):
+          choices.length?'当前范围有 '+choices.length+' 个可选'+label+'。触发前请确保设备在线。':
+          mode?'请先在节点管理为智能体设置角色。':'请核对节点接入、智能体授权和暂停状态。';
+      };
+      select.onchange();
     }
     if(employee){
       const route=bindEmployeeTarget(get('.epControls'),get('#scTargetNote'),draft,true);
@@ -539,7 +558,8 @@ function openSchedules(initialId=''){
     const ticket=screen(resume?'复核并恢复':'确认定时计划','仅在确认后启用 · 预览不会派单',`
       <div class="scReview">
         <section>${overviewCard(s)}
-          ${employee?'<p id="scAccess" class="epHint" role="status"></p>':''}
+          ${employee?'<p id="scAccess" class="epHint" role="status"></p>':
+            `<p class="scTip">${esc(scopeNote(targets(s.byRole,s.pin).get(s.agent),s.byRole,s.pin))}</p>`}
           ${s.reason?`<p class="scWarning">${esc(s.reason)}</p>`:''}
           ${unresolved.length?`<div id="scUnresolved" class="scWarning">
             <strong>仍有 ${unresolved.length} 项任务结果不明，尚未结案</strong>

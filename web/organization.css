@@ -9,7 +9,8 @@
 .orgHeading h2 { margin-bottom:4px; }
 .orgHeading .orgTools { flex:none; }
 .orgFilters { margin:18px 0 4px; padding:10px 12px; background:#f4f7fc; border-radius:11px; }
-.orgFilters select { width:auto; max-width:38%; min-height:38px; font-size:13px; }
+.orgFilters select { width:auto; min-width:0; max-width:38%; min-height:38px; font-size:13px; }
+#orgAvailability { min-width:0; min-height:44px; max-width:100%; padding:6px 10px; }
 .orgFilters small { margin-left:auto; color:#50617e; }
 .orgRow { display:grid; align-items:center; gap:18px; grid-template-columns:minmax(0,1.1fr) minmax(210px,1fr) 220px; padding:19px 0; }
 .orgRow+.orgRow,.orgLinked li+li,.orgOption+.orgOption { border-top:1px solid var(--rule); }
@@ -90,5 +91,5 @@
   .orgRow .orgTools { justify-content:flex-end; }
 }
 @media(max-width:510px) {
-  #orgDepartment { flex-basis:100%; }
+  #orgDepartment,#orgCoverage,#memberListFilters select { flex-basis:100%; }
 }

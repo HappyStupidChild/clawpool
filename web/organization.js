@@ -43,8 +43,15 @@ const organizationDirectory=(()=>{
     const selection=current&&positions&&$('#orgDepartment')?.value||'';
     const group=org.departments.find(d=>JSON.stringify(d.id)===selection);
     const stateLabels={active:'已登记',found:'自动发现',archived:'已归档'};
+    const coverage=current&&$('#orgCoverage')?.value||'';
+    const coverageLabels=positions?{gap:'已授权但无接单成员',empty:'未分配智能体',idle:'无授权员工'}:
+      {gap:'有用户但无设备',empty:'未关联设备',idle:'无关联用户'};
+    const registered=pool.registeredNodes&&new Set(pool.registeredNodes);
+    const hasTarget=r=>r.targets.some(t=>(!registered||registered.has(t.node))&&nodes.get(t.node)?.agents?.includes(t.agent));
     const filtered=rows.filter(r=>{
-      if(filter&&filter!==status(r)||group&&r.department!==group.id)return false;
+      if(filter&&filter!==status(r)||selection&&(!group||r.department!==group.id))return false;
+      if(coverage==='idle'&&r.users.length||coverage==='empty'&&(positions?r.targets:r.nodes).length||
+        coverage==='gap'&&(r.archived||!r.users.length||(positions?hasTarget(r):r.nodes.length)))return false;
       if(!query)return true;
       const text=positions?[departments.get(r.department),...r.targets.flatMap(t=>[t.node,nodes.get(t.node)?.name,t.agent,labels.get(t.node+'/'+t.agent)])]:
         [...r.positions,...r.nodes.flatMap(id=>[id,nodes.get(id)?.name])];
@@ -55,7 +62,7 @@ const organizationDirectory=(()=>{
       const stat=(key,count,label)=>action(key,`<b>${count}</b><span>${label}${icon('next')}</span>`,'orgMetric');
       const name=r.id?r.name||r.id:'未分组';
       const note=positions&&!r.archived&&r.users.length?(!r.targets.length?'已有员工授权，尚未分配智能体':
-        r.targets.some(t=>nodes.get(t.node)?.agents?.includes(t.agent))?'':'已有员工授权，当前无任职智能体参与接单'):'';
+        hasTarget(r)?'':'已有员工授权，当前无任职智能体参与接单'):'';
       return `<article class="orgRow" ${rowKey(r)}>
         <div class="orgMain"><div><h3>${esc(name)}</h3>${r.id?`<span class="orgBadge ${status(r)}">${stateLabels[status(r)]}</span>`:''}</div>
           <small>${esc(r.id?locationText(r):'尚未指定部门的设备和岗位')}</small>
@@ -73,9 +80,12 @@ const organizationDirectory=(()=>{
       <div class="orgHeading"><div><h2>${positions?'岗位目录':'部门目录'}</h2><p>${intro}</p></div>
         <div class="orgTools">${positions?action('blueprints','岗位方案'):''}${action('new',icon('add')+'新建'+title(positions),'primary')}</div></div>
       <div class="orgFilters">${positions?`<select id="orgDepartment" aria-label="按部门筛选">${option('','全部部门')}${org.departments.map(d=>
-        `<option value="${esc(JSON.stringify(d.id))}" ${group===d?'selected':''}>${esc(display(d))}</option>`).join('')}</select>`:''}
+        `<option value="${esc(JSON.stringify(d.id))}" ${group===d?'selected':''}>${esc(display(d))}</option>`).join('')}
+        ${selection&&!group?`<option value="${esc(selection)}" selected>所选部门已不在目录中</option>`:''}</select>`:''}
         <select id="orgState" aria-label="按登记状态筛选">${option('','全部状态')}${Object.entries(stateLabels).map(([v,s])=>
           `<option value="${v}" ${filter===v?'selected':''}>${s}</option>`).join('')}</select>
+        <select id="orgCoverage" aria-label="按关联情况筛选">${option('','全部关联情况')}${Object.entries(coverageLabels).map(([v,s])=>
+          `<option value="${v}" ${coverage===v?'selected':''}>${s}</option>`).join('')}</select>
         <small role="status">${filtered.length} / ${rows.length} ${positions?'个岗位':'个部门'}</small></div>
       <div id="orgRows" data-limit="${limit}" data-search="${esc($('#search').value)}">${filtered.slice(0,limit).map(row).join('')||
         `<p class="orgBlank">${rows.length?'没有匹配的'+title(positions)+'，可调整筛选条件。':'还没有'+title(positions)+'，请点击「新建'+title(positions)+'」。'}</p>`}</div>
@@ -196,13 +206,17 @@ const organizationDirectory=(()=>{
     const selected=new Set(agents.filter(a=>a.selected));
     const added=()=>agents.filter(a=>!a.selected&&selected.has(a));
     const removed=()=>agents.filter(a=>a.selected&&!selected.has(a));
-    let query='',only=false,limit=40;
+    let query='',only=false,limit=40,scope='';
     function choose(){
       edit('分配智能体',`<div class="orgDialog" id="orgPick">${summary(r)}
         <p>可选择多台 Mac。分配岗位不会改变本机授权、暂停状态或并发上限。</p>
         <div class="orgSearch"><label class="find">${icon('searchIcon')}<input id="orgQuery" type="search" aria-label="搜索设备或智能体"
           placeholder="搜索名称或 ID" value="${esc(query)}"></label>
           <label class="tick"><input id="orgOnly" type="checkbox" ${only?'checked':''}>只看已选</label></div>
+        <select id="orgAvailability" aria-label="按任职智能体状态筛选">
+          <option value="">全部接单范围</option><option value="in">接单范围内</option>
+          <option value="out">未参与接单</option><option value="missing">已移除的智能体</option>
+        </select>
         <div class="orgSelection"><strong role="status" id="orgCount"></strong>
           <button class="simple" type="button" id="orgSelect"></button></div>
         <div id="orgCandidates"></div>
@@ -211,15 +225,17 @@ const organizationDirectory=(()=>{
           review();
           return false;
         });
-      const box=$('#orgCandidates'),toggle=$('#orgSelect');
+      const box=$('#orgCandidates'),toggle=$('#orgSelect'),availability=$('#orgAvailability');
+      availability.value=scope;
       const filter=()=>{
         const word=query.trim().toLowerCase();
-        return agents.filter(a=>(!only||selected.has(a))&&(!word||
+        return agents.filter(a=>(!scope||scope===(a.missing?'missing':a.available?'in':'out'))&&(!only||selected.has(a))&&(!word||
           [a.agentName,a.nodeName,a.agent,a.node].some(v=>v?.toLowerCase().includes(word))));
       };
       function counts(){
         const visible=filter(),canAdd=visible.some(a=>!a.missing&&!selected.has(a));
-        $('#orgCount').textContent=`已选 ${selected.size} / ${agents.length}`;
+        const hidden=selected.size-visible.filter(a=>selected.has(a)).length;
+        $('#orgCount').textContent=`已选 ${selected.size} / ${agents.length}`+(hidden?' · 筛选外已选 '+hidden:'');
         toggle.textContent=`${canAdd?'全选':'移除'}匹配项（${visible.filter(a=>canAdd?!a.missing:selected.has(a)).length}）`;
         toggle.disabled=!canAdd&&!visible.some(a=>selected.has(a));
         const additions=added().length,losses=removed().length;
@@ -244,6 +260,7 @@ const organizationDirectory=(()=>{
         counts();
       }
       $('#orgQuery').oninput=e=>{query=e.target.value;limit=40;draw();};
+      availability.onchange=()=>{scope=availability.value;limit=40;draw();};
       $('#orgQuery').onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
       $('#orgOnly').onchange=e=>{only=e.target.checked;limit=40;draw();};
       toggle.onclick=()=>{
@@ -278,7 +295,7 @@ const organizationDirectory=(()=>{
   }
 
   document.addEventListener('change',e=>{
-    if(!e.target.matches('#orgDepartment,#orgState')||!live())return;
+    if(!e.target.matches('#orgDepartment,#orgState,#orgCoverage')||!live())return;
     $('#orgRows').dataset.limit='24';
     render();
     document.getElementById(e.target.id)?.focus({preventScroll:true});

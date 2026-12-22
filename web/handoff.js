@@ -4,6 +4,29 @@
 // file flags in memory, never in the submitted payload or browser storage.
 const pendingFileFlags=new WeakMap();
 
+// Use metadata only. A document and a job with the same ID are distinct.
+// Shared and per-step references of the same kind are sent only once.
+// Future outputs count as attachments but their sizes are not yet known.
+function handoffBudget(sources,contextUnits=0,upstream=0){
+  const records=new Map();
+  for(const list of sources)for(const row of list)records.set(row.key,row);
+  let count=upstream,bytes=0,units=contextUnits,incomplete=upstream>0;
+  for(const row of records.values()){
+    if(row.binary){
+      count++;
+      if(Number.isSafeInteger(row.size))bytes+=row.size;
+      else incomplete=true;
+    }
+    if(Number.isSafeInteger(row.units))units+=row.units;
+  }
+  const problem=count>6?'合并后将交接 '+count+' 份附件，最多 6 份。请减少资料或含文件的前序结果。':
+    bytes>5*1024*1024?'合并后已知附件超过 5 MiB，请减少资料或含文件的结果。':
+    units>128000?'已知文本超过 128,000 字符，请减少来源或先生成摘要。':'';
+  const detail=[count?'附件 '+count+' / 6 份':'',bytes?'已知大小 '+bytes.toLocaleString('zh-CN')+' 字节':'',
+    units?'已知文本 '+units.toLocaleString('zh-CN')+' 字符':''].filter(Boolean).join(' · ');
+  return {problem,detail:detail+(incomplete?'，部分附件大小待确认。':'')};
+}
+
 // The catalog is scoped to the signed-in user. Never cache it across editors
 // or include titles, file contents or routing details in a submission.
 function createHandoffPicker({root,mode,onChange,initial={},expanded=false}){
@@ -22,6 +45,7 @@ function createHandoffPicker({root,mode,onChange,initial={},expanded=false}){
   host.innerHTML=`<button type="button" class="handoffToggle" aria-expanded="false">
       <span>${ordinary?'交接资料与产出文件':'接入结果与资料'}</span><span class="handoffCount"></span></button>
     <div class="handoffChosen"></div>
+    <p class="handoffBudget" role="status" hidden></p>
     <p class="handoffNotice" hidden>交接内容仅用于本次任务，草稿、模板和复制任务不会保留。</p>
     <div class="handoffPanel" hidden>
       ${ordinary?'<label>交接说明（可选）<textarea class="handoffContext" maxlength="4000" rows="3" placeholder="补充背景、已做的决定和注意事项"></textarea></label>':''}
@@ -31,7 +55,7 @@ function createHandoffPicker({root,mode,onChange,initial={},expanded=false}){
       <p class="handoffHint">${mode==='shared'?'供工作流步骤共用。':mode==='step'?'仅用于当前步骤。':''}最多 6 条本人完整结果与 6 份资料。选择结果会一同交接产出文件。全文与来源标注合计限 128,000 字符，附件最多 6 份、合计 5 MiB，接收端需支持附件。</p>
       <div class="handoffTabs"><button type="button" data-handoff-kind="jobs">历史结果</button>
         <button type="button" data-handoff-kind="documents">资料与附件</button></div>
-      <input type="search" class="handoffQuery" aria-label="搜索交接来源" autocomplete="off" maxlength="64">
+      <input type="search" class="handoffQuery" aria-label="搜索交接来源" autocomplete="off" maxlength="100">
       <div class="handoffError" role="alert" hidden></div>
       <div class="handoffRows"></div>
       <div class="handoffPages"><button type="button" class="handoffPrev">上页</button>
@@ -48,6 +72,9 @@ function createHandoffPicker({root,mode,onChange,initial={},expanded=false}){
   const live=()=>!closed&&host.isConnected&&pool?.user?.id===owner;
   const value=()=>({jobs:[...internal.jobs.keys()],files:[...internal.documents.keys()]});
   const binary=row=>!!(row.needsFile||row.artifact||row.mode==='attachment');
+  const metadata=()=>Object.entries(internal).flatMap(([kind,map])=>[...map.values()].map(row=>({
+    key:kind+'/'+row.id,binary:binary(row),size:row.artifact?.size??row.size,units:row.units
+  })));
   const needsFiles=()=>!!publish()||[...internal.jobs.values(),...internal.documents.values()].some(binary);
   function remember(handoff){
     pendingFileFlags.set(handoff,Object.fromEntries(Object.entries(internal).map(([key,map])=>
@@ -65,6 +92,14 @@ function createHandoffPicker({root,mode,onChange,initial={},expanded=false}){
         title="${esc(row.id)}" aria-label="移除${esc(label(row))}"><span>${key==='jobs'?'结果':'资料'} · ${esc(label(row))}${row.artifact?' ＋ '+esc(row.artifact.name):''}</span> ×</button>`)).join('')+
       (publish()?`<button type="button" data-clear-publish aria-label="移除文件交付要求"><span>产出 · ${esc(publish())}</span> ×</button>`:'');
     find('.handoffNotice').hidden=!ordinary||(!count&&!context()&&!publish());
+    const meter=find('.handoffBudget');
+    const {problem,detail}=handoffBudget([metadata()],context().length);
+    const invalid=!!publish()&&!validArtifactName(publish());
+    output?.setAttribute('aria-invalid',String(invalid));
+    meter.textContent=invalid?'请核对交付文件的后缀，移除路径、不可见字符和首尾空格。':
+      problem||detail;
+    meter.hidden=!meter.textContent;
+    meter.classList.toggle('handoffInvalid',invalid||!!problem);
     for(const b of rows.querySelectorAll('[data-handoff-id]'))
       b.setAttribute('aria-pressed',internal[kind].has(b.dataset.handoffId));
     if(changed)onChange?.(value());
@@ -84,20 +119,27 @@ function createHandoffPicker({root,mode,onChange,initial={},expanded=false}){
     const current=()=>live()&&ticket===generation&&!panel.hidden;
     warn('');
     for(const tab of host.querySelectorAll('[data-handoff-kind]'))tab.setAttribute('aria-pressed',tab.dataset.handoffKind===kind);
-    query.placeholder=kind==='jobs'?'搜索结果标题、智能体或任务 ID':'搜索资料名称';
+    query.placeholder=kind==='jobs'?'搜索结果标题、智能体或任务 ID':'搜索资料名称或 ID';
     prev.disabled=next.disabled=true;
     find('.handoffPages span').textContent='查询中';
     rows.replaceChildren();
     items=[];
     timer=setTimeout(async()=>{
       if(!current())return;
+      const q=query.value;
+      if(!executionSafe(q)||q.length>100||!q.isWellFormed()){
+        query.value='';
+        find('.handoffPages span').textContent='未查询';
+        return warn('关键词最多 100 个字符，请勿输入令牌或控制字符。');
+      }
       try{
-        const data=await request('handoff/catalog',{kind,q:query.value.trim(),page});
+        const data=await request('handoff/catalog',{kind,q:q.trim(),page});
         if(!current())return;
         pageNo=data.page;
         items=data.items;
         for(const row of items)if(internal[kind].has(row.id))internal[kind].set(row.id,row);
-        rows.innerHTML=items.map(entry).join('')||'<p>暂无可交接的'+(kind==='jobs'?'完整结果':'资料')+'。</p>';
+        rows.innerHTML=items.map(entry).join('')||(query.value.trim()?'<p>未找到匹配的来源，请调整搜索词。</p>':
+          '<p>暂无可交接的'+(kind==='jobs'?'完整结果。仅可选择本人发起、无结果提醒且允许交接的任务。':'资料。')+'</p>');
         rows.scrollTop=0;
         prev.disabled=pageNo<=1;next.disabled=pageNo>=data.pages;
         find('.handoffPages span').textContent=data.total+' 项 · '+pageNo+'/'+data.pages;
@@ -137,21 +179,20 @@ function createHandoffPicker({root,mode,onChange,initial={},expanded=false}){
         if(map.size>=6)return warn(kind==='jobs'?'最多选择 6 条历史结果。':'最多选择 6 份资料。');
         if(ordinary&&kind==='documents'&&selectedKnowledge().some(r=>(r.id||r)===id))
           return warn('该资料已引用知识片段，请先移除片段。');
-        const attached=[...internal.jobs.values(),...internal.documents.values(),row]
-          .map(r=>r.artifact||(r.mode==='attachment'?r:null)).filter(Boolean);
-        if(attached.length>6||attached.reduce((n,r)=>n+r.size,0)>5*1024*1024)
-          return warn('附件含历史产出文件，合计最多 6 份且不超过 5 MiB。');
         map.set(id,row);
+        const {problem}=handoffBudget([metadata()],context().length);
+        if(problem){map.delete(id);return warn(problem);}
       }
     }else return;
     selected(true);
   });
-  query.oninput=e=>{e.stopPropagation();load(1,220);};
-  query.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();load();}};
+  query.oninput=e=>{e.stopPropagation();if(!e.isComposing)load(1,220);};
+  query.oncompositionend=()=>load(1,220);
+  query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();load();}};
   if(contextInput)contextInput.oninput=e=>{e.stopPropagation();selected(true);};
   if(output)output.oninput=e=>{e.stopPropagation();selected(true);};
   expand(expanded);
-  return {value,context,publish,needsFiles,remember,destroy(){
+  return {value,context,publish,needsFiles,metadata,remember,destroy(){
     closed=true;generation++;clearTimeout(timer);
     internal.jobs.clear();internal.documents.clear();items=[];
     host.remove();
@@ -235,7 +276,13 @@ document.addEventListener('click',async event=>{
   if(!live()||!executionId(job)||!validArtifactName(name)||!Number.isSafeInteger(size)||size<=0||size>1024*1024)return;
   const remove=b.hasAttribute('data-artifact-delete'),status=panel.querySelector('[role=status]');
   if(remove&&!confirm('永久移除「'+name+'」？\n任务 '+job+'\n已完成的文字结果保留，之后不能再交接此结果。引用它的待执行任务将停止，已领取的任务不受影响。此操作无法撤销。'))return;
-  const buttons=panel.querySelectorAll('button'),handoff=dialog?.querySelector('#rsHandoff')??panel.closest('.artifactItem')?.querySelector('[data-send-file]');
+  const item=panel.closest('.artifactItem');
+  const buttons=panel.querySelectorAll('button'),handoff=dialog?.querySelector('#rsHandoff')??item?.querySelector('[data-send-file]');
+  if(remove){
+    panel.dataset.removing='1';
+    const detail=item?.querySelector('[data-file-job]');
+    if(detail)detail.disabled=true;
+  }
   for(const item of buttons)item.disabled=true;
   if(remove&&handoff)handoff.disabled=true;
   status.textContent=remove?'正在移除文件…':'正在获取文件…';
@@ -247,7 +294,7 @@ document.addEventListener('click',async event=>{
       if(result?.ok!==true)throw Error();
       handoff?.remove();
       panel.outerHTML=artifactPanel({artifactRemoved:true});
-      if(listing)resultsSession?.refresh(true);
+      if(location.hash==='#results/files')resultsSession?.refresh(true);
       return;
     }
     const data=await request(path);
@@ -267,12 +314,11 @@ document.addEventListener('click',async event=>{
       if(link.href)setTimeout(()=>URL.revokeObjectURL(link.href),30_000);
     }
   }catch(e){
-    if(live())status.textContent=remove?'未确认移除结果，请重新打开任务核对。不会自动重试。':'无法下载，请重新核对文件和访问权限。';
+    if(live())status.textContent=remove?'未确认移除结果，请'+(listing?'刷新清单':'重新打开任务')+'核对。不会自动重试。':'无法下载，请重新核对文件和访问权限。';
   }finally{
-    if(live()){
-      for(const item of buttons)item.disabled=false;
-      if(remove&&handoff)handoff.disabled=false;
-    }
+    // An interrupted removal may still have committed. Leave the stale
+    // actions locked until a fresh read verifies the file is present.
+    if(live()&&!remove)for(const item of buttons)item.disabled=false;
   }
 });
 
@@ -286,7 +332,7 @@ function renderArtifactFiles(){
       <p id="afUsage"></p><progress id="afProgress" value="0" max="1" aria-label="产出文件占用"></progress>
       <form autocomplete="off"><label>搜索文件<input name="q" type="search" placeholder="文件名、任务 ID 或智能体" maxlength="100"></label>
         <label>排序<select name="order"><option value="recent">最近完成</option><option value="size">文件最大</option></select></label>
-        <button type="submit" class="primary">查询</button></form>
+        <button type="submit" class="primary">查询</button><button type="button" id="afReset">重置</button></form>
       <p id="afStatus" role="status"></p>
       <div id="afList"></div>
       <div class="afLine" id="afPages" hidden><button id="afPrev">上一页</button><span></span><button id="afNext">下一页</button></div>
@@ -294,39 +340,56 @@ function renderArtifactFiles(){
   views.delete(host);
   host.replaceChildren(root);
   const get=id=>root.querySelector('#af'+id),form=root.querySelector('form'),pager=get('Pages');
-  let sequence=0,loading=false,criteria={q:'',page:1,order:'recent'},items=[],failed=false;
+  let sequence=0,loading=false,criteria={q:'',page:1,order:'recent'},items=[],failed=false,dirty=false;
+  const events=new AbortController();
+  const hide=()=>{if(document.hidden)suspend('已隐藏文件清单，返回后重新核对。');};
+  document.addEventListener('visibilitychange',hide,{signal:events.signal});
+  window.addEventListener('pagehide',()=>suspend('已隐藏文件清单，返回后重新核对。'),{signal:events.signal});
   const session=resultsSession={
-    sync(){if(failed&&$('#warning').hidden&&!loading){failed=false;void load();}},
-    refresh(explicit){if(explicit&&!loading)return load();},
-    offline(){sequence++;loading=false;failed=true;get('Status').textContent='与调度端失去连接，请稍后刷新。';lock(true);},
-    dispose(){sequence++;root.remove();items=[];}
+    sync(){if(failed&&!dirty&&!loading&&ready())void load();},
+    refresh(explicit){if(explicit&&!dirty&&!loading&&ready())return load();},
+    offline(){suspend('与调度端失去连接，请稍后刷新。');},
+    dispose(){sequence++;events.abort();root.remove();items=[];}
   };
   const live=()=>resultsSession===session&&root.isConnected&&page==='results'&&location.hash==='#results/files'&&
     pool?.user?.id===actor&&role()!=='viewer'&&activeToken===token&&sessionStorage.getItem(tokenKey)===token;
-  function lock(value){
-    for(const b of get('List').querySelectorAll('button'))b.disabled=value;
+  const ready=()=>live()&&!document.hidden&&$('#warning').hidden;
+  function clearList(message){
+    sequence++;
+    loading=false;
+    items=[];
+    get('List').replaceChildren();
+    pager.hidden=true;
+    get('Status').textContent=message;
+  }
+  function suspend(message){
+    failed=true;
+    get('Usage').textContent='';
+    get('Progress').value=0;
+    clearList(dirty?'筛选条件已修改，请点击查询。':message);
   }
   const quantity=v=>v<1024?v+' B':v<1024**2?(v/1024).toFixed(1)+' KiB':+(v/1024**2).toFixed(2)+' MiB';
   async function load(){
-    if(!live())return;
+    if(!ready())return;
+    clearList('正在读取文件清单…');
     const ticket=++sequence;
     loading=true;failed=false;
-    lock(true);
-    get('Status').textContent='正在读取文件清单…';
     try{
       const result=await request('handoff/files',criteria);
-      if(!live()||ticket!==sequence)return;
+      if(!ready()||ticket!==sequence)return;
       const {total,page:current,pages,usage}=result;
       items=result.items;
       criteria.page=current;
       failed=false;
-      get('Usage').textContent='已用 '+quantity(usage.used)+' / '+quantity(usage.limit)+' · 预留 '+quantity(usage.reserved)+' · 共 '+usage.count+' 份';
+      get('Usage').textContent='已用 '+quantity(usage.used)+' / '+quantity(usage.limit)+' · 预留 '+quantity(usage.reserved)+
+        ' · 可用 '+quantity(Math.max(0,usage.limit-usage.used-usage.reserved))+' · 共 '+usage.count+' 份';
       get('Progress').max=usage.limit;
       get('Progress').value=Math.min(usage.limit,usage.used+usage.reserved);
       get('Status').textContent=(total?'找到 '+total+' 份文件。':criteria.q?'没有符合条件的文件。':'暂无产出文件。在新建任务或流程步骤中填写交付文件名。')+
         (usage.limit<=usage.used+usage.reserved?' 当前额度已用完，请移除不再需要的产出或联系管理员。':'');
       get('List').innerHTML=items.map(item=>`<article class="artifactItem">
         <div class="afLine"><small>${item.workflow?'流程步骤':'普通任务'} · ${esc(item.agent)} · ${date(item.updatedAt)}</small>
+          <button type="button" data-file-job="${esc(item.id)}">任务详情</button>
           ${item.canHandoff?`<button data-send-file="${esc(item.id)}">交给下一位</button>`:'<small>仅供归档</small>'}</div>
         <small>任务 ID · ${esc(item.id)}</small>${artifactPanel(item)}
         </article>`).join('');
@@ -339,15 +402,32 @@ function renderArtifactFiles(){
       get('Status').textContent=e.status?e.message:'文件清单未更新，请刷新。';
     }finally{if(ticket===sequence)loading=false;}
   }
-  form.onsubmit=e=>{
-    e.preventDefault();
+  form.oninput=form.onchange=()=>{
+    dirty=true;
+    clearList('筛选条件已修改，请点击查询。');
+  };
+  function search(){
+    if(!ready())return;
+    const value=form.elements.q.value;
+    if(!executionSafe(value)||value.length>100||!value.isWellFormed()){
+      form.elements.q.value='';
+      dirty=true;
+      return clearList('关键词最多 100 字符，请勿输入令牌或控制字符。');
+    }
+    dirty=false;
     criteria={q:form.elements.q.value.trim(),order:form.elements.order.value,page:1};
     void load();
-  };
+  }
+  form.onsubmit=e=>{e.preventDefault();search();};
   root.onclick=e=>{
     const b=e.target.closest('button');
-    if(!live()||!b||b.disabled||loading||!$('#warning').hidden)return;
-    if(b.dataset.sendFile){
+    if(!ready()||!b||b.disabled)return;
+    if(b.id==='afReset'){form.reset();return search();}
+    if(b.id==='afRefresh'&&dirty)return search();
+    if(loading||dirty)return;
+    if(b.dataset.fileJob){
+      if(items.some(x=>x.id===b.dataset.fileJob))openScopedDetail(b.dataset.fileJob,{fromResults:true});
+    }else if(b.dataset.sendFile){
       const selected=items.find(x=>x.id===b.dataset.sendFile&&x.canHandoff);
       if(selected)compose('','',undefined,undefined,{jobs:[selected]});
     }else if(['afNext','afPrev','afRefresh'].includes(b.id)){
@@ -355,5 +435,6 @@ function renderArtifactFiles(){
       void load();
     }
   };
-  void load();
+  if(ready())void load();
+  else suspend('等待连接调度端。');
 }

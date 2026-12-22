@@ -47,6 +47,17 @@
   #mgCenter .mgTabs a { flex-basis:21%; font-size:12px; }
 }
 .mgIntro { margin-bottom:18px; }
+.mgFind { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin:0 0 14px; }
+.mgFind label { display:flex; align-items:center; gap:7px; font-size:14px; font-weight:600; }
+.mgFind input { flex:1 1 180px; max-width:400px; min-width:0; }
+.mgFind span { color:var(--muted); font-size:13px; }
+.mgFind button,.mgFind input { min-height:44px; }
+.mgGroup[hidden],.mgLink[hidden] { display:none; }
+@media(max-width:650px){
+  .mgFind label { width:100%; }
+  .mgFind input { flex:1; max-width:none; }
+  .mgFind span { width:100%; }
+}
 .mgGroup { margin-bottom:26px; }
 .mgItems { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:12px; }
 .mgLink { height:auto; border:1px solid var(--rule); background:white; border-radius:13px; padding:17px; display:grid;

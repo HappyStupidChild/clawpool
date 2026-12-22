@@ -140,6 +140,7 @@ function librarySearch(root,pick=false){
     (pick?root.open&&$('#composer').open:page==='files');
   const current=()=>attached()&&libOnline();
   const find=id=>snapshot?.items.find(f=>f.id===id);
+  const downloads=new Set();
   function notice(message,error=false){
     if(passageSession?.root===root)closePassage();
     snapshot=null;
@@ -231,15 +232,18 @@ function librarySearch(root,pick=false){
       if(!confirm('确定永久删除「'+file.name+'」？\n'+file.department+' · '+file.owner+'\n资料 ID '+id))return;
       return change(endpoint('files',id,'delete'),{},'资料已删除');
     }
-    if(verb!=='download')return;
+    if(verb!=='download'||downloads.has(id))return;
+    downloads.add(id);
+    const control=[...results.querySelectorAll('[data-action="download"]')].find(b=>b.dataset.id===id);
+    if(control){control.disabled=true;control.textContent='下载中…';}
     try{
       const result=await request('files/'+encodeURIComponent(id));
       if(!current()||revision!==ticket)return;
-      if(result.id!==file.id||result.name!==file.name||result.department!==file.department||typeof result.data!=='string')throw Error();
+      if(['id','name','department','owner','createdAt','kind','size'].some(k=>result[k]!==file[k])||typeof result.data!=='string')throw Error();
       const bytes=Uint8Array.from(atob(result.data),c=>c.charCodeAt(0));
       if(bytes.length!==file.size)throw Error();
       const link=document.createElement('a');
-      link.download=file.name.replace(/[\\/\u0000-\u001f\u202a-\u202e]/g,'_');
+      link.download=file.name.replace(/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'_');
       link.href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
       document.body.append(link);
       link.click();
@@ -247,6 +251,9 @@ function librarySearch(root,pick=false){
       setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     }catch{
       if(current()&&ticket===revision)toast('下载失败，请重新核对资料和访问权限。');
+    }finally{
+      downloads.delete(id);
+      if(control?.isConnected){control.disabled=false;control.textContent='下载';}
     }
   }
   q.oninput=edit;

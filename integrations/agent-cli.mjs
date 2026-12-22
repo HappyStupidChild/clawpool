@@ -13,7 +13,7 @@ const help=`ClawPool 应用客户端
   node integrations/agent-cli.mjs result --app-id retail --id JOB_ID
   node integrations/agent-cli.mjs cancel --app-id retail --id JOB_ID
   node integrations/agent-cli.mjs receipts --app-id retail --request-id order-001 --request-id order-002 [--include-output-warnings]
-capacity 只查询新请求的设备和额度情况，请检查返回的 ready 字段。无法确认旧请求时用 receipts 核对。
+capacity 只查询新单开关、设备和额度情况。submissionsPaused 为 true 时不接收新单，请检查 ready 字段。无法确认旧请求时用 receipts 核对。
 提交只读取标准输入。取消只针对待审或排队任务。等待结束后，任务可能仍在执行。
 result 只查询一次，成功且无警告才向标准输出写入原文，不追加换行。结果有警告时退出码为 4，请人工核查，勿自动重投。
 --include-output-warnings 要求成功回执带上结果警告。任一非空警告都会返回退出码 4，请逐项核对。

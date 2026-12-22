@@ -33,17 +33,32 @@ function memberNames(){
 
 function usersPage(){
   const names=memberNames();
-  const rows=pool.users.filter(u=>statusMatch(u.role)&&match(u.id,u.displayName,roles[u.role],names.department(u.department),
+  const team=$('#memberDepartmentFilter')?.value||'',scope=$('#memberScopeFilter')?.value||'';
+  const type=u=>u.role!=='employee'?'other':u.agents.length?(u.roles?.length?'mixed':'agent'):'role';
+  const rows=pool.users.filter(u=>(!team||team==='='+u.department)&&(!scope||type(u)===scope)&&
+    statusMatch(u.role)&&match(u.id,u.displayName,roles[u.role],names.department(u.department),
     ...u.agents.map(id=>names.agent(u.department,id)),...(u.roles||[]).map(id=>names.position(u.department,id))));
+  const departments=[...new Set(pool.users.map(u=>u.department))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  const choice=(value,label,selected)=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`;
+  const filters=pool.demo?'':`<div class="orgFilters" id="memberListFilters">
+    <select id="memberDepartmentFilter" aria-label="筛选用户所属部门">${option('','全部部门')}
+      ${departments.map(id=>choice('='+id,id?names.department(id):'未指定部门',team)).join('')}
+      ${team&&!departments.includes(team.slice(1))?choice(team,'已无用户 · '+(team.slice(1)||'未指定部门'),team):''}
+    </select>
+    <select id="memberScopeFilter" aria-label="筛选派单授权方式">${option('','全部授权方式')}
+      ${Object.entries({agent:'仅智能体',role:'仅岗位',mixed:'智能体和岗位',other:'非员工角色'}).map(([v,s])=>choice(v,s,scope)).join('')}
+    </select>
+    <small role="status">${rows.length} / ${pool.users.length} 个在用账号</small>
+  </div>`;
   const hint=pool.demo?'演示环境可按部门查看智能体和岗位，不签发令牌或修改授权。':
     '修改派单范围可保留原令牌。调岗或变更角色会停用原账号并签发新账号。';
   const targets=(label,ids)=>ids.length?`<div><small>${label}</small>${esc(ids.slice(0,3).join('、'))}${ids.length>3?' 等 '+ids.length+' 项':''}</div>`:'';
   if(!rows.length){
-    if(pool.users.length)return empty('暂无匹配的用户');
+    if(pool.users.length)return filters+empty('暂无匹配的用户，请核对搜索、角色、部门和授权方式。');
     return `<div class="panel memberWelcome">${icon('people')}<h2>${pool.demo?'查看部门派单范围':'为团队分配派单权限'}</h2>
       <p>${hint}</p><p>${pool.demo?'选择「查看派单目标」浏览模拟设备。':'选择「添加用户」，为每位员工指定部门、智能体或岗位。'}</p></div>`;
   }
-  return `<p class="hint">${rows.length} / ${pool.users.length} 个在用账号　${hint}</p><div class="records panel users">${rows.map(u=>`
+  return filters+`<p class="hint">${hint}</p><div class="records panel users">${rows.map(u=>`
     <div class="record">
       <div class="memberAccount"><span aria-hidden="true">${esc([...(u.displayName||u.id)][0].toUpperCase())}</span>
         <div><strong>${esc(u.displayName||u.id)}</strong><p>${u.displayName?esc(u.id)+' · ':''}${esc(roles[u.role])}</p>
@@ -56,6 +71,13 @@ function usersPage(){
         action('transferUser',u.id,'调岗或改角色')+action('rotateUser',u.id,'换发令牌')+action('revokeUser',u.id,'停用'):''}</div>
     </div>`).join('')}</div>`;
 }
+
+document.addEventListener('change',event=>{
+  const control=event.target;
+  if(!control.matches('#memberDepartmentFilter,#memberScopeFilter')||page!=='users'||!pool||pool.demo||!isAdmin())return;
+  render();
+  document.getElementById(control.id)?.focus({preventScroll:true});
+});
 
 function memberIdentity(user,badge='保留原令牌'){
   return `<div class="memberAccount memberIdentity"><span aria-hidden="true">${esc(user.id[0].toUpperCase())}</span>
@@ -137,8 +159,7 @@ function memberCatalog(nodes,department,positions){
     const roster=new Map((n.machine?.agents||[]).map(a=>[a.id,a]));
     for(const agent of n.agents){
       const a=roster.get(agent);
-      const level=!n.online||!n.ready||n.paused||n.maintenance?0:
-        n.active>=n.slots||(a && a.active>=(a.policy?.limit??64))?1:2;
+      const level=({ready:2,busy:1})[connectionCapacity(n,agent,a).state]??0;
       const attach=(map,id)=>{
         if(!map.has(id))map.set(id,item(id));
         const match=map.get(id);
@@ -200,6 +221,13 @@ function userEditor(id,draft,transfer=false){
         <div class="find">${icon('searchIcon')}<input id="memberQuery" aria-label="搜索智能体、岗位或 Mac ID" type="search"
           placeholder="搜索名称、ID 或 Mac" autocapitalize="none" spellcheck="false"></div>
       </div>
+      <div class="memberChoiceFilter">
+        <select id="memberShow" aria-label="筛选派单目标">
+          <option value="">全部目标</option>${demo?'':'<option value="selected">已选目录项</option>'}
+          <option value="ready">可接单</option><option value="busy">繁忙</option><option value="empty">暂无匹配设备</option>
+        </select>
+        <small id="memberMatches" role="status"></small>
+      </div>
       <div id="memberChoices"></div>
       ${demo?'':`<div class="pair memberManual">${manual('agents','智能体')}${manual('roles','岗位')}</div>
       <p id="memberTip" role="status"></p>
@@ -208,7 +236,7 @@ function userEditor(id,draft,transfer=false){
     ${adding?'<p>访问令牌仅显示一次，请通过安全渠道分发。</p>':''}
   </div>`,transfer?'预览转岗影响':current?'预览变更':'创建并显示令牌',demo?null:submit);
   const root=$('#memberForm'),fields=editForm.elements,query=$('#memberQuery'),choices=$('#memberChoices');
-  const department=()=>current?current.department:fields.department.value.trim();
+  const show=$('#memberShow'),department=()=>current?current.department:fields.department.value.trim();
   const live=()=>root.isConnected && editor.open && page==='users' && pool?.user?.id===owner && isAdmin();
   let kind='agents',catalog,size;
   const selection=()=>({agents:splitIds(fields.agents.value),roles:splitIds(fields.roles.value)});
@@ -233,11 +261,16 @@ function userEditor(id,draft,transfer=false){
       summary.textContent=`授权预览　${names.department(department())||'待选部门'} · ${target.agents.length} 个智能体 · ${target.roles.length} 个岗位`;
     }
   }
-  function draw(more=false){
-    size=more?size+20:20;
+  function draw(more=false,retain=false){
+    if(!retain)size=more?size+20:20;
     const term=query.value.trim().toLowerCase();
-    const matches=[...catalog[kind].values()].filter(r=>!term||
-      [r.id,...r.names,...r.macs,...r.members,r.description||''].some(v=>v.toLowerCase().includes(term)));
+    const picked=new Set(selected()[kind]);
+    const matches=[...catalog[kind].values()].filter(r=>{
+      if(show.value==='selected'&&!picked.has(r.id)||show.value==='empty'&&r.macs.size||
+        show.value==='ready'&&(r.level!==2||r.archived)||show.value==='busy'&&(r.level!==1||r.archived))return false;
+      return !term||[r.id,...r.names,...r.macs,...r.members,r.description||''].some(v=>v.toLowerCase().includes(term));
+    });
+    $('#memberMatches').textContent='匹配 '+matches.length+' / '+catalog[kind].size+' 项';
     for(const b of root.querySelectorAll('[data-kind]')){
       b.setAttribute('aria-pressed',b.dataset.kind===kind);
       b.querySelector('span').textContent=catalog[b.dataset.kind].size;
@@ -257,9 +290,9 @@ function userEditor(id,draft,transfer=false){
     };
     choices.innerHTML=matches.length?matches.slice(0,size).map(row).join('')+
       (matches.length>size?`<button type="button" class="simple" id="memberMore">显示更多 · 还有 ${matches.length-size} 项</button>`:''):
-      `<p>${!department()&&!demo?'请先填写所属部门。':term?'未找到匹配的目标，请调整搜索条件。':
+      `<p>${!department()&&!demo?'请先填写所属部门。':term||show.value?'未找到匹配的目录项，请调整筛选条件。':
         '本部门暂无'+(kind==='agents'?'智能体':'岗位')+'。'+(demo?'':'可在下方手动填写。')}</p>`;
-    if(!more)choices.scrollTop=0;
+    if(!more&&!retain)choices.scrollTop=0;
     updateSelection();
   }
   let selectedDepartment=department();
@@ -268,7 +301,7 @@ function userEditor(id,draft,transfer=false){
     const team=$('#memberTeamsPicker');
     if(team)team.value=departments.includes(next)?next:'';
     if(next!==selectedDepartment){
-      query.value='';
+      query.value=show.value='';
       if(!demo)fields.agents.value=fields.roles.value='';
       selectedDepartment=next;
     }
@@ -302,9 +335,10 @@ function userEditor(id,draft,transfer=false){
   }
   if(!current)fields.department.oninput=fields.department.onchange=load;
   for(const b of root.querySelectorAll('[data-kind]'))b.onclick=()=>{kind=b.dataset.kind;query.value='';draw();};
-  query.oninput=()=>draw();
+  query.oninput=show.onchange=()=>draw();
   query.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
-  if(!demo)fields.agents.oninput=fields.roles.oninput=updateSelection;
+  const syncSelection=()=>show.value==='selected'?draw(false,true):updateSelection();
+  if(!demo)fields.agents.oninput=fields.roles.oninput=syncSelection;
   choices.onclick=e=>{
     if(e.target.closest('#memberMore'))return draw(true);
     const target=e.target.closest('[data-target]');
@@ -313,7 +347,7 @@ function userEditor(id,draft,transfer=false){
     if(!ids.delete(id))ids.add(id);
     fields[kind].value=[...ids].join(', ');
     $('#editError').textContent='';
-    updateSelection();
+    syncSelection();
   };
   load();
 
@@ -335,15 +369,22 @@ function userEditor(id,draft,transfer=false){
     }
     if(current&&['agents','roles'].every(k=>current[k].length===target[k].length&&current[k].every(v=>target[k].includes(v))))
       throw Error('派单范围没有变化，请先调整智能体或岗位。');
+    // A local validation error must leave the draft intact. Only an actual
+    // request with a lost response warrants the uncertain-outcome dialog.
+    const newId=adding?data.get('id').trim():'';
+    if(adding){
+      if(!/^[A-Za-z0-9][\w-]{0,63}$/.test(newId)||newId.toLowerCase()==='admin')
+        throw Error('用户 ID 以字母或数字开头，可含短横线和下划线，最多 64 位，不可使用 admin。');
+      if(transfer&&source.id.toLowerCase()===newId.toLowerCase())throw Error('新用户 ID 需与原账号不同。');
+      if(pool.users.some(u=>u.id.toLowerCase()===newId.toLowerCase()))throw Error('用户 ID 已在使用。仅修改大小写不能创建独立账号。');
+      if(transfer&&source.role===data.get('role')&&source.department===department())
+        throw Error('请调整部门或角色。仅修改智能体或岗位时，请使用「修改范围」。');
+    }
     root.inert=true;
     try{
       if(adding){
-        const id=data.get('id').trim(),role=data.get('role'),displayName=data.get('displayName').trim();
-        if(!/^[A-Za-z0-9][\w-]{0,63}$/.test(id)||id.toLowerCase()==='admin')
-          throw Error('用户 ID 以字母或数字开头，可含短横线和下划线，最多 64 位，不可使用 admin。');
+        const id=newId,role=data.get('role'),displayName=data.get('displayName').trim();
         if(transfer){
-          if(source.id.toLowerCase()===id.toLowerCase())throw Error('新用户 ID 需与原账号不同。');
-          if(source.role===role&&source.department===department())throw Error('请调整部门或角色。仅修改智能体或岗位时，请使用「修改范围」。');
           const preview=await request(endpoint('users',source.id,'transfer/preview'),{id,displayName,role,department:department(),...target});
           if(live())memberTransferReview({...preview,displayName:source.displayName});
           return;

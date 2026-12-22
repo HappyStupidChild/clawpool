@@ -20,6 +20,8 @@
 
 ## 设备与服务状态
 
+管理端容器构建时可传入 `--build-arg CLAWPOOL_SOURCE_REVISION="$(git rev-parse HEAD)"`，请在干净的对应提交上构建。管理员读取 `GET /api/state` 时可见可选的 `controllerRevision`。管理概览和版本页显示该提交的前 9 位，便于区分同一候选版的不同源码构建。此字段是构建标注，不改变 Worker 发布版本和签名验证。
+
 `GET /api/state` 中的 `nodes[].machine.transport` 只包含类别。取值为 `loopback`、`loopback-tls`、`private-tls`、`worker-lan`（已匹配当前私网 9443 入口）或 `https`。字段缺失表示待确认。若 `transportInferred` 为真，类别来自心跳请求信息，仅供排障。在线状态和凭据校验独立处理。
 
 管理员和运维员还可读取 `machine.upgradeVersions`。缺失代表客户端未上报，空数组表示没有可用授权。提交升级命令时，每台目标设备必须已开启管理、明确授权所选版本且当前版本更低。下发前若授权或版本变化导致条件失效，系统取消对应操作。详见[升级指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/openclaw-upgrades.md)。
@@ -92,6 +94,8 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | `POST /mcp` | 同一授权下的 MCP JSON-RPC 服务，工具及协议见 [MCP 手册](mcp.md) | 200 或通知的 202，协议错误按 JSON-RPC 处理 |
 
 ### 能力清单
+
+源码版增加可选的顶层布尔字段 `submissionsPaused`。为 `true` 时即使设备为 `ready` 且 `quota.blockers` 为空，也不能提交新任务。字段缺失时按未暂停处理，其他类型视为响应异常。MCP 能力清单采用同一规则。暂停后，同一应用、同一请求号、同一能力和原始正文仍能返回原任务。对原任务的读取、核对回执与撤回继续使用原接口。
 
 ```json
 {
@@ -177,6 +181,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | 404 | 核对路径和任务归属。其他应用的任务与不存在的任务都返回 404 |
 | 405、406 | 检查 HTTP 方法和 MCP 的 `Accept` 请求头 |
 | 409 | 请求号已用于不同内容，或当前任务状态不允许取消。先核对原请求和任务状态 |
+| 423 | 应用暂停新单。仅核对已有请求，等待管理员恢复，不自动重投 |
 | 429 | 降低频率，核对每日与未完成额度。不要并发重试 |
 | 5xx 或传输中断 | 若已知任务 ID，优先查询。提交结果未知时用原业务请求号查回执，核对后再决定是否重试 |
 
@@ -188,6 +193,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | --- | --- |
 | `GET /api/state` | 管理员可见 `appUrl`、`apps`、`appApprovals`、`appApprovalCount`。待审摘要按有效审批截止时间升序最多返回 100 条。`prompt` 最多包含前 81 个字符，审批前须读取单条原文 |
 | `POST /api/apps` | 下例创建应用，201 返回 `{id,token,expiresAt}`，明文令牌仅返回一次 |
+| `POST /api/apps/{app}/settings` | 修改[应用资料或新单开关](#应用资料与新单开关)，两种操作分开提交 |
 | `POST /api/apps/{app}/grants/preview` | 预览替换完整能力清单和两项额度的影响 |
 | `POST /api/apps/{app}/grants/apply` | 确认后同时更新授权、处理受影响的等待任务并记入审计 |
 | `GET /api/apps/{app}/grants/history` | 按页或按变更编号查询记录 |
@@ -200,7 +206,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | `POST /api/apps/{app}/jobs/{id}/approve` | 批准并排队，状态为 `queued` |
 | `POST /api/apps/{app}/jobs/{id}/reject` | 拒绝，状态为 `cancelled` |
 
-轮换和撤销使用管理员 `GET /api/state` 中同一应用的 `tokenVersion`（正整数）和 `revision`（非负整数）。当前控制台在打开确认窗口时固定这对版本号。更新时只要任一版本不符、应用不存在或已撤销就返回 409。请刷新并重新核对。即使轮换前后到期时刻相同，版本也会变化。只传一项、显式空值、未知字段或查询参数返回 400。兼容早期客户端同时省略两个字段的写法，如 `{"days":30}` 和 `{}`。旧写法没有版本冲突保护，升级后请刷新所有终端。
+轮换和撤销从管理员 `GET /api/state` 的同一应用读取 `tokenVersion`（正整数）、`revision` 和 `settingsVersion`（均为非负整数）。源码版控制台在打开确认窗口时固定这三项，任一版本不符、应用不存在或已撤销返回 409。即使轮换前后到期时刻相同，令牌版本也会变化。兼容旧版仅传前两项，或同时省略三个版本号的写法。省略的版本不检查冲突，升级后请刷新所有终端。
 
 下面是 `POST /api/apps` 的示例请求。
 
@@ -231,6 +237,24 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 - 每项至少提供 `id`、`description`、`nodes` 和 `agent`。`nodes` 为 1 至 256 台已登记且具有设备指纹的受管节点 ID，不可重复。`byRole` 默认 `false`，设为 `true` 时将 `agent` 作为角色匹配。可选 `tag` 限定设备标签，`skill` 要求智能体有已启用且可用的对应技能。`timeoutSec` 为 30 至 3600，默认 300。
 - `approval` 默认 `true`。`desktop` 默认 `false`，若为 `true` 则必须保留逐次审批。调度条件不能取代对实际执行端的安全限制。
 - `apps[]` 包含授权范围、可用性、时间及 `stats` 的使用量与费用估算，不返回明文令牌。`quota` 与同一时刻的能力清单口径一致。`tokenVersion` 仅供管理员识别令牌轮换，升级时已有应用从 1 起算。轮换会递增该值，即使新旧有效期相同也需重新核对。调整授权与额度使用下方接口，首次修改前 `revision` 为 0。过期或撤销会取消待审与排队任务，运行中任务需另行跟踪。
+
+### 应用资料与新单开关
+
+源码版创建应用时可增加以下可选字段。平台和环境默认值是空字符串。应用名称、平台、环境及负责人仅供管理使用，不出现在外部能力清单。
+
+| 字段 | 含义 |
+| --- | --- |
+| `platform` | 空字符串、`dify`、`n8n`、`openclaw`、`paperclip`、`custom` 或 `other` |
+| `environment` | 空字符串、`development`、`staging` 或 `production` |
+| `ownerLabel` | 负责人或团队，单行，最多 64 个 UTF-16 码元，默认空字符串 |
+| `submissionsPaused` | 布尔值，默认 `false`。只影响新任务，独立于额度、令牌和授权版本 |
+
+管理员在 `POST /api/apps/{app}/settings` 请求中传入与路径大小写一致的 `confirmId` 和全部三个版本号，再选择以下一种操作。
+
+- **资料**　同时传入 `name`、`platform`、`environment`、`ownerLabel`，不能改变应用 ID 或新单开关。
+- **开关**　仅追加 `submissionsPaused`，暂停传 `true`，恢复传 `false`。例如 `{"confirmId":"sales-pilot","tokenVersion":1,"revision":0,"settingsVersion":0,"submissionsPaused":true}`。
+
+成功返回 `{id,action,settingsVersion}`，其中 `action` 是 `profile`、`pause` 或 `resume`。设置版本从 0 开始递增。已撤销、开关已在目标状态、版本不符或恢复时令牌已过期返回 409，客户端应重新读取。令牌轮换不改变新单开关。授权变更预览也返回 `tokenVersion` 和 `settingsVersion`，暂停期间另返回 `submissionsPaused: true`。预览后若改动应用资料或开关，必须重新预览。
 
 ### 应用工单
 

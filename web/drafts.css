@@ -19,6 +19,7 @@
 .drHead strong .icon { color:var(--blue); }
 #draftState { color:#006653; font-weight:600; }
 #draftContent .drWarn,#draftNote .drWarn { color:#8b4706; }
+#draftContent .drScope { overflow-wrap:anywhere; color:#264a82; }
 #draftNote p { margin-top:4px; }
 .drVersion { display:flex; align-items:center; gap:6px 12px; flex-wrap:wrap; justify-content:space-between; }
 #draftNote .drVersion p { flex:1 1 150px; margin:0; }
