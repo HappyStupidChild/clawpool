@@ -29,6 +29,8 @@ node ops/init.mjs https://pool.example.com mini-01 mini-02
 
 ## 2. 选择一种启动方式
 
+`ops/compose.yaml` 只启动调度器 `pool`。完整局域网方案按职责拆成 6 个 Compose 项目，共 10 个容器，详见[项目与容器对照表](../docs/docker-stack.md#项目与容器对照表)。只想让其他 Mac 接入并保留本机管理台时，请使用[独立的 Worker 入口](../docs/docker-stack.md#让同一局域网的-mac-接入本机调度器)（TCP 9443）。下方 `ops/tls.yaml` 会在 `clawpool` 项目内另加一个 Caddy，对内网提供包含管理台的 HTTPS 服务（TCP 443），上述统计未计入这个可选容器。
+
 **本机或已有 HTTPS 反向代理**
 
 在有 Docker Compose 的主机运行下列命令。外部代理的上游使用同主机上的 `http://127.0.0.1:4310`，保留 Authorization 请求头。
@@ -38,7 +40,7 @@ docker compose -f ops/compose.yaml up -d --build
 curl --fail http://127.0.0.1:4310/healthz
 ```
 
-没有 Docker 时可直接运行 `node --env-file=ops/server.env server.mjs`。两种方式默认都只发布本机回环地址。容器的数据在名为 `database` 的 Compose 卷，直接运行默认使用项目的 `data/`，两者数据相互独立。
+没有 Docker 时可直接运行 `node --env-file=ops/server.env server.mjs`。两种方式默认都只发布本机回环地址。Docker 部署将 Compose 卷 `database`（默认卷名 `clawpool_database`）挂载到 `/app/data`。直接运行 Node.js 默认使用项目的 `data/`，两者数据相互独立。
 
 **用附带的 Caddy 在内网启用 HTTPS**
 

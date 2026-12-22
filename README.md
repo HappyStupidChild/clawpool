@@ -60,7 +60,9 @@
 | --- | --- | --- |
 | 拉取可编辑的 Git 仓库 | `npm run upstream -- fetch --all` | [23 个上游版本](upstream/sources.lock.json)，也可只选 `openclaw paperclip` |
 | 安装官方依赖 | `npm run deps -- install --all` | OpenClaw、Paperclip、BullMQ、Temporal SDK。已有 OpenClaw 的 Mac 可跳过安装 |
-| 检查 Docker 服务 | `npm run docker:stack -- check` | [按组拉取、启动和验证 API](docs/docker-stack.md)，检查本身不会启动服务 |
+| 检查 Docker 配置 | `npm run docker:stack -- check` | [按组拉取、启动和验证 API](docs/docker-stack.md)，检查本身不会启动服务 |
+
+**Docker Desktop 中的分组**　完整局域网部署会显示 6 个 Compose 项目、10 个容器。只有 `clawpool` 里的 `pool` 负责调度，其他项目按需启用，可独立维护。用 `docker compose ls --all` 查看项目，详见[项目与容器对照表](docs/docker-stack.md#项目与容器对照表)。
 
 [三种使用方式与实测范围](docs/opensource.md) · [下载并安装 ClawPool 私有 npm 包](docs/npm-package.md) · [验收真实队列](connectors/README.md)
 

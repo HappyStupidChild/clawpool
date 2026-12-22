@@ -4,6 +4,34 @@
 
 **每个集群只运行一个调度器。** 已有原生控制端时，请勿再启动 `pool`。各 Mac 继续在 macOS 上运行 [Worker 和本机 OpenClaw](worker-quickstart.md)，以便使用各自的智能体、桌面和系统权限。
 
+## 项目与容器对照表
+
+Docker Desktop 按 Compose 项目分组。**完整局域网部署有 6 个项目、10 个容器，只有 1 个调度器。** 展开一个项目即可查看它的服务、日志和运行状态。监控、模型网关和远程桌面各自独立，维护这些服务时调度器可以继续运行。只在本机使用控制台时，启动 `pool` 即可。
+
+| Docker Desktop 项目 | 服务 | 用途 | Compose 文件 | `docker:stack` 组名 |
+| --- | --- | --- | --- | --- |
+| `clawpool` | `pool` | 唯一调度器，提供管理台、API 和任务调度，默认地址为 [127.0.0.1:4310](http://127.0.0.1:4310) | [ops/compose.yaml](../ops/compose.yaml) | `pool` |
+| `clawpool-worker-lan` | `edge` | Caddy 在调度端私网地址的 9443 端口提供 Worker 专用 HTTPS 入口，不开放管理台 | [ops/worker-lan.yaml](../ops/worker-lan.yaml) | [单独用 Compose 管理](#让同一局域网的-mac-接入本机调度器) |
+| `clawpool-connectors` | `redis`、`temporal` | 为 BullMQ 提供 Redis，运行 Temporal 开发服务器。两项按需启用 | [connectors/compose.yaml](../connectors/compose.yaml) | `redis`、`temporal` |
+| `clawpool-monitor` | `prometheus`、`grafana` | 采集调度指标，提供 [Grafana 看板](http://127.0.0.1:3000) | [observability/compose.yaml](../observability/compose.yaml) | `monitor` |
+| `clawpool-gateway` | `litellm`、`db` | LiteLLM 模型网关和专用 PostgreSQL。调度器另用自己的 SQLite 数据卷 | [gateway.yaml](../observability/gateway.yaml) 或 [gateway-local.yaml](../observability/gateway-local.yaml) | `gateway` 仅用于前者 |
+| `clawpool-remote` | `hbbs`、`hbbr` | RustDesk 的设备注册与连接中继 | [ops/rustdesk.yaml](../ops/rustdesk.yaml) | `remote` |
+
+**启动顺序与依赖**　先启动 `pool`，再启动需要的局域网入口和监控，两者默认接入 `clawpool_default` 网络。停止 `pool` 会中断调度，即使其他项目仍在运行。维护时沿用原项目名和容器名，避免通过 `-p` 或 `COMPOSE_PROJECT_NAME` 意外切换网络和数据卷，导致体检或离线导出找不到原容器。保留调度数据、内部 CA 和 RustDesk 身份密钥所在的卷，日常启停请勿使用 `down -v`。
+
+**查看运行状态**　在调度端项目根目录执行。最后一条仅适用于已配置局域网入口的环境。
+
+```sh
+docker compose ls --all
+docker ps -a --filter name=clawpool --format 'table {{.Names}}\t{{.Status}}'
+npm run docker:stack -- status pool
+docker compose --env-file ops/worker-lan.env -f ops/worker-lan.yaml ps
+```
+
+- `docker:stack` 的组名与 Docker Desktop 的项目名有区别。`redis` 和 `temporal` 共用一个项目，`edge` 单独用 Compose 管理。`check` 只解析脚本支持的模板，`status` 每次检查一个组。`up` 可能重建容器，详见[命令范围](#命令范围)。
+- 两个网关模板共用项目名和数据库卷，按实际配置选用一个。尚未接入上游模型时，按[本机网关说明](../observability/README.md)检查 `gateway-local.yaml`。空模型清单下，网关和数据库健康也无法执行模型推理。
+- 10 个容器的计数包含 Redis 和 Temporal。macOS 上的 Worker、OpenClaw、RustDesk 客户端、自动体检及单独运行的 Node.js 连接器均在此计数之外。管理台的 11 项体检还会检查宿主机服务，不能按容器数判断是否漏装。
+
 ## 调度端自动体检与登录恢复
 
 在调度 Mac 的 Docker Desktop 设置中打开登录时启动。已运行的容器使用 `unless-stopped`，手动停止或移除的容器需要按服务组再次启动。磁盘解锁和登录前，依赖用户会话的服务无法恢复。各执行机请分别按[执行机指南](worker-quickstart.md)设置自启。
@@ -71,9 +99,9 @@ npm run docker:stack -- offline pool
 npm run docker:stack -- status pool
 ```
 
-**在目标 Mac 验收。** 在管理台「节点管理 → 接入设备」核对局域网地址、内部 CA 和允许的智能体。通过可信渠道发送 `ClawPool-Worker.zip`、单行配置和 `ops/worker-lan-root.crt`。将证书放到解压目录的 `ops/root.crt`，通过独立渠道核对上述 SHA-256 指纹。不要分发 `server.env`、私钥或证书卷。保留 Caddy 的命名卷，避免已接入设备失去信任。
+**在目标 Mac 验收。** 在管理台「节点管理 → 接入设备」设置节点 ID 和显示名称，核对局域网地址与内部 CA。通过可信渠道发送 `ClawPool-Worker.zip`、单行配置和 `ops/worker-lan-root.crt`。将证书放到解压目录的 `ops/root.crt`，通过独立渠道核对上述 SHA-256 指纹。不要分发 `server.env`、私钥或证书卷。保留 Caddy 的命名卷，避免已接入设备失去信任。
 
-在目标 Mac 的执行机目录运行 `node ops/onboard.mjs --check`，确认跨机连接正常，再单独传递一次性接入码。按[执行机接入指南](worker-quickstart.md)完成登记并核对心跳。新地址只影响向导生成的配置，已登记的本机 Worker 可继续使用回环地址。
+在目标 Mac 的执行机目录运行 `node ops/onboard.mjs --check`，确认跨机连接正常，再单独传递一次性接入码。按[执行机接入指南](worker-quickstart.md)完成登记并核对心跳。使用默认的「连接后勾选」模式时，等待执行机上报清单，再在管理台勾选参与调度的智能体并确认共享并发上限。新地址只影响向导生成的配置，已登记的本机 Worker 可继续使用回环地址。
 
 ## 命令范围
 
@@ -99,7 +127,7 @@ npm run docker:stack -- status pool
 | `gateway` | [LiteLLM 与 PostgreSQL](../observability/gateway.yaml)，需配置上游密钥 | 数据库容器健康，网关 [readiness](https://docs.litellm.ai/docs/proxy/health) 同时报告 `healthy` 和 `connected`。不调用付费模型 |
 | `remote` | [RustDesk Server OSS](../ops/rustdesk.yaml)，需显式指定本机 IPv4 和客户端可达地址 | 先启动 hbbs，再启动 hbbr。核查本机 TCP 21115、21116、21117 和 UDP 21116 端口映射。公网可达性、UDP 通信和远控授权会话须从客户端验证 |
 
-`status pool` 返回成功表示控制端及其认证 API 可用。尚未接入任何 Mac 时，设备自动检查仍会显示未通过。上线前请完成[投产验收](acceptance.md)，用真实节点试单并核查工作结果。
+`status pool` 返回成功表示控制端及其认证 API 可用。即使所有容器都在运行，尚未接入 Mac 或 Worker 版本与控制端不一致时，设备自动检查仍会显示未通过。请在「节点管理 → 接入诊断」核对各机最近一次心跳的版本。若有版本差异，按[执行机升级说明](worker-quickstart.md)更新对应的 Mac。上线前请完成[投产验收](acceptance.md)，用真实节点试单并核查工作结果。
 
 ## 选择需要的附加服务
 
@@ -151,7 +179,7 @@ docker compose -f ops/rustdesk.yaml cp hbbs:/root/id_ed25519.pub ops/remote-serv
 
 ## 面向内网的离线安装包
 
-**给另一台 Mac 的执行机包**适用于 Apple 芯片、Node.js 24.2+ 和已配置 main 的 OpenClaw。每个包绑定一个节点 ID、两个并发槽、调度器私网地址和内部 CA。默认不打开运维写权限。RustDesk 保持独立的签名应用，首次运行可选择安装，已安装时不替换。首次初始化默认逐次确认。经批准的企业设备可在本机明确选择[无人值守连接](remote.md#受管-mac-的无人值守连接)，独立固定密码只在 RustDesk 内设置。已有客户端配置请在 RustDesk 设置中核对。安装向导提供系统权限页面入口，无法代替机主同意。
+**给另一台 Mac 的执行机包**适用于 Apple 芯片、Node.js 24.2+ 和已配置智能体的 OpenClaw。每个包绑定节点 ID、调度器私网地址和内部 CA。智能体和共享并发由执行机本地授权和接入后的调度设置共同决定。默认不打开运维写权限。RustDesk 保持独立的签名应用，首次运行可选择安装，已安装时不替换。首次初始化默认逐次确认。经批准的企业设备可在本机明确选择[无人值守连接](remote.md#受管-mac-的无人值守连接)，独立固定密码只在 RustDesk 内设置。已有客户端配置请在 RustDesk 设置中核对。安装向导提供系统权限页面入口，无法代替机主同意。
 
 管理员在 Git 源码目录预备一次材料，使用上述 9443 入口和 [RustDesk 服务](remote.md)。把 RUSTDESK_BIND 和 RUSTDESK_HOST 写入私有的 ops/rustdesk.env，二者均为同一个调度端私网 IPv4。导出服务公钥至 ops/remote-server.pub。准备 [RustDesk 1.5.5 ARM64 原版镜像](https://github.com/rustdesk/rustdesk/releases/tag/1.5.5)，置于 dist/RustDesk/rustdesk-1.5.5-aarch64.dmg。按[源码指南](opensource.md)检出 RustDesk，再获取它锁定的 hbb_common。也可用第二个参数指定已在本地的 hbb_common Git 仓库。
 
@@ -162,4 +190,4 @@ node ops/bundle-mac.mjs mini-01
 
 从已提交的源码构建。只把 dist 下对应的设备 ZIP 交给目标机，另行核对 SHA-256 和 CA 指纹。在目标机上解压，双击「开始安装.command」逐项确认。首次接入码从控制台另行签发。单独执行 `./开始安装.command --check` 仅验包。系统公证检查可能需要联网。请勿转发已登记的目录。该私有 ZIP 附 RustDesk 许可及对应版本的主项目和 hbb_common 源码。面向组织外分发前，还需核对完整的对应源码、依赖、版权和其他许可要求。
 
-**给调度端的镜像包**适用于已运行上述全部服务的 Docker 主机。执行 `node ops/offline-images.mjs export` 生成 dist/ClawPool-Docker-Offline。执行 `node ops/offline-images.mjs verify` 核对九个镜像、摘要与 Compose 覆盖文件。恢复时使用同架构 Docker 和同版控制端源码，按离线目录内 README 操作。该目录不含数据库卷、真实环境文件、证书和桌面应用，不能代替业务备份。两类私有安装包均不得发布到公共 Release。
+**给调度端的镜像包**适用于已运行上述全部服务的 Docker 主机。执行 `node ops/offline-images.mjs export` 生成 dist/ClawPool-Docker-Offline。执行 `node ops/offline-images.mjs verify` 核对 9 个镜像、摘要和 6 个项目的 Compose 覆盖文件。RustDesk 的 `hbbs` 和 `hbbr` 共用一个镜像，所以 9 个镜像可运行表中的 10 个容器。恢复时使用同架构 Docker 和同版控制端源码，按离线目录内 README 操作。该目录不含数据库卷、真实环境文件、证书和桌面应用，不能代替业务备份。两类私有安装包均不得发布到公共 Release。

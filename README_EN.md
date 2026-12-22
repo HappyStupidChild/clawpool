@@ -24,7 +24,9 @@ Use Node.js 24.2 or newer. Run `node demo.mjs` and open [the demo](http://127.0.
 
 [Source, npm and Docker](docs/opensource.md) · [Private npm package](docs/npm-package.md) · [Docker services](docs/docker-stack.md)
 
-From the repository root, use `npm run upstream -- fetch --all` for editable checkouts pinned to upstream commits, `npm run deps -- install --all` for official npm dependencies, or `npm run docker:stack -- check` to inspect the Compose configuration. Only the explicit `up <group>` command starts services. These paths can be combined. Keep one controller per cluster.
+From the repository root, use `npm run upstream -- fetch --all` for editable checkouts pinned to upstream commits, `npm run deps -- install --all` for official npm dependencies, or `npm run docker:stack -- check` to inspect the Compose configuration. The `check` command leaves running services untouched. These paths can be combined.
+
+**Docker Desktop groups services by Compose project.** The full LAN setup runs ten containers across six projects. Only `pool` in the `clawpool` project schedules tasks. You can maintain the optional services independently. Run `docker compose ls --all` to list projects or see the [project and service map in Chinese](docs/docker-stack.md#项目与容器对照表).
 
 Git links under `upstream/src` pin independent repositories. The [server example](ops/server.env.example) and [worker example](ops/worker.env.example) contain no credentials. Generate local configuration with `node ops/init.mjs http://127.0.0.1:4310` for loopback testing or choose a reachable HTTPS worker URL. Keep the resulting files private. Maintainers can run `npm run verify:sources -- --remote` to check the pinned commits and the remote main revision.
 
