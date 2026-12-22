@@ -20,16 +20,16 @@
 
 `GET /api/state` 中的 `nodes[].machine.transport` 只包含类别。取值为 `loopback`、`loopback-tls`、`private-tls`、`worker-lan`（已匹配当前私网 9443 入口）或 `https`。字段缺失表示待确认。若 `transportInferred` 为真，类别来自心跳请求信息，仅供排障。在线状态和凭据校验独立处理。
 
-管理员和运维员还可读取 `machine.upgradeVersions`。缺失代表客户端未上报，空数组表示没有可用授权。提交升级命令时，每台目标设备必须已开启管理、明确授权所选版本且当前版本更低。下发前若授权或版本变化导致条件失效，系统取消对应操作。详见[升级指南](openclaw-upgrades.md)。
+管理员和运维员还可读取 `machine.upgradeVersions`。缺失代表客户端未上报，空数组表示没有可用授权。提交升级命令时，每台目标设备必须已开启管理、明确授权所选版本且当前版本更低。下发前若授权或版本变化导致条件失效，系统取消对应操作。详见[升级指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/openclaw-upgrades.md)。
 
-- [服务体检](managed-services.md)使用 `GET /api/services` 读取 `revision`、`required`、`locked`、`checks`、`containers`。保存时向同一路径 POST 当前 `revision` 和完整的 `required` 数组，初版为 0。清单过期或版本冲突时返回 409。此设置只改变体检统计范围。
-- [调度端备份](managed-backups.md)使用 `GET /api/snapshots` 读取计划、清单和最近一次操作结果。`POST /api/snapshots/backup` 接受空对象，`POST /api/snapshots/verify` 接受由清单返回的 `{"id":"…"}`。HTTP 202 仅代表已受理，请轮询清单中的 `active` 和 `last`。接口不接收文件路径或密钥，不提供下载或恢复。清单支持 `?page=2`，每页最多 50 份。超出范围返回最后一页，`page` 与 `pages` 为实际页码和总页数。`count`、`autoCount` 和 `manualId` 覆盖全部页面。
+- [服务体检](https://github.com/HappyStupidChild/clawpool/blob/main/docs/managed-services.md)使用 `GET /api/services` 读取 `revision`、`required`、`locked`、`checks`、`containers`。保存时向同一路径 POST 当前 `revision` 和完整的 `required` 数组，初版为 0。清单过期或版本冲突时返回 409。此设置只改变体检统计范围。
+- [调度端备份](https://github.com/HappyStupidChild/clawpool/blob/main/docs/managed-backups.md)使用 `GET /api/snapshots` 读取计划、清单和最近一次操作结果。`POST /api/snapshots/backup` 接受空对象，`POST /api/snapshots/verify` 接受由清单返回的 `{"id":"…"}`。HTTP 202 仅代表已受理，请轮询清单中的 `active` 和 `last`。接口不接收文件路径或密钥，不提供下载或恢复。清单支持 `?page=2`，每页最多 50 份。超出范围返回最后一页，`page` 与 `pages` 为实际页码和总页数。`count`、`autoCount` 和 `manualId` 覆盖全部页面。
 - `configured` 表示已配置存储和密钥，`enabled` 只代表自动计划开关。向 `POST /api/snapshots/schedule` 提交清单返回的完整 `schedule`，例如 `{"revision":0,"enabled":true,"mode":"daily","minutes":60,"at":"02:00","timeZone":"Asia/Shanghai"}`。支持 `daily` 和 `interval`，间隔范围 1 至 10080 分钟，时间为 24 小时制，时区为 UTC 或 IANA 地区名。HTTP 200 返回新的计划及修订号。修订冲突时返回 409，需重新读取。
 - `POST /api/snapshots/delete` 仅接受当前快照的 `id`、文件修订标记 `revision` 和两个布尔值 `confirm`、`lastCopy`。用户确认后才可提交 `confirm: true`。最后一份须额外核对后提交 `lastCopy: true`，其他情况下须为 `false`。成功返回 HTTP 200 和 `{"id":"…","deleted":true}`。404 表示文件不存在，409 表示任务冲突、文件变化或确认条件不符。请刷新清单，避免自动重试。
 
 `GET /api/local-diagnostics` 返回调度机最近一次体检的 `checkedAt`、`stale` 和 `checks`。每一项包含 `id`、`state` 和 `detail`。摘要缺失或版本不一致时返回空列表，超过 180 秒标记过期。此接口不会触发命令执行。
 
-管理员可在 `GET /api/state` 的 `certificateMonitor` 查看 [Docker Worker 证书](docker-stack.md#证书管理与手动续签)报告。`mode` 为 `auto`、`paused`、`renewing` 或 `unknown`，`expectedRenewAt` 是估算值。`events` 仅含时间与签发、续签或失败类型。`certificateAction` 表示最近的控制请求，`certificateCooldowns` 给出下一次允许暂停和立即续签的时间。接口不提供私钥、原始日志或 Caddy 管理地址。
+管理员可在 `GET /api/state` 的 `certificateMonitor` 查看 [Docker Worker 证书](https://github.com/HappyStupidChild/clawpool/blob/main/docs/docker-stack.md#证书管理与手动续签)报告。`mode` 为 `auto`、`paused`、`renewing` 或 `unknown`，`expectedRenewAt` 是估算值。`events` 仅含时间与签发、续签或失败类型。`certificateAction` 表示最近的控制请求，`certificateCooldowns` 给出下一次允许暂停和立即续签的时间。接口不提供私钥、原始日志或 Caddy 管理地址。
 
 仅在 `certificateControlAvailable` 为真、报告有效且入口处于支持的模式时，管理员可以向 `POST /api/certificate-actions` 发送 `{"action":"renew","checkedAt":1797900000000}`。使用该报告的毫秒时间戳，操作可选 `pause`（暂停 1 小时）、`enable`（恢复自动）和 `renew`（立即续签并恢复自动）。HTTP 202 代表已排队。等待 `certificateAction.status` 变为 `succeeded`、`failed` 或 `expired` 并核对最新报告。409 表示状态变化、请求冲突或前提不满足，429 表示操作过于频繁。仅容器内本地代理可以通过回环领取和回传结果。
 
@@ -37,7 +37,7 @@
 
 ### 调度策略与存储配额
 
-[管理中心的两页设置](operations.md#调整调度策略)由正式环境管理员维护。`GET /api/resource-policy` 返回 `dispatch` 和 `storage` 两个对象，各有独立的 `revision`、当前值 `values`、默认值 `defaults`、各字段上下限 `ranges`、最近操作人 `actor`、更新时间 `updatedAt`、采样时间 `now` 和影响估算 `impact`。初始修订号为 0，尚未保存时操作人和更新时间为空。
+[管理中心的两页设置](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#调整调度策略)由正式环境管理员维护。`GET /api/resource-policy` 返回 `dispatch` 和 `storage` 两个对象，各有独立的 `revision`、当前值 `values`、默认值 `defaults`、各字段上下限 `ranges`、最近操作人 `actor`、更新时间 `updatedAt`、采样时间 `now` 和影响估算 `impact`。初始修订号为 0，尚未保存时操作人和更新时间为空。
 
 先向 `POST /api/resource-policy/preview` 发送一个分类的完整设置。检查响应中的 `impact` 后，将同一请求体发给 `POST /api/resource-policy` 保存。两者均返回相应分类对象，预览时 `values` 仍为已保存值，`impact` 使用提交的新值。预览不写库、不占用执行位置。恢复默认设置也需要提交当前 `revision` 并将 `values` 设为该分类的 `defaults`。
 
@@ -591,7 +591,7 @@ JS
 
 - 对目标设备提交 `POST /api/commands` 和 `{"kind":"probe","nodes":["mini-00"]}`，由 Worker 读取设备信息与更新状态。升级待核查期间可单独提交这项只读操作，其他写操作仍需等待。请通过回执或操作号跟进，避免重复提交。
 - 管理员与运维员从 `GET /api/state` 的 `nodes[].machine.upgradeCheck` 读取最近一次核验。包含 `cliVersion、gatewayVersion、split、pending、healthy、checkedAt`，可能另有 `latestVersion` 和 `lastRun:{before,after,createdAtMs,finishedAtMs}`。时间为 Unix 毫秒，未核验时可省略整个对象。只有明确成功、状态一致的版本变更会作为最近成功记录上报。
-- 升级收到 `ok:false,uncertain:true` 时先进入 `review`。后续自动核验通过后，`GET /api/commands/{id}` 可返回 `upgradeEvidence`，含升级前后版本、开始及完成时间、核验时间和 `originalStatus、originalMessage、originalAt`。历史、批次与筛选使用复核后状态。核验不会自动恢复接单。[核验条件](openclaw-upgrades.md#延迟升级与历史回执)
+- 升级收到 `ok:false,uncertain:true` 时先进入 `review`。后续自动核验通过后，`GET /api/commands/{id}` 可返回 `upgradeEvidence`，含升级前后版本、开始及完成时间、核验时间和 `originalStatus、originalMessage、originalAt`。历史、批次与筛选使用复核后状态。核验不会自动恢复接单。[核验条件](https://github.com/HappyStupidChild/clawpool/blob/main/docs/openclaw-upgrades.md#延迟升级与历史回执)
 
 ## 多步工作流
 
@@ -661,7 +661,7 @@ JS
 - `publish` 只填写一个文件名，最多 100 个 UTF-16 码元，支持 pdf、docx、xlsx、pptx、png、jpg、jpeg、txt、md、csv、json。Worker 只接受指定位置新生成的 1 字节至 1 MiB 的独立常规文件和完整的文字结果。每位发起人的[产出文件额度](#调度策略与存储配额)默认 512 MiB，排队或执行中的每份产出预留 1 MiB。默认请保持不自动重放，只有确定重复执行安全时才声明 `safeToReplay`。
 - 在启动、步骤推进及领取时按需核对来源和权限。格式错误或非法引用返回 400，变更已接收请求的交接计划返回 409，不可用的结果、累计文本超限或无合适的文件 Worker 等情况返回 422。后续步骤才发现资料失效或输出超限时流程停止。`GET /api/workflows/{id}` 可返回 `handoffError`，发起人还可查看 `steps[].handoff` 清单。`GET /api/jobs/{id}` 向发起人返回交接摘要，资料仍有效时在指令后展示附加文字。
 - `GET /api/jobs/{id}/result` 中 `canHandoff:true` 表示当前账号可转交，`artifact` 返回可用产出文件元数据。发起人用 `GET /api/jobs/{id}/artifact` 取 `{name,size,data}`，`data` 为 Base64。`POST /api/jobs/{id}/artifact/delete` 发送 `{"confirmId":"任务ID"}` 移除产出，保留文字，随后标记 `artifactRemoved:true`。已撤回附件的结果无法再次转交。删除引用的资料或产出会阻止未领取的任务和后续重试，已经送达的副本无法撤回。下载和删除均有审计。
-- 正式 Worker 需同时在 `heartbeat` 和 `claim` 声明 `acceptsAttachments:true` 才能领取含附件或产出要求的任务。`claim` 可返回 `job.attachments[]` 中的 `id、name、data` 及 `job.publish`。成功时通过 `finish` 的 `artifact:{name,data}` 交付指定文件，文件数据使用 Base64。相同回执重复提交只处理一次，迟到回执仅保留文字证据。详见[执行机检查](worker-quickstart.md#核对跨设备文件交接)。
+- 正式 Worker 需同时在 `heartbeat` 和 `claim` 声明 `acceptsAttachments:true` 才能领取含附件或产出要求的任务。`claim` 可返回 `job.attachments[]` 中的 `id、name、data` 及 `job.publish`。成功时通过 `finish` 的 `artifact:{name,data}` 交付指定文件，文件数据使用 Base64。相同回执重复提交只处理一次，迟到回执仅保留文字证据。详见[执行机检查](https://github.com/HappyStupidChild/clawpool/blob/main/docs/worker-quickstart.md#核对跨设备文件交接)。
 
 ### 个人产出文件清单
 
