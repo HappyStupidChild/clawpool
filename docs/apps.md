@@ -116,7 +116,7 @@
 
 「已读绑定清单」记录控制端在本次授权下首次为绑定入口生成清单的时间。成功查询 HTTP 能力清单或调用绑定的 MCP `clawpool_capabilities` 均可触发，轮换令牌或改变授权后清空。该时间不能证明哪个调用方收到了响应，不能代替实际试单、审批和结果核对。只访问公开 OpenAPI 描述文件、读取通用清单或执行管理端预检均不会点亮标记。
 
-[手机巡检](images/app-checks-mobile.png) · [手机接入示例](images/app-binding-mobile.png) · [桌面巡检](images/app-checks.png) · [现场验收](https://github.com/HappyStupidChild/clawpool/blob/main/docs/acceptance.md#验证应用绑定与巡检)
+[手机巡检](images/app-checks-mobile.png) · [手机核对绑定与额度](images/app-binding-mobile.png) · [桌面巡检](images/app-checks.png) · [现场验收](https://github.com/HappyStupidChild/clawpool/blob/main/docs/acceptance.md#验证应用绑定与巡检)
 
 ## 到期巡检
 

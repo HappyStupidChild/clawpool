@@ -138,7 +138,7 @@
 
 ### 手机离线巡检、中断记录和值班提醒
 
-- 管理员和运维员搜索「离线巡检」，按持续离线、近 24 小时恢复及反复中断筛选设备。从[巡检列表](docs/images/outages-mobile.png)或节点详情打开[中断记录](docs/images/outage-history-mobile.png)，逐次核对心跳间隔、发现与恢复时间，查看受影响的任务。
+- 管理员和运维员搜索「离线巡检」，按持续离线、近 24 小时恢复及反复中断筛选设备。从[巡检列表](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.53/docs/images/outages-mobile.png)或节点详情打开[中断记录](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.53/docs/images/outage-history-mobile.png)，逐次核对心跳间隔、发现与恢复时间，查看受影响的任务。
 - 控制端启动两分钟后，距最后一次有效心跳满两分钟才生成中断记录。未报到、暂停或运维中的设备不新增记录。心跳恢复后另行核对 OpenClaw 接单能力。任务调度的在线阈值不变。
 - 个人可订阅[设备离线提醒](docs/notifications.md#设备离线提醒)。同批合并，持续离线期间同一事件只尝试一次，恢复后再次失联可再次提醒。默认关闭，不影响原有通知设置。
 - 验证备份后先升级控制端，自动创建 `outage_events` 和 `outage_notices`，随后更新 Worker 与接入包。刷新控制台，使用自定义代理时核对管理端的 `/api/outage-notifications` 与 `/api/nodes/{id}/outages`。按[验收清单](docs/acceptance.md)检查目标网络和手机实收。
@@ -156,7 +156,7 @@
 
 ### 指定智能体的可接任务数
 
-在「集群概览 → 可用并发 → 指定智能体」选择一个 ID，逐台检查同名成员的可接任务数、整机共享空位、暂停、设备授权及成员上限。数据不足时显示待确认。[手机示例](docs/images/agent-slots-mobile.png) · [接单诊断](docs/operations.md#接单诊断)
+在「集群概览 → 可用并发 → 指定智能体」选择一个 ID，逐台检查同名成员的可接任务数、整机共享空位、暂停、设备授权及成员上限。数据不足时显示待确认。[手机示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.51/docs/images/agent-slots-mobile.png) · [接单诊断](docs/operations.md#接单诊断)
 
 ### 外部平台绑定和应用巡检
 

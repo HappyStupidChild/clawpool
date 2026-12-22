@@ -215,7 +215,7 @@ node demo.mjs
 
 <table>
   <tr>
-    <td width="31%"><img src="./docs/images/readiness-mobile.png" alt="手机投产检查将缺少成功轨迹的 writer 放在首行" width="100%"></td>
+    <td width="31%"><img src="./docs/images/readiness-mobile.png" alt="手机投产检查中 3 台设备有 2 台通过，上海办公室有 1 项待处理" width="100%"></td>
     <td width="69%" valign="top">
       <b>3 台设备、6 个智能体，哪一项还缺记录</b><br><br>
       这个例子里，上海办公室的 writer 没有近期成功轨迹。打开「节点管理 → 投产检查」，在第一个未通过的设备下就能找到它。<br><br>
@@ -229,12 +229,12 @@ node demo.mjs
 
 <details>
   <summary>查看电脑端投产检查</summary>
-  <img src="./docs/images/readiness.png" alt="电脑端投产检查、全群阻断原因和各台 Mac 的版本与智能体明细" width="100%">
+  <img src="./docs/images/readiness.png" alt="电脑端投产检查中，上海办公室的 writer 缺少成功执行记录" width="100%">
 </details>
 
 ### 监控 Worker 入口的证书
 
-在「证书管理」核对实际证书链、自动续签开关与最近成功时间。多台 Mac 可共用同一入口。体检报告缺失时，先按[排查步骤](docs/docker-stack.md#体检或证书报告异常)恢复监控，再判断是否需要手动续签。
+在「证书管理」核对实际证书链、自动续签开关与最近成功时间。图中的证书日期来自样例，请以自己调度端的最新体检为准。多台 Mac 可共用同一入口。体检报告缺失时，先按[排查步骤](docs/docker-stack.md#体检或证书报告异常)恢复监控，再判断是否需要手动续签。
 
 <table>
   <tr>
@@ -250,12 +250,12 @@ node demo.mjs
     <td width="27%" valign="top"><img src="./docs/images/mobile.png" alt="手机集群概览和底部导航" width="100%"></td>
     <td width="73%" valign="top"><img src="./docs/images/apps.png" alt="外部平台的应用授权、审批与使用统计" width="100%"><br><br>
     <b>一次简报任务如何完成</b><br><br>
-    ① 给指定 Mac 上能写简报的智能体分配同一个角色。<br>
-    ② 管理员在「应用接入」发布 <code>brief</code>，勾选可用 Mac 和逐次审批。<br>
+    ① 在 <code>mini-01</code> 和 <code>mini-02</code> 上核对智能体 <code>writer</code>，确认两台设备都带有 <code>office</code> 标签。<br>
+    ② 在「应用接入」为销售周报助手发布 <code>brief</code>，指定 <code>writer</code>，勾选这两台 Mac 和逐次审批。<br>
     ③ 业务平台提交内容和唯一请求号，管理员在手机核对原文并批准。<br>
     ④ 调度器匹配空闲智能体，业务平台凭任务 ID 查询结果。<br><br>
     <a href="./docs/apps.md">完整试单步骤 →</a>　<a href="./docs/platforms.md">各平台配置 →</a><br>
-    <sub>演示数据，实际权限与可用技能由所在设备和控制端共同限定。</sub></td>
+    <sub>图中使用离线样例，未连接真实业务平台。可在「编辑资料」核对负责人和环境，联调前先暂停新单。</sub></td>
   </tr>
 </table>
 
@@ -312,8 +312,8 @@ node demo.mjs
 ### 值班时，先看哪些任务需要人处理
 
 <p align="center">
-  <img src="./docs/images/duty.png" alt="值班概览，展示模拟长队列、待核查任务、备份失败和即将到期的令牌" width="100%">
-  <br><sub>模拟值班场景 · 一台在线机器只有一个智能体能继续接单，另一台已暂停</sub>
+  <img src="./docs/images/duty.png" alt="值班概览中有 27 项任务排队超过 5 分钟、1 项结果待核查，最近一次快照失败" width="100%">
+  <br><sub>值班示例 · 3 台设备中有 2 台在线，6 个并发名额还剩 1 个，mini-03 失联</sub>
 </p>
 
 从「待处理」进入排队列表，选择「诊断」核对每台候选 Mac 的状态。打开任务详情也可以直接检查刚提交的任务。监控接入见[值班手册](observability/README.md)。
@@ -364,7 +364,7 @@ node demo.mjs
 ### 单机多智能体
 
 <p align="center">
-  <img src="./docs/images/agents.png" alt="一台模拟 Mac 上的六个 Agent，展示独立并发、角色、任务与技能" width="100%">
+  <img src="./docs/images/agents.png" alt="同一台 Mac 发现 5 个智能体，4 个参与调度，整机并发上限为 6" width="100%">
   <br><sub>智能体与技能 · 在一台设备上分别管理岗位、用量和技能</sub>
 </p>
 
@@ -408,6 +408,8 @@ flowchart LR
 
 ## 文档中心
 
+[查看本版全部界面截图](docs/screenshots.md) · [应用资料与环境](docs/apps.md#管理应用资料) · [暂停与恢复新单](docs/apps.md#暂停与恢复新单)
+
 | 主题 | 指南 |
 | --- | --- |
 | 手机与应用 | [手机登录与证书](docs/access.md) · [手机提醒](docs/notifications.md) · [首条应用任务](docs/apps.md) · [审批中心](docs/apps.md#应用审批中心) · [MCP 与命令行](docs/mcp.md) · [各平台示例](docs/platforms.md) · [OpenAPI](integrations/openapi.json) |
@@ -421,6 +423,8 @@ flowchart LR
 | 生产准备 | [加密快照与恢复演练](docs/recovery.md) · [投产验收](docs/acceptance.md) · [版本变更](CHANGELOG.md) |
 
 ## 开发与验收
+
+更新界面后，用相同版本的前端和隔离样例重新截图，核对图注和设备状态，再更新[界面图册](docs/screenshots.md)。发布后，在含发布标签的完整克隆中运行 `node qa/doc-images.mjs --tags`，逐张比对本版图片与发布文件，并核对历史截图在各版本中的路径。
 
 ```sh
 (cd connectors && npm ci --ignore-scripts)
@@ -441,7 +445,7 @@ CLAWPOOL_TEST_WEBKIT=1 npm run verify
 
 如果本机已有 Caddy，可设置 `CADDY_PATH` 为可执行文件的绝对路径，`npm run verify` 将额外验证混合入口与应用入口的回环代理。执行机预检测试使用隔离的模拟 OpenClaw、伪终端和回环 HTTPS。
 
-完整 Git 克隆还可运行 `node qa/upgrade.mjs`，从已固定的 rc.3 至 rc.53 提交生成隔离数据库，验证正常升级和灾备恢复。它不会访问真实部署。浏览器测试默认使用 macOS 上的 Google Chrome，其他安装路径设置 `CHROME_PATH`。员工派单演练在 3 个部门的 30 台模拟 Mac 上配置 600 个智能体，并发领取 150 条任务，检查撤权和跨部门隔离。调度验证在回环网络模拟 100 个节点领取 300 个任务，并在 30 台模拟 Mac、600 个 Agent 上验证 60 批标准试单与备份阻断条件。智能体目录测试核对 600 个智能体的 24 页记录、31 个交叠岗位、150 个共享空位和 30 把桌面锁。工作流历史测试逐页核对 2,000 条模拟流程和早期步骤任务号，手机演示覆盖两台 Mac 依次接单。审批测试使用 2,000 条 16,000 字符的合成请求，逐项核对 80 页的顺序与去重，并模拟 300 名管理员分别收到一条合并提醒。应用工单测试包含 64 个应用、10,048 份模拟工单和 24 个并发精确查询。另有 150 份计划在 30 台模拟 Mac 上同时到期的测试，覆盖长时间停机、跳过与撤回。月报验证使用 173,001 条合成记录，覆盖跨月补传、不同分组与导出上限。实际模型吞吐量需要现场压测。打包命令读取 Git 最新提交，发布验证使用本机解压工具和模拟 CLI。真实测试机完成授权和试单后，在调度器本机运行只读检查，可省略 `--nodes` 以检查所有设备。
+完整 Git 克隆还可运行 `node qa/upgrade.mjs`，从 [脚本固定的 53 个版本](qa/upgrade.mjs)（rc.3 至 rc.55）生成隔离数据库，验证正常升级和灾备恢复。它不会访问真实部署。浏览器测试默认使用 macOS 上的 Google Chrome，其他安装路径设置 `CHROME_PATH`。员工派单演练在 3 个部门的 30 台模拟 Mac 上配置 600 个智能体，并发领取 150 条任务，检查撤权和跨部门隔离。调度验证在回环网络模拟 100 个节点领取 300 个任务，并在 30 台模拟 Mac、600 个 Agent 上验证 60 批标准试单与备份阻断条件。智能体目录测试核对 600 个智能体的 24 页记录、31 个交叠岗位、150 个共享空位和 30 把桌面锁。工作流历史测试逐页核对 2,000 条模拟流程和早期步骤任务号，手机演示覆盖两台 Mac 依次接单。审批测试使用 2,000 条 16,000 字符的合成请求，逐项核对 80 页的顺序与去重，并模拟 300 名管理员分别收到一条合并提醒。应用工单测试包含 64 个应用、10,048 份模拟工单和 24 个并发精确查询。另有 150 份计划在 30 台模拟 Mac 上同时到期的测试，覆盖长时间停机、跳过与撤回。月报验证使用 173,001 条合成记录，覆盖跨月补传、不同分组与导出上限。实际模型吞吐量需要现场压测。打包命令读取 Git 最新提交，发布验证使用本机解压工具和模拟 CLI。真实测试机完成授权和试单后，在调度器本机运行只读检查，可省略 `--nodes` 以检查所有设备。
 
 ```sh
 node --env-file=ops/server.env ops/acceptance.mjs --nodes mini-01,mini-02 --all-agents --require-attempts --require-version --require-outbox --hours 24
@@ -472,6 +476,8 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 | 界面与验证 | [Project Nayuki](https://www.nayuki.io/page/qr-code-generator-library) 提供本地二维码实现，[Playwright](https://github.com/microsoft/playwright) 用于浏览器及移动端验收，[腾讯 WeKnora](https://github.com/Tencent/WeKnora) 为项目主页编排提供参考 |
 
 ## 版本动态
+
+下方历史截图来自各自的发布标签。查当前操作界面请看[本版图册](docs/screenshots.md)。
 
 ### v1.0.0-rc.68
 
@@ -513,7 +519,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 执行机可用[本机图形控制台](docs/worker-quickstart.md)检测 OpenClaw，按中文名或 ID 搜索智能体并勾选。节点管理新增「接入配置」，管理员可核对签发预期、最近心跳与调度生效范围并修改策略。「本机全局技能」的按钮保留独立空间，窄屏长名称可换行。
 
-<img src="./docs/images/worker-panel.png" alt="执行机图形控制台示例，按智能体名称和 ID 选择接单范围" width="100%">
+<img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.60/docs/images/worker-panel.png" alt="执行机图形控制台示例，按智能体名称和 ID 选择接单范围" width="100%">
 
 ### v1.0.0-rc.59
 
@@ -539,7 +545,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/enrollment-overview-mobile.png" width="100%" alt="手机概览按状态汇总 128 台待接入的 Mac，提醒 5 个接入码即将过期"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.54/docs/images/enrollment-overview-mobile.png" width="100%" alt="手机概览按状态汇总 128 台待接入的 Mac，提醒 5 个接入码即将过期"></td>
     <td width="68%" valign="top">
       <strong>发了一批接入码，还有哪些 Mac 没连上？</strong><br><br>
       管理员在手机或电脑打开「集群概览 → 接入待办」。点「等首次心跳」定位已登记但尚未上报的 Mac。点橙色提示，查看 5 分钟内到期的接入码。<br><br>
@@ -547,7 +553,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
       按节点 ID 搜索，可跨页勾选。还要接入时点「准备重签」，核对配置后再签发。确定不用时点「确认清理」，保留原批次记录。<br><br>
       <strong>这批设备的智能体都试过了吗？</strong><br>
       在「接入批次」按节点 ID 筛选，展开「已就绪」确认清单，点「查看试单覆盖」。仅检查选中的就绪设备，查看不会派单。<br><br>
-      <a href="./docs/access.md#手机接入待办">待办操作 →</a>　<a href="./docs/images/enroll-readiness-mobile.png">批次界面 →</a>　<a href="./docs/acceptance.md#验证接入待办与批次验收">现场验收 →</a>
+      <a href="./docs/access.md#手机接入待办">待办操作 →</a>　<a href="https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.54/docs/images/enroll-readiness-mobile.png">批次界面 →</a>　<a href="./docs/acceptance.md#验证接入待办与批次验收">现场验收 →</a>
     </td>
   </tr>
 </table>
@@ -558,7 +564,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/outages-mobile.png" width="100%" alt="手机巡检显示两台持续离线、三台恢复心跳，按反复中断筛选设备"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.53/docs/images/outages-mobile.png" width="100%" alt="手机巡检显示两台持续离线、三台恢复心跳，按反复中断筛选设备"></td>
     <td width="68%" valign="top">
       <strong>离开办公室后，哪台 Mac 又掉线了？</strong><br><br>
       管理员和运维员用手机点「查找」，搜「离线巡检」。点「持续离线」先看还没恢复的 Mac，点「反复中断」找出需要排查网络或电源的设备。还可以按部门和资源池搜索。<br><br>
@@ -579,7 +585,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/app-expiry-mobile.png" width="100%" alt="手机按三个到期阶段查看应用和对应时间"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.52/docs/images/app-expiry-mobile.png" width="100%" alt="手机按三个到期阶段查看应用和对应时间"></td>
     <td width="68%" valign="top">
       <strong>今天有哪些平台需要更新令牌？</strong><br><br>
       手机点「查找」，搜「到期巡检」。列表同时显示刚过期的应用和未来 7 天内到期的应用。点「24 小时内」查看当天需要处理的令牌。看完一项返回，原有筛选和搜索词仍在。<br><br>
@@ -600,7 +606,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/agent-slots-mobile.png" width="100%" alt="手机选择 editor，显示两个设备合计可接五个任务"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.51/docs/images/agent-slots-mobile.png" width="100%" alt="手机选择 editor，显示两个设备合计可接五个任务"></td>
     <td width="68%" valign="top">
       <strong>两台 Mac 共 6 个空位，editor 能接几单？</strong><br><br>
       点「可用并发 → 指定智能体」选择 editor。第一台 Mac 有 2 个空位，editor 只能再接 1 单。第二台能接 4 单，合计可接 5 单。点「智能体」可查看对应 Mac 的成员详情。<br><br>
@@ -608,7 +614,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
       管理员进入应用详情，复制「接入示例」里的专属地址。调用方先核对能力清单中的 <code>appId</code>。绑定地址与令牌不匹配时，控制端拒绝派单。HTTP、MCP、命令行、Python 与工作流模板均可绑定。<br><br>
       <strong>用手机复查接入情况</strong><br>
       「应用巡检」可筛出未读绑定清单、七天内到期、额度已满和没有能力可接单的应用。轮换令牌或调整授权后重新核对。<br><br>
-      <a href="./docs/apps.md#应用巡检">手机巡检 →</a>　<a href="./docs/images/app-checks.png">桌面示例 →</a>　<a href="./docs/platforms.md">接入模板 →</a>　<a href="./docs/acceptance.md#验证应用绑定与巡检">现场验收 →</a>
+      <a href="./docs/apps.md#应用巡检">手机巡检 →</a>　<a href="https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.51/docs/images/app-checks.png">桌面示例 →</a>　<a href="./docs/platforms.md">接入模板 →</a>　<a href="./docs/acceptance.md#验证应用绑定与巡检">现场验收 →</a>
     </td>
   </tr>
 </table>
@@ -621,7 +627,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/app-orders-mobile.png" width="100%" alt="手机查询 Order-8412，两个应用的审批人和结果提醒分开显示"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.50/docs/images/app-orders-mobile.png" width="100%" alt="手机查询 Order-8412，两个应用的审批人和结果提醒分开显示"></td>
     <td width="68%" valign="top">
       <strong>两个平台发来同一个单号，哪笔已经处理？</strong><br><br>
       管理员在手机上点「查找」，搜「应用工单」。输入原请求号，例如 <code>Order-8412</code>，可核对每个应用的任务、审批人和执行进度。从应用详情进入可以只看一个来源。<br><br>
@@ -629,7 +635,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
       示例里两份周报都已完成。点「需关注」即可找出没有正文的零售周报。点「我的审批」可复查本人做过决定的工单。<br><br>
       <strong>同一台 Mac 的多个智能体分别核对</strong><br>
       新试单批次逐项核对设备、智能体和任务。收到不完整回执时保留待核实提示。手机查看运维批次后，可用浏览器后退或前进继续原来的筛选。<br><br>
-      <a href="./docs/apps.md#应用工单">操作步骤 →</a>　<a href="./docs/images/app-orders.png">电脑示例 →</a>　<a href="./docs/api.md#应用工单">管理接口 →</a>　<a href="./docs/acceptance.md#验证应用工单">现场验收 →</a>
+      <a href="./docs/apps.md#应用工单">操作步骤 →</a>　<a href="https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.50/docs/images/app-orders.png">电脑示例 →</a>　<a href="./docs/api.md#应用工单">管理接口 →</a>　<a href="./docs/acceptance.md#验证应用工单">现场验收 →</a>
     </td>
   </tr>
 </table>
@@ -642,7 +648,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/operation-batches-mobile.png" width="100%" alt="手机运维批次筛出升级失败的 mini-05"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.49/docs/images/operation-batches-mobile.png" width="100%" alt="手机运维批次筛出升级失败的 mini-05"></td>
     <td width="68%" valign="top">
       <strong>一批 Mac 升级后，哪几台需要处理？</strong><br><br>
       管理员和运维员在手机上点「查找」，搜「运维批次」。桌面端也可从「运维审批」进入。一批最多 50 台，进度条下方列出每种状态的台数。<br><br>
@@ -650,7 +656,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
       例如 6 台 Mac 同时升级，点「失败 1」就能找到 mini-05。打开「查看本批次」核对消息和审批记录，返回继续看原来的筛选。每台设备仍须单独审批。<br><br>
       <strong>断线后核对原始目标</strong><br>
       用本人请求号查回执，平台会核对实际设备。若这台 Mac 不在批次中，页面会明确提示。修复了设备心跳刷新时点「同批次」偶尔无响应的问题。<br><br>
-      <a href="./docs/operations.md#按批次核对多台-mac">操作步骤 →</a>　<a href="./docs/images/operation-batches.png">电脑示例 →</a>　<a href="./docs/api.md#按批次查看进度">管理接口 →</a>　<a href="./docs/acceptance.md#验证运维批次">现场验收 →</a>
+      <a href="./docs/operations.md#按批次核对多台-mac">操作步骤 →</a>　<a href="https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.49/docs/images/operation-batches.png">电脑示例 →</a>　<a href="./docs/api.md#按批次查看进度">管理接口 →</a>　<a href="./docs/acceptance.md#验证运维批次">现场验收 →</a>
     </td>
   </tr>
 </table>
@@ -663,7 +669,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/results-attention-mobile.png" width="100%" alt="手机结果中心选择需核对，按空白、截断、缺附件或字符替换筛选"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.48/docs/images/results-attention-mobile.png" width="100%" alt="手机结果中心选择需核对，按空白、截断、缺附件或字符替换筛选"></td>
     <td width="68%" valign="top">
       <strong>任务已完成，为什么还要核对结果？</strong><br><br>
       例如 Mac 完成了周报，只传回一段摘要，缺少原始附件。打开「结果中心 → 需核对」，可按缺附件、空白、截断或字符替换集中查看。手机快速查找也能搜「结果需核对」。<br><br>
@@ -684,7 +690,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/capacity-mobile.png" width="100%" alt="手机筛选受智能体并发限制的 Mac，核对整机和成员空位"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.47/docs/images/capacity-mobile.png" width="100%" alt="手机筛选受智能体并发限制的 Mac，核对整机和成员空位"></td>
     <td width="68%" valign="top">
       <strong>Mac 还有 5 个空位，为什么接不了下一单？</strong><br><br>
       假设设备允许 6 个并发，唯一参与调度的智能体上限为 1。它正在工作，下一单就需要等待。管理员和运维员点「集群概览 → 可用并发」，查看哪些设备被成员上限限制，以及哪些还在等待首次心跳。<br><br>
@@ -705,7 +711,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/app-quota-mobile.png" width="100%" alt="手机显示应用的每日剩余额度、未完成任务名额、重置时间以及独立的设备状态"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.46/docs/images/app-quota-mobile.png" width="100%" alt="手机显示应用的每日剩余额度、未完成任务名额、重置时间以及独立的设备状态"></td>
     <td width="68%" valign="top">
       <strong>Mac 有空位，为什么外部平台还会收到 429？</strong><br><br>
       例如，你给门店应用分配了一个未完成名额。第一份周报还在等审批，Mac 可能仍然空闲，但第二份新任务已经没有名额。打开「应用接入 → 接入示例」即可查看具体原因。<br><br>
@@ -728,13 +734,13 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/target-picker-mobile.png" width="100%" alt="员工在手机上查看自己可用的智能体和岗位，按用途和接单状态查找"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.45/docs/images/target-picker-mobile.png" width="100%" alt="员工在手机上查看自己可用的智能体和岗位，按用途和接单状态查找"></td>
     <td width="68%" valign="top">
       <strong>第一次派单，怎么知道该选谁？</strong><br><br>
       在「我的任务 → 新建任务 → 查找目标」里搜「缺货」就能找到「门店简报」。可以只看当前可接单的目标。即使岗位和智能体共用一个 ID，也能对照用途和派单方式。点选会填回表单，核对指令和资料后再提交。<br><br>
-      <img src="./docs/images/target-guides.png" width="100%" alt="管理员分别维护同名岗位和智能体的业务名称与使用说明"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.45/docs/images/target-guides.png" width="100%" alt="管理员分别维护同名岗位和智能体的业务名称与使用说明"><br>
       <sub>管理员在「用户权限 → 派单说明」按部门填写名称和用途。员工只会看到自己获授权的目标。图中均为模拟数据。</sub><br><br>
-      <a href="./docs/dispatch.md#手机上如何选岗位">员工操作 →</a>　<a href="./docs/operations.md#设置部门派单说明">管理员设置 →</a>　<a href="./docs/images/target-picker.png">电脑界面 →</a>
+      <a href="./docs/dispatch.md#手机上如何选岗位">员工操作 →</a>　<a href="./docs/operations.md#设置部门派单说明">管理员设置 →</a>　<a href="https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.45/docs/images/target-picker.png">电脑界面 →</a>
     </td>
   </tr>
 </table>
@@ -749,11 +755,11 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/approval-notices-mobile.png" width="100%" alt="管理员在手机上分别订阅应用和运维待审批提醒"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.44/docs/images/approval-notices-mobile.png" width="100%" alt="管理员在手机上分别订阅应用和运维待审批提醒"></td>
     <td width="68%" valign="top">
       <strong>外部平台提交了请求，值班管理员怎么知道？</strong><br><br>
       在「应用接入」或「运维审批」点「审批提醒」。测试收件后选择需要的类别并保存。收到提示后回到控制台，核对申请人、指令、设备和期限，再决定是否批准。<br><br>
-      <img src="./docs/images/approval-notices.png" width="100%" alt="电脑端审批提醒设置、最近投递和使用说明"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.44/docs/images/approval-notices.png" width="100%" alt="电脑端审批提醒设置、最近投递和使用说明"><br>
       <sub>模拟账号和投递回执。每类提醒默认关闭，开通后只提醒新申请。通知不带申请详情或审批按钮。</sub><br><br>
       <a href="./docs/notifications.md#管理员审批提醒">配置审批提醒 →</a>　<a href="./docs/acceptance.md#验证审批提醒">现场验收 →</a>
     </td>
@@ -769,11 +775,11 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/trial-coverage-mobile.png" width="100%" alt="手机上核对多台 Mac 的智能体试单覆盖，筛选并选择补测目标"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.43/docs/images/trial-coverage-mobile.png" width="100%" alt="手机上核对多台 Mac 的智能体试单覆盖，筛选并选择补测目标"></td>
     <td width="68%" valign="top">
       <strong>同名智能体分布在多台 Mac 上，哪些已经验过？</strong><br><br>
       管理员和运维员打开「节点管理 → 投产检查 → 试单覆盖」，按设备、岗位、模型或智能体查找。每台 Mac 的同名成员独立核对。未纳入的成员会说明原因，可以点「查看成员」进入该机详情。<br><br>
-      <img src="./docs/images/trial-coverage.png" width="100%" alt="电脑端比较各台 Mac 的已匹配、无记录、配置变化和回复不匹配状态"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.43/docs/images/trial-coverage.png" width="100%" alt="电脑端比较各台 Mac 的已匹配、无记录、配置变化和回复不匹配状态"><br>
       <sub>示例使用模拟数据。发现 30 名成员，其中 27 名有效，1 名在时限内匹配，3 名未纳入。</sub><br><br>
       <a href="./docs/acceptance.md#跨设备核对试单覆盖">使用与验收 →</a>　<a href="./docs/api.md#试单覆盖明细">管理接口 →</a>
     </td>
@@ -789,11 +795,11 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/notices-mobile.png" width="100%" alt="手机上选择提醒范围、发送测试并核对最近投递"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.42/docs/images/notices-mobile.png" width="100%" alt="手机上选择提醒范围、发送测试并核对最近投递"></td>
     <td width="68%" valign="top">
       <strong>任务结束后，用手机接收提醒</strong><br><br>
       打开「我的关注 → 手机提醒」。只想处理失败或待核查的任务，选「仅异常」。完成或取消也需要知道时，选「全部结果」。手机收到的是通用提醒，详情留在控制台。<br><br>
-      <img src="./docs/images/notices.png" width="100%" alt="电脑端的个人通知设置和手机订阅指南"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.42/docs/images/notices.png" width="100%" alt="电脑端的个人通知设置和手机订阅指南"><br>
       <sub>模拟员工和投递回执。最近投递显示服务端受理结果，实际收件请在手机上核对。</sub><br><br>
       <a href="./docs/notifications.md">接入自建 ntfy →</a>　<a href="./docs/acceptance.md#验证手机提醒">现场验收 →</a>
     </td>
@@ -810,11 +816,11 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%" valign="top"><img src="./docs/images/following-mobile.png" width="100%" alt="手机上查看关注任务，筛选新动态和异常"></td>
+    <td width="32%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.41/docs/images/following-mobile.png" width="100%" alt="手机上查看关注任务，筛选新动态和异常"></td>
     <td width="68%" valign="top">
       <strong>在手机上关注任务，回到电脑看进展</strong><br><br>
       提交后在回执或任务详情点「关注任务」。状态有变化，导航会显示有新动态的任务数。在「我的关注」按标题或目标查找，点「异常」先处理执行失败和待核查的任务。<br><br>
-      <img src="./docs/images/following.png" width="100%" alt="在电脑上核对同一账号的关注清单"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.41/docs/images/following.png" width="100%" alt="在电脑上核对同一账号的关注清单"><br>
       <sub>截图使用模拟员工账号。只有明确点「标为已读」才会清除当前版本的提醒。</sub><br><br>
       <a href="http://127.0.0.1:4311/#following">本机演示 →</a>　<a href="./docs/dispatch.md#跨设备关注任务">使用指南 →</a>　<a href="./docs/acceptance.md#验证跨设备关注">现场验收 →</a>
     </td>
@@ -830,11 +836,11 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="35%" valign="top"><img src="./docs/images/certificates-mobile.png" width="100%" alt="手机上查看三个入口的证书有效期与共用情况"></td>
+    <td width="35%" valign="top"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.40/docs/images/certificates-mobile.png" width="100%" alt="手机上查看三个入口的证书有效期与共用情况"></td>
     <td width="65%" valign="top">
       <strong>扫码打开手机控制台</strong><br><br>
       管理员在电脑上打开「节点管理 → 接入地址」，展开「扫码打开手机控制台」。手机连接可信内网或企业 VPN，核对地址和证书后，用个人令牌登录。二维码在浏览器本地生成，只含管理地址。<br><br>
-      <img src="./docs/images/certificates.png" width="78%" alt="电脑展示手机管理网址二维码与接入证书"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.40/docs/images/certificates.png" width="78%" alt="电脑展示手机管理网址二维码与接入证书"><br>
       <sub>截图使用测试地址。请在自己的调度器生成二维码。</sub>
     </td>
   </tr>
@@ -851,11 +857,11 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/drafts-mobile.png" width="100%" alt="手机查看按最近保存时间排列的四份个人草稿"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.39/docs/images/drafts-mobile.png" width="100%" alt="手机查看按最近保存时间排列的四份个人草稿"></td>
     <td width="70%" valign="top">
       <strong>在手机起草任务，回到电脑继续</strong><br><br>
       在「新建任务」里点「存草稿」。指令、标题、派单目标和资料引用都能带到另一台设备。同一份草稿在两端打开，旧版本无法覆盖新内容，提交成功后也不能从另一端再派一次。<br><br>
-      <img src="./docs/images/drafts.png" width="100%" alt="电脑按标题、智能体或岗位搜索个人草稿"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.39/docs/images/drafts.png" width="100%" alt="电脑按标题、智能体或岗位搜索个人草稿"><br>
       <sub>示例为两个浏览器登录同一测试账号。本机演示预置一份门店回访草稿。</sub><br><br>
       <a href="http://127.0.0.1:4311/#jobs">本机演示 →</a>　<a href="./docs/dispatch.md#换设备继续编辑草稿">操作指南 →</a>　<a href="./docs/acceptance.md#验证跨设备草稿">现场验收 →</a>
     </td>
@@ -871,12 +877,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/roster-mobile.png" width="100%" alt="手机在同一台 Mac 的 48 个智能体中查找简报岗位"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.38/docs/images/roster-mobile.png" width="100%" alt="手机在同一台 Mac 的 48 个智能体中查找简报岗位"></td>
     <td width="70%" valign="top">
       <strong>一台 Mac 上有很多智能体，哪一个现在能接单？</strong><br><br>
       在「设备详情 → 智能体与技能」输入岗位、ID、模型或技能。截图中这台 Mac 还剩两个执行位置，writer 可以再接一个任务，research 已达到自己的上限。<br><br>
       首次联调可以核对具体成员。点「核对标准试单」只检查当前 Mac 和这个智能体，勾选并确认后才会发送。<br><br>
-      <img src="./docs/images/roster.png" width="100%" alt="电脑查看整机共享并发、成员上限、指定排队和技能"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.38/docs/images/roster.png" width="100%" alt="电脑查看整机共享并发、成员上限、指定排队和技能"><br>
       <sub>截图为 48 个模拟智能体。本机演示的 mini-03 提供三个成员。</sub><br><br>
       <a href="http://127.0.0.1:4311/#nodes/mini-03/agents/writer">本机演示 →</a>　<a href="./docs/operations.md#核对本机智能体">操作指南 →</a>　<a href="./docs/acceptance.md#验证本机智能体和首次派单">现场验收 →</a>
     </td>
@@ -890,12 +896,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/sent-mobile.png" width="100%" alt="手机查看我的派单，按标题搜索并核对任务 ID"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.37/docs/images/sent-mobile.png" width="100%" alt="手机查看我的派单，按标题搜索并核对任务 ID"></td>
     <td width="70%" valign="top">
       <strong>同事同时派单，怎么找到自己刚发的那一条？</strong><br><br>
       提交后点「查看本次任务」，直接按回执编号打开。同名任务再多也不用猜哪一条是自己的。网络中断时先查原回执，避免重复发送。<br><br>
       在手机上填一个个人标题，回到电脑后用同一账号打开「我的派单」。按标题、任务 ID 或目标查找，按时间和状态筛选。标题不会发送给智能体。<br><br>
-      <img src="./docs/images/sent.png" width="100%" alt="电脑查看本人提交的任务、状态、时间和完整编号"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.37/docs/images/sent.png" width="100%" alt="电脑查看本人提交的任务、状态、时间和完整编号"><br>
       <sub>截图采用 7 条模拟记录。本机演示启动时提供 4 条任务。</sub><br><br>
       <a href="http://127.0.0.1:4311/#sent">本机演示 →</a>　<a href="./docs/dispatch.md#查看我的派单">使用指南 →</a>　<a href="./docs/access.md#手机派单和断网恢复">手机接入 →</a>　<a href="./docs/acceptance.md#验证手机回执和我的派单">现场验收 →</a>
     </td>
@@ -909,12 +915,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/node-list-mobile.png" width="100%" alt="在手机上筛出两台 Worker 与控制端版本不同的 Mac"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.36/docs/images/node-list-mobile.png" width="100%" alt="在手机上筛出两台 Worker 与控制端版本不同的 Mac"></td>
     <td width="70%" valign="top">
       <strong>升级后还有哪些 Mac 要核对？</strong><br><br>
       在「节点管理 → 筛选与排序」选择「Worker 版本与控制端不同」，再按部门、资源分组、标签、智能体 ID 或 OpenClaw 版本缩小范围。可以按空闲并发、内存和 CPU 排序。<br><br>
       手机和电脑都能跨页选择。点「查看已选」逐台核对，移除本页外的机器。合并后超过 50 台时保留原选择。Worker 也开始优先核对近期使用和本机授权的智能体技能。<br><br>
-      <img src="./docs/images/node-list.png" width="100%" alt="电脑上从 61 台模拟 Mac 筛出一个部门的 20 台并核对版本和空闲并发"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.36/docs/images/node-list.png" width="100%" alt="电脑上从 61 台模拟 Mac 筛出一个部门的 20 台并核对版本和空闲并发"><br>
       <sub>截图采用 61 台模拟设备。本机快速演示默认运行 3 台。</sub><br><br>
       <a href="http://127.0.0.1:4311/#nodes">本机演示 →</a>　<a href="./docs/operations.md#筛选和核对多台-mac">跨页选择 →</a>　<a href="./docs/worker-management.md#同一台-mac-上的多个智能体">技能探测 →</a>　<a href="./docs/acceptance.md#验证节点筛选和跨页选择">现场验收 →</a>
     </td>
@@ -928,12 +934,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/passage-mobile.png" width="100%" alt="在手机上选取第二处匹配所在行，核对实际发送内容"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.35/docs/images/passage-mobile.png" width="100%" alt="在手机上选取第二处匹配所在行，核对实际发送内容"></td>
     <td width="70%" valign="top">
       <strong>一份长报告里，只把需要的那一行交给智能体。</strong><br><br>
       在「资料库」或任务的「从全库选材」里检索知识正文。点「选取片段」，切换匹配位置，选择仅本行或带上前后文。高亮显示当前关键词，预览区展示实际发送的文字。<br><br>
       每份资料可以指定一个片段。替换片段会保留原有顺序，也能改回默认引用。复用任务时系统会重新核对权限，仍可读的资料保留上次选取的范围。<br><br>
-      <img src="./docs/images/passage.png" width="100%" alt="电脑上定位长文中的一处匹配，核对引用范围与长度"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.35/docs/images/passage.png" width="100%" alt="电脑上定位长文中的一处匹配，核对引用范围与长度"><br>
       <sub>截图使用模拟资料。选取片段不会创建任务或调用模型。</sub><br><br>
       <a href="http://127.0.0.1:4311/#files">本机演示 →</a>　<a href="./docs/dispatch.md#从长文选取片段">使用说明 →</a>　<a href="./docs/api.md#按关键词选取片段">控制端接口 →</a>
     </td>
@@ -947,12 +953,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/library-mobile.png" width="100%" alt="手机检索知识正文，核对关键词是否在引用范围内"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.34/docs/images/library-mobile.png" width="100%" alt="手机检索知识正文，核对关键词是否在引用范围内"></td>
     <td width="70%" valign="top">
       <strong>交给智能体的那段资料，包含你要的数据吗？</strong><br><br>
       选「知识正文」查询关键词。资料库会标明它出现在文件名、引用范围内，还是长文被截掉的部分。点「预览引用」能读到智能体将收到的文字。<br><br>
       在任务里点「从全库选材」，可以跨页选择最多三份资料，调整发送顺序。同名文件按部门、上传者和编号核对。员工只能检索本部门资料。<br><br>
-      <img src="./docs/images/library.png" width="100%" alt="桌面资料库的搜索提示、个人用量和部门文件列表"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.34/docs/images/library.png" width="100%" alt="桌面资料库的搜索提示、个人用量和部门文件列表"><br>
       <sub>截图使用模拟数据。检索和预览不会创建任务或调用模型。</sub><br><br>
       <a href="http://127.0.0.1:4311/#files">本机演示 →</a>　<a href="./docs/dispatch.md#查找和预览知识资料">使用说明 →</a>　<a href="./docs/api.md#分页检索资料库">控制端接口 →</a>
     </td>
@@ -966,12 +972,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/reuse-mobile.png" width="100%" alt="手机核对原任务、失效的引用资料和新的派单目标"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.33/docs/images/reuse-mobile.png" width="100%" alt="手机核对原任务、失效的引用资料和新的派单目标"></td>
     <td width="70%" valign="top">
       <strong>上周的简报，这周改几处就能再用。</strong><br><br>
       在手机或电脑上打开自己已结束的手动任务，点「编辑为新任务」。原指令和仍能访问的知识资料会分开填入。修改日期、换一份资料，就能看到还可以写多少字。<br><br>
       原岗位权限变了，需要重新选择。指定的 Mac 已移除，可以选另一台或改成自动调度。有资料失效时，先核对剩余引用。提交后会得到新的任务编号，原任务和结果保持不变。<br><br>
-      <img src="./docs/images/reuse.png" width="100%" alt="电脑上修改简报指令并核对引用资料所占的长度"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.33/docs/images/reuse.png" width="100%" alt="电脑上修改简报指令并核对引用资料所占的长度"><br>
       <sub>截图使用模拟数据。旧记录若无法分离指令和资料，请手动新建任务。</sub><br><br>
       <a href="http://127.0.0.1:4311/#results">本机演示 →</a>　<a href="./docs/dispatch.md#编辑为新任务">使用说明 →</a>　<a href="./docs/api.md#复用个人任务和核对引用长度">控制端接口 →</a>
     </td>
@@ -985,12 +991,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/results-mobile.png" width="100%" alt="手机预览门店周报，选择复制结果或下载 TXT"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.32/docs/images/results-mobile.png" width="100%" alt="手机预览门店周报，选择复制结果或下载 TXT"></td>
     <td width="70%" valign="top">
       <strong>手机上收藏一份周报，回到电脑继续用。</strong><br><br>
       在「任务队列 → 结果中心」按任务 ID、岗位或智能体查找成功记录。点星标收藏，换设备用同一账号打开「我的收藏」。点「查看结果」直接读正文，也可以复制或下载 TXT。<br><br>
       员工只看自己的任务。管理员和运维员还能按实际执行的 Mac、智能体、来源应用和能力查找。文本被截断或附件没有传回时，页面会提醒核对，外部平台也可读取警告。<br><br>
-      <img src="./docs/images/results.png" width="100%" alt="员工从结果中心查找、收藏并打开已完成的任务"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.32/docs/images/results.png" width="100%" alt="员工从结果中心查找、收藏并打开已完成的任务"><br>
       <sub>截图使用模拟数据。该版本的结果中心仅传输文本，下载前请确认设备符合公司的数据存放要求。</sub><br><br>
       <a href="http://127.0.0.1:4311/#results">本机演示 →</a>　<a href="./docs/dispatch.md#查找和保存结果">使用说明 →</a>　<a href="./docs/apps.md#检查结果完整性">应用接入 →</a>
     </td>
@@ -1004,12 +1010,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/load-mobile.png" width="100%" alt="手机上切换并发峰值、累计耗时和新领取趋势"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.31/docs/images/load-mobile.png" width="100%" alt="手机上切换并发峰值、累计耗时和新领取趋势"></td>
     <td width="70%" valign="top">
       <strong>哪台 Mac 一周都没接单？同一台机器上的智能体忙得均匀吗？</strong><br><br>
       在「集群概览 → 负载分析」选「7 天 → 无执行」，查看过去七天没有执行记录的设备。切回「全部」，点「查看成员」核对同机各智能体的忙碌时长、峰值并发和执行次数。<br><br>
       排队时可从「查看诊断」找到正在占用桌面的智能体和占用时长。月报展开一笔明细后点「本次轨迹」，直接定位这次执行。<br><br>
-      <img src="./docs/images/load.png" width="100%" alt="模拟集群的负载趋势、筛选和逐台设备排行"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.31/docs/images/load.png" width="100%" alt="模拟集群的负载趋势、筛选和逐台设备排行"><br>
       <sub>模拟数据。忙碌时间按执行轨迹计算，设备在线情况与 CPU 用量需另查。</sub><br><br>
       <a href="http://127.0.0.1:4311/#load">本机演示 →</a>　<a href="./docs/operations.md#负载分析">读懂指标 →</a>　<a href="./docs/acceptance.md#验证负载分析和桌面占用">验收步骤 →</a>
     </td>
@@ -1023,12 +1029,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/app-ledger-mobile.png" width="100%" alt="在手机月报中查看周报工作台四项能力的用量与未计价记录"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.30/docs/images/app-ledger-mobile.png" width="100%" alt="在手机月报中查看周报工作台四项能力的用量与未计价记录"></td>
     <td width="70%" valign="top">
       <strong>两个平台都在调用简报能力，费用分别是多少？</strong><br><br>
       管理员从「应用接入」打开「应用月报」。按应用和能力区分同名服务，选中一项可继续查看实际接单的 Mac、智能体和模型。点「执行明细」核对每次执行的 Token、计价状态和任务 ID。<br><br>
       示例中的周报工作台有 44 次回传，其中 43 次已计价，另一次缺少单价。已知部分合计 6.9265 美元。<br><br>
-      <img src="./docs/images/app-ledger.png" width="100%" alt="桌面端按能力分别核对简报、翻译、审核与调研的费用"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.30/docs/images/app-ledger.png" width="100%" alt="桌面端按能力分别核对简报、翻译、审核与调研的费用"><br>
       <sub>截图来自模拟数据。计价使用任务领取时的价格，未回传和未计价单独列出。</sub><br><br>
       <a href="./docs/ledger.md#应用与能力月报">对账指南 →</a>　<a href="./docs/access.md#在控制台确认接入地址">三个接入地址 →</a>　<a href="./docs/api.md#按次查询执行明细">接口说明 →</a>　<a href="./docs/acceptance.md#验证接入地址和应用对账">现场验收 →</a>
     </td>
@@ -1042,12 +1048,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/quick-mobile.png" width="100%" alt="手机快速查找，同名智能体按设备 ID 和岗位区分"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.29/docs/images/quick-mobile.png" width="100%" alt="手机快速查找，同名智能体按设备 ID 和岗位区分"></td>
     <td width="70%" valign="top">
       <strong>两台 Mac 都有 writer，怎么找到我要的那一台？</strong><br><br>
       手机点顶部放大镜，电脑按 ⌘ K 或 Ctrl K。输入岗位、智能体或设备名，按设备 ID 核对。第一次接入 Mac 可以查「接入设备」，要连接其他 Agent 平台可以查「MCP」。<br><br>
       员工选中获授权的岗位后，新建任务会预填派单目标。旧任务可按任务号或原目标查找。管理员还可用完整应用请求号核对业务方的调用。<br><br>
-      <img src="./docs/images/quick.png" width="100%" alt="电脑端搜索 brief，使用方向键选中 mini-02 上的 writer"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.29/docs/images/quick.png" width="100%" alt="电脑端搜索 brief，使用方向键选中 mini-02 上的 writer"><br>
       <sub>截图使用模拟数据。输入时仅搜索当前账号已同步的功能和资源。查找历史需单独提交查询。</sub><br><br>
       <a href="./docs/dispatch.md#快速查找">操作指南 →</a>　<a href="./docs/access.md#手机快速查找">手机入口 →</a>　<a href="./docs/api.md#快速查找任务">接口说明 →</a>　<a href="./docs/acceptance.md#验证快速查找">现场验收 →</a>
     </td>
@@ -1061,12 +1067,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/coverage-mobile.png" width="100%" alt="手机评估移出一台 Mac 后筛选受影响的授权"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.28/docs/images/coverage-mobile.png" width="100%" alt="手机评估移出一台 Mac 后筛选受影响的授权"></td>
     <td width="70%" valign="top">
       <strong>这台 Mac 要升级，哪些员工和应用会失去接单设备？</strong><br><br>
       管理员在手机或电脑打开「节点管理 → 授权覆盖」，选择计划维护的 Mac，点「移出影响评估」。即使还没有人派单，也能看出哪个岗位缺少备机、哪个应用的能力会中断。<br><br>
       下图中共有 8 项授权。移出一台 Mac 会影响 3 项，其中 2 项失去全部匹配设备。还有 1 项原本就找不到设备。点「实际预检」逐台查看当前的智能体与技能。<br><br>
-      <img src="./docs/images/coverage.png" width="100%" alt="电脑端查看员工和应用在移出设备前后的匹配数量、原因与处理建议"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.28/docs/images/coverage.png" width="100%" alt="电脑端查看员工和应用在移出设备前后的匹配数量、原因与处理建议"><br>
       <sub>截图使用模拟数据。每项授权按不同 Mac 计数。模拟不会暂停设备、占用并发或提交任务。</sub><br><br>
       <a href="./docs/operations.md#授权覆盖">操作指南 →</a>　<a href="./docs/access.md#手机查看授权覆盖">手机入口 →</a>　<a href="./docs/api.md#授权覆盖">接口说明 →</a>　<a href="./docs/acceptance.md#验证授权覆盖">现场验收 →</a>
     </td>
@@ -1080,12 +1086,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/connections-mobile.png" width="100%" alt="手机筛选尚未报到、版本不同或心跳被拒的 Mac"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.27/docs/images/connections-mobile.png" width="100%" alt="手机筛选尚未报到、版本不同或心跳被拒的 Mac"></td>
     <td width="70%" valign="top">
       <strong>Mac 显示在线，为什么刚启动的 Worker 还是连不上？</strong><br><br>
       管理员和运维员在「节点管理 → 接入诊断」查看最近接受的心跳，和被拒的 Worker 版本、原因与恢复情况。接入码兑换后，即使第一次心跳失败也可以按节点 ID 查找。<br><br>
       升级交接时，执行机窗口会提示预计等待时间。持续冲突可在手机查看处理建议，接入 Prometheus 的团队还可以收到告警。<br><br>
-      <img src="./docs/images/connections.png" width="100%" alt="电脑端接入诊断，对照实例冲突、指纹变化、未报到和恢复情况"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.27/docs/images/connections.png" width="100%" alt="电脑端接入诊断，对照实例冲突、指纹变化、未报到和恢复情况"><br>
       <sub>截图使用模拟设备。控制端内存保留每台设备最近一组已认证的拒绝记录，最后一次拒绝满 30 分钟或重启后清除。</sub><br><br>
       <a href="./docs/operations.md#接入诊断">排查指南 →</a>　<a href="./docs/access.md#手机查看接入诊断">手机入口 →</a>　<a href="./docs/api.md#接入诊断">接口说明 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1099,12 +1105,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/executions-mobile.png" width="100%" alt="在手机上按实际设备和智能体核对执行情况"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.26/docs/images/executions-mobile.png" width="100%" alt="在手机上按实际设备和智能体核对执行情况"></td>
     <td width="70%" valign="top">
       <strong>同一个任务试了两次，分别是哪台 Mac 接的？</strong><br><br>
       从「任务队列 → 执行记录」搜索任务 ID，逐次查看实际接单的 Mac 和智能体。也可以从设备详情或智能体目录直接查看某个成员的历史。<br><br>
       区分本次执行结果和整单状态。即使任务已经在另一台 Mac 成功，原来的失败、重排与补传仍可核对。管理员和运维员可复制筛选链接交班。<br><br>
-      <img src="./docs/images/executions.png" width="100%" alt="电脑端执行记录，按设备、智能体、原目标、领取时间和执行情况筛选"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.26/docs/images/executions.png" width="100%" alt="电脑端执行记录，按设备、智能体、原目标、领取时间和执行情况筛选"><br>
       <sub>截图使用模拟数据。只统计已记录的实际领取，任务按 ID 去重。</sub><br><br>
       <a href="./docs/operations.md#按设备和智能体查执行记录">操作与演练 →</a>　<a href="./docs/api.md#执行记录">接口说明 →</a>　<a href="./docs/acceptance.md#验证执行记录">现场验收 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1118,12 +1124,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/progress-mobile.png" width="100%" alt="手机上的个人任务进度与处理建议"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.25/docs/images/progress-mobile.png" width="100%" alt="手机上的个人任务进度与处理建议"></td>
     <td width="70%" valign="top">
       <strong>我派的任务还要等吗？能不能再发一次？</strong><br><br>
       员工登录后打开「我的任务 → 任务进度」，点「需关注」。可以分清智能体在忙、当前没有可接单目标、原授权已变更等情况。按岗位或智能体筛选，也能找到定时派单。<br><br>
       打开详情查看尝试记录和成功结果。如果执行结果不明，复制任务 ID 请管理员核查，避免重复发送邮件或写入业务系统。<br><br>
-      <img src="./docs/images/progress.png" width="100%" alt="电脑上的员工个人任务列表，按来源、状态、目标或任务 ID 查询"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.25/docs/images/progress.png" width="100%" alt="电脑上的员工个人任务列表，按来源、状态、目标或任务 ID 查询"><br>
       <sub>截图来自模拟员工账号。本机演示默认使用管理员身份。</sub><br><br>
       <a href="./docs/dispatch.md#查看个人任务进度">第一次查询 →</a>　<a href="./docs/access.md#手机查看个人任务进度">手机使用 →</a>　<a href="./docs/api.md#个人任务进度">接口说明 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1137,12 +1143,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/receipts-mobile.png" width="100%" alt="手机按原请求号核对回执，查看已完成、未查到和待核查项目"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.24/docs/images/receipts-mobile.png" width="100%" alt="手机按原请求号核对回执，查看已完成、未查到和待核查项目"></td>
     <td width="70%" valign="top">
       <strong>外部平台提交后断网，Mac 接到任务了吗？</strong><br><br>
       在「应用接入」选中来源应用，点「核对回执」。一次粘贴最多 50 个原请求号，按原顺序查出任务 ID 和当前状态。点「未查到」或「需核实」单独核对异常项。<br><br>
       外部平台也能通过 MCP、HTTP、Node.js 或 Python 查询，无需重发任务正文。未查到时先核对应用和原单据，避免重复执行。<br><br>
-      <img src="./docs/images/receipts.png" width="100%" alt="管理员批量核对业务回执，包括原请求号、能力、状态、更新时间和任务详情"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.24/docs/images/receipts.png" width="100%" alt="管理员批量核对业务回执，包括原请求号、能力、状态、更新时间和任务详情"><br>
       <sub>截图使用模拟数据。关闭弹窗或将手机切到后台会清空本次查询。</sub><br><br>
       <a href="./docs/apps.md#批量核对回执">新手演练 →</a>　<a href="./docs/api.md#按原请求号核对回执">接口说明 →</a>　<a href="./docs/acceptance.md#验证应用回执">现场验收 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1157,12 +1163,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/queue-mobile.png" width="100%" alt="手机展开上海内容中心，查看同一台 Mac 上两个智能体的空位"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.23/docs/images/queue-mobile.png" width="100%" alt="手机展开上海内容中心，查看同一台 Mac 上两个智能体的空位"></td>
     <td width="70%" valign="top">
       <strong>Mac 明明有空位，任务为什么还在排队？</strong><br><br>
       打开「排队诊断」，点「桌面占用」「并发已满」或「技能不符」查看相关任务。可以单独筛出某个外部应用、岗位或指定设备的派单。<br><br>
       展开一台 Mac，核对同一岗位下每个智能体的占用、上限和候选状态。独占桌面的任务需要等桌面释放，其他工作仍可使用剩余并发。<br><br>
-      <img src="./docs/images/queue.png" width="100%" alt="桌面版按接单状态和主要原因统计排队任务，列出每项的等待时间和处理建议"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.23/docs/images/queue.png" width="100%" alt="桌面版按接单状态和主要原因统计排队任务，列出每项的等待时间和处理建议"><br>
       <sub>截图使用模拟数据。管理员和运维员可在手机「更多」中打开排队诊断。</sub><br><br>
       <a href="./docs/operations.md#排队诊断">操作步骤 →</a>　<a href="./docs/acceptance.md#验证排队诊断">现场验收 →</a>　<a href="./docs/api.md#全队列诊断">管理接口 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1177,12 +1183,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/operations-mobile.png" width="100%" alt="手机核对单台 Mac 的运维详情与处理记录"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.22/docs/images/operations-mobile.png" width="100%" alt="手机核对单台 Mac 的运维详情与处理记录"></td>
     <td width="70%" valign="top">
       <strong>同一次维护，哪几台 Mac 还没回报结果？</strong><br><br>
       在「运维审批」查看同一批次的所有设备。待核查的记录排在前面，点状态数字就能筛选。也可以从单台 Mac 的「运维记录」找到对应批次，核对每一步由谁处理。<br><br>
       手机提交后断网，用本人账号查回原请求。每台设备仍需单独核对，另一位管理员已经处理的申请不能沿用旧确认。<br><br>
-      <img src="./docs/images/operations.png" width="100%" alt="按设备、状态、批次和发起人查找运维记录"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.22/docs/images/operations.png" width="100%" alt="按设备、状态、批次和发起人查找运维记录"><br>
       <sub>截图使用模拟数据。打开本机演示的「运维审批 → 发起运维」，选择两台 Mac 试用「刷新设备信息」。</sub><br><br>
       <a href="./docs/operations.md#运维流程">操作步骤 →</a>　<a href="./docs/acceptance.md#验证运维批次">现场验收 →</a>　<a href="./docs/api.md#运维批次与处理记录">管理接口 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1197,12 +1203,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/flows-mobile.png" width="100%" alt="手机查看周报工作流，第一步由 mini-01 完成，第二步由 mini-02 执行"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.21/docs/images/flows-mobile.png" width="100%" alt="手机查看周报工作流，第一步由 mini-01 完成，第二步由 mini-02 执行"></td>
     <td width="70%" valign="top">
       <strong>一份周报要经过几台 Mac？现在轮到谁处理？</strong><br><br>
       每一步都能按岗位或指定智能体派单。启动前可逐步预检，启动后在「步骤轨迹」核对实际设备、智能体和任务结果。拿到其中一步的任务 ID，就能找到完整流程。<br><br>
       手机上提交后断网，可用原请求号查回。取消前先核对当前步骤，期间若已有设备领取或流程推进，控制台会要求重新确认。<br><br>
-      <img src="./docs/images/flows.png" width="100%" alt="工作流搜索、状态计数与当前步骤"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.21/docs/images/flows.png" width="100%" alt="工作流搜索、状态计数与当前步骤"><br>
       <sub>截图使用模拟数据。打开本机演示的「工作流 → 体验示例」，可试用两台 Mac 顺序处理同一份周报。</sub><br><br>
       <a href="./docs/business.md#多步工作流">操作步骤 →</a>　<a href="./docs/acceptance.md#验证多步工作流">现场验收 →</a>　<a href="./docs/api.md#多步工作流">接口说明 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1217,12 +1223,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/directory-mobile.png" width="100%" alt="手机查看智能体目录与接单情况"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.20/docs/images/directory-mobile.png" width="100%" alt="手机查看智能体目录与接单情况"></td>
     <td width="70%" valign="top">
       <strong>某个岗位分布在哪些 Mac？还可以同时接几单？</strong><br><br>
       在「智能体目录」按部门、资源池、技能和接单状态查找成员。切到「岗位」就能找出只能由一台 Mac 承接的工作。多个智能体共享的整机空位只计算一次。<br><br>
       点「查看成员」核对设备、模型和可用技能。管理员可直接调整并发和角色。管理员和运维员都能打开指定成员的派单草稿，在提交前核对目标。<br><br>
-      <img src="./docs/images/directory.png" width="100%" alt="跨设备查看智能体与岗位覆盖情况"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.20/docs/images/directory.png" width="100%" alt="跨设备查看智能体与岗位覆盖情况"><br>
       <sub>截图使用模拟数据。勾选独占桌面后，每台 Mac 最多计一个桌面空位。</sub><br><br>
       <a href="./docs/operations.md#智能体目录">操作步骤 →</a>　<a href="./docs/acceptance.md#验证智能体目录">现场验收 →</a>　<a href="./docs/api.md#智能体目录">接口说明 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1237,12 +1243,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/approvals-mobile.png" width="100%" alt="手机审批中心按时限展示请求，标出独占桌面和即将到期的工单"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.19/docs/images/approvals-mobile.png" width="100%" alt="手机审批中心按时限展示请求，标出独占桌面和即将到期的工单"></td>
     <td width="70%" valign="top">
       <strong>外部平台提交的任务，哪几条要先处理？</strong><br><br>
       管理员在「应用接入 → 审批中心」按到期时间查看全部待审请求，筛选 10 分钟内到期或需要独占桌面的任务。打开一条请求，核对来源、指令全文和授权范围再做决定。<br><br>
       断线后可查询审批结果。工单离开待审列表后，在「任务队列」勾选「精确查原请求号」，可分别核对审批决定和执行结果。<br><br>
-      <img src="./docs/images/approvals.png" width="100%" alt="桌面审批中心展示两个平台同号工单、派单目标和截止时间"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.19/docs/images/approvals.png" width="100%" alt="桌面审批中心展示两个平台同号工单、派单目标和截止时间"><br>
       <sub>截图使用模拟数据。不同应用可以使用同一请求号，请同时核对来源。</sub><br><br>
       <a href="./docs/apps.md#应用审批中心">操作步骤 →</a>　<a href="./docs/acceptance.md#验证应用审批中心">现场验收 →</a>　<a href="./docs/api.md#应用审批中心">接口说明 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1257,12 +1263,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/app-grants-mobile.png" width="100%" alt="手机查看授权版本、提交额度和能力配置"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.18/docs/images/app-grants-mobile.png" width="100%" alt="手机核对待审批、排队和执行中的任务，以及改为自动排队的能力"></td>
     <td width="70%" valign="top">
       <strong>给已接入的工作流增加两台 Mac，需要重新配置令牌吗？</strong><br><br>
       同一团队的同一个应用可以沿用原令牌。管理员在「应用接入 → 修改授权」里选设备、智能体或岗位，设置技能、审批和额度。用「派单预检」核实哪台 Mac 能接单。<br><br>
       点「预览变更」查看新旧配置。只调额度会保留任务和当日用量。修改或删除能力会取消该能力下待审批和排队的任务，执行中的任务继续。<br><br>
-      <img src="./docs/images/app-grants.png" width="100%" alt="电脑端按设备核对周报能力的派单范围、智能体和配额"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.18/docs/images/app-grants.png" width="100%" alt="电脑端并排查看周报能力的派单变化和将要删除的归档能力"><br>
       <sub>截图使用模拟数据。原令牌的所有持有人都会立即获得新授权。换团队时请创建独立应用。</sub><br><br>
       <a href="./docs/apps.md#修改已有应用授权">操作步骤 →</a>　<a href="./docs/acceptance.md#验证应用授权变更">现场验收 →</a>　<a href="./docs/api.md#应用授权变更">接口说明 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1277,12 +1283,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/maintenance-mobile.png" width="100%" alt="手机核对三台 Mac 的任务与结果回传状态"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.17/docs/images/maintenance-mobile.png" width="100%" alt="手机核对三台 Mac 的任务与结果回传状态"></td>
     <td width="70%" valign="top">
       <strong>维护这几台 Mac，哪些工作需要等？</strong><br><br>
       在「节点管理」勾选设备，点「维护检查」。整批查看排队任务、待审批请求和定时计划，先找出指定了设备或没有替补的工作。<br><br>
       确认后点「暂停并跟踪」。现有任务继续运行。调度器与 Worker 都报空、结果已回传、没有待核查事项，才会显示「已排空」。<br><br>
-      <img src="./docs/images/maintenance.png" width="100%" alt="电脑端维护检查，查看本批设备状态与可接手的工作"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.17/docs/images/maintenance.png" width="100%" alt="电脑端维护检查，查看本批设备状态与可接手的工作"><br>
       <sub>截图使用模拟设备。接手估算逐项计算，不预留并发。运维完成后需手动恢复接单。</sub><br><br>
       <a href="./docs/operations.md#维护检查">维护步骤 →</a>　<a href="./docs/acceptance.md#验证维护检查">现场验收 →</a>　<a href="./docs/api.md#维护检查">接口说明 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1297,12 +1303,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/preflight-mobile.png" width="100%" alt="手机预检岗位、技能和独占桌面，展开同一台 Mac 的两个智能体"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.16/docs/images/preflight-mobile.png" width="100%" alt="手机预检岗位、技能和独占桌面，展开同一台 Mac 的两个智能体"></td>
     <td width="70%" valign="top">
       <strong>这条任务现在能交给哪台 Mac？</strong><br><br>
       在新建任务里选择岗位或智能体，点「派单预检」。不用填指令，就能查到可接单设备、同机候选智能体、可用并发和排查建议。图中 5 台设备里有 2 台能接单，另 3 台分别在使用桌面、等待技能就绪和暂停接单。<br><br>
       管理员还可以查看某位员工的部门范围，或者在应用接入时检查指定的 Mac。已签发的应用可同时核对审批要求与配额。<br><br>
-      <img src="./docs/images/preflight.png" width="100%" alt="电脑端派单预检，五台模拟 Mac 及可用状态"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.16/docs/images/preflight.png" width="100%" alt="电脑端派单预检，五台模拟 Mac 及可用状态"><br>
       <sub>预检使用当前心跳和授权，不提交任务、不预留位置。截图使用模拟数据。</sub><br><br>
       <a href="./docs/dispatch.md#派单预检">第一次预检 →</a>　<a href="./docs/apps.md">接入外部平台 →</a>　<a href="./docs/api.md#派单预检">接口说明 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1316,12 +1322,12 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="30%"><img src="./docs/images/budgets-mobile.png" width="100%" alt="在手机上核对部门月预算、已知费用和 Token 用量"></td>
+    <td width="30%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.15/docs/images/budgets-mobile.png" width="100%" alt="在手机上核对部门月预算、已知费用和 Token 用量"></td>
     <td width="70%" valign="top">
       <strong>哪个部门快用完本月预算了？</strong><br><br>
       打开「更多 → 用量统计 → 部门预算」，查看费用和 Token 各自用了多少。管理员设好月额度与预警线，运维员在概览看到提醒后，点「查看月报」就能查到具体智能体、Mac 和模型。<br><br>
       例如，市场部的月额度是 500 美元，预警线是 80%。已计价用量达到 400 美元就会提醒。如果还有两次执行没报用量，页面会同时指出缺口。任务仍可继续执行。<br><br>
-      <img src="./docs/images/budgets.png" width="100%" alt="电脑端部门预算与用量筛选"><br>
+      <img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.15/docs/images/budgets.png" width="100%" alt="电脑端部门预算与用量筛选"><br>
       <sub>截图使用模拟用量。费用按任务领取时的价格估算。</sub><br><br>
       <a href="./docs/ledger.md#设置部门月预算">设置月预算 →</a>　<a href="./docs/access.md">手机登录 →</a>　<a href="./observability/README.md">配置告警 →</a>　<a href="./CHANGELOG.md">升级说明 →</a>
     </td>
@@ -1335,7 +1341,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="32%"><img src="./docs/images/account-mobile.png" width="100%" alt="手机停用用户前核对八项工作与资料"></td>
+    <td width="32%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.14/docs/images/account-mobile.png" width="100%" alt="手机停用用户前核对八项工作与资料"></td>
     <td width="68%" valign="top">
       <strong>员工换手机，如何保留原来的工作？</strong><br><br>
       在「用户权限」找到本人账号，点「换发令牌」。核对身份并输入完整 ID，旧令牌随即失效。员工用新令牌登录后，可以继续查看任务、模板和原有定时计划。<br><br>
@@ -1357,8 +1363,8 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="26%"><img src="./docs/images/employee-mobile.png" width="100%" alt="手机选择市场部的简报岗位并查看接单状态"></td>
-    <td width="26%"><img src="./docs/images/members-mobile.png" width="100%" alt="管理员在手机上核对权限调整影响"></td>
+    <td width="26%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.13/docs/images/employee-mobile.png" width="100%" alt="手机选择市场部的简报岗位并查看接单状态"></td>
+    <td width="26%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.13/docs/images/members-mobile.png" width="100%" alt="管理员在手机上核对权限调整影响"></td>
     <td width="48%" valign="top"><strong>同事只需要选岗位</strong><br><br>例如，给市场部两台 Mac 上的三个智能体配置共同角色 <code>brief</code>。给负责周报的同事授权这个岗位后，三位智能体都可以接单。<br><br>同事可以看到排队进度和结果。管理员在执行轨迹中核对实际设备和智能体。<br><br><sub>手机截图使用合成数据。<a href="./docs/access.md">如何从手机登录 →</a></sub></td>
   </tr>
 </table>
@@ -1374,9 +1380,9 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="26%"><img src="./docs/images/onboard-mobile.png" width="100%" alt="手机签发前核对六台 Mac"></td>
-    <td width="26%"><img src="./docs/images/enroll-history-mobile.png" width="100%" alt="手机核对各 Mac 实际上报的智能体和并发"></td>
-    <td width="48%" valign="top"><strong>如何接入第一批 Mac？</strong><br><br>按网络和配置分批。例如同一办公室的 30 台 Mac，设置前缀 mini-、起始值 1、数量 30 和最少位数 2。<br><br>同一台 Mac 上的多个智能体只填一次。设备启动后，从「接入批次」筛选「需核对」，再去「节点管理 → 投产检查」验证任务。<br><br><sub>截图使用合成数据。<a href="./docs/images/onboard.png">查看电脑界面 →</a></sub></td>
+    <td width="26%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.12/docs/images/onboard-mobile.png" width="100%" alt="手机签发前核对六台 Mac"></td>
+    <td width="26%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.12/docs/images/enroll-history-mobile.png" width="100%" alt="手机核对各 Mac 实际上报的智能体和并发"></td>
+    <td width="48%" valign="top"><strong>如何接入第一批 Mac？</strong><br><br>按网络和配置分批。例如同一办公室的 30 台 Mac，设置前缀 mini-、起始值 1、数量 30 和最少位数 2。<br><br>同一台 Mac 上的多个智能体只填一次。设备启动后，从「接入批次」筛选「需核对」，再去「节点管理 → 投产检查」验证任务。<br><br><sub>截图使用合成数据。<a href="https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.12/docs/images/onboard.png">查看电脑界面 →</a></sub></td>
   </tr>
 </table>
 
@@ -1391,9 +1397,9 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 <table>
   <tr>
-    <td width="26%"><img src="./docs/images/ledger-mobile.png" width="100%" alt="按部门核对月度用量"></td>
-    <td width="26%"><img src="./docs/images/pricing-mobile.png" width="100%" alt="手机核对模型价格"></td>
-    <td width="48%" valign="top"><strong>在手机上核对本月用量</strong><br><br>从「更多 → 用量统计」打开月报。先看未计价与未回传的次数，再按设备或模型定位。<br><br>打开「模型单价」，输入合同中的每百万 Token 价格。缓存价格未知时留空，确认免费才填 0。<br><br><sub>截图使用模拟数据。<a href="./docs/images/ledger.png">查看电脑界面 →</a></sub></td>
+    <td width="26%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.11/docs/images/ledger-mobile.png" width="100%" alt="按部门核对月度用量"></td>
+    <td width="26%"><img src="https://raw.githubusercontent.com/HappyStupidChild/clawpool/v1.0.0-rc.11/docs/images/pricing-mobile.png" width="100%" alt="手机核对模型价格"></td>
+    <td width="48%" valign="top"><strong>在手机上核对本月用量</strong><br><br>从「更多 → 用量统计」打开月报。先看未计价与未回传的次数，再按设备或模型定位。<br><br>打开「模型单价」，输入合同中的每百万 Token 价格。缓存价格未知时留空，确认免费才填 0。<br><br><sub>截图使用模拟数据。<a href="https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.11/docs/images/ledger.png">查看电脑界面 →</a></sub></td>
   </tr>
 </table>
 
