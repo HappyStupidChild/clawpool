@@ -142,7 +142,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#aoPage button,[data-app-check],#followingPage button,#nfList button,#cmControl button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=expiryNotices],[data-action=outageNotices],[data-action=outageHistory],[data-action=pendingEnrollments],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#orgPage button,#obPage button,#aoPage button,[data-app-check],#followingPage button,#nfList button,#cmControl button,#nfList [data-select-node],a[href^="#"],button:is([data-action=inactiveUsers],[data-action=targetGuides],[data-action=approvalNotices],[data-action=expiryNotices],[data-action=outageNotices],[data-action=outageHistory],[data-action=pendingEnrollments],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -449,7 +449,7 @@ function render() {
     case 'management': return renderManagement();
     case 'commands': return renderOperations();
     case 'operationBatches': return renderOperationBatches();
-    case 'users': html = coverageEntry('Users') + targetGuidesEntry() + usersPage(); break;
+    case 'users': html = organizationPage(); break;
     case 'appOrders': return renderAppOrders();
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();

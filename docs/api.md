@@ -292,7 +292,8 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | GET /api/nodes/:id/impact | 管理员、运维员 | 设备当前任务及近 24 小时记录 |
 | GET /api/jobs/:id/attempts | 管理员、运维员 | 逐次执行轨迹 |
 | GET /api/blueprints 或 /api/blueprints/:id | 管理员、运维员 | 查询岗位方案、最近批次与智能体差异 |
-| POST /api/blueprints | 管理员 | 创建不可变岗位方案 |
+| POST /api/blueprints | 管理员 | 创建岗位方案 |
+| POST /api/blueprints/:id/update | 管理员 | 按版本编辑方案，需另行应用 |
 | POST /api/blueprints/:id/apply 或 /detach | 管理员 | 批量应用或解除关联 |
 | POST /api/blueprints/:id/undo 或 /delete | 管理员 | 回退整批或删除无关联方案 |
 | POST /api/nodes/:id/agents/:agent | 管理员 | 覆盖指定节点上单个 Agent 的暂停、并发、角色策略 |
@@ -311,6 +312,12 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | POST /api/commands/:id/approve、reject、resolve | 管理员 | 批准、拒绝、核查结果后结案 |
 | POST /api/commands/:id/cancel | 管理员或提交者 | 撤销未执行的操作 |
 | POST /api/users | 管理员 | 创建个人账号，令牌仅在成功响应中提供一次 |
+| POST /api/users/:id/profile | 管理员 | 设置或清除个人账号显示名 |
+| POST /api/users/inactive/list | 管理员 | 分页查询停用账号 |
+| POST /api/users/:id/transfer/preview 和 /transfer | 管理员 | 预览并确认调岗或角色变更 |
+| POST /api/organization/departments 和 /positions | 管理员 | 登记、编辑、归档、恢复部门和岗位 |
+| GET 或 POST /api/organization/positions/targets | 管理员 | 读取岗位成员或按预览版本提交完整名单 |
+| POST /api/nodes/:id/settings/preview | 管理员 | 核对设备变更所属部门的影响 |
 | GET /api/users/:id/lifecycle | 管理员 | 查在用个人账号的签发版本、时间与停用影响 |
 | POST /api/users/:id/rotate | 管理员 | 确认换发个人令牌，保留原身份及其工作 |
 | POST /api/users/:id/revoke | 管理员 | 永久停用账号，撤回未执行的工作 |
@@ -434,6 +441,23 @@ JS
 | `sharedWith` | 本进程内共用相同服务器证书的其他入口种类数组。无共用时为空 |
 
 该接口不读取替换后的磁盘文件，不探测外部服务。更换后重启并核验各入口。参见[手机与应用入口](access.md#证书核验)。
+
+## 组织目录与岗位分配
+
+正式环境管理员可在 `GET /api/state` 的 `organization` 中读取 `departments` 与 `positions`。部门含 `id,name,description,archived,revision,users,nodes,positions,documents`，最后一项是资料数。岗位含 `department,id,name,description,archived,revision,users,targets`。`users` 为在用账号 ID，岗位只列直接获该岗位授权的员工。目标以 `{node,agent}` 区分同名智能体。`revision=0` 表示从现有数据发现，查询不会自动更改配置。
+
+- `POST /api/organization/departments` 提交 `{"id":"market","name":"市场部","description":"","archived":false,"revision":0}`。标识和名称各限 1 至 64 字，说明最多 240 字，单行无首尾空白和不可见字符。空部门专指未分组设备，不可编辑。`POST /api/organization/positions` 增加 `department` 字段，岗位 ID 须以字母或数字开头，只含字母、数字、短横线或下划线，最长 64 字。空部门也可配置岗位。成功返回 `{ok,id,revision}`。
+- 后续修改提交当前版本及完整字段。`archived:true` 要求已解除用户、设备及未归档岗位等关联。归档保留原标识和资料，`archived:false` 可恢复。显示名称不会改写派单、授权和历史费用中的原始标识。允许不同部门使用相同岗位 ID。员工获授权的岗位默认展示此名称和说明，独立派单说明优先。
+- `GET /api/organization/positions/targets?department=market&id=writer` 返回 `{department,id,version,users,agents}`。`agents` 逐项含 `node,agent,nodeName,agentName,selected,available`。`available` 表示已纳入本机和调度端允许的接单名单，实时状态还要核对心跳和容量。`missing:true` 的历史成员可以解除已有分配。
+- 向同一路径 POST `{"department":"market","id":"writer","version":"预览值","targets":[{"node":"mini-01","agent":"main"}]}`。必须提交最终完整名单，包括筛选后未显示但仍要保留的成员。`[]` 表示全部解除。服务端校验成员身份、策略版本、部门和岗位授权，保留其他岗位、并发与暂停状态。成功返回 `{ok,added,removed}`，任一失败整批回滚。版本过期返回 409，请重新读取并核对。
+- 设备转部门先向 `POST /api/nodes/:id/settings/preview` 提交 `{"department":"market"}`。返回 `from,department,node,roles,leaving,joining,queued,version`。后两组员工与排队数按智能体或岗位匹配估计，不保证在线或立即可接单。确认后在 `POST /api/nodes/:id/settings` 的完整设置中附上 `moveVersion`，值取自预览的 `version`。已有部门的设备转入匹配现有员工授权的部门时强制校验。原部门为空的首次设置可沿用原接口。单机智能体策略可附 `expectedDepartment` 防止设备转部门后误改同名岗位。
+
+## 用户资料与调岗
+
+正式环境管理员在 `state.users` 中读取 `displayName` 和 `profileRevision`。个人账号创建和调岗可选传 `displayName`，允许重名，最多 64 字。修改时向 `POST /api/users/:id/profile` 提交 `{"displayName":"林小夏","revision":0}`，清空传空串。版本从 0 起，成功返回 `{id,displayName,revision}`，保留原账号、权限和令牌。`POST /api/users/inactive/list` 提交 `{"q":"","page":1}`，按 ID、显示名或部门标识搜停用记录，返回 `{items,page,pages,total}`，每页 20 条。账号管理权限沿用下方换发规则。
+
+1. 向 `POST /api/users/:id/transfer/preview` 提交新身份 `{"id":"lin-02","role":"employee","department":"market","agents":[],"roles":["writer"]}`。新 ID 必须未使用过，部门或角色至少一项变化。非员工传两个空数组。服务端返回原身份、工作影响、`version`、`confirmation` 和 `next`。
+2. 核对影响后，向 `POST /api/users/:id/transfer` 提交 `next` 的各字段，另加原账号的 `confirmId`、预览的 `version` 和 `confirmation`。成功返回 `{id,token,impact}`。旧账号停用、工作撤回和新账号创建同事务提交。原资料和任务历史不迁移。新账号令牌只展示一次。409 时重新预览，连接中断时先查账号和审计，切勿盲目重提。
 
 ## 个人账号换发与停用
 
@@ -1333,9 +1357,9 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 控制端和手机管理入口使用个人令牌，Worker 与外部应用入口不开放以下管理操作。[完整操作流程](https://github.com/HappyStupidChild/clawpool/blob/main/docs/blueprints.md)
 
 1. `POST /api/blueprints` 提交 `{"name":"简报岗","roles":["news"],"limit":2,"skills":["news.digest"]}`。名称 1 至 40 个 UTF-16 码元，不能重名。角色和技能各最多 32 项，均可传空数组。`limit` 为 1 至 64 或 `null`。成功返回 201 和方案对象。
-2. `GET /api/blueprints` 返回 `{plans,changes}`，包括最近 20 个应用批次、原策略、是否可回退及原因。`GET /api/blueprints/:id` 返回 `{plan,targets}`。每项有节点、Agent、预览版本、当前角色与并发、关联、偏差、不可应用原因和提醒。
+2. `GET /api/blueprints?page=1` 返回 `{plans,changes,page,pages,total}`，从第一页起每页 20 个应用批次，含当时应用的策略与版本、原策略、是否可回退及原因。`POST /api/blueprints/:id/update` 提交完整定义与当前 `revision`，成功返回新版方案。复制可将所需字段与新名称提交至创建接口。保存方案不会自动改动设备。`GET /api/blueprints/:id` 返回 `{plan,targets}`。每项有节点、Agent、预览版本、当前角色与并发、关联、偏差、不可应用原因和提醒。
 3. `POST /api/blueprints/:id/apply` 从预览中选择 1 至 50 个目标，仅回传 `{"targets":[{"node":"mini-01","agent":"writer","version":"预览返回的值"}]}`。版本发生变化、存在不可应用项或目标关联其他方案时返回 409。成功返回 `{changed,unchanged,changeId}`。没有变化时 `changeId` 为 null。`detach` 使用相同格式，只解除当前方案的关联，返回 `{changed}`。
-4. `POST /api/blueprints/:id/undo` 接收 `{"changeId":"原应用批次 ID"}`。服务器会重新检查整批状态。回退失败不修改任何目标。`delete` 接收空对象，仅允许删除没有关联的方案。回退和应用的逐项审计中均含原批次 ID。
+4. `POST /api/blueprints/:id/undo` 接收 `{"changeId":"原应用批次 ID"}`。服务器会重新检查整批状态。回退失败不修改任何目标。`delete` 接收 `{"revision":1}`，只允许删除没有关联的方案。仅版本 1 兼容空对象。回退和应用的逐项审计中均含原批次 ID。
 5. `GET /api/state` 对管理员和运维员额外返回 `blueprintSummary`，包括已关联数量 `assigned`、偏差数量 `drift`、暂不可应用数量 `unavailable`，后两项可能重叠。
 
 独立编辑时，建议把打开表单时的以下对象放在请求体 `expected` 字段中。服务器在同一事务中比较原值，冲突返回 409。刷新并核对后再提交。省略该字段的旧客户端继续使用原行为。

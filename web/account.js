@@ -45,18 +45,33 @@ function initializeAccountPrivacy(){
   });
   editor.addEventListener('close',()=>{if(!editor.open)clearPersonalToken();});
 }
-function showPersonalToken(id,result,ticket,rotated){
+function showPersonalToken(id,result,ticket,rotated,replaced=''){
   if(!editor.open||!pool||!isAdmin()||pool.demo||page!=='users'||pool.user.id!==ticket.owner)return;
   if(!ticket.visible||document.hidden||ticket.epoch!==personalTokenEpoch)return personalTokenCleared();
   if(typeof result?.token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(result.token))throw Error('令牌结果待核对');
-  info(rotated?'令牌已换发':'已添加用户',`<div id="accountSecret" class="accountMessage">
+  info(replaced?'已完成转岗':rotated?'令牌已换发':'已添加用户',`<div id="accountSecret" class="accountMessage">
     <div class="accountDone">${icon('check')}<strong>${esc(id)}</strong></div>
+    ${replaced?'<p>原账号 '+esc(replaced)+' 已永久停用，原令牌已失效。</p>':''}
     <p>${rotated?'原令牌已失效。请通知用户用新令牌重新登录。':'请将访问令牌通过安全渠道交给本人。'}</p>
     <div class="accountKey"><strong>个人访问令牌</strong><span>仅显示一次</span></div>
     <pre class="secret" tabindex="0" aria-label="个人访问令牌"></pre>
     <p>请立即保存到密码管理器。关闭窗口、离开页面或切到后台会清除显示内容。</p></div>`);
   // Never put the value in generated HTML, an attribute, a URL or web storage.
   $('#accountSecret .secret').textContent=result.token;
+}
+
+function accountImpacts(impact,rotating){
+  const items=[
+    ['queued','排队任务','撤回'],['running','运行任务','可继续完成'],
+    ['plans','定时计划','归档'],['workflows','未完成流程','取消后续步骤'],
+    ['operations','待执行运维','撤回'],['runningOperations','在途运维','可继续完成'],
+    ['files','资料','保留归属'],['templates','个人模板','保留归属']
+  ];
+  if(impact?.drafts!==undefined)items.push(['drafts','个人草稿','清除']);
+  if(items.some(([key])=>!Number.isSafeInteger(impact?.[key])||impact[key]<0))throw Error('工作统计不完整');
+  return items.map(([key,label,outcome])=>`
+    <div data-impact="${key}"><span>${label}</span><strong>${impact[key]}</strong>
+    <small>${rotating?'保留':outcome}</small></div>`).join('');
 }
 
 async function openAccount(id,mode){
@@ -105,17 +120,7 @@ async function openAccount(id,mode){
 
   function review(account){
     const {role,department,issuedAt,version,impact,confirmation}=account;
-    const items=[
-      ['queued','排队任务','撤回'],['running','运行任务','可继续完成'],
-      ['plans','定时计划','归档'],['workflows','未完成流程','取消后续步骤'],
-      ['operations','待执行运维','撤回'],['runningOperations','在途运维','可继续完成'],
-      ['files','资料','保留归属'],['templates','个人模板','保留归属']
-    ];
-    if(impact?.drafts!==undefined)items.push(['drafts','个人草稿','清除']);
-    if(items.some(([key])=>!Number.isSafeInteger(impact?.[key])||impact[key]<0))throw Error('工作统计不完整');
-    const cells=items.map(([key,label,outcome])=>`
-      <div data-impact="${key}"><span>${label}</span><strong>${impact[key]}</strong>
-      <small>${rotating?'保留':outcome}</small></div>`).join('');
+    const cells=accountImpacts(impact,rotating);
     edit(title,`<div id="accountReview" class="${rotating?'accountRotate':'accountRevoke'}">
       <div class="memberAccount memberIdentity">
         <span aria-hidden="true">${esc(id[0].toUpperCase())}</span>

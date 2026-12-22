@@ -32,7 +32,8 @@ try{
   p.setDefaultTimeout(6500);
   const errors=[];
   p.on('pageerror',err=>errors.push(err.message));
-  p.on('dialog',d=>d.accept());
+  const prompts=[];
+  p.on('dialog',d=>{prompts.push(d.message());return d.accept();});
   let concurrent=null;
   await p.route('**/*',async route=>{
     const r=route.request();
@@ -100,6 +101,31 @@ try{
   assert.equal(await p.inputValue('#editor [name=roles]'),'other');
   assert.equal(await p.inputValue('#editor [name=limit]'),'2');
   assert.equal(await p.isChecked('#editor [name=paused]'),false);
+  await p.keyboard.press('Escape');
+  pool.organization.save(master,'departments',{id:'sales',name:'销售部',description:'',revision:0,archived:false});
+  pool.organization.save(master,'positions',{id:'writer',department:'sales',name:'文案岗',description:'',revision:0,archived:false});
+  pool.access.issue({id:'planner',role:'employee',department:'sales',roles:['other']},master);
+  fleet.settings('mini',{department:'marketing',name:'fresh'});
+  await p.goto(base+'/#nodes/mini');
+  await p.tap('#reload');
+  await ready();
+  await p.tap('[data-action=settings]');
+  assert.ok(await p.locator('#orgDepartmentChoices option[value=sales]').count());
+  await p.fill('#editor [name=department]','sales');
+  await p.tap('#save');
+  await p.waitForSelector('#editor[open]',{state:'hidden'});
+  await ready();
+  assert.match(prompts.at(-1),/销售部（sales）[\s\S]*other[\s\S]*planner/);
+  assert.equal(pool.nodes()[0].department,'sales');
+  await p.tap('.deviceTabs a[href$="/agents"]');
+  await p.tap('[data-action=profile][data-id=main]');
+  await p.selectOption('#agentPosition','writer');
+  assert.equal(await p.inputValue('#editor [name=roles]'),'other, writer');
+  await p.tap('#save');
+  await p.waitForSelector('#editor[open]',{state:'hidden'});
+  await ready();
+  assert.deepEqual(pool.nodes()[0].machine.agents[0].policy,{...updated,roles:['other','writer']});
+  console.log('PASS 360px department impact review and position picker preserve unrelated policy');
   assert.deepEqual(errors,[]);
 }finally{
   await browser?.close();

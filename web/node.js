@@ -164,9 +164,9 @@ function agentDetails(n,selected){
     ${agentQueue(n,main)}</section>`;
 }
 function profileDisplay(n,a) {
-  const usage = a.usage;
+  const usage = a.usage,names=memberNames();
   const rows = {
-    '接单状态':a.statusText, '路由角色':a.roles.join('、') || '未分配',
+    '接单状态':a.statusText, '路由角色':a.roles.map(id=>names.position(n.department,id)).join('、') || '未分配',
     '模型':a.model || n.machine?.model || '跟随本机',
     '并发限制':`整机共享 ${n.slots} 个位置`+(a.policy?.limit ? `，成员单独上限 ${a.policy.limit}`:''),
     '执行 / 指定排队': `${a.active} / ${a.queued ?? '—'}`
@@ -189,11 +189,13 @@ const agentPolicyPath = (node,id)=>`nodes/${encodeURIComponent(node)}/agents/${e
 const agentPolicy = a=>({paused:!!a.policy?.paused,roles:a.policy?.roles || [],limit:a.policy?.limit ?? null});
 function agentSettings(n,a,guard) {
   const initial=agentPolicy(a);
+  const positions=pool.organization?.positions.filter(p=>p.department===n.department&&!p.archived)??[];
   edit('智能体调度设置',`<p>仅更改 ${esc(n.id)} 上的 ${esc(nodeAgentText(n,a.id))}，其他智能体维持当前设置。</p>
     <label>并发上限<input type="number" min="1" max="64" name="limit" value="${esc(initial.limit)}" placeholder="留空跟随本机"></label>
     <p>本机当前允许 ${n.slots} 个任务并行，所有智能体共用这些执行位置。</p>
     <label>路由角色<input name="roles" value="${esc(initial.roles.join(', '))}" placeholder="例如 research,writer"></label>
-    <p>多个角色用逗号分隔。按角色派单时，调度器会在匹配该角色的智能体中选择。</p>
+    ${positions.length?`<label>从本部门添加岗位<select id="agentPosition">${option('','选择岗位…')}${positions.map(p=>option(p.id,agentWithId(p.name,p.id))).join('')}</select></label>`:''}
+    <p>岗位 ID 可用逗号分隔。添加岗位后，已获本部门该岗位授权的员工可以向符合条件的智能体派单。</p>
     <label class="tick"><input name="paused" type="checkbox" ${initial.paused?'checked':''}> 暂停向该智能体派单</label>
     <p>已在执行的任务会继续运行。</p>`,'保存设置',async d=>{
       const roles = splitIds(d.get('roles'));
@@ -204,7 +206,7 @@ function agentSettings(n,a,guard) {
         guard?.validate();
         if (!current || JSON.stringify(agentPolicy(current))!==JSON.stringify(initial))
           throw Error('智能体配置已变化，请刷新后重新打开。');
-        await request(agentPolicyPath(n.id,a.id),{roles,paused:d.has('paused'),
+        await request(agentPolicyPath(n.id,a.id),{roles,expectedDepartment:n.department,paused:d.has('paused'),
           limit:d.get('limit')?Number(d.get('limit')):null,expected:initial});
       }catch(error){
         if(guard&&!guard.current())return;
@@ -214,6 +216,12 @@ function agentSettings(n,a,guard) {
       if(guard&&!guard.current())return;
       return '智能体调度设置已保存';
     });
+  const picker=$('#agentPosition');
+  if(picker)picker.onchange=()=>{
+    const field=editForm.elements.roles;
+    if(picker.value)field.value=splitIds(field.value+','+picker.value).join(', ');
+    picker.value='';
+  };
 }
 
 function toggleAgent(n,a) {

@@ -34,7 +34,7 @@ async function fixture(demo=false){
     const agents=[['main','writer','editor'],['writer','translate',long],['financial']][index];
     await api('worker/heartbeat',{id,instance:'fixture',slots:3,agents,tags:[],cpu:15,memory:40,mock:demo,running:[],
       machine:{fingerprint:String(index+1).repeat(64),ready:true,gateway:true,checkedAt:now,
-        agents:[...agents,'unassigned'].map(id=>({id})),skills:[]}},workers[id]);
+        agents:[...agents,'unassigned'].map(id=>id==='financial'?{id,name:'财务助手'}:{id}),skills:[]}},workers[id]);
     if(!demo)await api('nodes/'+id+'/settings',{department:index===2?'财务部':'内容运营部'});
     for(const [name,roles] of [['writer',['weekly','content']],['editor',['content','review']],
       ['main',['support']],['financial',['payroll']]]){
@@ -56,7 +56,7 @@ async function session(origin,mobile=false){
     if(!url.startsWith(origin+'/'))return r.abort();
     if(r.request().method()==='POST'){
       writes.push(new URL(url).pathname);
-      if(loseResponse && url.endsWith('/scope')){
+      if(loseResponse && (url.endsWith('/scope')||url.endsWith('/transfer'))){
         loseResponse=false;
         const reply=await r.fetch();
         assert.equal(reply.status(),200);
@@ -102,6 +102,7 @@ try{
   await d.login(admin);
   await d.click('#contextAction');
   await d.p.fill(field('id'),'lin-01');
+  await d.p.fill(field('displayName'),'小林同学');
   await d.p.fill(field('department'),'内容运营部');
   await d.click('#save');
   assert.match(await d.p.innerText('#editError'),/至少一个/);
@@ -128,6 +129,8 @@ try{
   await d.wait(edit);
   const member=async()=>(await api('state',undefined,token)).user;
   assert.deepEqual(await member(),{id:'lin-01',role:'employee',agents:['main'],roles:['weekly'],revision:1,department:'内容运营部'});
+  await d.p.fill('#search','小林同学');
+  await d.wait(edit);
   await d.p.fill('#search','weekly');
   await d.wait(edit);
   await d.p.fill('#search','payroll');
@@ -220,6 +223,99 @@ try{
   assert.equal(await d.p.inputValue(field('roles')),'review');
   assert.equal((await member()).revision,4);
   console.log('PASS stale revision and lost save response require a fresh check, no automatic retry');
+
+  const catalog={id:'财务部',name:'财务结算',description:'',archived:false,revision:0};
+  await api('organization/departments',catalog);
+  await api('organization/positions',{...catalog,department:'财务部',id:'payroll',name:'薪资复核'});
+  const retired={...catalog,department:'财务部',id:'former',name:'旧岗位'};
+  await api('organization/positions',retired);
+  await api('organization/positions',{...retired,archived:true,revision:1});
+  const transfer=id=>'[data-action=transferUser][data-id="'+id+'"]';
+  await m.p.reload();await m.wait(transfer('lin-01'));
+  const profile='[data-action=editProfile][data-id=lin-01]';
+  await m.click(profile);await m.wait('#memberProfile');
+  assert.equal(await m.p.inputValue(field('displayName')),'小林同学');
+  assert.ok(await m.p.isDisabled('#save'));
+  await m.fit();
+  await api('users/lin-01/profile',{displayName:'运营小林',revision:1});
+  await m.p.fill(field('displayName'),'林女士');await m.click('#save');await m.wait('#memberConflict');
+  await m.wait('#reload:enabled');await m.click('#memberReload');await m.wait('#memberProfile');
+  assert.equal(await m.p.inputValue(field('displayName')),'运营小林');
+  await m.click('#memberClearName');await m.click('#save');await m.hidden('#editor');
+  await m.wait('#reload:enabled');
+  assert.match(await m.p.innerText(profile),/添加显示名/);
+  await m.click(profile);await m.p.fill(field('displayName'),'林女士');await m.click('#save');await m.hidden('#editor');
+  await m.wait('#reload:enabled');
+  assert.match(await m.p.innerText(profile),/修改显示名/);
+  assert.equal((await member()).revision,4);
+  console.log('PASS profile editing, clearing, conflict reload and stable dispatch authorization');
+  await m.click(transfer('lin-01'));
+  assert.equal(await m.p.inputValue(field('displayName')),'林女士');
+  await m.p.fill(field('id'),'li-finance');
+  await m.click(pick('writer'));
+  await m.p.fill(field('roles'),'annual');
+  await m.p.fill('#memberQuery','writer');
+  assert.match(await m.p.innerText('#memberTeamsPicker'),/财务结算（财务部）/);
+  await m.p.selectOption('#memberTeamsPicker','财务部');
+  for(const key of ['agents','roles'])assert.equal(await m.p.inputValue(field(key)),'');
+  assert.equal(await m.p.inputValue('#memberQuery'),'');
+  assert.equal(await m.p.inputValue(field('department')),'财务部');
+  assert.match(await m.p.innerText(pick('financial')),/财务助手/);
+  await m.click(pick('financial'));
+  await m.click(tab('roles'));
+  assert.ok(await m.p.isDisabled(pick('former')));
+  await m.p.fill(field('roles'),'former');await m.click('#save');
+  assert.match(await m.p.innerText('#editError'),/归档/);
+  await m.p.fill(field('roles'),'');
+  await m.p.fill('#memberQuery','薪资');
+  assert.match(await m.p.innerText(pick('payroll')),/mini-03/);
+  await m.click(pick('payroll'));await m.fit();await preview();
+  await m.fit();
+  assert.match(await m.p.innerText('#accountReview'),/薪资复核（payroll）/);
+  assert.match(await m.p.innerText('#accountReview'),/财务助手（financial）/);
+  assert.ok(await m.p.isDisabled('#save'));
+  await m.click('#memberBack');
+  assert.equal(await m.p.inputValue(field('id')),'li-finance');
+  assert.equal(await m.p.inputValue(field('roles')),'payroll');
+  await preview();
+  await m.p.fill(field('confirmId'),'LIN-01');await m.click('#memberConfirm');
+  assert.ok(await m.p.isDisabled('#save'));
+  await api('jobs',{agent:'editor',prompt:'待交接的合成任务'},token);
+  await m.p.fill(field('confirmId'),'lin-01');await m.click('#save');await m.wait('#memberConflict');
+  assert.equal((await member()).id,'lin-01');
+  await m.wait('#reload:enabled');await m.click('#memberReload');await m.wait('#memberForm');
+  await preview();
+  assert.equal(await m.p.innerText('[data-impact=queued] strong'),'1');
+  await m.p.fill(field('confirmId'),'lin-01');await approve();await m.wait('#accountSecret');
+  const issued=await m.p.textContent('#accountSecret .secret');
+  assert.match(await m.p.innerText('#editorTitle'),/已完成转岗/);
+  assert.deepEqual((await api('state',undefined,issued)).user,
+    {id:'li-finance',role:'employee',department:'财务部',agents:['financial'],roles:['payroll'],revision:1});
+  await m.close();await m.wait(transfer('li-finance'));await m.hidden(transfer('lin-01'));
+  await m.p.fill('#search','林女士');
+  await m.wait(transfer('li-finance'));
+  await m.p.fill('#search','薪资复核');
+  await m.wait(transfer('li-finance'));
+  await m.p.fill('#search','财务助手');
+  await m.wait(transfer('li-finance'));
+  await m.p.fill('#search','财务结算');
+  await m.wait(transfer('li-finance'));
+  assert.ok(!(await m.p.content()).includes(issued));
+  console.log('PASS transfer preview, department selection reset, directory names, archived roles, stale work, exact ID and new grant');
+
+  await d.p.reload();await d.wait(transfer('li-finance'));
+  await d.click(transfer('li-finance'));await d.p.fill(field('id'),'li-reader');
+  await d.p.selectOption(field('role'),'viewer');
+  await d.hidden('#memberPicker');
+  await d.click('#save');await d.wait('#memberConfirm');await d.wait('#reload:enabled');
+  await d.p.fill(field('confirmId'),'li-finance');await d.click('#memberConfirm');
+  d.drop();await d.click('#save');await d.wait('#memberConflict');
+  assert.match(await d.p.innerText('#editorTitle'),/待核对/);
+  await d.wait('#reload:enabled');await d.click('#memberReload');await d.hidden('#editor');
+  await d.wait(transfer('li-reader'));await d.hidden(transfer('li-finance'));
+  assert.equal(d.writes.filter(path=>path.endsWith('/transfer')).length,1);
+  assert.equal((await api('state')).users.find(row=>row.id==='li-reader').role,'viewer');
+  console.log('PASS role change with lost response requires manual check and never resubmits');
 
   const demo=await fixture(true),read=await session(demo.origin,true);
   await read.login();

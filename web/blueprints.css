@@ -37,6 +37,9 @@
 .bpSpec { border:1px solid #dce7fc; border-radius:12px; padding:13px 17px; background:#f3f7ff; }
 .bpCard .bpSpec { padding:0; background:none; border:0; }
 .bpSpec h3 { margin-bottom:4px; font-size:16px; }
+.bpRev { display:inline-block; margin-left:8px; font-size:12px; font-weight:500; color:#315eaa; }
+.bpBar .bpGroup { flex-wrap:wrap; }
+.bpChange details .bpSpec { margin-block:10px; }
 .bpSpec p { color:#415a81; margin-top:3px; }
 .bpModes { padding:4px; gap:3px; background:#eef3fb; border-radius:10px; }
 .bpModes button { border:0; background:transparent; color:#516380; padding:7px 13px; font-weight:550; }
@@ -44,13 +47,16 @@
 .bpBar { margin-bottom:14px; }
 .bpBar #bpHome { color:var(--blue); }
 #bpCreate { margin:18px auto; grid-template-columns:2fr 1fr; gap:18px; }
-#bpCreate label:has(textarea),#bpCreate p { grid-column:1/-1; }
+#bpCreate .bpField,#bpCreate p { grid-column:1/-1; }
+#bpCreate .bpField { display:grid; min-width:0; grid-template-columns:minmax(0,1fr) minmax(0,2fr); align-items:center; gap:8px; }
+#bpCreate .bpField :is(textarea,small) { grid-column:1/-1; }
+#bpCreate .bpField select { min-width:0; max-width:100%; }
 #bpCreate label { font-size:14px; gap:8px; }
 #bpCreate small { font-weight:400; }
 .bpControls { margin-top:16px; }
-.bpSearch { margin-left:auto; display:flex; flex-wrap:wrap; gap:10px; }
+.bpSearch { margin-left:auto; display:flex; flex-wrap:wrap; gap:10px; max-width:100%; }
 .bpSearch input { width:195px; }
-.bpSearch select { width:auto; }
+.bpSearch select { width:auto; max-width:190px; }
 .bpTally:focus-visible { outline-offset:2px; }
 .bpTally { color:#445e80; font-size:13px; margin:10px 0; }
 .bpTable { border:1px solid var(--rule); border-radius:12px; }
@@ -86,7 +92,9 @@
   .bpGrid,#bpCreate { grid-template-columns:minmax(0,1fr); }
   .bpSearch,.bpControls .bpModes { width:100%; }
   .bpControls .bpModes button { flex:1; }
-  .bpSearch input { flex:1; width:auto; }
+  .bpSearch input { flex:1; width:auto; min-width:112px; }
+  .bpSearch:has(#bpDepartment) input { flex-basis:100%; }
+  .bpSearch:has(#bpDepartment) select { max-width:calc(50% - 5px); flex:1; min-width:0; }
   .bpSearch select { max-width:49%; }
   .bpLabels { display:none; }
   .bpTable { border:0; }

@@ -292,6 +292,10 @@ Quota changes alone preserve jobs and daily usage. Editing or removing a capabil
 
 ## Delegate work to a department
 
+Open **用户权限 → 部门管理** to review existing departments or register one before its first Mac arrives. **岗位管理** lists roles by department. Assign agents across Macs, inspect who has access and archive unused entries. Human-readable labels can change without changing routing keys or historical records.
+
+Use **调岗或改角色** to preview the impact of moving a person to another department or account role. Confirm with the old ID. The scheduler retires the old identity and issues a new one in a single transaction. Hand over required files and work beforehand. The new identity has its own token and history. See the [transfer guide](docs/operations.md#管理部门岗位和调岗).
+
 Assign a department to each Mac and give eligible agents a shared routing role such as `brief`. In **用户权限 → 添加用户**, create a personal employee account in that department. Select the role to let the scheduler choose a matching agent, or grant specific agent IDs. A role and an agent with the same name require independent grants. Future eligible members of that role can also receive work.
 
 Employees can use the phone or desktop dashboard to check availability, dispatch a task or schedule a recurring report. They see their own history and results. An administrator can use **修改范围** to preview the effects of a grant change. On confirmation the controller cancels affected queued work, preserves active leases and pauses affected schedules. The employee keeps their token. Restoring a grant requires the owner to resume each paused schedule manually. See the [operator guide](docs/operations.md#给员工分配岗位) and [upgrade notes](CHANGELOG.md).

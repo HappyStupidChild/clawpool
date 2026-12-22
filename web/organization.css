@@ -1,0 +1,94 @@
+#orgTabs { margin-bottom:16px; }
+#orgPage { min-width:0; overflow-wrap:anywhere; padding:21px 23px 4px; }
+.orgHeading,.orgFilters,.orgSelection,.orgMain>div,.orgTools,.orgLinked li,.orgSearch {
+  display:flex; align-items:center; gap:10px;
+}
+.orgHeading,.orgSelection,.orgLinked li { justify-content:space-between; }
+.orgTools,.orgMain>div,.orgFilters,.orgSelection { flex-wrap:wrap; }
+.orgHeading>div:first-child,.orgSearch .find { flex:1; min-width:0; }
+.orgHeading h2 { margin-bottom:4px; }
+.orgHeading .orgTools { flex:none; }
+.orgFilters { margin:18px 0 4px; padding:10px 12px; background:#f4f7fc; border-radius:11px; }
+.orgFilters select { width:auto; max-width:38%; min-height:38px; font-size:13px; }
+.orgFilters small { margin-left:auto; color:#50617e; }
+.orgRow { display:grid; align-items:center; gap:18px; grid-template-columns:minmax(0,1.1fr) minmax(210px,1fr) 220px; padding:19px 0; }
+.orgRow+.orgRow,.orgLinked li+li,.orgOption+.orgOption { border-top:1px solid var(--rule); }
+.orgMain h3,.orgIdentity strong { font-size:16px; font-weight:650; }
+.orgMain small,.orgDialog small { display:block; color:#566988; font-size:12.5px; margin-top:3px; }
+.orgMain p { margin-top:5px; color:#415477; }
+.orgBadge { display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:550; padding:2px 7px; border-radius:6px; }
+.orgBadge.active { color:#126a58; background:#e5f7ef; }
+.orgBadge.found { color:#2755ac; background:#ecf2ff; }
+.orgBadge.archived { color:#56627a; background:#edf0f5; }
+.orgStats { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.orgMetric { flex:1; display:grid; justify-items:start; justify-content:start; gap:1px; padding:4px 7px; border:0; min-width:58px; }
+.orgMetric b { font-size:19px; line-height:1.3; font-weight:640; }
+.orgMetric span { display:inline-flex; align-items:center; font-size:12px; color:#465a80; white-space:nowrap; }
+.orgMetric .icon { width:14px; height:14px; color:#5471ac; }
+.orgStats>small { color:var(--muted); flex-basis:100%; padding-left:7px; }
+.orgTools { gap:8px; }
+.orgTools button { font-size:13px; padding:8px 12px; }
+.orgTools button.simple { color:#475d82; }
+.orgTools .orgAccent { background:#f3f7ff; border-color:#cedcfe; color:#1c4ec5; }
+.orgTools .orgAccent:hover { background:#e6eeff; }
+.orgMore { width:100%; min-height:44px; }
+.orgBlank { text-align:center; padding:32px 14px; }
+#editor:has(.orgDialog) { width:min(94vw,622px); scroll-padding-bottom:82px; }
+#editor:has(.orgDialog) .dialogFoot {
+  position:sticky; bottom:-24px; margin-bottom:-24px; background:white; z-index:1;
+  border-top:1px solid var(--rule); padding:13px 0 20px;
+}
+.orgDialog { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.orgIdentity { padding:12px 16px; background:#eff4ff; border-radius:12px; }
+.orgIdentity strong { color:#214a9e; }
+.orgDialog p { line-height:1.65; color:#50617a; }
+.orgDialog p.orgCaution,.orgMain p.orgCaution { color:#895219; }
+.orgDialog p.orgCaution { border-radius:8px; padding:10px 12px; background:#fff6e6; font-size:12.5px; }
+.orgLinked,#orgCandidates { border:1px solid var(--rule); border-radius:11px; margin:0; padding:0; max-height:min(44dvh,420px); overflow:auto; }
+.orgLinked li { list-style:none; padding:10px 14px; }
+.orgLinked li>div { min-width:0; }
+.orgLinked li a,.orgLinked li button { flex:none; min-height:40px; }
+.orgSelection { color:#34507d; font-size:13px; }
+.orgSelection .simple { min-height:34px; }
+#orgCandidates { max-height:clamp(165px,34dvh,350px); }
+.orgOption { display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr) auto; gap:11px; padding:10px 14px; cursor:pointer; }
+.orgOption:has(:checked) { background:#f2f6ff; }
+.orgOption:hover { background:#f6f9ff; }
+.orgOption strong { font-size:14px; font-weight:600; }
+.orgOption small { font-weight:400; }
+.orgOption>small { margin-top:0; }
+.orgOption input { width:18px; height:18px; }
+.orgSearch .tick { flex:none; cursor:pointer; }
+@media(max-width:1080px) {
+  .orgRow { grid-template-columns:minmax(0,1fr) minmax(0,1fr); row-gap:8px; }
+  .orgRow .orgTools { grid-column:1/-1; }
+}
+@media(max-width:650px) {
+  #orgPage { padding:14px 14px 0; }
+  .orgRow { grid-template-columns:minmax(0,1fr); padding-block:14px; }
+  .orgHeading { align-items:stretch; flex-direction:column; gap:12px; }
+  .orgFilters { gap:7px; margin-top:14px; padding:8px; }
+  .orgFilters select { width:100%; flex:1 1 115px; max-width:100%; }
+  .orgFilters small { flex:1 0 74px; text-align:right; }
+  .orgTools button { flex:1 1 auto; padding-inline:8px; }
+  .orgTools button,.orgFilters select,.orgSelection .simple,.orgSearch .tick { min-height:44px; }
+  .orgMetric { padding-inline:4px; }
+  .orgSearch { flex-wrap:wrap; }
+  .orgSearch .find { flex:1 0 min(100%,210px); }
+  .orgOption { grid-template-columns:auto minmax(0,1fr); gap:3px 10px; padding:11px 12px; }
+  .orgOption input { grid-row:1/3; }
+  .orgOption>small { grid-column:2; }
+}
+@media(max-width:560px) {
+  #editor:has(.orgDialog) { width:100%; }
+  #editor:has(.orgDialog) .dialogFoot { bottom:0; margin-bottom:0; padding-block:10px max(16px,env(safe-area-inset-bottom)); }
+  .orgLinked li { padding-inline:10px; }
+  .orgLinked li button { padding-inline:8px; }
+  .orgLinked li button,.orgLinked li a { min-height:44px; }
+}
+@media(min-width:1081px) {
+  .orgRow .orgTools { justify-content:flex-end; }
+}
+@media(max-width:510px) {
+  #orgDepartment { flex-basis:100%; }
+}

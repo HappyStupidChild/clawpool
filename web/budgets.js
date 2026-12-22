@@ -44,7 +44,8 @@ function openBudgets(){
     '$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6});
   const when=ms=>new Date(ms).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
   const configured=item=>item.limitUsd!=null||item.limitTokens!=null;
-  const nameOf=row=>row.department??'未记录部门';
+  const labels=new Map((pool.organization?.departments||[]).filter(d=>d.id).map(d=>[d.id,agentWithId(d.name,d.id)]));
+  const nameOf=row=>labels.get(row.department)??row.department??'未记录部门';
   function screen(title,html,actions=''){
     get('Title').textContent=title;
     error.textContent='';
@@ -238,7 +239,7 @@ function openBudgets(){
         <label>部门名称<input name="department" list="bdDepartments" placeholder="选择已有部门或输入新部门"
           value="${esc(draft?.department)}" ${item?'readonly':''} required>
         </label>
-        <datalist id="bdDepartments">${data.items.filter(r=>r.editable&&!configured(r)).map(r=>option(r.department,r.department)).join('')}</datalist>
+        <datalist id="bdDepartments">${data.items.filter(r=>r.editable&&!configured(r)).map(r=>option(r.department,nameOf(r))).join('')}</datalist>
         <p id="bdCopyStatus" role="status">上月预算可带入草稿，确认后才会保存。各月单独设置。</p>
         <div class="bdEditGrid">
           <label>月费用限额 · 美元<input name="limitUsd" inputmode="decimal" placeholder="留空则不设置" value="${esc(draft?.limitUsd)}"></label>
@@ -257,6 +258,9 @@ function openBudgets(){
       if(!name||name.length>100||name!==name.trim()||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)){
         fail('部门名称须为 1 至 100 个字符，请移除控制字符和首尾空格。');
         return;
+      }
+      if(!item&&!data.items.some(row=>row.department===name)){
+        try{checkedDepartmentInput(name);}catch(err){fail(err.message);return;}
       }
       return name;
     };

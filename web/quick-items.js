@@ -40,6 +40,10 @@ function quickFeatures(){
   screen('load','比较 Mac 和智能体的忙碌时长和并发峰值','usage','负载分析 利用率 闲置 资源 趋势 空闲 执行耗时');
   screen('executions','核对实际接单的设备和智能体','jobs','领取 历史 重试 补传');
   if(isAdmin()){
+    if(!pool.demo){
+      add('orgDepartments','users','部门管理','维护部门、用户与设备的对应关系','people','组织 部门 归档 调岗');
+      add('orgPositions','users','岗位管理','按部门查看岗位授权和分配智能体','people','组织 职位 智能体 路由角色');
+    }
     add('targetGuides','users','派单说明','按部门设置员工看到的业务名称和说明','people','智能体 岗位 别名 使用说明',()=>openTargetGuides());
     add('appExpiry','apps','到期巡检','查看即将到期和刚过期的应用令牌','clock','应用到期 过期 令牌 轮换');
     add('expiryNotices','apps','到期提醒','设置应用令牌的手机提醒','bell','应用到期通知 ntfy 推送',()=>expiryNotices.open());
@@ -155,7 +159,7 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    const filters={mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgNotices:'/notifications',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',outages:'/?state=outages'};
+    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgNotices:'/notifications',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',outages:'/?state=outages'};
     go('#'+entry.destination+(filters[entry.id]||''));
     return entry.open?.();
   }

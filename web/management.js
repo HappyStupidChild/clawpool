@@ -53,7 +53,7 @@ function renderManagementLinks(panel,tab){
     [['手机通知',['followNotices','outageNotices','approvalNotices','expiryNotices']]]:
     [['调度端',['mgServices','certificates','mgBackups','mgVersions','mgNotices','endpoints']],
      ['设备接入与运维',['pendingEnrollments','batches','connections','blueprints','readiness','trialCoverage','operationBatches','load','coverage']],
-     ['权限与用量',['users','apps','appOrders','pricing','budgets','audit']]];
+     ['权限与用量',['users','orgDepartments','orgPositions','apps','appOrders','pricing','budgets','audit']]];
   const intro=tab==='notifications'?'分别配置当前账号的提醒内容和接收方式，打开设置不会发送通知。':
     `当前调度端 ${esc(pool.controllerVersion||'版本待确认')} · ${pool.nodes.filter(n=>n.online).length} / ${pool.nodes.length} 台设备在线`;
   function entry({id,icon:glyph,title,subtitle}){

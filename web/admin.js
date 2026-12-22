@@ -153,9 +153,10 @@ function setupRoute() {
   }
   $('#addDevice').hidden = !isAdmin() || !['overview','nodes'].includes(page) || !!deviceId;
   $('#create').hidden = role()==='viewer' || !['overview','nodes','jobs','sent','following'].includes(page);
+  const directoryTab=page==='users'&&!pool.demo&&['departments','positions'].includes(id);
   const quick = {files:['上传资料',uploadEditor],workflows:['新建工作流',workflowEditor],
     apps:['接入应用',appEditor],users:[pool.demo?'查看派单目标':'添加用户',()=>userEditor()],commands:['发起运维',()=>commandEditor([])]}[page];
-  $('#contextAction').hidden = !quick || (page==='commands' && !canOperate());
+  $('#contextAction').hidden = directoryTab || !quick || (page==='commands' && !canOperate());
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
@@ -168,7 +169,7 @@ function setupRoute() {
   })[page] || '';
   const filters = {nodes:nodeStates,jobs:states,apps:appFilters,commands:commandStates,users:roles,
     workflows:{running:'执行中',succeeded:'已完成',review:'待核查',failed:'失败',cancelled:'已取消'}};
-  $('#status').hidden = !filters[page];
+  $('#status').hidden = directoryTab || !filters[page];
   $('#status').innerHTML = option('',page==='users'?'全部角色':'全部状态') + options(filters[page] || {});
   if(['jobs','commands','workflows'].includes(page) && Object.hasOwn(filters[page],id))$('#status').value=id;
   $('#status').setAttribute('aria-label',page==='users'?'角色':'状态');
@@ -764,6 +765,32 @@ function rulesInput(d) {
   if (allowedAgents && !allowedAgents.length) throw Error('请填写一个或多个智能体 ID');
   return {allowedAgents,autoThrottle:d.has('autoThrottle')};
 }
+function checkedDepartmentInput(value){
+  const id=value.trim(),teams=pool.organization?.departments||[];
+  if(id&&!teams.some(d=>d.id===id)&&teams.some(d=>d.name===id))
+    throw Error('填写的是部门显示名，请从目录选择对应的部门标识。');
+  return id;
+}
+function departmentChoices(){
+  const rows=pool.organization?.departments?.filter(d=>d.id&&!d.archived)??[];
+  return rows.length?`<datalist id="orgDepartmentChoices">${rows.map(d=>option(d.id,d.name)).join('')}</datalist>`:'';
+}
+async function previewMove(n,department){
+  const impact=await request(endpoint('nodes',n.id,'settings/preview'),{department});
+  if(!editor.open||!isAdmin()||!operationOnline()||!impact.version||impact.from!==n.department||
+    impact.node!==n.id||impact.department!==department)throw Error('设备归属已变化，请刷新后重新核对。');
+  const list=ids=>ids.length?ids.slice(0,6).join('、')+(ids.length>6?' 等 '+ids.length+' 项':''):'无';
+  const names=memberNames();
+  const message=[
+    `将 ${agentWithId(n.name,n.id)} 从「${names.department(n.department)||'未分组'}」转至「${names.department(department)||'未分组'}」？`,
+    '将保留现有岗位和本机授权。匹配的员工可使用本部门符合条件的设备。',
+    '随设备转移的岗位 · '+list(impact.roles),
+    '原部门可能减少可用设备的员工 · '+list(impact.leaving),
+    '新部门可能增加可用设备的员工 · '+list(impact.joining),
+    `两个部门有 ${impact.queued} 条匹配的排队任务。已有任务、资料与历史费用保留原归属。`
+  ];
+  return confirm(message.join('\n\n'))?impact.version:null;
+}
 function settingsEditor(n,addId) {
   const draft=addId?{...n,allowedAgents:[...new Set([...(n.allowedAgents??n.reportedAgents),addId])]}:n;
   const expected={name:n.name,group:n.group,department:n.department,
@@ -771,7 +798,7 @@ function settingsEditor(n,addId) {
   edit(addId?'加入接单范围':'设备设置',`${addId?`<p>已预选 ${esc(nodeAgentText(n,addId))}。请核对并保存整份名单。</p>`:''}<p>节点 ID 为 ${esc(n.id)}。变更部门前请先排空执行中的任务。</p>
     <label>设备名称<input name="name" maxlength="64" value="${esc(n.name)}" placeholder="${esc(n.id)}"></label>
     <div class="pair"><label>分组<input name="group" maxlength="64" value="${esc(n.group)}"></label>
-    <label>部门<input name="department" maxlength="64" value="${esc(n.department)}"></label></div>
+    <label>部门<input name="department" list="orgDepartmentChoices" maxlength="64" value="${esc(n.department)}"></label></div>${departmentChoices()}
     ${rules(draft)}
     <p id="memberScope" aria-live="polite"></p>`,'保存设置',async d=>{
       const rules=rulesInput(d),current=findNode(n.id);
@@ -780,8 +807,11 @@ function settingsEditor(n,addId) {
         throw Error('设备或成员已变化，请刷新后重新选择');
       if(rules.allowedAgents?.length>256)throw Error('指定名单最多保存 256 个 ID，请核对范围');
       const pending=pendingMembers(current,rules.allowedAgents);
+      const department=checkedDepartmentInput(d.get('department'));
+      const moveVersion=pool.organization&&n.department!==department?await previewMove(n,department):undefined;
+      if(moveVersion===null)return false;
       await request(endpoint('nodes',n.id,'settings'),{expected,...rules,name:d.get('name').trim(),
-        group:d.get('group').trim(),department:d.get('department').trim()});
+        group:d.get('group').trim(),department,moveVersion});
       return pending.length?'设备设置已保存，'+pending.length+' 个智能体待本机放行':'设备设置已保存';
     });
   bindScope();
@@ -1064,7 +1094,7 @@ function uploadEditor() {
   const library=librarySession;
   if(!library?.current())return toast('请在连接恢复后再上传。');
   edit('上传资料',`<label>资料类型<select name="kind">${option('file','共享文件')}${option('knowledge','知识资料')}</select></label>
-    <label>所属部门<input name="department" maxlength="64" value="${esc(pool.user?.department)}" ${role()==='employee'?'readonly':''}></label>
+    <label>所属部门<input name="department" list="orgDepartmentChoices" maxlength="64" value="${esc(pool.user?.department)}" ${role()==='employee'?'readonly':''}></label>${departmentChoices()}
     <label>选择文件<input type="file" name="document" required></label>
     <p>共享文件最大 5 MiB。知识资料限 512 KiB 以内的 UTF-8 编码 txt、md、csv 或 json 文件。每位用户可保存 512 MiB 资料。</p>`,'上传',async d=>{
       const file = d.get('document'), kind=d.get('kind');
@@ -1081,7 +1111,7 @@ function uploadEditor() {
         reader.readAsDataURL(file);
       });
       if(!editor.open||!library.current())return false;
-      await request('files',{name:file.name,department:d.get('department').trim(),kind,data,type:file.type});
+      await request('files',{name:file.name,department:checkedDepartmentInput(d.get('department')),kind,data,type:file.type});
       if(!library.current())return false;
       library.clear();
       return '资料已上传';
@@ -1121,6 +1151,7 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'inactiveUsers': return openInactiveUsers();
     case 'targetGuides': return isAdmin() && openTargetGuides();
     case 'approvalNotices': return approvalNotices.open();
     case 'expiryNotices': return expiryNotices.open();
@@ -1194,6 +1225,8 @@ async function handleWorkspaceAction(control) {
         stepLabels();
       }
       return;
+    case 'editProfile': return isAdmin() && !pool.demo && memberProfile(id);
+    case 'transferUser': return isAdmin() && !pool.demo && userEditor(id,undefined,true);
     case 'memberScope': return isAdmin() && !pool.demo && userEditor(id);
     case 'rotateUser': return openAccount(id,'rotate');
     case 'revokeUser': return openAccount(id,'revoke');
