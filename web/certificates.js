@@ -225,6 +225,7 @@ function renderCertificateMonitor(){
       </div>
       <div class="cmStamp">${icon('clock')}<span>最近检测 ${esc(observed)} · 每分钟采集 · 本地时间</span></div>
     </section>
+    ${certificateAccessSummary()}
     ${certificateControls(r)}
     <div class="cmColumns">
       <section class="panel cmBox"><div class="cmBar"><h2>证书链</h2><span>${stale?'等待更新':r?.trusted?'TLS 校验通过':'TLS 待核验'}</span></div>

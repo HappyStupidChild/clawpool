@@ -85,13 +85,28 @@ button[data-action="revoke"], button[data-action="deleteFile"], button[data-acti
 .picks,.targetList { max-height:152px; overflow:auto; }
 .targetList { background:#f6f8fb; font-weight:550; }
 .picks .tick + .tick { margin-top:9px; }
+#arguments label,#upTarget { min-width:0; max-width:100%; }
+.upInventory { list-style:none; margin:0; padding:0 14px; max-height:225px; overflow:auto; border:1px solid var(--rule); border-radius:10px; }
+.upInventory li { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; padding:11px 0; }
+.upInventory li+li { border-top:1px solid var(--rule); }
+.upInventory li>span { margin-left:auto; font-size:12px; color:var(--muted); }
+.upInventory p { width:100%; color:#23604e; }
+.upInventory .upIssue { color:#904807; }
+.upGuide { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 12px; }
+.upGuide button,.upGuide a { min-height:44px; font-size:13px; padding:0; }
+@media (max-width:560px) {
+  #editor:has(#upTarget) .dialogFoot {
+    position:sticky; bottom:0;
+    background:white; border-top:1px solid var(--rule); padding-bottom:max(12px,env(safe-area-inset-bottom));
+  }
+  #editor:has(#upTarget) { padding-bottom:0; }
+}
 .secret { user-select:all; }
 .notice { padding:10px; background:#fff6dd; color:#805007; border-radius:8px; }
 .launch { padding:10px 13px; border-radius:8px; width:fit-content; color:#fff; background:var(--blue); }
 #toast { z-index:10; }
 
 @media(max-width:1320px) {
-  nav .icon { display:none; }
   nav { gap:clamp(12px,2vw,25px); }
 }
 @media(max-width:1080px) {

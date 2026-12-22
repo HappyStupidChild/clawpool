@@ -8,9 +8,6 @@
 @media(min-width:1081px) and (max-width:1200px) {
   .topbar nav a { font-size:13px; }
 }
-@media(min-width:1321px) and (max-width:1399px) {
-  .topbar nav .icon { display:none; }
-}
 .adLink { color:#264eaf; border-radius:8px; border:1px solid #cedbf4; padding:7px 12px; background:#f6f9ff; }
 .adLink:hover { background:#e7efff; }
 .adLink .icon { width:16px; height:16px; }

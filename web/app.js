@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', certificates:'证书管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', operationBatches:'运维批次', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', certificates:'证书管理', management:'管理中心', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', operationBatches:'运维批次', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入', appOrders:'应用工单'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -285,6 +285,7 @@ function markStale(){
   syncFirstAgent();
   if(page==='nodes'&&deviceId&&['summary','enrollment'].includes(deviceTab))render();
   else if(page==='certificates')renderCertificateMonitor();
+  else if(page==='management')renderManagement();
   else nodeList.sync();
   $('#syncText').textContent='上次同步 · '+clock(pool.now);
   $('.sync').classList.add('stale');
@@ -445,6 +446,7 @@ function render() {
     case 'coverage': return renderCoverage();
     case 'connections': return renderConnections();
     case 'certificates': return renderCertificateMonitor();
+    case 'management': return renderManagement();
     case 'commands': return renderOperations();
     case 'operationBatches': return renderOperationBatches();
     case 'users': html = coverageEntry('Users') + targetGuidesEntry() + usersPage(); break;

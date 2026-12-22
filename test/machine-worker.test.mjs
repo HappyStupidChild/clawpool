@@ -43,6 +43,10 @@ function fixture(t, managed = true) {
     if (cmd === 'gateway') {
       if (verb === 'status') return json(state.statusReply ?? { port: { status: state.port } });
       state.active = verb !== 'stop';
+      if(verb==='restart'&&state.staged){
+        state.version=state.staged;
+        state.activated=true;
+      }
     } else if (cmd === 'models') {
       if (verb === 'status') return json({ defaultModel: state.model, auth: 'private-value' });
       state.model = key;
@@ -77,7 +81,20 @@ function fixture(t, managed = true) {
       if (verb === 'unset') state.agents = state.agents.filter(a => !key.endsWith('.' + a.id));
       if (verb === 'set' && key.startsWith('skills.')) state.skills[0].disabled = value === 'false';
       if (verb === 'validate' && (state.invalid || !env.OPENCLAW_CONFIG_PATH)) throw Error('private-value');
-    } else if (cmd === 'update') state.version = key;
+    } else if (cmd === 'update') {
+      if(verb==='status'){
+        const version=state.staged,runId='current';
+        if(state.activated)return json({lastRun:{runId,status:'succeeded'},releaseStatus:{
+          cli:{version},gateway:{version:state.wrongGateway?'2026.12.13':version},split:!!state.wrongGateway}});
+        return json({activeRun:{runId,status:'running',phase:'activating',target:{kind:'package',version},
+          before:{version:state.version}},releaseStatus:{trial:{runId,version,phase:'pending',...state.trial}}});
+      }
+      if(state.trial){
+        state.staged=key;
+        return json({runId:'current'});
+      }
+      state.version = key;
+    }
     else throw Error('Unexpected command');
     return json({ ok: true });
   }
@@ -385,4 +402,47 @@ test('loss of controller contact during local inspection stops before the config
   assert.match(outcome.message, /心跳.*未执行/);
   assert.equal(calls.some(([cmd,verb]) => cmd === 'config' && verb === 'set'), false);
   assert.equal(state.agents.find(a => a.id === 'main').model, before);
+});
+
+test('authorized package activation restarts the serving gateway once and checks both versions',async t=>{
+  const {state,machine,send,calls}=fixture(t);
+  state.trial={};
+  const r=await send('upgrade',{version:'2026.12.16'});
+  assert.equal(r.ok,true);
+  assert.match(r.message,/已激活/);
+  assert.deepEqual(machine.snapshot.upgradeVersions,['2026.12.12','2026.12.16']);
+  assert.equal(machine.snapshot.version,'2026.12.16');
+  assert.deepEqual(calls.filter(a=>a[0]==='gateway'),[['gateway','restart','--json']]);
+  assert.equal(calls.filter(a=>a[0]==='update'&&a[1]==='status').length,2);
+});
+test('upgrade cannot activate an unrelated or expanded trial, or start a stopped gateway',async t=>{
+  for(const trial of [{runId:'other'},{version:'2026.12.17'},{acceptCapabilities:true},{phase:'failed'},{}]){
+    const {state,send,calls}=fixture(t);
+    state.trial=trial;
+    if(!Object.keys(trial).length)state.active=false;
+    const r=await send('upgrade',{version:'2026.12.16'});
+    assert.equal(r.ok,false);
+    assert.match(r.message,/未重启/);
+    assert.ok(!calls.some(a=>a[0]==='gateway'));
+  }
+});
+test('upgrade fails closed when control is lost during staging or the serving version differs',async t=>{
+  const {state,machine,calls}=fixture(t);
+  state.trial={};
+  const args={version:'2026.12.16'};
+  const r=await machine.command({kind:'upgrade',id:randomUUID(),args},()=>!state.staged);
+  assert.equal(r.ok,false);
+  assert.ok(!calls.some(a=>a[0]==='gateway'));
+  const other=fixture(t);
+  other.state.trial={};
+  other.state.wrongGateway=true;
+  assert.equal((await other.send('upgrade',args)).ok,false);
+});
+test('prerelease CLI output is not a verified stable version',async t=>{
+  const {state,machine,send,calls}=fixture(t);
+  state.version='2026.12.15-rc.1';
+  await machine.refresh();
+  assert.equal(machine.snapshot.version,'');
+  assert.equal((await send('upgrade',{version:'2026.12.16'})).ok,false);
+  assert.ok(!calls.some(a=>a[0]==='update'));
 });

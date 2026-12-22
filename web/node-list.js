@@ -32,6 +32,7 @@ const nodeList=(()=>{
         <div class="nfHealthHead">
           <div class="nfHealthTitle">${icon('events')}<h2>调度端自动体检</h2><span id="nfVerdict" role="status">正在读取</span></div>
           <div class="nfButtons">
+            <a href="#management/services" id="nfServices">${icon('controls')}体检范围</a>
             <a href="#certificates" id="nfCertificates">${icon('certShield')}证书管理</a>
             <button type="button" id="nfRead" class="simple" title="读取最近一次体检报告">${icon('refresh')}刷新报告</button>
             <button type="button" id="nfToggle" aria-controls="nfReport" aria-expanded="false">查看详情</button>
@@ -171,15 +172,17 @@ const nodeList=(()=>{
         const matches=data.checks.filter(c=>c?.id===id);
         const item=matches.length===1?matches[0]:null;
         return typeof item?.state==='string'&&Object.hasOwn(states,item.state)&&typeof item.detail==='string'&&item.detail.trim()?
-          {label,state:item.state,detail:item.detail}:{label,state:'unknown',detail:'缺少有效的检测结果。'};
+          {label,state:item.state,detail:item.detail,required:item.required!==false||['startup','docker','pool'].includes(id)}:
+          {label,state:'unknown',detail:'缺少有效的检测结果。',required:true};
       });
       const order=Object.keys(states);
-      checks.sort((a,b)=>order.indexOf(a.state)-order.indexOf(b.state));
-      const issues=checks.filter(c=>c.state!=='ok');
+      const active=checks.filter(c=>c.required).sort((a,b)=>order.indexOf(a.state)-order.indexOf(b.state));
+      const excluded=checks.length-active.length;
+      const issues=active.filter(c=>c.state!=='ok');
       const first=issues.slice(0,3).map(c=>c.label).join('、');
-      summary(checks[0].state,issues.length?issues.length+' 项待处理':checks.length+' 项正常',
-        (first?first+(issues.length>3?'等':'')+' · ':'')+'检测于 '+when+' · 自动刷新');
-      update(list,checks.map(c=>`<div class="nfCheck"><div><strong>${c.label}</strong>
+      summary(active[0].state,issues.length?issues.length+' 项待处理':active.length+' 项正常',
+        (first?first+(issues.length>3?'等':'')+' · ':'')+(excluded?excluded+' 项可选服务未计入 · ':'')+'检测于 '+when+' · 自动刷新');
+      update(list,active.map(c=>`<div class="nfCheck"><div><strong>${c.label}</strong>
         <span data-state="${c.state}">${states[c.state]}</span></div><p>${esc(c.detail)}</p></div>`).join(''));
     }
     let next=0,busy=false,serial=0;
@@ -350,6 +353,7 @@ const nodeList=(()=>{
     const counts=canOperate()?agentDetection(n):null;
     return `<div class="nfVersion">
       <span>OpenClaw ${esc(v||'未上报')}</span>
+      ${pool.demo?'':`<span data-transport>接入 · ${esc(transportLabel(n))}</span>`}
       ${canOperate()?`<span class="${mismatch?'nfDifferent':''}">Worker ${esc(w||'未上报')}${mismatch?' · 版本不同':''}</span>`:''}
       ${counts?`<span data-detected>${n.online?'发现':'上次发现'} ${counts.total} 个智能体 · 可接单 ${counts.ready}</span>`:''}
       <span>空闲 ${nodeFilter.free(n)}</span>

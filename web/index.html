@@ -28,6 +28,9 @@
   <script defer src="/account.js"></script>
   <script defer src="/portal.js"></script>
   <link rel="stylesheet" href="/certificates.css">
+  <link rel="stylesheet" href="/management.css">
+  <link rel="stylesheet" href="/manage-backups.css">
+  <link rel="stylesheet" href="/manage-services.css">
   <script defer src="/qrcode.js"></script>
   <script defer src="/certificates.js"></script>
   <link rel="stylesheet" href="/receipts.css">
@@ -129,6 +132,9 @@
   <link rel="stylesheet" href="/quick.css">
   <script defer src="/quick-items.js"></script>
   <script defer src="/quick.js"></script>
+  <script defer src="/manage-services.js"></script>
+  <script defer src="/manage-backups.js"></script>
+  <script defer src="/management.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/mobile.js"></script>
 </head>
@@ -140,6 +146,10 @@
       <path d="m7 12 11-6 11 6-11 6.1z" fill="#fff"/>
     </symbol>
     <symbol id="certShield" viewBox="0 0 24 24"><path d="M12 2 3.8 5.5v6.1c0 5 4.8 8.4 8.2 10.4 3.4-2 8.2-5.4 8.2-10.4V5.5z"/><path d="m8.3 11.9 2.5 2.5 4.9-5.1"/></symbol>
+    <symbol id="settingsGear" viewBox="0 0 24 24">
+      <path d="M10 2h4l.6 2.5 1.9 1.1 2.5-.7 2 3.5-1.8 1.9v3.4l1.8 1.9-2 3.5-2.5-.7-1.9 1.1L14 22h-4l-.6-2.5-1.9-1.1-2.5.7-2-3.5 1.8-1.9v-3.4L3 8.4l2-3.5 2.5.7 1.9-1.1z"/>
+      <circle cx="12" cy="12" r="3.5"/>
+    </symbol>
     <symbol id="controls" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
     <symbol id="file" viewBox="0 0 24 24"><path d="M3 19V5a1 1 0 0 1 1-1h6l3 3h7a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zm0-9h18"/></symbol>
     <symbol id="plug" viewBox="0 0 24 24"><path d="m13 7 4-4m0 8 4-4M9 14l-3 3m3-11 9 9M2 22l4-4M11 8l-2 2a5 5 0 0 0 7 7l2-2"/></symbol>
@@ -220,6 +230,7 @@
         <a href="#events"><svg class="icon"><use href="#events"/></svg>操作日志</a>
         <a href="#certificates" hidden><svg class="icon"><use href="#certShield"/></svg>证书管理<span id="cmBadge" class="cmBadge" hidden>异常</span></a>
         <a href="#users"><svg class="icon"><use href="#people"/></svg>用户权限</a>
+        <a href="#management" hidden><svg class="icon"><use href="#settingsGear"/></svg>管理中心</a>
         <button id="more" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreMenu">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
           更多<span id="moreCount" hidden></span>

@@ -144,32 +144,52 @@ function welcome(missing=0){
   </section>
   ${pendingTickets()}
   <section class="panel inset firstSteps"><h2>从设备接入到第一次调用</h2>
-    <ol><li><strong>确认接入地址</strong><p>填写执行机可以访问的调度器地址。地址连接到同一个调度器，设备可以在不同网络。</p>
+    <ol><li><strong>确认接入地址</strong><p>先核对目标 Mac 能访问的调度器地址，再为它设置名称和唯一的节点 ID。</p>
       ${pool.workerUrl?`<code>${esc(pool.workerUrl)}</code>`:'<p>请先确认部署方式并配置 Worker 的 HTTPS 入口。</p>'}
-      <div>${action('endpoints','','查看接入地址')}</div>
-    </li><li><strong>在执行机完成登记</strong><p>安装 Node.js 24.2+ 和 OpenClaw。在执行机目录双击「接入或启动执行机.command」，先粘贴本机配置，再单独输入接入码。</p></li>
-    <li><strong>验证后再开放能力</strong><p>上线后先给受限智能体派一条测试任务。确认结果后，按需为第三方 Agent 配置专用应用令牌。</p>
+      <div class="firstLinks">${action('endpoints','','查看接入地址')}<a href="#nodes">调度端体检</a></div>
+    </li><li><strong>在目标 Mac 登记</strong><p>准备 Node.js 24.2+ 和 OpenClaw。将 Worker 包解压至 <code>~/ClawPool/节点ID/</code>，双击「执行机控制台.command」。核对接入配置，预检通过后单独输入接入码。</p>
+      <a href="#connections">接入诊断 ${icon('next')}</a></li>
+    <li><strong>勾选接单设置</strong><p>默认使用「连接后勾选」。等这台 Mac 上报清单，在「接入配置」选择智能体和共享并发。确认前不会派单。</p>
+      <a href="#nodes">查看节点 ${icon('next')}</a></li>
+    <li><strong>试单后开放能力</strong><p>回到概览，点击「准备测试任务」。核对设备、智能体和返回结果，再按需为外部平台授权。</p>
       <a href="#apps">了解应用接入 ${icon('next')}</a></li></ol>
   </section>`;
 }
 
+// A Mac may have registered correctly but still be waiting for an explicit
+// selection. Keep this step visible even after another node passed a trial.
+function setupGuidance(){
+  if(!showEnrollment())return '';
+  const pending=pool.nodes.filter(n=>n.setupPending);
+  if(!pending.length)return '';
+  const n=pending.find(n=>!setupIssue(n))||pending.find(n=>n.online)||pending[0];
+  const issue=setupIssue(n),id=encodeURIComponent(n.id);
+  const detail=issue||('已发现 '+n.machine.agents.length+' 个智能体。请选择接单成员和整机共享并发，确认前这台 Mac 不会接单。');
+  return `<section class="panel guidance" id="firstSetup">${icon('server')}
+    <div><strong>${pending.length} 台 Mac 待勾选接单设置</strong>
+      <p>${esc(agentWithId(n.name,n.id))} · ${esc(detail)}</p></div>
+    ${issue?`<a href="#connections/${id}">接入诊断</a>`:''}
+    <a href="#nodes/${id}/enrollment">${issue?'查看接入配置':'勾选接单设置'} ${icon('next')}</a></section>`;
+}
+
 function onboarding(){
   if (!isAdmin()) return '';
+  const setup=setupGuidance();
   const ready=pool.nodes.find(n=>hasAgent(n)&&nodeFilter.free(n)>0);
   const busy=!ready&&pool.nodes.some(n=>nodeFilter.capacity(n).state==='busy');
   const verified=pool.evidence?.successes?.length || pool.counts?.succeeded;
   let prompt='';
-  if (!verified) {
+  if (!verified && (!setup||ready)) {
     const headline=ready?'验证第一条任务':busy?'等待空闲并发':'检查执行机连接';
-    const detail=ready?`已发现可接单的 ${ready.id}。可先让受限智能体仅回复一段文字，核对执行结果。`:
+    const detail=ready?`${agentWithId(ready.name,ready.id)} 已可接单。先让智能体仅回复一段文字，核对执行结果。`:
       busy?'当前没有空闲位置。请先查看整机与智能体并发，再安排测试。':'请检查节点心跳、Gateway 状态、本机智能体授权和接单策略。';
     prompt=`<section class="panel guidance">${tickMark(!!ready)}<div><strong>${headline}</strong><p>${esc(detail)}</p></div>
       ${ready?button('firstJob',ready.id,'准备测试任务'):busy?'<a href="#connections/?state=capacity">接单诊断</a>':'<a href="#nodes">检查节点</a>'}</section>`;
-  } else if (!pool.apps?.length) {
+  } else if (!setup && !pool.apps?.length) {
     prompt=`<section class="panel guidance">${icon('plug')}<div><strong>让其他 Agent 平台使用这些 Mac</strong>
       <p>为每个平台分配独立令牌，选择允许它使用的智能体、设备和技能。</p></div><a href="#apps">应用接入 ${icon('next')}</a></section>`;
   }
-  return prompt+pendingTickets();
+  return setup+prompt+pendingTickets();
 }
 
 function guidedJob(id){

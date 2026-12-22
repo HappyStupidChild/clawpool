@@ -8,16 +8,12 @@ import {homedir,networkInterfaces} from 'node:os';
 import {join,resolve} from 'node:path';
 import {parseEnv,promisify} from 'node:util';
 import {checkWorkerLan} from './check-worker-lan.mjs';
+import {containerRoster} from '../lib/local-status.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
 
 const here=import.meta.dirname, root=resolve(here,'..');
 const exec=promisify(execFile);
-const services={
-  pool:'pool',edge:'worker-lan-edge',redis:'connectors-redis',temporal:'connectors-temporal',
-  prometheus:'monitor-prometheus',grafana:'monitor-grafana',litellm:'gateway-litellm',
-  db:'gateway-db',hbbs:'remote-hbbs',hbbr:'remote-hbbr'
-};
-const ids=Object.keys(services);
+const ids=containerRoster.map(c=>c.id);
 const agents={worker:'local.clawpool.worker',openclaw:'ai.openclaw.gateway',paperclip:'local.clawpool.paperclip',
   bullmq:'local.clawpool.bullmq',temporal:'local.clawpool.temporal'};
 const loopback='127.0.0.1';
@@ -61,7 +57,7 @@ async function readAgents(home){
       return statSync(program).isFile();
     });
     const enabled=disabled!==null&&!disabled.includes('"'+label+'" => disabled');
-    return [key,{running:running.has(label),keep:!!(keep==='true'&&registered===label&&executable&&enabled)}];
+    return [key,{configured:existsSync(path),running:running.has(label),keep:!!(keep==='true'&&registered===label&&executable&&enabled)}];
   }));
   return Object.fromEntries(rows);
 }
@@ -71,7 +67,7 @@ async function containers(home){
   const cli=['/Applications/Docker.app/Contents/Resources/bin/docker','/usr/local/bin/docker','/opt/homebrew/bin/docker','/usr/bin/docker'].find(existsSync);
   if(!cli)return null;
   const docker=args=>run(cli,['--host','unix://'+socket,...args]);
-  const names=ids.map(id=>'clawpool-'+services[id]+'-1');
+  const names=containerRoster.map(c=>c.name);
   const format=['{{.Name}}','{{.State.Status}}','{{if .State.Health}}{{.State.Health.Status}}{{end}}',
     '{{.HostConfig.RestartPolicy.Name}}','{{json .NetworkSettings.Ports}}',
     '{{range .Mounts}}{{if eq .Destination "/app/config.yaml"}}{{json .Source}}{{end}}{{end}}'].join('\t');
@@ -149,6 +145,21 @@ function agentStatus(agent){
   if(!agent.keep)return warn('进程运行中，未确认登录后自动恢复');
   return ok('进程运行中，已配置登录后自动恢复');
 }
+function inventory(rows,jobs,ip,queues){
+  const containers=ids.map(id=>{
+    const row=rows?.[id];
+    if(!row)return {id,status:rows?'missing':'unknown',health:'unknown',restart:'unknown'};
+    const status=['running','paused','created','restarting','exited','dead','removing'].includes(row.status)?row.status:'unknown';
+    const health=!row.health?'none':['healthy','unhealthy','starting'].includes(row.health)?row.health:'unknown';
+    const restart=['always','unless-stopped','on-failure','no'].includes(row.restart)?row.restart:'unknown';
+    return {id,status,health,restart};
+  });
+  const hosts=['worker','openclaw','paperclip'].filter(id=>{
+    const job=jobs?.[id];
+    return job?.configured||job?.keep||job?.running;
+  });
+  return {engine:!!rows,edgeConfigured:!!ip,containers,hosts,queues};
+}
 
 export async function inspectLocal(io=runtime,timeout=4500){
   const bounded=fn=>within(fn,timeout);
@@ -166,6 +177,21 @@ export async function inspectLocal(io=runtime,timeout=4500){
     return r.state==='ok'&&!members.every(restart)?warn('容器运行中，请核对自动重启策略'):r;
   };
   const port=(id,p)=>binding(rows[id],p,loopback);
+  // Redis and Temporal share a Compose project but may be deployed independently.
+  // Retain the traditional combined check and keep the individual results for policy.
+  const queues=Promise.all(['redis','temporal'].map(async id=>{
+    const ports=id==='redis'?[6379]:[7233,8233];
+    const job=id==='redis'?'bullmq':'temporal';
+    const probe=group([id],async()=>{
+      if(!ports.every(p=>port(id,p))||!(await io.tcp(loopback,ports[0])))return error('请检查队列服务的本机端口');
+      if(!jobs)return unknown('无法核对队列连接器');
+      if(!jobs[job]?.running)return error('队列端口可用，连接器未运行');
+      if(!jobs[job].keep)return warn('请核对连接器登录启动项');
+      return ok('队列端口可用，连接器运行中');
+    });
+    const measured=await bounded(probe);
+    return {id,state:measured?.state??'error'};
+  }));
   const check={
     docker:()=>{
       if(!rows)return error('无法连接本机 Docker 引擎');
@@ -212,14 +238,13 @@ export async function inspectLocal(io=runtime,timeout=4500){
       if(models==='empty')return warn('网关与数据库正常，尚未配置模型');
       return models==='configured'?ok('网关与数据库正常，未调用模型'):warn('网关与数据库正常，未确认模型清单');
     }),
-    queues:group(['redis','temporal'],async()=>{
-      if(!port('redis',6379)||!port('temporal',7233)||
-        !(await Promise.all([6379,7233].map(p=>io.tcp(loopback,p)))).every(Boolean))return error('请检查队列服务的本机端口');
-      if(!jobs)return unknown('无法核对队列连接器');
-      if(!jobs.bullmq?.running||!jobs.temporal?.running)return error('队列端口可用，连接器未全部运行');
-      if(!jobs.bullmq.keep||!jobs.temporal.keep)return warn('请核对连接器登录启动项');
+    queues:async()=>{
+      const states=(await queues).map(q=>q.state);
+      if(states.includes('error'))return error('请分别核对 Redis、Temporal 和对应连接器');
+      if(states.includes('unknown'))return unknown('无法核对队列服务或连接器');
+      if(states.includes('warn'))return warn('请核对队列服务和连接器的自启设置');
       return ok('队列端口可用，两个连接器均在运行');
-    }),
+    },
     paperclip:async()=>{
       if((await io.http(3110,'/api/health'))?.status!=='ok')return error('服务尚未就绪');
       return agentStatus(jobs?.paperclip);
@@ -228,7 +253,7 @@ export async function inspectLocal(io=runtime,timeout=4500){
   const checks=await Promise.all(Object.entries(check).map(async ([id,fn])=>({
     id,...(await bounded(fn)??error('检测失败或超时，请检查本机服务'))
   })));
-  return {checks};
+  return {checks,inventory:inventory(rows,jobs,ip,await queues)};
 }
 if(import.meta.main){
   const {checks}=await inspectLocal();

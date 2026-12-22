@@ -1,0 +1,50 @@
+#mgCenter { min-width:0; }
+.mgTabs { display:flex; flex-wrap:wrap; gap:5px; margin:0 0 20px; padding:5px; border:1px solid var(--rule); border-radius:14px; background:#fff; }
+.mgTabs a { color:#485a77; font-weight:600; min-height:44px; padding:8px 16px; display:flex; align-items:center; justify-content:center; border-radius:10px; }
+.mgTabs a:hover { color:#183b9b; background:#f4f7ff; }
+.mgTabs a[aria-current] { color:#1945b7; background:#e9efff; }
+.mgCert { display:flex; flex-wrap:wrap; align-items:center; gap:18px; padding:20px 22px; }
+.mgCert>div:first-child { flex:1 1 450px; }
+.mgCert>div:last-child { flex:1 1 220px; max-width:100%; text-align:right; }
+.mgCert .tools { justify-content:flex-end; flex-wrap:wrap; overflow-wrap:anywhere; margin-top:6px; }
+.mgCert p { margin:5px 0 0; color:var(--muted); line-height:1.65; font-size:13px; }
+@media(max-width:740px){
+  .mgTabs a { flex:1 1 auto; padding:7px 10px; font-size:13px; }
+  .mgCert>div:last-child { text-align:left; }
+  .mgCert .tools { justify-content:flex-start; }
+}
+
+.mgIntro { margin-bottom:18px; }
+.mgGroup { margin-bottom:26px; }
+.mgItems { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:12px; }
+.mgLink { height:auto; border:1px solid var(--rule); background:white; border-radius:13px; padding:17px; display:grid;
+  grid-template-columns:auto 1fr auto; align-items:center; gap:12px; text-align:left; white-space:normal; }
+.mgLink:hover { border-color:#a4bbed; box-shadow:0 4px 14px #31549b0c; }
+.mgLink>.icon { width:16px; color:var(--muted); }
+.mgGlyph { display:grid; place-items:center; width:38px; height:38px; color:#2e55bd; background:#edf2ff; border-radius:11px; }
+.mgGroup:nth-of-type(2) .mgGlyph { background:#e4f6f2; color:#107368; }
+.mgGroup:nth-of-type(3) .mgGlyph { background:#f2edff; color:#654ab2; }
+.mgGlyph .icon { width:20px; height:20px; }
+.mgLink b { font-size:15px; font-weight:600; color:var(--ink); }
+.mgLink small,.mgRow small { display:block; font-size:12px; color:var(--muted); margin-top:3px; line-height:1.5; font-weight:400; }
+.mgHelp,.mgVersions { padding:21px 23px; margin-bottom:16px; overflow-wrap:anywhere; }
+.mgHelp,.mgHead,.mgControls { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.mgHelp>div { flex:1 1 460px; }
+.mgHelp p,.mgVersions p { margin-top:6px; line-height:1.75; }
+.mgHelp a,.mgHead a,.mgControls a { font-size:13px; min-height:44px; display:inline-flex; gap:3px; align-items:center; }
+.mgRow { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr) minmax(0,1.6fr) auto; gap:15px; align-items:center;
+  margin-top:14px; padding-top:14px; border-top:1px solid var(--rule); font-size:13px; }
+.mgRow>div:first-child>a { font-size:15px; font-weight:650; }
+.mgRow .mgAttention { color:#954900; }
+.mgControls { justify-content:flex-end; }
+@media(max-width:1020px){
+  .mgItems,.mgRow { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:650px){
+  .mgTabs a { flex:1 1 28%; padding-inline:2px; }
+  .mgItems { grid-template-columns:minmax(0,1fr); gap:9px; }
+  .mgLink,.mgHelp,.mgVersions { padding:15px; }
+  .mgRow { gap:11px; }
+  .mgRow>div:nth-child(3),.mgControls { grid-column:1/-1; }
+  .mgControls button { min-height:44px; }
+}

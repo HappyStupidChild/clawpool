@@ -64,6 +64,10 @@
 
 **Docker Desktop 中的分组**　完整局域网部署会显示 6 个 Compose 项目、10 个容器。只有 `clawpool` 里的 `pool` 负责调度，其他项目按需启用，可独立维护。用 `docker compose ls --all` 查看项目，详见[项目与容器对照表](docs/docker-stack.md#项目与容器对照表)。
 
+**管理中心**　正式环境的管理员可从顶部导航或手机「更多」进入[管理中心](http://127.0.0.1:4310/#management)，配置[服务体检范围](docs/managed-services.md)、创建和[校验调度端加密备份](docs/managed-backups.md)、核对每台设备的[OpenClaw 版本与升级授权](docs/openclaw-upgrades.md)，也可以集中设置手机通知。以上本机链接仅适用于调度端。
+
+**接入方式**　节点清单和详情按最近一次成功心跳显示本机回环、私网 HTTPS 或其他 HTTPS。旧客户端根据请求信息判断时标为“推断”，无法区分时显示“待确认”。在同一 Worker 入口连接的设备共用该入口的服务端证书，每台设备独立认证。仅凭私网地址不能区分直连与 VPN。
+
 **证书管理**　管理员可在电脑导航栏或手机「更多」中打开[证书管理](docs/docker-stack.md#证书管理与手动续签)，查看局域网 Worker 入口的实际证书链、续签记录和告警。自动续签默认开启，支持暂停 1 小时、提前恢复和立即续签。
 
 [三种使用方式与实测范围](docs/opensource.md) · [下载并安装 ClawPool 私有 npm 包](docs/npm-package.md) · [验收真实队列](connectors/README.md)

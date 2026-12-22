@@ -100,7 +100,8 @@ function backupGuide(){
   <ol class="backupSteps"><li>联系控制端管理员，检查快照目录权限、磁盘空间和服务日志。</li>
     <li>核对控制端配置中的快照目录、周期与密钥托管。请勿通过工单或聊天传递密钥。</li>
     <li>按完整包中的 <code>docs/recovery.md</code> 验证机外副本，并在隔离目录演练恢复。</li></ol>
-  <p>统计从最近一次灾备恢复后开始。启用定时快照后，若暂时没有成功记录或已超过两个周期，请检查。控制台只读取状态，无法证明副本可恢复。</p>`);
+  <p>统计从最近一次灾备恢复后开始。启用定时快照后，若暂时没有成功记录或已超过两个周期，请检查。本页仅显示状态，完整恢复仍需演练。</p>
+  ${canOpen('management')?'<a href="#management/backups">进入调度端备份与校验 ›</a>':''}`);
 }
 
 async function openWaiting(trail=[]){

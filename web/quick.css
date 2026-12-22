@@ -7,7 +7,6 @@
 #quickOpen span { display:none; }
 @media(min-width:1081px) {
   .topbar .foot { gap:8px; }
-  .topbar nav:has(#pendingCount:not([hidden]),#appCount:not([hidden]),#followBadge:not([hidden])) .icon { display:none; }
 }
 @media(min-width:1081px) and (max-width:1210px) {
   .topbar { gap:11px; }
@@ -173,54 +172,57 @@
 #quickDialog.qkShort #quickQ { min-height:38px; height:38px; }
 #quickDialog.qkShort button { min-height:36px; }
 
-/* Leave room for three independent badges. Keep the full administrator
-   navigation visible at tablet widths without horizontal scrolling. */
+/* Global navigation owns the icon and wrapping rules. Keep the phone dock separate. */
 @media(min-width:741px) {
-  .topbar nav { flex-wrap:wrap; row-gap:0; }
-  .topbar nav a { min-width:44px; min-height:44px; justify-content:center; }
+  .topbar nav { flex-wrap:wrap; align-items:stretch; gap:0 10px; }
+  .topbar nav a { min-width:44px; min-height:44px; justify-content:center; gap:5px; }
+  .topbar nav a .icon { display:block; width:17px; height:17px; flex:none; }
   .topbar nav a:focus-visible { outline-offset:-3px; }
+  .topbar nav a[aria-current] .icon { stroke-width:2.1; }
 }
-@media(min-width:741px) and (max-width:840px) {
-  .topbar nav:has(a[href="#users"]:not([hidden])) {
-    display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:0 4px;
+@media(min-width:741px) and (max-width:1799px) {
+  .topbar:has(a[href="#nodes"]:not([hidden])) {
+    display:grid; grid-template-columns:auto minmax(0,1fr); gap:3px; padding-top:10px;
   }
-  .topbar nav:has(a[href="#users"]:not([hidden])) a[aria-current]::after { inset:auto 15% 0; }
-}
-@media(min-width:841px) and (max-width:950px) {
-  .topbar nav { gap:0 4px; }
-  .topbar nav a { font-size:13px; }
-}
-@media(min-width:1081px) and (max-width:1280px) {
-  .topbar:has(a[href="#users"]:not([hidden])) {
-    display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px; padding-top:10px;
+  .topbar nav:has(a[href="#nodes"]:not([hidden])) {
+    grid-column:1/-1; grid-row:2; justify-content:space-between; gap:0 5px;
   }
-  .topbar nav:has(a[href="#users"]:not([hidden])) {
-    grid-column:1/-1; grid-row:2; justify-content:space-between;
+  .topbar nav a { padding-block:8px; font-size:13px; }
+}
+@media(min-width:741px) and (max-width:1349px) {
+  .topbar nav:has(a[href="#nodes"]:not([hidden])) {
+    display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:0 2px;
   }
-  .topbar nav:has(a[href="#users"]:not([hidden])) a { font-size:14px; padding-block:9px; }
+  .topbar nav:has(a[href="#users"]:not([hidden])) { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  .topbar nav:has(a[href="#management"]:not([hidden])) { grid-template-columns:repeat(7,minmax(0,1fr)); }
+  .topbar nav a[aria-current]::after { inset:auto 12% 0; }
 }
-@media(min-width:1281px) and (max-width:1480px) {
-  .topbar nav:has(#pendingCount:not([hidden]),#appCount:not([hidden]),#followBadge:not([hidden])) { gap:0 7px; }
-}
-
-/* The administrator has a thirteenth navigation item on live controllers.
-   Let tablet layouts form two balanced rows and reserve room for counts. */
-@media(min-width:741px) and (max-width:950px) {
-  .topbar nav:has(a[href="#certificates"]:not([hidden])) {
-    display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:0 2px;
+@media(min-width:741px) and (max-width:860px) {
+  .topbar nav a { gap:3px; }
+  .topbar nav a .icon { width:16px; height:16px; }
+  .topbar nav :is(#appCount,#pendingCount,#followBadge) {
+    position:absolute; right:1px; top:0; font-size:10px; padding:0 3px; line-height:13px; max-width:45px;
   }
-  .topbar nav:has(a[href="#certificates"]:not([hidden])) a { font-size:13px; }
 }
-@media(min-width:951px) and (max-width:1080px) {
-  .topbar nav:has(a[href="#certificates"]:not([hidden])) { gap:0 5px; }
-  .topbar nav:has(a[href="#certificates"]:not([hidden])) a { font-size:13px; }
+@media(min-width:1350px) and (max-width:1399px) {
+  .topbar nav a { font-size:13px; gap:3px; }
+  .topbar nav a .icon { width:16px; height:16px; }
 }
-@media(min-width:1281px) {
-  .topbar nav:has(a[href="#certificates"]:not([hidden])) {
-    flex:auto; justify-content:space-between; gap:0 6px;
+@media(min-width:1800px) {
+  .topbar { width:min(97%,1800px); gap:16px; }
+  .topbar nav { flex:auto; justify-content:space-between; gap:0 5px; }
+  .topbar nav a { font-size:13px; gap:4px; }
+}
+@media(min-width:1081px) and (max-width:1349px) {
+  .topbar nav:has(a[href="#management"]:not([hidden])) {
+    grid-template-columns:repeat(14,minmax(0,1fr)); gap:0;
   }
-  .topbar nav:has(a[href="#certificates"]:not([hidden])) .icon { display:none; }
-}
-@media(min-width:1281px) and (max-width:1420px) {
-  .topbar nav:has(a[href="#certificates"]:not([hidden])) a { font-size:13px; }
+  .topbar nav:has(a[href="#management"]:not([hidden])) a {
+    flex-direction:column; min-height:61px; padding:6px 0 9px; font-size:13px; gap:4px;
+  }
+  .topbar nav:has(a[href="#management"]:not([hidden])) :is(#appCount,#pendingCount,#followBadge,#cmBadge) {
+    position:absolute; left:calc(50% + 6px); top:2px; font-size:10px; padding:0 3px;
+    line-height:14px; max-width:30px; margin:0;
+  }
+  .topbar nav:has(a[href="#management"]:not([hidden])) #cmBadge { font-size:0; }
 }

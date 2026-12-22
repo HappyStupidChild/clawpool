@@ -11,12 +11,8 @@
   .topbar nav a { font-size:12px; }
   .topbar nav:has(#pendingCount:not([hidden]),#appCount:not([hidden])) { gap:5px; }
 }
-@media(min-width:1321px) and (max-width:1480px) {
-  .topbar nav .icon { display:none; }
-}
 @media(min-width:1481px) {
   .topbar nav { gap:10px; }
-  .topbar nav:has(#pendingCount:not([hidden]),#appCount:not([hidden])) .icon { display:none; }
 }
 .summary #qaOverview { font-size:14px; font-weight:550; color:#e4edff; gap:3px; }
 .summary #qaOverview .icon { width:14px; height:14px; }

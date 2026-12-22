@@ -49,7 +49,7 @@ async function fixture(){
     fleet.heartbeat({id,instance:'fixture-'+id,workerVersion:releaseVersion,mock:false,
       agents,slots:3,tags:['office'],memory:30+i*4,cpu:16+i*3,running:[],machine:{
         fingerprint:String(i+1).repeat(64),hostname:'private-host-'+i,ready:true,gateway:true,managed:true,
-        checkedAt:now,skills:[],agents:agents.map(id=>({id,skills:[]}))
+        checkedAt:now,skills:[],agents:agents.map(id=>({id,...(id==='writer'?{name:'中文撰稿'}:{}),skills:[]}))
       }});
   };
   for(const [i,id] of nodes.entries()){
@@ -243,8 +243,18 @@ async function exercise(mobile){
   assert.deepEqual(await p.evaluate(()=>{
     const q=document.querySelector('#quickQ');return [q.value,q.selectionStart,q.selectionEnd];
   }),['brief',1,3]);
+  await fill('中文撰稿');
+  for(const id of nodes.slice(0,2)){
+    const result=row('agent','writer',id);
+    await wait(result);
+    const label=await p.innerText(result);
+    assert.ok(label.includes('中文撰稿（writer）')&&label.includes(id)&&label.includes(names[nodes.indexOf(id)]));
+  }
+  await fit('same display name and ID on different Macs');
+  await fill('中文撰稿 杭州');
+  await hidden(row('agent','writer',nodes[0]));
   await jump(row('agent','writer',nodes[1]),'nodes/mini-02/agents/writer','.agentPanel h2');
-  assert.equal(await p.innerText('.agentPanel h2'),'writer');
+  assert.equal(await p.innerText('.agentPanel h2'),'中文撰稿（writer）');
   await open();await fill('上海');
   await jump(row('node',nodes[0]),'nodes/mini-01','.machineTitle h2');
   assert.equal(await p.innerText('.machineTitle h2'),names[0]);

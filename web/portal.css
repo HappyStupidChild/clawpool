@@ -60,10 +60,15 @@
 .firstSteps li::before,.authorizeIntro li::before { content:counter(step); position:absolute; inset:-2px auto auto 0; display:grid; place-items:center; color:var(--blue); background:#ebf2ff; font-size:13px; font-weight:650; width:26px; height:26px; border-radius:50%; }
 .firstSteps li p,.authorizeIntro li p { margin:8px 0; line-height:1.75; }
 .firstSteps li code,.firstSteps li a { font-size:13px; color:var(--blue); }
+@media (min-width:1120px) { .firstSteps ol { grid-template-columns:repeat(4,minmax(0,1fr)); gap:20px; } }
+@media (min-width:801px) and (max-width:1119px) { .firstSteps ol { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.firstLinks { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; }
+.firstLinks button { padding-inline:0; min-height:44px; }
+#firstSetup > a { min-height:44px; }
 .guidance { padding:16px 22px; display:flex; flex-wrap:wrap; align-items:center; gap:14px; }
 .guidance p { margin-top:4px; }
 .guidance > .icon { color:var(--blue); width:22px; height:22px; }
-.guidance > div { flex:1; }
+.guidance > div { flex:1; min-width:0; overflow-wrap:anywhere; }
 .guidance > a,.guidance > button { color:var(--blue); font-size:13px; margin-left:auto; }
 .guidance > a .icon,.integrationIntro .tools a .icon { width:14px; height:14px; }
 .jobNote + button { margin-left:0; }

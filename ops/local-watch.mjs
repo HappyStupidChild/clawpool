@@ -48,7 +48,7 @@ export function startupCheck(home=homedir(),run=system,interactive=false){
   }catch{return row('unknown','请在 Docker Desktop 及系统登录项核实自启设置')}
 }
 export async function snapshot(interactive=false){
-  const [{checks},certificateMonitor]=await Promise.all([inspectLocal(),collectCertificates().catch(()=>null)]);
+  const [{checks,inventory},certificateMonitor]=await Promise.all([inspectLocal(),collectCertificates().catch(()=>null)]);
   if(certificateMonitor?.scopeKey){
     const status=await caddyControl('status');
     certificateMonitor.mode=status.mode;
@@ -59,7 +59,7 @@ export async function snapshot(interactive=false){
     edge.state=certificateMonitor.state==='error'?'error':'warn';
     edge.detail='请到「证书管理」核对续签记录和证书链';
   }
-  const data={version:releaseVersion,checkedAt:Date.now(),certificateMonitor,checks:[startupCheck(homedir(),system,interactive),...checks]};
+  const data={version:releaseVersion,checkedAt:Date.now(),certificateMonitor,inventory,checks:[startupCheck(homedir(),system,interactive),...checks]};
   if(reportOf(data,Date.now()).checkedAt===null)throw Error('体检输出格式不正确');
   return data;
 }
@@ -74,11 +74,11 @@ export function publish(data){
   const now=Date.now(),summary=reportOf(data,now,true);
   if(summary.stale)throw Error('请重新生成有效的体检摘要');
   // The container's non-root user needs read access. Only the whitelisted fields are published.
-  const {checkedAt,checks}=summary;
+  const {checkedAt,checks,inventory}=summary;
   const previous=localReport(report,now,true);
   if(previous.checkedAt>checkedAt)return;
   const certificateMonitor=mergeCertificateHistory(summary.certificateMonitor,previous.certificateMonitor,checkedAt);
-  writeAtomic(report,JSON.stringify({version:releaseVersion,checkedAt,checks,certificateMonitor})+'\n');
+  writeAtomic(report,JSON.stringify({version:releaseVersion,checkedAt,checks,certificateMonitor,inventory})+'\n');
   chmodSync(report,0o644);
 }
 // A child process puts a hard limit on synchronous OS calls as well as stalled I/O.

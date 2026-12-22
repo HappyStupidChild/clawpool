@@ -2,7 +2,7 @@
 // worker token is sent during a change of endpoint.
 import { constants, closeSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync,
   renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import {validSkillName} from '../lib/protocol.mjs';
+import {openClawRelease as release, validSkillName} from '../lib/protocol.mjs';
 import {localDispatch} from '../lib/dispatch-settings.mjs';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -15,7 +15,6 @@ import { createInterface } from 'node:readline/promises';
 const label = s => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(s) &&
   !['constructor','prototype','__proto__'].includes(s.toLowerCase());
 const model = s => !s.includes('..') && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}\/[a-zA-Z0-9][a-zA-Z0-9_.:/@+-]{0,126}$/.test(s);
-const release = s => /^20\d\d\.\d{1,2}\.\d{1,2}(?:-\d{1,4})?$/.test(s);
 export class LocalError extends Error {}
 function ensure(ok, message) {
   if (!ok) throw new LocalError(message);
@@ -116,6 +115,7 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     const answer = (await ask(`${title} [${previous || '无'}]：`)).trim();
     const raw = answer === '-' ? '' : answer || previous;
     const values = raw ? [...new Set(raw.split(',').map(x => x.trim()))] : [];
+    if (key === 'WORKER_UPGRADES') ensure(values.length <= 128, '最多授权 128 个固定版本');
     ensure(values.length <= 256 && values.every(valid), '请检查列表格式，使用英文逗号分隔合法值');
     changes[key] = values.join(',');
   };

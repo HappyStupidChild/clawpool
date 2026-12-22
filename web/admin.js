@@ -85,7 +85,7 @@ function canOpen(view) {
   if (view==='progress') return role()==='employee';
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
-  if (view==='certificates') return isAdmin()&&!pool.demo;
+  if (view==='certificates'||view==='management') return isAdmin()&&!pool.demo;
   if (['users','apps','appOrders','coverage'].includes(view)) return isAdmin();
   if (view==='operationBatches' || view==='files' || view==='workflows' || view==='agents' || view==='queue' || view==='executions' || view==='load' || view==='connections') return canOperate();
   return true;
@@ -159,7 +159,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','coverage','files'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','management','coverage','files'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜设备或智能体',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',
@@ -404,7 +404,7 @@ function startupView(n,m){
 function deviceOverview(n,m) {
   const detection=canOperate()?agentDetection(n):null;
   const settings = infoRows({
-    '主机名称':m.hostname,'操作系统':m.os,'设备指纹':m.fingerprint,'标签':n.tags.join('、'),
+    '主机名称':m.hostname,'接入方式':transportLabel(n),'操作系统':m.os,'设备指纹':m.fingerprint,'标签':n.tags.join('、'),
     '上次心跳':n.lastSeen && date(n.lastSeen),'上次探测':m.checkedAt && date(m.checkedAt)
   });
   const remote = !isAdmin() ? '' : `<section class="panel inset">
@@ -633,9 +633,10 @@ function deviceEnrollment(n){
       </section>
       <section class="panel inset">
         <h2>执行机本地设置</h2>
-        ${infoRows({'Worker 版本':n.workerVersion||'未上报','公布入口':pool.workerUrl||'未公布',
+        ${infoRows({'Worker 版本':n.workerVersion||'未上报','接入方式':transportLabel(n),'公布入口':pool.workerUrl||'未公布',
           '仅探测到':agents(discovered),'待本机放行':agents(pendingMembers(n)),
           '新增智能体':n.machine?.followAgents===true?'自动跟随 OpenClaw，仅授权派单':n.machine?.followAgents===false?'手动选择':'未上报'})}
+        <p>${esc(transportNote(n))}</p>
         <p>「仅探测到」指 OpenClaw 有记录但本机未上报为接单成员的智能体。公布入口是调度端当前的地址，签发记录未保存原地址和证书。</p>
         <p>可在「管理智能体」中选中成员，加入接单范围。自动跟随仍受指定名单和策略限制，不授予运维权限。</p>
         <p>${esc(workerGrantHint(n))}</p>
@@ -875,7 +876,65 @@ function connectEditor(n) {
     <label>连接原因<textarea name="reason" rows="3" required minlength="2" maxlength="120" placeholder="填写维护原因，不要包含密码"></textarea></label>`,'记录申请并获取链接',
     d=>openDesktop(n,d.get('reason').trim()));
 }
+// Keep the browser's numeric comparison in step with lib/protocol.mjs.
+// Only the intersection of exact, locally authorized tags can be submitted.
+const clawUpgradeTag=s=>typeof s==='string'&&/^20\d\d\.\d{1,2}\.\d{1,2}(?:-\d{1,4})?$/.test(s);
+function clawUpgradeCompare(left,right){
+  const a=left.split(/[.-]/).map(Number),b=right.split(/[.-]/).map(Number);
+  return a[0]-b[0]||a[1]-b[1]||a[2]-b[2]||(a[3]||0)-(b[3]||0);
+}
+function allowedUpgrades(n){
+  const m=n?.machine,list=m?.upgradeVersions;
+  if(!m?.managed||!clawUpgradeTag(m.version)||!Array.isArray(list)||list.length>128||
+    !list.every(clawUpgradeTag))return [];
+  return [...new Set(list)].filter(tag=>clawUpgradeCompare(tag,m.version)>0)
+    .sort((a,b)=>clawUpgradeCompare(b,a));
+}
+function clawUpgradeReview(nodes){
+  const items=nodes.map(n=>{
+    const m=n.machine,versions=allowedUpgrades(n);
+    const issue=!m?'未收到 OpenClaw 清单，请刷新设备信息。':
+      !m.managed?'仅探测，请先在本机启用受控管理。':
+      !Array.isArray(m.upgradeVersions)?'未上报升级授权，请更新并重载 Worker。':
+      !clawUpgradeTag(m.version)?'无法确认当前版本，请刷新设备信息。':
+      !m.upgradeVersions.length?'本机尚未配置有效的 WORKER_UPGRADES。':
+      !versions.length?'本机授权清单中没有更高版本。':
+      m.power?.pendingPower?'已有电源计划，请先核对关机或重启安排。':'';
+    return {n,versions,issue};
+  });
+  const available=items.length&&items.length<=50&&!items.some(i=>i.issue);
+  const common=available?items[0].versions.filter(v=>items.every(i=>i.versions.includes(v))):[];
+  const signature=JSON.stringify(items.map(({n,versions,issue})=>[
+    n.id,n.name,n.machine?.fingerprint,n.machine?.version,pool.enrollmentRefs?.[n.id],versions,issue
+  ]));
+  return {items,common,signature};
+}
+const clawUpgradeNotice='将更新 CLI。若 OpenClaw 要求重启才能激活已暂存版本，Worker 将在确认版本和本次更新任务匹配后重启 Gateway，期间网关会短暂中断。';
+function clawUpgradeFields({items,common}){
+  const disabled=!common.length;
+  const hint=!items.length?'请先选择目标设备。':
+    items.length>50?'每批最多选择 50 台设备。':
+    items.some(item=>item.issue)?'部分设备无法升级，请核对下方原因或调整选择。':
+    disabled?'所选设备没有共同的更高版本。可按授权版本分批升级。':
+    '仅列出每台所选设备均已授权、且高于各机当前版本的 OpenClaw CLI 版本。';
+  return `<label>目标版本<select name="version" id="upTarget" required aria-describedby="upHint" ${disabled?'disabled':''}>
+    ${option('',disabled?'暂无可选版本':'请选择目标版本')}${selectItems(common)}</select></label>
+    <p id="upHint" class="${disabled?'notice':''}" role="status">${hint}</p>
+    ${items.length&&items.length<=50?`<ul class="upInventory" tabindex="0" aria-label="设备版本与升级授权">${items.map(({n,versions,issue})=>
+      `<li><strong>${esc(n.name&&n.name!==n.id?n.name+'（'+n.id+'）':n.id)}</strong>
+        <span>当前版本 · ${esc(n.machine?.version||'未知')}</span>
+        <p${issue?' class="upIssue"':''}>${esc(issue||'可升级至 '+versions.join('、'))}</p></li>`).join('')}</ul>`:''}
+    <div class="upGuide">
+      <button type="button" id="upRefresh" class="simple">重读最近心跳</button>
+      ${isAdmin()&&!pool.demo?(location.hash==='#management/versions'?
+        button('close','','返回升级授权','simple'):'<a href="#management/versions">如何配置升级授权 '+icon('next')+'</a>'):''}
+    </div>
+    ${disabled?'':`<p class="notice">${clawUpgradeNotice}</p>`}
+    ${disabled||!isAdmin()?`<p>在目标 Mac 通过「配置执行机.command」维护 WORKER_UPGRADES 并重载 Worker。${!isAdmin()?'授权调整请联系设备管理员。':''}</p>`:''}`;
+}
+
 function commandFields(kind,nodes,preset) {
+  const upgrade=kind==='upgrade'?clawUpgradeReview(nodes):null;
   const same = key => {
     const values = n=> (n.machine?.[key] || []).map(x=>key==='agents'?x.id:key==='skills'?x.name:x);
     return nodes.length ? values(nodes[0]).filter(s=>nodes.every(n=>values(n).includes(s))) : [];
@@ -895,23 +954,24 @@ function commandFields(kind,nodes,preset) {
     'skill.disable':()=>pick('skill','停用技能',same('skills').filter(name=>!name.includes('.'))),
     'backup':()=>'<p>仅备份 OpenClaw 主配置，备份保存在目标设备。</p>',
     'restore':()=>pick('backup','本机备份',same('backups'))+'<p>将覆盖当前 OpenClaw 主配置。真实设备请先停止网关，确认保留了可用备份。</p>',
-    'upgrade':()=>'<label>目标版本<input name="version" required placeholder="例如 2026.12.14"></label><p>请填写本机 WORKER_UPGRADES 许可的精确版本。</p>',
+    'upgrade':()=>clawUpgradeFields(upgrade),
     'gateway.stop':()=>'<p>停止网关会影响此设备的 OpenClaw 服务。</p>'
   };
   const blocked = nodes.filter(n=>!n.machine || kind!=='probe' && !n.machine.managed);
   const approval = !isAdmin() && kind!=='probe';
   const conflict = nodes.filter(n=>n.openCommand || pool.commands.some(c=>c.node===n.id && ['pending','queued','running','review'].includes(c.status)));
   const alert = !nodes.length || nodes.length>50 ? '请选择 1 至 50 台设备' :
-    blocked.length ? '尚未上报或未开启受控管理：'+blocked.map(n=>n.id).join('、') :
+    blocked.length && !upgrade ? '尚未上报或未开启受控管理：'+blocked.map(n=>n.id).join('、') :
     conflict.length ? '已有待处理运维操作：'+conflict.map(n=>n.id).join('、') : '';
   $('#arguments').innerHTML = (fields[kind]?.() || '') + (alert ? `<p class="notice">${esc(alert)}</p>` :
     `<p>${approval?'需要管理员批准。':''}设备完成在途任务后执行。${nodes.some(n=>!n.online)?'离线设备需在请求过期前重新上线。':''}</p>`);
   $('#save').textContent = approval?'申请审批':'提交操作';
-  $('#save').disabled = !!alert;
-  if (preset) {
+  $('#save').disabled = !!alert || !!(upgrade&&!upgrade.common.length);
+  if (preset && !upgrade) {
     const target = $('#arguments select');
     if (target && [...target.options].some(o=>o.value===preset)) target.value=preset;
   }
+  return upgrade;
 }
 function commandEditor(initialIds,initialKind='probe',preset='') {
   if (operationUnconfirmed()) return;
@@ -920,6 +980,7 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
     `<fieldset class="picks"><legend>目标设备（最多 50 台）</legend>${pool.nodes.map(n=>
       `<label class="tick"><input type="checkbox" name="nodes" value="${esc(n.id)}">${esc(n.id)} · ${esc(nodeStates[nodeStatus(n)])}</label>`).join('')}</fieldset>`;
   const ids = ()=>initialIds.length ? [...initialIds] : new FormData(editForm).getAll('nodes');
+  let upgrade;
   edit('发起运维',`${targetSelector}
     <label>操作<select name="kind">${options(commandNames)}</select></label>
     <div id="arguments"></div>`,'提交操作',async d=>{
@@ -929,8 +990,15 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
         const value = d.get(key)?.trim();
         if (value) args[key] = value;
       }
+      if(kind==='upgrade'){
+        const current=nodes.map(findNode).filter(Boolean);
+        const review=clawUpgradeReview(current);
+        if(current.length!==nodes.length||review.signature!==upgrade?.signature||!review.common.includes(args.version))
+          throw Error('设备、版本或授权已变化，请重读最近心跳后重新选择目标版本。');
+      }
+      const title=kind==='upgrade'?commandNames[kind]+' 至 '+args.version:commandNames[kind];
       if ((nodes.length>1 || ['restore','gateway.stop','gateway.restart','agent.remove','upgrade'].includes(kind)) &&
-          !confirm(`确认向 ${nodes.length} 台设备提交「${commandNames[kind]}」？\n${nodes.join('、')}`)) return false;
+          !confirm(`确认向 ${nodes.length} 台设备提交「${title}」？\n${nodes.join('、')}${kind==='upgrade'?'\n'+clawUpgradeNotice:''}`)) return false;
       const result = await submitOperation({nodes,kind,args});
       if (!result) return;
       batch.clear();
@@ -940,7 +1008,18 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
     });
   const select = editForm.elements.kind;
   select.value = initialKind;
-  const setup = preset=>commandFields(select.value,ids().map(findNode).filter(Boolean),preset);
+  const setup = preset=>{
+    const selected=ids(),current=selected.map(findNode).filter(Boolean);
+    $('#editError').textContent='';
+    upgrade=commandFields(select.value,current,preset);
+    if(!upgrade)return;
+    $('#upRefresh').onclick=()=>{if(!submitting)setup('')};
+    if(current.length!==selected.length){
+      $('#save').disabled=true;
+      $('#upTarget').disabled=true;
+      $('#editError').textContent='部分设备已不在清单中，请重新选择设备。';
+    }
+  };
   select.onchange = ()=>setup('');
   for (const checkbox of editForm.querySelectorAll('[name=nodes]')) checkbox.onchange = ()=>setup('');
   setup(preset);

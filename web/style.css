@@ -306,7 +306,6 @@ dialog[open] { animation:open .14s ease-out; }
 }
 @media(max-width:950px) {
   .topbar { min-height:62px; gap:26px; }
-  nav .icon { display:none; }
   .brand { font-size:19px; gap:8px; }
   .brand svg { width:29px; height:29px; }
   .summary { width:71%; min-height:142px; padding-block:20px; }

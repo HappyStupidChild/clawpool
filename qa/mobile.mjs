@@ -251,6 +251,7 @@ try{
         for(const a of nav.querySelectorAll('a,#more')){
           const r=a.getBoundingClientRect();
           if(!r.width)continue;
+          if(!a.querySelector('.icon')?.getBoundingClientRect().width)problems.push(['missing icon',a.hash||a.id]);
           const top=Math.round(r.top);
           lines.set(top,(lines.get(top)||0)+1);
           if(r.width<43.99||r.height<43.99||r.left<bounds.left-1||r.right>bounds.right+1||

@@ -14,6 +14,11 @@ function quickFeatures(){
   if(isAdmin()){
     add('enroll','nodes','接入设备','添加 Mac，核对 Worker 入口','server','首次 注册 接入码 局域网 VPN 批量编号',()=>$('#addDevice').click());
     add('endpoints','nodes','接入地址','查看 Worker、手机管理和应用入口','plug','调度器 IP 网址 连接 手机地址 端口 域名 URL 证书 到期 换证 轮换 HTTPS 手机扫码 二维码',showEndpoints);
+    screen('management','集中管理设备、服务和调度端','settingsGear','后台 设置 管理入口');
+    add('mgServices','management','服务体检','检查容器、自启和必需服务范围','server','Docker Redis Temporal 监控 服务管理');
+    add('mgBackups','management','调度端备份','创建加密快照和验证备份','file','备份管理 数据库 校验');
+    add('mgVersions','management','版本与升级','核对各台 Mac 授权的 OpenClaw 版本','controls','更新 WORKER_UPGRADES 授权');
+    add('mgNotices','management','通知设置','配置关注、离线、审批与到期提醒','bell','通知管理 手机推送');
     screen('certificates','查看 Caddy 证书链、续签记录和异常告警','certShield','TLS HTTPS 叶证书 根证书 到期 9443');
     screen('coverage','移出影响评估，检查员工与应用授权','flow','备用 授权覆盖 停机 影响 岗位 暂停接单 维护检查');
   }
@@ -123,8 +128,9 @@ function quickItems(q=''){
       const skill=firstMatch(skills);
       const detail=[id,name!==id&&name,role&&'岗位 '+role];
       if(skill&&words.some(word=>skill.toLowerCase().includes(word)))detail.push('技能 '+skill);
-      include({kind:'agent',id:a.id,node:id,title:a.id,subtitle:detail.filter(Boolean).join(' · '),icon:'agentsIcon'},
-        [a.id,...roles,...skills,id,name,department,group]);
+      const label=agentWithId(a.name,a.id);
+      include({kind:'agent',id:a.id,node:id,title:label,subtitle:detail.filter(Boolean).join(' · '),icon:'agentsIcon'},
+        [a.id,a.name,label,...roles,...skills,id,name,department,group]);
     }
   }
   if(isAdmin())for(const app of pool.apps){
@@ -149,7 +155,7 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    const filters={resultAttention:'/?warning=any',appExpiry:'/?state=expiry',outages:'/?state=outages'};
+    const filters={mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgNotices:'/notifications',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',outages:'/?state=outages'};
     go('#'+entry.destination+(filters[entry.id]||''));
     return entry.open?.();
   }

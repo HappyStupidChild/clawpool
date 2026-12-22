@@ -5,6 +5,7 @@
 | 接口 | 凭据 | 可访问位置 |
 | --- | --- | --- |
 | `/api/v1/…` 与 `/mcp` | 每个应用单独签发的 `cp_` 令牌 | 独立应用 HTTPS 入口或同机回环 |
+| `/api/services`、`/api/snapshots` 及其子路径 | 正式环境管理员 | 本机管理端或受管手机入口 |
 | `GET /api/local-diagnostics` | 仅管理员，只读 | 本机管理端或受管手机入口 |
 | `/api/apps`、`/api/jobs` 等管理接口 | 管理员或有相应权限的个人令牌 | 本机管理端或受管手机入口 |
 | `/api/integration/jobs` | 单独配置的集成令牌 | 传统 Paperclip 等集成使用的服务端入口 |
@@ -14,6 +15,13 @@
 令牌之间不能互换。第三方平台请使用应用接口。管理接口、Worker 和传统集成路径不会通过独立应用入口开放。本文时间戳均为 Unix 毫秒，路径中的 `{id}` 或 `:id` 需要替换为实际标识。示例内容不含可用令牌。
 
 ## 设备与服务状态
+
+`GET /api/state` 中的 `nodes[].machine.transport` 只包含类别。取值为 `loopback`、`loopback-tls`、`private-tls`、`worker-lan`（已匹配当前私网 9443 入口）或 `https`。字段缺失表示待确认。若 `transportInferred` 为真，类别来自心跳请求信息，仅供排障。在线状态和凭据校验独立处理。
+
+管理员和运维员还可读取 `machine.upgradeVersions`。缺失代表客户端未上报，空数组表示没有可用授权。提交升级命令时，每台目标设备必须已开启管理、明确授权所选版本且当前版本更低。下发前若授权或版本变化导致条件失效，系统取消对应操作。详见[升级指南](openclaw-upgrades.md)。
+
+- [服务体检](managed-services.md)使用 `GET /api/services` 读取 `revision`、`required`、`locked`、`checks`、`containers`。保存时向同一路径 POST 当前 `revision` 和完整的 `required` 数组，初版为 0。清单过期或版本冲突时返回 409。此设置只改变体检统计范围。
+- [调度端备份](managed-backups.md)使用 `GET /api/snapshots` 读取计划、清单和最近一次操作结果。`POST /api/snapshots/backup` 接受空对象，`POST /api/snapshots/verify` 接受由清单返回的 `{"id":"…"}`。HTTP 202 仅代表已受理，请轮询清单中的 `active` 和 `last`。接口不接收文件路径或密钥，不提供下载、恢复或删除。
 
 `GET /api/local-diagnostics` 返回调度机最近一次体检的 `checkedAt`、`stale` 和 `checks`。每一项包含 `id`、`state` 和 `detail`。摘要缺失或版本不一致时返回空列表，超过 180 秒标记过期。此接口不会触发命令执行。
 

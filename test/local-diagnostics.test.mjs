@@ -88,7 +88,8 @@ test('missing, unhealthy and misbound containers are not reported ready',async()
   containers.hbbs.ports['21116/udp']=null;
   const x=await states(io);
   for(const id of ['docker','gateway','queues','edge','pool','remote'])assert.equal(x[id],'error',id);
-  assert.deepEqual(called.sort(),[[3000,'/api/health',false],[3110,'/api/health',false]]);
+  // Redis is unhealthy. Its sibling Temporal still has an independent, valid loopback binding.
+  assert.deepEqual(called.sort(),[[local,7233],[3000,'/api/health',false],[3110,'/api/health',false]]);
 });
 test('a stopped engine preserves the independent macOS results and suppresses affected probes',async()=>{
   const {io,called}=fixture();

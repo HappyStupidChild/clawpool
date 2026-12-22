@@ -16,6 +16,7 @@ const required=new Set([
   'integrations/examples/langchain_tools.py','integrations/examples/n8n.json',
   'integrations/examples/openclaw/clawpool/SKILL.md','integrations/examples/openclaw/mcp.example.json',
   'CHANGELOG.md','docs/acceptance.md','docs/access.md','docs/accounting.md','docs/apps.md','docs/blueprints.md',
+  'docs/managed-services.md','docs/managed-backups.md','docs/openclaw-upgrades.md',
   'docs/dispatch.md','docs/ledger.md','docs/lom.md','docs/mcp.md','docs/notifications.md','docs/operations.md',
   'docs/platforms.md','docs/recovery.md','docs/schedules.md','docs/start-and-unlock.md','docs/tracking.md','docs/worker.md',
   'package.json','LICENSE','NOTICE','THIRD_PARTY_NOTICES.md','server.mjs','worker.mjs','.dockerignore','Dockerfile',
