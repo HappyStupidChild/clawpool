@@ -6,7 +6,7 @@ const pendingFileFlags=new WeakMap();
 
 // Use metadata only. A document and a job with the same ID are distinct.
 // Shared and per-step references of the same kind are sent only once.
-// Future outputs count as attachments but their sizes are not yet known.
+// The controller reserves at least one byte per pending, nonempty output.
 function handoffBudget(sources,contextUnits=0,upstream=0){
   const records=new Map();
   for(const list of sources)for(const row of list)records.set(row.key,row);
@@ -20,7 +20,7 @@ function handoffBudget(sources,contextUnits=0,upstream=0){
     if(Number.isSafeInteger(row.units))units+=row.units;
   }
   const problem=count>6?'合并后将交接 '+count+' 份附件，最多 6 份。请减少资料或含文件的前序结果。':
-    bytes>5*1024*1024?'合并后已知附件超过 5 MiB，请减少资料或含文件的结果。':
+    bytes+upstream>5*1024*1024?'合并后附件将超过 5 MiB，请减少资料或含文件的前序结果。':
     units>128000?'已知文本超过 128,000 字符，请减少来源或先生成摘要。':'';
   const detail=[count?'附件 '+count+' / 6 份':'',bytes?'已知大小 '+bytes.toLocaleString('zh-CN')+' 字节':'',
     units?'已知文本 '+units.toLocaleString('zh-CN')+' 字符':''].filter(Boolean).join(' · ');

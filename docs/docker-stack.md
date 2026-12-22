@@ -39,7 +39,18 @@ docker compose --env-file ops/worker-lan.env -f ops/worker-lan.yaml ps
 在调度端运行 `npm run doctor` 查看本次检查，并核实 Docker Desktop 登录时启动的设置。为避免后台等待 macOS 访问授权，定时体检不读取 Docker Desktop 的偏好设置，只核对体检启动项、运行状态和容器的重启策略。单项超时不影响其他项目。单轮只读采集限时 15 秒，超时保留最近一次完整报告，下个周期重试。使用 macOS 普通登录用户运行 `node ops/local-watch.mjs install`，每 60 秒更新一次。管理员可在「节点管理」查看 11 项体检和报告时间。按全套服务检查，仅部署部分组件时请按实际选择判断提示。登录自启只负责启动和退出后的恢复，体检不会擅自重启容器或更改授权。自动续签由 Caddy 负责，管理员可从[证书管理](#证书管理与手动续签)提交受限操作。
 
 - `node ops/local-watch.mjs check` 只在终端显示结果，`publish` 更新摘要并处理已确认的证书请求与到期恢复，`uninstall` 移除定时体检及摘要。
-- 控制端只读挂载 `ops/.status`，无需向容器提供宿主机 Docker socket。旧版升级时请先更新控制端镜像和 Compose 配置，再重新创建控制端容器。报告超过 3 分钟即标记过期，版本不匹配时请同步更新调度端代码及镜像。
+- 控制端只读挂载 `ops/.status`，无需向容器提供宿主机 Docker socket。旧版升级时请先更新控制端镜像和 Compose 配置，再重新创建控制端容器。报告达到 3 分钟即标记过期。
+
+### 体检或证书报告异常
+
+「Worker 证书」监测的是调度机 Worker 入口。报告不可用时无法据此判断 Caddy 是否续签失败。先看「节点管理 → 调度端自动体检」中的采集时间，再打开「证书管理」核对入口和最新成功记录。[电脑示例](images/certificate-monitor.png) · [手机示例](images/certificate-monitor-mobile.png)
+
+1. **未找到体检文件或报告已过期**　在调度 Mac 的部署目录运行 `node ops/local-watch.mjs check`。核对登录启动项、Docker Desktop 和控制端对 `ops/.status` 的只读挂载。未安装体检任务时，以当前登录用户运行 `node ops/local-watch.mjs install`，等待一个采集周期后刷新。单独运行 `check` 不会发布报告。
+2. **文件不可读、文件异常或时间异常**　检查 `ops/.status/report.json` 是否为普通文件，容器用户是否可读，组和其他用户是否禁止写入。核对宿主机和容器时间。请勿直接修改报告。
+3. **报告格式不兼容**　从 rc.68 开始，体检采集器与控制端依据 `clawpool-diagnostics-v1` 校验数据。不同软件版本使用同一格式时仍可读取。rc.68 控制端也支持 rc.67 的旧格式。首次从 rc.67 升级，先切换控制端镜像，再更新调度机体检程序。若旧控制端已读到新版报告，请先完成控制端更新。
+4. **证书信息不完整**　核对 Worker 专用入口、Caddy 状态和下次采集结果。无需为恢复体检而重签接入码、更换根证书或升级每台 Worker。
+
+报告恢复后若仍显示「续签失败」，再按[续签与处置](#续签与处置)检查最近事件。
 
 ## 从零启动单个控制端
 
@@ -62,6 +73,14 @@ npm run docker:stack -- status pool
 打开[本机控制台](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。进入「节点管理」接入设备。控制端仅向宿主机回环地址发布管理端口，数据库与快照位于 Docker 命名卷。原生部署的本地数据库不会自动迁入此卷。生产变更前请先暂停接单、备份数据并验证[恢复步骤](recovery.md)。
 
 ## 已有镜像时离线启动控制端
+
+需要区分同版本的不同构建时，可在准备好 `ops/server.env` 后，从项目根目录的干净 Git 提交构建带编号的镜像。使用下面的 `offline pool` 启动它，普通 `up pool` 会再次构建。
+
+```sh
+docker compose -f ops/compose.yaml build --build-arg CLAWPOOL_SOURCE_REVISION="$(git rev-parse HEAD)" pool
+```
+
+管理员在「管理中心 → 管理概览」或「版本与升级」查看源码编号，与 `git rev-parse HEAD` 的前 9 位比对。它由构建者提供，无法反映未提交的文件。未标注时只显示版本号。
 
 默认的 `up pool` 会构建镜像，即使基础镜像已缓存，构建器仍可能访问镜像仓库获取元数据。内网断开或镜像仓库不可用时，已在当前 Docker 主机构建好本次发布镜像的管理员可以使用以下命令。只下载过 Node 基础镜像时，请先在联网环境中完成 `build pool`。
 
@@ -122,6 +141,8 @@ npm run docker:stack -- status pool
 分组说明最近一次接入情况，不校验设备实际收到的证书指纹。代理可能改写请求信息，离线设备只保留上次记录。请在执行机控制台使用「检测调度端」验证实际入口。不同主机、域名或代理可能使用不同证书，不能因接入方式同为 HTTPS 就合并计算。
 
 ### 续签与处置
+
+先核对报告时间和当前入口。历史列表可点「仅看失败」，排查后切回全部记录，确认后续是否成功。若已有待处理的请求，请核对截止时间，等最新报告返回后再决定是否手动续签。
 
 **默认自动续签**　原始 [Caddyfile](../ops/Caddyfile.worker-lan) 使用 `tls internal`。[Caddy 内部签发器](https://caddyserver.com/docs/caddyfile/directives/tls)默认签发 12 小时的叶证书。通常在剩余约 4 小时时进入续签窗口，页面按有效期的三分之二估算下一次时间。实际结果以验证通过的服务端证书与 Caddy 日志为准。根证书不变时，正常换发叶证书无需重新登记 Worker。
 

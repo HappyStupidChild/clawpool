@@ -182,7 +182,7 @@ const nodeList=(()=>{
     }
     function paint(data){
       if(!Number.isSafeInteger(data?.checkedAt)||data.checkedAt<=0||!Array.isArray(data.checks)||!data.checks.length)
-        return emptyReport('暂无报告','还未收到调度端 Mac 的检测结果。');
+        return emptyReport(...(reportProblem(data?.issue)||['暂无报告','还未收到调度端 Mac 的检测结果。']));
       const when=date(data.checkedAt);
       if(data.stale!==false||pool.now-data.checkedAt>=180000||data.checkedAt>pool.now+15000)
         return emptyReport('报告已过期','上次检测于 '+when+'，当前状态待确认。');

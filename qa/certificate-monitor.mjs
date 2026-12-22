@@ -7,7 +7,7 @@ import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
-import {components} from '../lib/local-status.mjs';
+import {components,reportFormat} from '../lib/local-status.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {controllerOffline,launchPhone} from './phone-browser.mjs';
 
@@ -22,7 +22,7 @@ const localStatusFile=join(tmp,'report.json');
 const {server,pool}=createPoolServer({admin,workerUrl,file:':memory:',workers:{},clock:()=>now,
   localStatusFile,accountingEnv:{},recoveryEnv:{}});
 const marker='unfiltered-log-must-not-be-served',scopeKey='a2'.repeat(32);
-function report(reason='healthy',checkedAt=now){
+function report(reason='healthy',checkedAt=now,producer={}){
   const mode=pausedUntil?'paused':'auto';
   const checks=components.map(id=>({id,state:'ok',detail:'检查通过'}));
   const from=reason==='expiring'?checkedAt-11.5*hour:issued;
@@ -42,7 +42,7 @@ function report(reason='healthy',checkedAt=now){
     root:{from:from-8*hour,until:from+87600*hour},
     events,raw:marker
   };
-  writeFileSync(localStatusFile,JSON.stringify({version:releaseVersion,checkedAt,checks,certificateMonitor}),{mode:0o600});
+  writeFileSync(localStatusFile,JSON.stringify({version:releaseVersion,checkedAt,checks,certificateMonitor,...producer}),{mode:0o600});
 }
 let browser;
 try{
@@ -195,6 +195,21 @@ try{
   await refresh();
   await verdict('无法读取续签记录');
   assert.equal(await p.locator('#cmHistory li').count(),0);
+  report('healthy',now,{version:'1.0.0-rc.99',format:reportFormat});
+  await refresh();
+  await verdict('自动续签正常');
+  assert.match(await p.innerText('#cmPage'),/采集端 1\.0\.0-rc\.99 .*报告格式兼容/);
+  assert.equal(await p.locator('#cmHistory li').count(),3);
+  for(const [producer,title] of [
+    [{format:'unsupported'},'报告格式不兼容'],
+    [{format:reportFormat,certificateMonitor:null},'证书信息不完整'],
+    [{checkedAt:now+60000},'体检时间异常']
+  ]){
+    report('healthy',now,producer);
+    await refresh();
+    await verdict(title);
+    await locked();
+  }
   report();
   await refresh();
   await verdict('自动续签正常');

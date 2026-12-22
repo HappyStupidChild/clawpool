@@ -734,6 +734,12 @@ form.addEventListener('submit', async event => {
       $('#formError').textContent='请核对产出文件名和后缀，不能含路径、控制字符或首尾空格。';
       return;
     }
+    // The context may have changed after the last source was selected.
+    const {problem}=handoffBudget([currentJobHandoff.metadata()],handoff.context?.length);
+    if(problem){
+      $('#formError').textContent=problem;
+      return;
+    }
     if(knowledge.some(ref=>handoff.files.includes(ref.id||ref))){
       $('#formError').textContent='同一份资料不能同时作为知识引用和交接资料，请移除一处。';
       return;

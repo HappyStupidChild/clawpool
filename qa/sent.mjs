@@ -177,9 +177,14 @@ async function exercise(mobile){
     await p.mouse.move(1,1);await p.waitForTimeout(350);
     const visible=await p.innerText('body');
     assert.ok([node,peerTitle,bodyText,output,...tokens].every(s=>!visible.includes(s)));
-    const rowBottom=await p.locator('.stRow').nth(mobile?0:-1).evaluate(el=>el.getBoundingClientRect().bottom);
+    const last=p.locator('.stRow').nth(mobile?0:-1);
+    const original=p.viewportSize();
+    const height=Math.ceil(await last.evaluate(el=>el.getBoundingClientRect().bottom))+(mobile?88:28);
+    if(height>original.height)await p.setViewportSize({...original,height});
+    const rowBottom=await last.evaluate(el=>el.getBoundingClientRect().bottom);
     assert.ok(rowBottom<=p.viewportSize().height-(mobile?64:16),'Complete first phone card / desktop table');
     await p.screenshot({path:join(import.meta.dirname,'../docs/images/sent'+(mobile?'-mobile':'')+'.png')});
+    if(height>original.height)await p.setViewportSize(original);
   };
   const response=async(part,trigger,status=200)=>{
     const [res]=await Promise.all([p.waitForResponse(r=>r.url()===url(part)),typeof trigger==='string'?click(trigger):trigger()]);

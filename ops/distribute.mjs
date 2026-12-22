@@ -27,6 +27,7 @@ exec('git',['archive','--format=zip','--prefix=ClawPool-Apps/','--output=dist/'+
   'lib/mcp.mjs','lib/protocol.mjs','integrations/agent-client.mjs','integrations/agent-cli.mjs','integrations/mcp.mjs',
   'integrations/openapi.json','integrations/examples','docs/apps.md','docs/mcp.md','docs/platforms.md',
   'docs/access.md','docs/api.md','docs/images/app-orders.png','docs/images/app-orders-mobile.png',
+  'docs/images/app-settings.png','docs/images/app-settings-mobile.png',
   'docs/images/app-checks.png','docs/images/app-checks-mobile.png','docs/images/app-binding-mobile.png']);
 const checksums=[controller,worker,client].map(name=>{
   const bytes=readFileSync(new URL('dist/'+name,cwd));

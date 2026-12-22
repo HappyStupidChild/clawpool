@@ -254,6 +254,8 @@ async function exercise(mobile){
   await wait(agent(2,'reviewer')+'[data-status=unavailable]');
   assert.ok(await p.isDisabled(agent(2,'reviewer')+' [data-ad=compose]'));
   assert.equal(await p.locator('[data-ad=policy]').count(),5);
+  assert.equal(await p.locator('.adSharedId').count(),2);
+  for(const index of [0,1])assert.match(await text(agent(index,'writer')+' .adSharedId'),/2 台 Mac/);
   if(!mobile)await screenshot();
 
   const coverage=await query('#adRoles',roles);
@@ -333,13 +335,13 @@ async function exercise(mobile){
   await wait('#editError:not(:empty)');await ready();
   assert.match(await text('#editError'),/已变化/);
   assert.ok(await p.isDisabled('#save'));await fit('conflict');
-  assert.deepEqual(changes,[{...desired,expected:original}]);
+  assert.deepEqual(changes,[{...desired,expected:original,expectedDepartment:department}]);
   assert.deepEqual(getPolicy(0,'writer'),partner);
   await click('#editor .dialogHead button');await hidden('#editor');await wait('#adRetry');
   await query('#adRetry');
   await edit(partner);
   await query(()=>response(policyPath,'#save'));
-  assert.deepEqual(changes.at(-1),{...desired,expected:partner});assert.equal(changes.length,2);
+  assert.deepEqual(changes.at(-1),{...desired,expected:partner,expectedDepartment:department});assert.equal(changes.length,2);
   assert.deepEqual(getPolicy(0,'writer'),desired);assert.deepEqual(getPolicy(1,'writer'),otherInitial);
   await wait(agent(0,'writer')+'[data-status=unavailable]');
   assert.ok(await p.isDisabled(agent(0,'writer')+' [data-ad=compose]'));

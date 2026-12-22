@@ -56,7 +56,7 @@ openssl x509 -in ops/root.crt -noout -fingerprint -sha256
 curl --fail --cacert ops/root.crt "https://$CLAWPOOL_DOMAIN/healthz"
 ```
 
-等 Caddy 启动并签发证书后再复制文件。仅将公有根证书 `root.crt` 分发给节点，独立核对 SHA-256 指纹。管理端浏览器可由 IT 统一下发信任设置，也可沿用已有企业证书及反向代理。保管好 `caddy_data` 卷中的 CA 私钥，切勿将其分发给客户端。不要禁用证书校验。以下 Worker 示例以这套内部 CA 为例，已有受信任证书时省略 `NODE_EXTRA_CA_CERTS` 和脚本最后的证书路径参数。
+等 Caddy 启动并签发证书后再复制文件。仅将公有根证书 `root.crt` 分发给节点，独立核对 SHA-256 指纹。管理端浏览器可由 IT 统一下发信任设置，也可沿用已有企业证书及反向代理。保管好 `caddy_data` 卷中的 CA 私钥，切勿将其分发给客户端。不要禁用证书校验。以下 Worker 示例以这套内部 CA 为例，使用公有 CA 时省略 `NODE_EXTRA_CA_CERTS`，不要为该入口放置本机根证书文件。
 
 ## 3. 先在一台 Mac 上验证
 
@@ -69,35 +69,27 @@ chmod 600 ops/mini-01.env
 NODE_EXTRA_CA_CERTS="$PWD/ops/root.crt" node --env-file=ops/mini-01.env worker.mjs
 ```
 
-访问配置的站点并用管理员密钥登录。检查节点在线状态、Agent、标签及并发数。新建一个固定在 mini-01 的无副作用任务，例如「只回复 OK」。这会实际调用模型并可能产生费用。确认任务结束后再接入其他节点。需要转为后台运行时请先退出前台 Worker，避免同一个 ID 运行多个进程。
+在调度器上打开[本机控制台](http://127.0.0.1:4310)或管理台专用 HTTPS 入口登录。Worker 专用 9443 入口不提供管理台。检查节点在线状态、Agent、标签及并发数。新建一个固定在 mini-01 的无副作用任务，例如「只回复 OK」。这会实际调用模型并可能产生费用。确认任务结束后再接入其他节点。需要转为后台运行时请先退出前台 Worker，避免同一个 ID 运行多个进程。
 
 ## 4. 可选的 macOS 登录自启
 
-执行机建议装在 `~/ClawPool/节点ID/`，新安装会拦截桌面、文稿和下载目录。已登记的设备可用 `node ops/worker-service.mjs check mini-01` 复查前台与临时登录服务网络。请参考 [macOS 接入与迁移](../docs/worker-quickstart.md)。源码应存放在稳定、当前用户可访问的目录。避免让后台任务依赖 macOS 受保护的桌面、文稿或下载目录。脚本只向标准输出生成 plist，记录绝对路径，密钥仍从私有配置文件加载。下列命令由已登录的目标用户执行，无需 sudo。
+请在已配置 OpenClaw 的普通用户下操作。先退出前台 Worker，再从固定安装目录运行以下命令。推荐 `~/ClawPool/节点ID/`，新装登录服务会拦截桌面、文稿和下载目录。控制端源码可以留在开发目录。登录服务每个用户只需一份，密钥从本机私有配置读取。
 
 ```sh
-mkdir -p "$HOME/Library/LaunchAgents"
-plist="$HOME/Library/LaunchAgents/local.clawpool.worker.plist"
-node ops/launchd.mjs ops/mini-01.env ops/root.crt > ops/worker.plist &&
-  plutil -lint ops/worker.plist &&
-  install -m 600 ops/worker.plist "$plist" &&
-  launchctl bootstrap "gui/$(id -u)" "$plist"
-launchctl print "gui/$(id -u)/local.clawpool.worker"
-tail -n 30 "ops/clawpool-worker.log"
+node ops/worker-service.mjs check mini-01 &&
+  node ops/worker-service.mjs install mini-01
+node ops/worker-service.mjs status mini-01
 ```
 
-此服务只在该用户登录期间运行。路径改变、Node 升级或密钥轮换前，先在控制台暂停该节点并等任务结束，再卸载旧服务。按上述步骤重新生成并加载配置。
+`check` 先从前台连接，再用临时登录服务预演。若只有后台访问内网失败，检查 macOS「系统设置 → 隐私与安全性 → 本地网络」中的 Node 或对应应用。使用内部 CA 时请独立确认 `ops/root.crt` 的指纹。安装后在控制端等新心跳，确认设备在线。仅有进程或启动项不能证明已连接。
 
-```sh
-launchctl bootout "gui/$(id -u)/local.clawpool.worker"
-```
-
-如需永久停用，还应将对应的 plist 移出 `~/Library/LaunchAgents`。定期清理或轮转日志。
+本服务在该用户登录后启动，退出登录会停止。需要重载时，先暂停接单并等任务和结果补传完成，再运行 `node ops/worker-service.mjs repair mini-01`。迁移时先在原目录执行 `node ops/worker-service.mjs uninstall mini-01`，它会保留节点登记和凭据。详见 [macOS 接入与迁移](../docs/worker-quickstart.md)。
 
 ## 5. 扩容、监控、备份
 
-- **扩容或换密钥**。使用 `openssl rand -hex 32` 为每台新节点生成独立随机令牌。将 ID 和令牌写入调度器 `WORKER_TOKENS` 的 JSON 对象，在新的节点配置中同步填写 `WORKER_ID`、`WORKER_TOKEN` 和其他选项，设置权限 600。下线节点时删除对应的令牌。配置改变后需重启原生调度器，或用部署时相同的 Compose 文件执行 `up -d --force-recreate pool`。先暂停派单并等待在途任务完成。
+- **管理台登记的设备**。在「节点管理 → 接入设备」签发一次性接入码。按[执行机接入指南](../docs/worker-quickstart.md)操作，不需要修改 `WORKER_TOKENS` 或重启调度端。
+- **静态配置扩容或换密钥**。使用 `openssl rand -hex 32` 为每台新节点生成独立随机令牌。将 ID 和令牌写入调度器 `WORKER_TOKENS` 的 JSON 对象，在新的节点配置中同步填写 `WORKER_ID`、`WORKER_TOKEN` 和其他选项，设置权限 600。下线节点时删除对应的令牌。配置改变后需重启原生调度器，或用部署时相同的 Compose 文件执行 `up -d --force-recreate pool`。先暂停派单并等待在途任务完成。
 - **监控**。单独生成 `METRICS_TOKEN`，添加到 `ops/server.env` 后重启调度器。同机运行的 Prometheus 可使用 [prometheus.yml](prometheus.yml) 中的任务配置，将令牌值单独写到其可读的私有文件。若 Prometheus 运行在其他主机或容器，请改用内网 HTTPS 域名和受信任的证书。
-- **备份**。维护窗口内暂停所有节点并排空任务，停止调度器后备份整个 SQLite 数据目录，包含可能存在的 WAL 和 SHM 文件。另行加密保管凭据及 Caddy 卷。恢复时保留数据库目录对容器内 node 用户的写权限。避免运行 `docker compose down -v`，它会移除持久卷。不要让多个调度器实例同时写入这个库。
+- **备份**。管理员可在[调度端备份](../docs/managed-backups.md)设置时间和开关、校验或删除快照。若采用停机复制方式，在维护窗口内暂停所有节点并排空任务，停止调度器后备份整个 SQLite 数据目录，包含可能存在的 WAL 和 SHM 文件。另行加密保管凭据及 Caddy 卷。恢复时保留数据库目录对容器内 node 用户的写权限。避免运行 `docker compose down -v`，它会移除持久卷。不要让多个调度器实例同时写入这个库。
 
 参考 [Docker Compose 服务配置](https://docs.docker.com/reference/compose-file/services/)、[Caddy 内部证书](https://caddyserver.com/docs/running)、[Node.js 环境变量](https://nodejs.org/api/cli.html#node_extra_ca_certsfile) 和 [Apple 登录代理](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)。

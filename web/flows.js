@@ -723,6 +723,7 @@ function flowHandoffs(draft,inspector,redraw){
     <p>与本步来源合并后，相同资料只传一次。超限或资料失效时停止交接，请核对接收方的资料权限。</p>`;
   inspector.prepend(shared);
   let lastError='';
+  const missingRecipient='共享背景及资料没有接收步骤。请至少为一步勾选「使用共享背景及资料」，或清空共享内容。';
   const context=shared.querySelector('textarea');
   const sharedPicker=createHandoffPicker({root:shared.querySelector('#wfSharedPicker'),mode:'shared',onChange:redraw});
   context.oninput=redraw;
@@ -789,7 +790,7 @@ function flowHandoffs(draft,inspector,redraw){
         '<strong>直接接收共享内容的步骤 · '+recipients.length+' / '+list.length+'</strong>'+
           '<ul>'+recipients.map(ref=>'<li>'+esc(ref.label)+'</li>').join('')+'</ul>'+
           '<p>未直接接收的步骤仍可能通过前序结果获得内容。未指定设备时会自动调度。</p>':
-        '<p>当前没有步骤直接接收共享内容。请检查各步设置。</p>';
+        '<p>'+missingRecipient+'</p>';
       if(consumers.innerHTML!==summary)consumers.innerHTML=summary;
     }else consumers.replaceChildren();
     const sharedMeta=sharedPicker.metadata();
@@ -842,7 +843,8 @@ function flowHandoffs(draft,inspector,redraw){
         label.lastElementChild.textContent=ref.label;
       });
     }
-    if(lastError&&$('#editError').textContent===lastError&&list.every(row=>!state.get(row).problem)){
+    if(lastError&&$('#editError').textContent===lastError&&list.every(row=>!state.get(row).problem)&&
+        (lastError!==missingRecipient||!hasShared||list.some(row=>state.get(row).include.checked))){
       $('#editError').textContent='';
       lastError='';
     }
@@ -861,6 +863,12 @@ function flowHandoffs(draft,inspector,redraw){
       }
       return handoff;
     });
+    if(shared&&!handoffs.some(h=>h.includeShared)){
+      draft.querySelector('#wfShared').open=true;
+      draft.querySelector('#wfShared summary').focus();
+      lastError=missingRecipient;
+      throw Error(lastError);
+    }
     return {shared,handoffs};
   }
   return {sync,repaint:redraw,read,get:row=>state.get(row),destroy(){

@@ -76,6 +76,27 @@ test('operator signals match alert thresholds without assuming missing telemetry
   assert.deepEqual([...values([],'agent')],[]);
 });
 
+test('dispatch setup and Worker upgrades are independent, and unknown capabilities never count as denied',()=>{
+  const nodes=[
+    node('delegated',{slots:2,cap:5,slotCeiling:5,localSlots:4,machine:{managed:true,delegation:{skills:true,agents:true},
+      workerUpdate:{enabled:false},startup:{worker:'ready',gateway:'unknown'}}}),
+    node('fixed',{cap:6,slotCeiling:4,machine:{managed:true,delegation:{skills:false},
+      workerUpdate:{enabled:true},startup:{worker:'ready',gateway:'stopped'}}}),
+    node('legacy',{cap:3,localSlots:2,machine:{managed:true}}),
+    node('disabled',{machine:{managed:false,startup:{worker:'mismatch'}}}),
+    node('new',{setupPending:true})
+  ];
+  assert.deepEqual([...values(nodes,'grants')],['agents','delegated','fixed','skills','unknown','unmanaged']);
+  assert.deepEqual(ids(nodes,{grants:'agents',updateMode:'disabled'}),['delegated']);
+  assert.deepEqual(ids(nodes,{grants:'delegated',updateMode:'enabled'}),[]);
+  assert.deepEqual(ids(nodes,{grants:'fixed',updateMode:'enabled'}),['fixed']);
+  assert.deepEqual(ids(nodes,{grants:'unknown',updateMode:'unknown'}),['legacy','new']);
+  assert.deepEqual(ids(nodes,{grants:'unmanaged'}),['disabled']);
+  assert.deepEqual(ids(nodes,{signal:'ceiling'}),['fixed','legacy']);
+  assert.deepEqual(ids(nodes,{signal:'startup'}),['fixed','disabled']);
+  assert.deepEqual(ids(nodes,{signal:'commissioning'}),['new']);
+});
+
 test('rankings return original rows without mutating the source or treating an offline measurement as live',()=>{
   const nodes=Object.freeze([
     node('z',{online:false,cpu:100,memory:100,active:6}),

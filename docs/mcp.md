@@ -4,7 +4,7 @@
 
 ## 第一次接入
 
-源码版支持[暂停与恢复新单](apps.md#暂停与恢复新单)。`clawpool_capabilities` 结果如果包含 `submissionsPaused: true`，请停止新提交。查询、核对原回执和撤回未执行任务仍可用。设备和额度的状态各自独立，令牌轮换也不会解除暂停。
+从 rc.68 开始支持[暂停与恢复新单](apps.md#暂停与恢复新单)。`clawpool_capabilities` 结果如果包含 `submissionsPaused: true`，请停止新提交。查询、核对原回执和撤回未执行任务仍可用。设备和额度的状态各自独立，令牌轮换也不会解除暂停。
 
 1. 管理员先在 ClawPool 里核对一台节点和一个能成功试单的 Agent。进入「应用接入」，为**每个调用平台或业务系统**单独创建应用，限制可用设备、目标 Agent 或角色、技能、每日任务数、同时活跃数和有效期。第一次建议保留人工审批。只授权必要的岗位，需独占桌面的任务必须审批。
 2. 记录管理员确认的**应用入口根地址**，例如 `https://apps.example.com`。这是示例域名，请替换成调用平台能访问的实际地址。不要填 Mac 的 OpenClaw 地址或 Worker 专用入口。跨网使用受信任的 HTTPS，只有调用进程与控制端在同机时才适合本机回环地址。云端 Agent 平台无法通过其自身的 `127.0.0.1` 访问你的 Mac。
@@ -37,6 +37,7 @@ node integrations/agent-cli.mjs capacity --capability brief
 
 | 检查项 | 如何判断 |
 | --- | --- |
+| 新单开关 | `submissionsPaused` 为 `true` 时停止新提交。字段值异常时先核查清单 |
 | 设备 | 目标能力的 `availability` 为 `ready` 时可继续核对额度，`busy` 或 `unavailable` 时先等待 |
 | 今日剩余 | `quota.dailyRemaining` 为 0 时，`blockers` 包含 `daily`。`dailyResetAt` 是下一个 UTC 零点 |
 | 未完成名额 | `quota.activeRemaining` 为 0 时，`blockers` 包含 `active`。待审批、排队和运行中的任务都占名额，每日重置不会清空这些任务 |
@@ -138,7 +139,7 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 
 > 只查看 ClawPool 里我能使用的 Mac 能力。若存在 brief，分别告诉我设备状态、是否需要审批、今日剩余和未完成名额。
 >
-> 我确认申请一次 brief 试单，业务请求号用 pilot-002，正文为“仅回复「应用联调成功」，不调用工具，不访问外部系统。”。请先重新查询，只有设备就绪且两项额度均有余量时才提交，否则告诉我原因。保存任务 ID，遇到审批等待就停下，把 ID 告诉我。
+> 我确认申请一次 brief 试单，业务请求号用 pilot-002，正文为“仅回复「应用联调成功」，不调用工具，不访问外部系统。”。请先重新查询，只有应用允许新单、设备就绪且两项额度均有余量时才提交，否则告诉我原因。保存任务 ID，遇到审批等待就停下，把 ID 告诉我。
 >
 > 如果没有收到任务 ID，只用 pilot-002 核对回执。未查到时停下，别再次提交。
 >
@@ -146,7 +147,7 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 
 | 工具 | 参数 | 用途 |
 | --- | --- | --- |
-| `clawpool_capabilities` | `{}` | 查询本应用获准使用的能力、设备状态、两项剩余额度和有效期 |
+| `clawpool_capabilities` | `{}` | 查询本应用获准使用的能力、新单开关、设备状态、两项剩余额度和有效期 |
 | `clawpool_submit` | `{"capability":"brief","requestId":"pilot-002","prompt":"仅回复「应用联调成功」，不调用工具，不访问外部系统。"}` | 异步受理，拿到任务 ID |
 | `clawpool_get` | `{"id":"JOB_ID"}` | 查询自己的任务，轮询间隔建议至少两秒。出现 `outputWarning` 时停止自动处理 |
 | `clawpool_receipts` | `{"requestIds":["pilot-001","pilot-002"]}` | 只查当前应用的回执。可加 `"includeOutputWarnings":true` [批量检查交付结果](apps.md#批量检查交付结果)，不返回正文 |
@@ -159,5 +160,5 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 - 远程 MCP 客户端向 `/api/v1/apps/{appId}/mcp` 或已有的 `/mcp` 发送 POST，设置 `Authorization: Bearer <应用令牌>`、`Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。本服务使用单个 JSON 响应，无持续 SSE 连接。浏览器跨站直连可能因来源校验被拒绝，请通过受信任的后端连接。
 - 支持 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 的无状态请求与 `server/discover`，远程请求需带版本、客户端能力元数据及[对应请求头](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。兼容 [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、2025-06-18、2025-03-26 和 2024-11-05 的 `initialize` 流程。最早版本只用于本地 stdio。应用任务使用 ClawPool 的异步任务 ID，无需 MCP Tasks 扩展。
 - [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) 使用 UTF-8，每行一条 JSON-RPC 消息。每条消息最多 256 KiB，同时最多 16 个未完成 RPC。关闭客户端、终止连接或者发送 `notifications/cancelled` 只会停止本次通信。撤回已受理任务需明确调用 `clawpool_cancel`。
-- HTTP 401 时确认使用应用令牌、尚未轮换或过期。403 时核查调用来源和能力授权。404 时检查任务是否属于本应用和入口地址。406 时检查 Accept。409 时核查请求号和当前状态。429 时请看限额并降低调用频率。不要通过关闭 TLS 证书校验解决连接问题。
+- HTTP 401 时确认使用应用令牌、尚未轮换或过期。403 时核查调用来源和能力授权。404 时检查任务是否属于本应用和入口地址。406 时检查 Accept。409 时核查请求号和当前状态。应用 REST 接口返回 423 或 MCP 工具提示已暂停新单时，保留原号查询回执并联系管理员。429 时请看限额并降低调用频率。不要通过关闭 TLS 证书校验解决连接问题。
 - 本机回环测试覆盖两种传输。示例配置用于现场联调，尚未在各厂商生产平台逐一验收。请在目标客户端核实凭据注入、网络、证书、清单解析、审批、原号查询和结果处理。

@@ -2,6 +2,8 @@
 
 两种入口都调用 [ClawPool 受限任务接口](../docs/api.md)，由控制端指定节点与智能体。BullMQ 适合已有 Redis 的任务队列，Temporal 可以把提交、等待、查询放进可恢复的工作流。任选一种即可。连接器作为单独的 Node.js 进程运行，无需修改控制端数据库或 Mac 上的 Worker。
 
+队列连接器使用单独的受限集成身份。「应用接入」中的暂停新单、额度和逐次审批只约束对应的应用令牌，不能用来暂停队列。需要按应用控制时请改用[绑定应用 ID 的 REST 或 MCP 入口](../docs/apps.md)。
+
 ## 启动前
 
 1. 在控制端配置 [受限集成](../docs/business.md) 并重启。推荐用 `INTEGRATIONS` 为每个入口设置专用令牌、智能体和候选设备列表。旧版单机入口仍可用 `INTEGRATION_TOKEN`、`INTEGRATION_PIN`、`INTEGRATION_AGENT`。确认候选节点已上线、允许接单且配置了对应智能体。演示模式不适用。

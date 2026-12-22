@@ -117,15 +117,22 @@ const apiOrigin=()=>pool.appUrl || (localAppOrigin()?location.origin:'http://127
 // Only inspect published settings. Never probe an endpoint or infer that a
 // host is reachable from the calling platform based on this browser.
 function applicationEntry(locationType='local'){
-  const origin=apiOrigin(),url=new URL(origin),host=url.hostname.toLowerCase();
-  const loopback=host==='[::1]'||host==='localhost'||host.endsWith('.localhost')||/^127\./.test(host);
+  const origin=apiOrigin(),url=new URL(origin),host=url.hostname.toLowerCase().replace(/\.$/,'');
+  // Match literal addresses only. A DNS name such as 127.example.com is not loopback.
+  // URL normalizes IPv4-mapped IPv6 addresses to two hexadecimal groups.
+  const mapped=/^\[::ffff:([0-9a-f]+):([0-9a-f]+)\]$/.exec(host);
+  const address=mapped?mapped.slice(1).flatMap(s=>[parseInt(s,16)>>8,parseInt(s,16)&255]):
+    /^\d+\.\d+\.\d+\.\d+$/.test(host)?host.split('.').map(Number):[];
+  const [a,b]=address;
+  const loopback=host==='[::1]'||host==='localhost'||host.endsWith('.localhost')||a===127;
   const privateHost=loopback||host.endsWith('.local')||!host.includes('.')&&!host.includes(':')||
-    /^(?:10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[(?:f[cd]|fe[89ab]))/.test(host);
+    a===10||(a===192&&b===168)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||
+    (a===100&&b>=64&&b<=127)||/^\[(?:f[cd]|fe[89ab])/.test(host);
   // The local HTTP port deliberately serves all paths in a single-host install.
   const other=url.protocol==='https:'&&[pool.workerUrl,pool.mobileUrl].some(v=>v&&new URL(v,location.href).origin===origin);
   const elsewhere=locationType!=='local';
   let problem='';
-  if(['0.0.0.0','[::]'].includes(host))problem='监听地址不能直接用作调用地址，请为 APP_URL 填写调用方可访问的 HTTPS 根地址。';
+  if(host==='[::]'||address.length&&address.every(part=>part===0))problem='监听地址不能直接用作调用地址，请为 APP_URL 填写调用方可访问的 HTTPS 根地址。';
   else if(other)problem='应用入口与 Worker 或手机入口重合，请核对是否已单独发布应用接口，再交付地址。';
   else if(elsewhere&&pool.demo)problem='演示服务仅限本机，请勿转发到其他平台。';
   else if(elsewhere&&(!pool.appUrl||loopback||url.protocol!=='https:'))

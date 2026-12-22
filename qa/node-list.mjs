@@ -238,10 +238,13 @@ async function exercise(mobile){
   await filter('Signal','free');
   await checkRows(ids.filter((_,i)=>![3,7,8,10,24,60].includes(i)));
   await filter('Signal','');
-  for(const [sort,first] of [['cpu',[15,28]],['memory',[25,28]],['free',[37,0]],['active',[3,10]]]){
+  assert.equal(await count('#nfGrants,#nfUpdateMode,#nfSignal option[value=commissioning]'),mobile?0:3);
+  for(const [sort,first] of [['cpu',[15,28]],['memory',[25,28]],['free',[37,0]],['active',[3,10]],['disk',[44,45]],['seen',[60,0]]]){
     await filter('Sort',sort);assert.deepEqual((await visible()).slice(0,2),pick(first));
   }
-  await filter('Sort','');
+  await click('#nfExpand');await hidden('#nfFields');
+  await click('#nfApplied [data-nf-clear=sort]');await checkRows(ids);
+  assert.equal(await value('#nfSort'),'');
   await filter('Department','='+departments[0]);
   await filter('Group','='+groups[0]);
   await filter('Tag','=office');
@@ -367,6 +370,7 @@ async function exercise(mobile){
   await p.evaluate(()=>signOut());await hidden('#nfDialog');await login(viewer);
   await wait('#nfList');await more();await checkRows(ids);
   assert.equal(await value('#search'),'');
+  assert.equal(await count('#nfGrants,#nfUpdateMode,#nfSignal option[value=commissioning],#nfSignal option[value=ceiling],#nfSignal option[value=startup]'),0);
   assert.equal(await count('[data-select-node],[data-nf-remove],#nfWorker,#nfSignal option[value=different],'+
     '#nfSignal option[value=unreported],#nfSignal option[value=delivery],[data-action=batchCommand],[data-action=batchPause]'),0);
   await hidden('#nfReview');await hidden('#nfPickAll');await hidden('#nfPickPage');

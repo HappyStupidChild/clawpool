@@ -19,10 +19,10 @@ const now=Date.now(),secret='private-payload-must-not-appear';
 const {server,pool}=createPoolServer({admin,file:':memory:',workers:{},clock:()=>now,
   localStatusFile,workerUrl:'https://192.168.7.46:9443',accountingEnv:{},recoveryEnv:{}});
 const operator=pool.access.issue({id:'support',role:'operator'},master).token;
-function report(checkedAt=now){
+function report(checkedAt=now,engine=true){
   const active=['pool','edge','redis','grafana','prometheus'];
   const inventory={
-    engine:true,edgeConfigured:true,hosts:['worker','openclaw'],note:secret,
+    engine,edgeConfigured:true,hosts:['worker','openclaw'],note:secret,
     queues:[{id:'redis',state:'ok'},{id:'temporal',state:'error'}],
     containers:containerRoster.map(({id})=>({id,status:active.includes(id)?'running':'missing',name:secret,
       health:['pool','redis'].includes(id)?'healthy':active.includes(id)?'none':'unknown',
@@ -132,9 +132,22 @@ try{
   assert.equal(posts[2].revision,2);
   assert.ok(posts[2].required.includes('remote')&&!posts[2].required.includes('gateway'));
   await input('remote').uncheck();
+  report(now,false);
+  await p.tap('#msRead');
+  await content('#msHost','无法连接本机 Docker 引擎');
+  assert.equal(await p.getAttribute('#msSummary .msBadge','data-state'),'error');
+  assert.equal(await p.getAttribute('#msHost > div:first-child .msBadge','data-state'),'ok');
+  assert.equal(await p.getAttribute('#msHost > div:last-child .msBadge','data-state'),'error');
+  assert.equal(await p.locator('#msContainers .msBadge:not([data-state="unknown"])').count(),0);
+  assert.ok(await p.isDisabled('#msSave'));
+  assert.ok(await p.isDisabled('#msFilter'));
+  assert.ok(!(await input('remote').isChecked()));
+  await fit(320);
   report(now-180000);
   await p.tap('#msRead');
   await content('#msSummary','已过期');
+  assert.equal(await p.getAttribute('#msSummary .msBadge','data-state'),'unknown');
+  assert.equal(await p.locator('#msHost .msBadge:not([data-state="unknown"])').count(),0);
   assert.ok(await p.isDisabled('#msSave'));
   assert.ok(!(await input('remote').isChecked()));
   report();

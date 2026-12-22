@@ -24,7 +24,7 @@
 
 `GET /api/state` 中的 `nodes[].machine.transport` 只包含类别。取值为 `loopback`、`loopback-tls`、`private-tls`、`worker-lan`（已匹配当前私网 9443 入口）或 `https`。字段缺失表示待确认。若 `transportInferred` 为真，类别来自心跳请求信息，仅供排障。在线状态和凭据校验独立处理。
 
-管理员和运维员还可读取 `machine.upgradeVersions`。缺失代表客户端未上报，空数组表示没有可用授权。提交升级命令时，每台目标设备必须已开启管理、明确授权所选版本且当前版本更低。下发前若授权或版本变化导致条件失效，系统取消对应操作。详见[升级指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/openclaw-upgrades.md)。
+管理员和运维员还可读取 `machine.upgradeVersions`。缺失代表客户端未上报，空数组表示没有可用授权。提交升级命令时，每台目标设备必须已开启管理、授权所选版本且当前版本更低。候选版本来自固定清单，或设备单独委托后由 CLI 探测并在执行前复核的更高稳定版。下发前若授权或版本变化导致条件失效，系统取消对应操作。详见[升级指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/openclaw-upgrades.md)。
 
 - [服务体检](https://github.com/HappyStupidChild/clawpool/blob/main/docs/managed-services.md)使用 `GET /api/services` 读取 `revision`、`required`、`locked`、`checks`、`containers`。保存时向同一路径 POST 当前 `revision` 和完整的 `required` 数组，初版为 0。清单过期或版本冲突时返回 409。此设置只改变体检统计范围。
 - [调度端备份](https://github.com/HappyStupidChild/clawpool/blob/main/docs/managed-backups.md)使用 `GET /api/snapshots` 读取计划、清单和最近一次操作结果。`POST /api/snapshots/backup` 接受空对象，`POST /api/snapshots/verify` 接受由清单返回的 `{"id":"…"}`。HTTP 202 仅代表已受理，请轮询清单中的 `active` 和 `last`。接口不接收文件路径或密钥，不提供下载或恢复。清单支持 `?page=2`，每页最多 50 份。超出范围返回最后一页，`page` 与 `pages` 为实际页码和总页数。`count`、`autoCount` 和 `manualId` 覆盖全部页面。
@@ -34,6 +34,8 @@
 `GET /api/local-diagnostics` 返回调度机最近一次体检的 `checkedAt`、`stale` 和 `checks`。每一项包含 `id`、`state` 和 `detail`。摘要缺失或版本不一致时返回空列表，超过 180 秒标记过期。此接口不会触发命令执行。
 
 管理员可在 `GET /api/state` 的 `certificateMonitor` 查看 [Docker Worker 证书](https://github.com/HappyStupidChild/clawpool/blob/main/docs/docker-stack.md#证书管理与手动续签)报告。`mode` 为 `auto`、`paused`、`renewing` 或 `unknown`，`expectedRenewAt` 是估算值。`events` 仅含时间与签发、续签或失败类型。`certificateAction` 表示最近的控制请求，`certificateCooldowns` 给出下一次允许暂停和立即续签的时间。接口不提供私钥、原始日志或 Caddy 管理地址。
+
+从 rc.68 开始，报告格式兼容但采集器版本不同，管理员可在状态顶层看到 `collectorVersion`。报告无法读取时，`certificateReportIssue` 可为 `absent`（未找到）、`permissions`（权限异常）、`invalid`（内容异常）、`format`（格式不兼容）、`clock`（采集时间超前）或 `certificate`（证书摘要不完整）。`certificateMonitor` 为空时不要推断续签成败，不能用旧时间发起证书操作。
 
 仅在 `certificateControlAvailable` 为真、报告有效且入口处于支持的模式时，管理员可以向 `POST /api/certificate-actions` 发送 `{"action":"renew","checkedAt":1797900000000}`。使用该报告的毫秒时间戳，操作可选 `pause`（暂停 1 小时）、`enable`（恢复自动）和 `renew`（立即续签并恢复自动）。HTTP 202 代表已排队。等待 `certificateAction.status` 变为 `succeeded`、`failed` 或 `expired` 并核对最新报告。409 表示状态变化、请求冲突或前提不满足，429 表示操作过于频繁。仅容器内本地代理可以通过回环领取和回传结果。
 
@@ -95,7 +97,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 
 ### 能力清单
 
-源码版增加可选的顶层布尔字段 `submissionsPaused`。为 `true` 时即使设备为 `ready` 且 `quota.blockers` 为空，也不能提交新任务。字段缺失时按未暂停处理，其他类型视为响应异常。MCP 能力清单采用同一规则。暂停后，同一应用、同一请求号、同一能力和原始正文仍能返回原任务。对原任务的读取、核对回执与撤回继续使用原接口。
+从 rc.68 开始，清单可返回顶层布尔字段 `submissionsPaused`。为 `true` 时即使设备为 `ready` 且 `quota.blockers` 为空，也不能提交新任务。字段缺失时按未暂停处理，其他类型视为响应异常。MCP 能力清单采用同一规则。暂停后，同一应用、同一请求号、同一能力和原始正文仍能返回原任务。对原任务的读取、核对回执与撤回继续使用原接口。
 
 ```json
 {
@@ -111,7 +113,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 
 能力清单里的 `quota` 适用于整个应用。`checkedAt` 是控制端的检查时间，`dailyResetAt` 是下一个 UTC 零点，均为 Unix 毫秒。`dailyRemaining` 和 `activeRemaining` 分别是今日可再提交的次数与未完成任务的空位数。下调上限后余量最少为零。`blockers` 按顺序列出已用尽的 `daily`、`active`，例如 `["active"]` 表示未完成名额已满。跨日只重置每日计数。
 
-新业务先核对 `quota.blockers` 为空，再检查具体能力的设备状态。旧版控制端没有 `quota` 时按 `limits` 计算两项余量。检查不预留额度，也不包含请求频率限制。旧业务仍可[核对回执](#按原请求号核对回执)。参见[各平台接入示例](platforms.md#读取能力与额度)。
+新业务先核对 `submissionsPaused` 缺省或为 `false`、`quota.blockers` 为空，再检查具体能力的设备状态。旧版控制端没有 `quota` 时按 `limits` 计算两项余量。检查不预留额度，也不包含请求频率限制。旧业务仍可[核对回执](#按原请求号核对回执)。参见[各平台接入示例](platforms.md#读取能力与额度)。
 
 `ready`、`busy`、`unavailable` 分别表示可接单、繁忙、当前无符合条件的执行目标。提交接口不保证立即有空位，当前繁忙或不可用时仍可能受理。`approval` 表示是否逐次审批，`desktop` 表示独占桌面。`timeoutSec` 针对执行阶段。应用接口不披露管理端配置的节点、目标智能体或原始执行错误，返回的业务文本需自行做敏感信息审查。
 
@@ -197,8 +199,8 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | `POST /api/apps/{app}/grants/preview` | 预览替换完整能力清单和两项额度的影响 |
 | `POST /api/apps/{app}/grants/apply` | 确认后同时更新授权、处理受影响的等待任务并记入审计 |
 | `GET /api/apps/{app}/grants/history` | 按页或按变更编号查询记录 |
-| `POST /api/apps/{app}/rotate` | 传 `{"days":30,"tokenVersion":1,"revision":0}`，200 返回新令牌及到期时间。旧令牌立即失效，可续发过期但未撤销的应用 |
-| `POST /api/apps/{app}/revoke` | 传 `{"tokenVersion":1,"revision":0}`，返回 `{id,cancelled}`，`cancelled` 为撤销时取消的待审或排队任务数。已撤销应用不能轮换 |
+| `POST /api/apps/{app}/rotate` | 传 `{"days":30,"tokenVersion":1,"revision":0,"settingsVersion":0}`，200 返回新令牌及到期时间。旧令牌立即失效，可续发过期但未撤销的应用 |
+| `POST /api/apps/{app}/revoke` | 传 `{"tokenVersion":1,"revision":0,"settingsVersion":0}`，返回 `{id,cancelled}`，`cancelled` 为撤销时取消的待审或排队任务数。已撤销应用不能轮换 |
 | `POST /api/apps/orders` | [应用工单](#应用工单)，按应用、请求号、审批决定和执行结果查询 |
 | `POST /api/apps/{app}/receipts` | [按原请求号核对回执](#按原请求号核对回执)，只查指定应用 |
 | `GET /api/apps/approvals` | 查询全部有效待审任务，支持筛选与分页 |
@@ -206,7 +208,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | `POST /api/apps/{app}/jobs/{id}/approve` | 批准并排队，状态为 `queued` |
 | `POST /api/apps/{app}/jobs/{id}/reject` | 拒绝，状态为 `cancelled` |
 
-轮换和撤销从管理员 `GET /api/state` 的同一应用读取 `tokenVersion`（正整数）、`revision` 和 `settingsVersion`（均为非负整数）。源码版控制台在打开确认窗口时固定这三项，任一版本不符、应用不存在或已撤销返回 409。即使轮换前后到期时刻相同，令牌版本也会变化。兼容旧版仅传前两项，或同时省略三个版本号的写法。省略的版本不检查冲突，升级后请刷新所有终端。
+轮换和撤销从管理员 `GET /api/state` 的同一应用读取 `tokenVersion`（正整数）、`revision` 和 `settingsVersion`（均为非负整数）。rc.68 控制台在打开确认窗口时固定这三项，任一版本不符、应用不存在或已撤销返回 409。即使轮换前后到期时刻相同，令牌版本也会变化。兼容旧版仅传前两项，或同时省略三个版本号的写法。省略的版本不检查冲突，升级后请刷新所有终端。
 
 下面是 `POST /api/apps` 的示例请求。
 
@@ -240,7 +242,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 
 ### 应用资料与新单开关
 
-源码版创建应用时可增加以下可选字段。平台和环境默认值是空字符串。应用名称、平台、环境及负责人仅供管理使用，不出现在外部能力清单。
+从 rc.68 开始，创建应用时可增加以下可选字段。平台和环境默认值是空字符串。应用名称、平台、环境及负责人仅供管理使用，不出现在外部能力清单。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -295,7 +297,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 
 返回 `{now,total,urgent,desktop,items,nextAfter}`。三个计数均覆盖筛选后的全部匹配项，分类可重叠。每页至多 25 条，按有效审批截止时间升序，同一时刻按入队顺序。`nextAfter` 为 null 表示结束。分页期间允许任务离开队列，重新查询第一页获取新到达或新进入紧急范围的请求。影响待审顺序的令牌轮换会使旧游标返回 409，请从第一页重查。无效参数或跨筛选条件复用游标返回 400。
 
-每项含 `id,appId,name,capability,requestId,createdAt,expiresAt,desktop,agent,byRole`。`name` 为来源应用名。`expiresAt` 为提交后 1 小时与当前应用令牌到期时间的较早者。时间为 Unix 毫秒，刚到截止时即不再允许批准。
+每项含 `id,appId,name,capability,requestId,createdAt,expiresAt,desktop,agent,byRole`。`name` 为来源应用的当前名称，对账请按 `appId` 和 `requestId` 关联。`expiresAt` 为提交后 1 小时与当前应用令牌到期时间的较早者。时间为 Unix 毫秒，刚到截止时即不再允许批准。
 
 **核对与决定**　`GET /api/apps/{app}/jobs/{id}/review` 必须匹配该应用与任务，无查询参数。返回上述字段及 `now,status,prompt,rule,decision`。仅有效的 `pending` 请求提供完整指令和含 `availability` 的授权能力。其他状态返回 `prompt:""` 和 `rule:null`，此时 `expiresAt` 不代表历史实际审批时间。`decision` 为 null 表示当前无决定凭证，不能推断为批准或拒绝。
 
@@ -328,7 +330,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 }
 ```
 
-3. 返回 `{id,revision,confirmation,now,limits,proposed,changes,impact}`。`limits` 包含当前 `dailyLimit,maxActive,today,active`，`proposed` 为两项新额度。`changes` 各项包含 `id,kind,fields,before,after`，`kind` 可取 `add,remove,update`，`fields` 为被修改的字段名。只改变能力或设备排列顺序不算修改。没有变更时 `confirmation` 为 `null`。
+3. 返回 `{id,revision,tokenVersion,settingsVersion,confirmation,now,limits,proposed,changes,impact}`。暂停新单时还返回 `submissionsPaused: true`。如令牌或设置版本与编辑前不一致，请先重新读取资料。`limits` 包含当前 `dailyLimit,maxActive,today,active`，`proposed` 为两项新额度。`changes` 各项包含 `id,kind,fields,before,after`，`kind` 可取 `add,remove,update`，`fields` 为被修改的字段名。只改变能力或设备排列顺序不算修改。没有变更时 `confirmation` 为 `null`。
 4. `impact.pending` 和 `impact.queued` 是变更或删除的能力下将被取消的待审批和排队请求数。超过等待时限的请求不计入，按超时处理。`impact.running` 是仍将继续执行的数量。修改说明或超时也会使该能力的等待任务取消。取消不会退回当日次数。调整额度本身不取消任务。
 5. 明确确认后向 `POST /api/apps/{app}/grants/apply` 提交相同的四个字段，另加预览的 `confirmation`、完整的 `confirmId`（目标应用 ID）、`confirm:true` 和本次操作唯一的 `changeId`（UUID）。成功返回 `{id,revision,changeId,impact}`，版本加一。控制端重新核对操作人、版本、令牌是否轮换、授权方案、受影响任务的 ID 和状态。变更额度时还核对当前用量。冲突返回 409，需刷新并重新核对。未找到应用返回 404。
 6. 提交结果不明时，先查 `GET /api/apps/{app}/grants/history?changeId=<UUID>`，不要自动重发。暂时没查到返回 200 与空 `items`，稍后再次查询。查列表用 `?page=1`，每页 20 项，按版本倒序，两种参数互斥。响应为 `{id,revision,total,page,items}`。记录含版本、变更编号、操作人、时间、修改前后额度、任务影响和每项能力变更的 ID、类型、字段名。不会在变更记录中保存凭据、指令或能力说明原文。
@@ -781,7 +783,7 @@ JS
 - `unavailable`、`single`、`multiple` 分别表示排除指定设备后有 0 台、1 台、至少 2 台匹配。繁忙的设备也算匹配。
 - `ready` 表示至少一台可接单，`busy` 表示有匹配但全部繁忙。`quota` 表示应用未完成数或当日用量达到上限，`approval` 表示能力要求逐次审批。不同维度可能重叠。
 
-每项返回 `kind`、`owner`、`department`、`capability`、`agent`、`byRole`、`tag`、`skill`、`desktop`、`approval`、`quota`、`limits`、`lost`、`affected`、`current`、`after`。员工每个授权目标一项，`limits` 为 `null`。有效应用每个已发布能力一项，`limits` 包含 `active`、`maxActive`、`today`、`dailyLimit`，按应用共享，当日用量按 UTC 计算。
+应用已暂停新单时，覆盖明细另含 `submissionsPaused: true`，不改变原有设备覆盖和额度的计算。每项返回 `kind`、`owner`、`department`、`capability`、`agent`、`byRole`、`tag`、`skill`、`desktop`、`approval`、`quota`、`limits`、`lost`、`affected`、`current`、`after`。员工每个授权目标一项，`limits` 为 `null`。有效应用每个已发布能力一项，`limits` 包含 `active`、`maxActive`、`today`、`dailyLimit`，按应用共享，当日用量按 UTC 计算。
 
 `current` 与 `after` 分别描述当前和排除指定设备后的设备状况。两者均返回 `eligible`（匹配台数，等于 `ready + busy`）、`ready`、`busy`、`freeSlots`、`only`（唯一匹配设备 ID，否则为空串）、`availability`（`ready`、`busy` 或 `unavailable`）、`reason`、`action`。每项按不同设备计数，各项空位不能累加。需要逐台解释时使用下方派单预检，预检不接受 `exclude`。
 
@@ -885,7 +887,7 @@ JS
 响应时间戳为 Unix 毫秒。`from` 至 `now` 是相对当前时刻的滚动时间窗，返回 `period,view,page,pageSize,total`。`counts` 是应用关键词和设备筛选后的四个名册分组计数。`total`、`summary`、`series` 还应用 `filter`，覆盖所有匹配页。每次查询重新计算，翻页期间可能有新记录。
 
 - `summary` 返回不同设备数 `nodes` 和 `attempts,active,uncertain,busyMs,workMs,peak`，依次为有交集的执行次数、执行中、结果不确定、合并重叠的忙碌毫秒、逐次累计毫秒、同时在途峰值。顶部忙碌时长跨设备合并。
-- `items` 的每行含相同的六项执行指标，以及 `node,agent,name,registered,online,lastAt`。设备视图的 `agent` 为 `null`。`registered` 表示该身份在当前名册，`online` 只表示设备在线。`lastAt` 是有交集的最近一次原始领取时间，可早于 `from`，无记录为 `null`。
+- `items` 的每行含相同的六项执行指标，以及 `node,agent,name,registered,online,lastAt`。设备视图的 `agent` 为 `null`。智能体视图中，仍在本机名册且已上报名称的行另含 `agentName`，也允许按该名称搜索。显示名取自当前名册，分组仍依据设备与智能体 ID。`registered` 表示该身份在当前名册，`online` 只表示设备在线。`lastAt` 是有交集的最近一次原始领取时间，可早于 `from`，无记录为 `null`。
 - `series` 按时间从早到晚列出 `{from,until,peak,workMs,attempts}`。这里的 `attempts` 仅计该段新领取，恰在边界开始的计入后一段，等于查询时刻的归末段。早于窗口开始且仍在途的执行只产生相交时长。零时长领取计次，不增加峰值。计算口径见[负载分析指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#负载分析)。
 
 ## 执行记录
@@ -1342,7 +1344,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.50`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.68`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1359,7 +1361,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.50"
+  "version": "1.0.0-rc.68"
 }
 ```
 
@@ -1707,6 +1709,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.50"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.68"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

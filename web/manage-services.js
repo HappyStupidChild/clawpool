@@ -27,11 +27,14 @@ const renderManagedServices=(()=>{
   const badge=(state,text)=>`<span class="msBadge" data-state="${state}">${esc(text)}</span>`;
   const equal=(values,ids)=>values.size===ids.length&&ids.every(id=>values.has(id));
   const goodReport=data=>Number.isSafeInteger(data?.revision)&&[data.required,data.locked,data.containers,data.checks].every(Array.isArray)
-    &&data.checks.length===12&&data.containers.length===10&&data.required.includes('pool')&&
-    data.containers.every(c=>typeof c?.required==='boolean'&&Object.hasOwn(projects,c.project)&&
+    &&typeof data.available==='boolean'&&typeof data.stale==='boolean'&&
+    data.checks.length===12&&data.containers.length===10&&data.locked.includes('pool')&&
+    data.locked.every(id=>data.required.includes(id))&&new Set(data.containers.map(c=>c?.id)).size===data.containers.length&&
+    data.containers.every(c=>Object.hasOwn(names,c?.group)&&c.required===data.required.includes(c.group)&&Object.hasOwn(projects,c.project)&&
       Object.hasOwn(status,c.status)&&Object.hasOwn(health,c.health)&&Object.hasOwn(restart,c.restart))&&
     [...data.required,...data.locked].every(id=>Object.hasOwn(names,id))&&
-    [...groups,'startup','docker'].every(id=>data.checks.some(c=>c.id===id&&Object.hasOwn(labels,c.state)));
+    [...groups,'startup','docker'].every(id=>data.checks.some(c=>c.id===id&&Object.hasOwn(labels,c.state)&&
+      c.required===(id==='startup'||id==='docker'||data.required.includes(id))));
   function mount(root){
     const actor=pool.user.id,token=activeToken;
     root.innerHTML=`<div id="msServices">
@@ -80,7 +83,8 @@ const renderManagedServices=(()=>{
     const conflict=()=>dirty()&&(base.revision!==latest.revision||
       !equal(new Set(base.required),latest.required)||!equal(new Set(base.locked),latest.locked));
     const stale=()=>!latest?.checkedAt||latest.stale||pool.now-latest.checkedAt>=180000;
-    const limited=()=>offline||readError||stale()||!latest?.available;
+    const reportUnavailable=()=>offline||readError||stale();
+    const limited=()=>reportUnavailable()||!latest?.available;
     const replace=()=>{base=latest;draft=new Set(base?.required??[])};
     function sync(){
       const locked=limited()||saving,changed=conflict();
@@ -116,33 +120,36 @@ const renderManagedServices=(()=>{
           '已选 '+draft.size+' 项，固定项不可取消。');
     }
     function paint(){
-      const held=limited();
+      // A fresh host report can confirm Docker is down. Keep container details
+      // and edits on hold, but show the failure and independent host checks.
+      const held=limited(),unknown=reportUnavailable();
       const checks=latest?.checks??[],must=checks.filter(c=>c.required);
       const problems=must.filter(c=>c.state!=='ok');
+      const dockerDown=problems.some(c=>c.id==='docker'&&c.state==='error');
       const reason=offline?'与调度器的连接已中断。':readError?'无法读取最新报告，请重试。':
         !latest?.checkedAt?'暂无报告，请核对调度 Mac 上的自动体检服务。':
         stale()?'报告已过期，请检查体检服务和登录启动设置。':
-        !latest.available?'容器清单不可用，请检查 Docker 和体检服务版本。':'';
-      const state=held?'unknown':problems.some(c=>c.state==='error')?'error':problems.length?'warn':'ok';
-      const label=held?'待确认':problems.length?problems.length+' 项待处理':'必需项正常';
+        !latest.available?(dockerDown?'无法连接本机 Docker 引擎，请检查 Docker 是否在运行。':'容器清单不可用，请检查 Docker 和体检服务版本。'):'';
+      const state=unknown?'unknown':problems.some(c=>c.state==='error')?'error':problems.length?'warn':'ok';
+      const label=unknown?'待确认':problems.length?problems.length+' 项待处理':'必需项正常';
       const when=latest?.checkedAt?date(latest.checkedAt):'';
-      update(get('Summary'),badge(state,label)+`<span>${esc(reason)}${when?(held?' 上次记录 ':'采集于 ')+esc(when):''}
-        ${held?'':' · 每分钟采集，刷新只读取最近报告'}</span>`);
+      update(get('Summary'),badge(state,label)+`<span>${esc(reason)}${when?(unknown?' 上次记录 ':'采集于 ')+esc(when):''}
+        ${unknown?'':' · 每分钟采集，刷新只读取最近报告'}</span>`);
       get('Origin').textContent=!latest?'':latest.revision?'已保存 · 第 '+latest.revision+' 版':'自动识别';
       const rows=latest?.containers??[],count=rows.filter(c=>c.status==='running').length;
       const numbers=[['必需项通过',(must.length-problems.length)+' / '+must.length],
-        ['未纳入汇总',checks.length-must.length],['运行中容器',count+' / '+rows.length]];
-      update(get('Counters'),numbers.map(([name,value])=>`<div><span>${name}</span><strong>${held?'—':value}</strong></div>`).join(''));
+        ['未纳入汇总',checks.length-must.length],['运行中容器',held?'—':count+' / '+rows.length]];
+      update(get('Counters'),numbers.map(([name,value])=>`<div><span>${name}</span><strong>${unknown?'—':value}</strong></div>`).join(''));
       update(get('Host'),['startup','docker'].map(id=>{
         const row=checks.find(r=>r.id===id);
-        return `<div><b>${id==='startup'?'登录启动':'Docker'}</b>${badge(held?'unknown':row.state,held?'待确认':labels[row.state])}
+        return `<div><b>${id==='startup'?'登录启动':'Docker'}</b>${badge(unknown?'unknown':row.state,unknown?'待确认':labels[row.state])}
           <p>${esc(row?.detail??'暂无记录')}</p></div>`;
       }).join(''));
       for(const input of controls){
         const row=checks.find(c=>c.id===input.value);
         const label=input.parentElement;
         label.querySelector('.msDetail').textContent=row?.detail??'暂无记录';
-        update(label.querySelector('.msResult'),badge(held?'unknown':row.state,held?'待确认':labels[row.state]));
+        update(label.querySelector('.msResult'),badge(unknown?'unknown':row.state,unknown?'待确认':labels[row.state]));
       }
       const filter=get('Filter'),mode=filter.value;
       filter.disabled=held;

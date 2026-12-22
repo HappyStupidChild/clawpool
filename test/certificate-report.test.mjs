@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {certificateSummary,mergeCertificateHistory} from '../lib/certificate-report.mjs';
-import {reportOf,components} from '../lib/local-status.mjs';
+import {reportOf,components,reportFormat} from '../lib/local-status.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
 
 const hour=3600_000,from=Date.UTC(2026,11,22,2),now=from+6*hour;
@@ -11,6 +11,24 @@ const row={state:'ok',reason:'healthy',scopeKey:'a'.repeat(64),trusted:true,logs
   expectedRenewAt:from+hour,extra:'private'};
 const data={version:releaseVersion,checkedAt:now,
   checks:components.map(id=>({id,state:'ok',detail:'正常'})),certificateMonitor:row};
+
+test('collector upgrades preserve verified chains across compatible releases only',()=>{
+  const mixed={...data,format:reportFormat,version:'1.0.0-rc.99'};
+  const report=reportOf(mixed,now);
+  assert.equal(report.collectorVersion,mixed.version);
+  assert.equal(report.certificateMonitor.reason,'healthy');
+  assert.equal(report.certificateMonitor.scopeKey,undefined);
+  assert.equal(reportOf({...data,version:'1.0.0-rc.67'},now).certificateMonitor.reason,'healthy');
+  assert.equal(reportOf({...data,version:'2.0.0'},now).issue,'format');
+  assert.equal(reportOf({...data,format:'unknown'},now).issue,'format');
+  assert.equal(reportOf({...mixed,version:'private'},now).issue,'format');
+  assert.equal(reportOf({...mixed,checkedAt:now+5001},now).issue,'clock');
+  assert.equal(reportOf({...mixed,checks:[]},now).issue,'invalid');
+  assert.equal(reportOf({...mixed,certificateMonitor:{}},now).issue,'certificate');
+  assert.equal(reportOf({...mixed,certificateMonitor:null},now).issue,'certificate');
+  assert.equal(reportOf(mixed,now+180000).stale,true);
+  assert.equal(reportOf(mixed,from+12*hour).certificateMonitor.reason,'expired');
+});
 
 test('public snapshot whitelists chain dates and event codes, including legacy and malformed reports',()=>{
   const report=reportOf(data,now);

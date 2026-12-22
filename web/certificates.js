@@ -152,10 +152,21 @@ function syncEndpoints(){
 // The dashboard uses only the scheduler Mac's timestamped, sanitized observation.
 // A configured public URL can refer to a different proxy. Never infer its trust.
 const certificateStale=r=>!$('#warning').hidden||!!r&&(r.stale||!r.checkedAt||pool.now-r.checkedAt>=180000);
+function reportProblem(code){
+  const messages={
+    format:['报告格式不兼容','已收到体检文件。请同步调度 Mac 的体检程序和 Docker 控制端后刷新，暂时无法核对续签。'],
+    clock:['体检时间异常','体检时间晚于控制端时间，请核对调度 Mac 和容器时钟。'],
+    invalid:['体检文件异常','文件内容或结构不完整。请在调度 Mac 重新生成报告并检查挂载。'],
+    permissions:['体检文件不可读','请检查报告是否为普通文件、容器能否读取，以及文件是否允许组或其他用户写入。'],
+    absent:['未找到体检文件','请检查调度 Mac 的自动体检服务及 Docker 的只读挂载，首次启动请等待约一分钟。'],
+    certificate:['证书信息不完整','已收到调度端体检，但未能采集或校验证书摘要。请检查 Worker 专用入口和体检程序。']
+  };
+  return Object.hasOwn(messages,code)?messages[code]:null;
+}
 function caddyVerdict(){
   const r=pool.certificateMonitor;
   if(!$('#warning').hidden)return ['unknown','同步中断','与调度端断开连接，恢复后将自动核对最新报告。'];
-  if(!r)return ['unknown','暂无报告','在调度端启用每分钟自动体检，并核对体检服务与控制端是否已同步更新。'];
+  if(!r)return ['unknown',...(reportProblem(pool.certificateReportIssue)||['暂无报告','在调度端启用每分钟自动体检，并核对体检服务与控制端是否已同步更新。'])];
   if(certificateStale(r))return ['warn','报告已过期','超过 3 分钟没有新报告。请检查调度端 Mac 的自动体检服务，以下为上次记录。'];
   if(r.mode==='paused'&&r.trusted&&r.state!=='warn')return ['warn','自动续签已暂停',
     r.pausedUntil>pool.now?'预计在 '+date(r.pausedUntil)+' 恢复。也可以现在开启自动续签。':'暂停期限已到，请核对 Caddy 是否恢复自动管理。'];
@@ -182,7 +193,7 @@ function certificateAlert(){
   const r=pool.certificateMonitor;
   if(!isAdmin()||pool.demo||r?.reason==='unconfigured')return null;
   if(!r)return r===null&&/^https:\/\/(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)[\d.]+:9443$/.test(pool.workerUrl)?
-    ['warn','暂无报告','请核对调度端自动体检与 Worker 专用入口，暂时无法确认续签状态。']:null;
+    ['warn',...(reportProblem(pool.certificateReportIssue)||['暂无报告','请核对调度端自动体检与 Worker 专用入口，暂时无法确认续签状态。'])]:null;
   const [state,label,note]=caddyVerdict();
   return state==='warn'||state==='error'||r.reason==='noLogs'?[state,label,note]:null;
 }
@@ -220,7 +231,8 @@ function renderCertificateMonitor(){
       <a href="#nodes" id="cmNodes">节点管理 ${icon('next')}</a></div>
     <section class="panel cmHero" data-tone="${tone}" aria-label="自动续签状态">
       <div class="cmHeading"><span class="cmShield">${icon('certShield')}</span>
-        <div><h2 id="cmStatus" role="status">${label}</h2><p>${note}</p></div></div>
+        <div><h2 id="cmStatus" role="status">${label}</h2><p>${note}</p>
+        ${r&&pool.collectorVersion?`<p>采集端 ${esc(pool.collectorVersion)} · 调度端 ${esc(pool.controllerVersion)}，报告格式兼容。</p>`:''}</div></div>
       <div class="cmMetrics">
         <div><span>最近续签成功</span><strong>${esc(latest)}</strong><small>取自 Caddy 日志</small></div>
         <div><span>预计下次续签</span><strong>${esc(windowText)}</strong><small>按叶证书有效期的 2/3 估算</small></div>

@@ -167,6 +167,18 @@ async function exercise(mobile){
   assert.equal(await p.locator('.obMember').count(),50);
   await click(row(large.batchId)+' button[data-state=failed]');
   assert.deepEqual(await members(),[['office-50','failed']]);
+  // A member near the end of a large batch is outside the first history page.
+  const failed=large.members.at(-1);
+  await click('.obInspectOne');await wait('#opDetail');
+  assert.equal(await p.inputValue('#opNode'),failed.node);
+  assert.equal(await p.inputValue('#opBatch'),large.batchId);
+  assert.deepEqual(await p.locator('.opRow').evaluateAll(rows=>rows.map(r=>r.dataset.id)),[failed.id]);
+  assert.equal(await p.getAttribute('#opDetail','data-id'),failed.id);
+  assert.equal(p.url(),base+'/#commands');
+  await click('#opClose');await hidden('#opDialog');
+  await read(()=>p.evaluate(()=>window.history.back()));
+  assert.deepEqual(await members(),[['office-50','failed']]);
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.member),failed.id);
   await click('.obCollapse');
   const second=await read('#obNext',{page:2}),last=await read('#obNext',{page:3});
   assert.equal(new Set([...data.items,...second.items,...last.items].map(r=>r.batchId)).size,22);

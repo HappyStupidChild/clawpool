@@ -151,8 +151,20 @@ try{
   await p.fill('#wfEditor [name=name]','编辑后的模板');
   await tap('#wfSaveTemplate');
   await wait('.wfTemplateSave small:has-text("已保存第 2 版")');
+  await tap('#wfCopyTemplate');
+  await wait('#editError:has-text("新的流程名称")');
+  assert.equal((await api('workflow-templates')).length,1);
+  await p.fill('#wfEditor [name=name]','另存副本');
+  await tap('#wfCopyTemplate');
+  await wait('.wfTemplateSave small:has-text("当前编辑的是副本")');
+  assert.deepEqual((await api('workflow-templates')).map(({name,revision})=>[name,revision]).sort(),
+    [['编辑后的模板',2],['另存副本',1]].sort());
   await p.keyboard.press('Escape');
   await hidden('#editor');
+  await wait('.wfTemplateItem:has-text("另存副本")');
+  p.once('dialog',d=>d.accept());
+  await tap('.wfTemplateItem:has-text("另存副本") [data-wft-delete]');
+  await hidden('.wfTemplateItem:has-text("另存副本")');
   await wait('.wfTemplateItem:has-text("编辑后的模板")');
   p.once('dialog',d=>d.accept());
   await tap('[data-wft-delete]');
@@ -161,6 +173,24 @@ try{
   assert.deepEqual(await api('workflow-templates'),[]);
   assert.equal(writes.length,0);
   console.log('PASS personal template save, edit, explicit source exclusion, step references, delete and no dispatch');
+
+  // Do not send unused shared inputs to the controller.
+  await create('共享内容无接收步骤',2);
+  await open('#wfShared');
+  await p.fill('#wfContext',context);
+  await tap('#wfShared summary');
+  for(const i of [1,2]){
+    await open(inputs(i));
+    await tap(inputs(i)+' [data-wf-shared]');
+  }
+  await tap('#save');
+  await wait('#editError:has-text("没有接收步骤")');
+  await wait('#wfContext');
+  assert.equal(writes.length,0);
+  await tap(inputs(1)+' [data-wf-shared]');
+  assert.equal(await p.innerText('#editError'),'');
+  await p.keyboard.press('Escape');
+  await hidden('#editor');
 
   // A manual choice follows the same step even when steps swap places.
   await create('排序与移除');
@@ -296,6 +326,23 @@ try{
   await hidden(inputs(1)+' .wfSourceError');
   await open(inputs(2));
   assert.match(await p.innerText(inputs(2)),/门店报告\.csv/);
+  // A full-size attachment leaves no room for even the smallest pending output.
+  now+=100;
+  const full=upload('达到上限.pdf',Buffer.alloc(5*1024*1024,65));
+  await tap(own(2)+' .handoffToggle');
+  await tap(own(2)+' [data-handoff-kind=documents]');
+  await pick(own(2),full);
+  await wait(inputs(2)+' .wfSourceError:has-text("5 MiB")');
+  await tap('#save');
+  assert.equal(writes.length,2);
+  await tap(inputs(2)+' [data-wf-clear]');
+  await hidden(inputs(2)+' .wfSourceError');
+  await tap(inputs(2)+' [data-wf-auto]');
+  await wait(inputs(2)+' .wfSourceError:has-text("5 MiB")');
+  await tap(own(2)+' [data-handoff-remove="'+full+'"]');
+  await hidden(inputs(2)+' .wfSourceError');
+  await tap(own(2)+' .handoffToggle');
+  pool.access.remove(master,full);
   const previewFiles=async(i,files)=>{
     await tap(row(i)+' [data-action=stepPreflight]');
     await wait('#pfResult');

@@ -20,6 +20,7 @@ const nodes=Array.from({length:32},(_,i)=>'mini-'+String(i+1).padStart(2,'0'));
 nodes[31]='standby-'.padEnd(64,'z');
 const shared='writer',retired='archive-'.padEnd(64,'x'),members=[shared,'analyst','editor'];
 const names=['上海编辑室','杭州内容中心','北京数字工坊','深圳设计组','成都产品组','广州企划组'];
+const writerNames=['市场文案','技术文案'];
 const peaks=[6,9,7,5,4,2,1,0,2,3,5,11,18,26,31,24,15,21,29,36,31,24,17,12];
 const admin=key(),workers=Object.fromEntries(nodes.map(id=>[id,key()]));
 let now=end-20*day,browser,base,priorJob;
@@ -40,7 +41,7 @@ function seed(){
     const data=payload(i,[],current?members:undefined);
     fleet.heartbeat({...data,machine:{fingerprint:(i+1).toString(16).padStart(64,'0'),
       hostname:'private-machine-'+i,managed:true,ready:true,gateway:true,checkedAt:now,
-      skills:[],agents:data.agents.map(id=>({id,skills:[]}))}});
+      skills:[],agents:data.agents.map(id=>({id,skills:[],...(id===shared&&writerNames[i]?{name:writerNames[i]}:{})}))}});
   }
   function claim(i,agent){
     const pin=nodes[i],{id}=pool.create({pin,agent,prompt,timeoutSec:3600});
@@ -290,6 +291,12 @@ async function exercise(mobile){
   const old=await query(filter('history'),{...byMember,filter:'history'});
   assert.deepEqual(old.items.map(item=>item.agent),[retired]);
   await query(filter('all'),byMember);
+  for(const [i,q] of writerNames.entries()){
+    await p.fill('#ldQ',q);
+    const found=await query(()=>p.press('#ldQ','Enter'),{...byMember,q});
+    assert.deepEqual(found.items.map(r=>[r.node,r.agent,r.agentName]),[[nodes[i],shared,q]]);
+    assert.equal(await text(row(i,shared)+' .ldName a'),q+'（'+shared+'）');
+  }
   const keyword={...byMember,q:'WRITER'};
   await p.fill('#ldQ','  WRITER  ');await hidden('#ldSummary');
   const named=await query(()=>p.press('#ldQ','Enter'),keyword);

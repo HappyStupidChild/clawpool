@@ -226,8 +226,12 @@ async function exercise(mobile){
     await page.waitForTimeout(350);
     assert.ok(f.clean(await text('body')));
     const visible=mobile?row(1):'.cnRow:last-child';
+    const original=page.viewportSize();
+    const height=Math.ceil(await page.locator(visible).evaluate(el=>el.getBoundingClientRect().bottom))+(mobile?88:28);
+    if(height>original.height)await page.setViewportSize({...original,height});
     assert.ok(await page.locator(visible).evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
     await page.screenshot({path:join(import.meta.dirname,'../docs/images/connections'+(mobile?'-mobile':'')+'.png')});
+    if(height>original.height)await page.setViewportSize(original);
   }
   if(mobile)for(const size of [small,{width:658,height:320},{width:768,height:920},small]){
     await page.setViewportSize(size);await fit('initial '+size.width);

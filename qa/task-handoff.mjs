@@ -59,7 +59,8 @@ try{
   const file=async(name,content,kind='file',token=employee)=>
     (await api('files',{name,data:Buffer.from(content).toString('base64'),kind},token,201)).id;
   const older=await seed('早期条目','最早的成功结果');
-  for(let i=0;i<20;i++)await seed('报告 '+i,'上游交付 '+i);
+  const large=[await seed('长文上游甲','甲'.repeat(63000)),await seed('长文上游乙','乙'.repeat(63000))];
+  for(let i=2;i<20;i++)await seed('报告 '+i,'上游交付 '+i);
   const peer=await seed('同事的任务','同事未共享结果',other);
   const clipped=await seed('不完整结果','节选正文\n[结果过长，已截断]');
   const source=await seed('跨设备校对',privateText);
@@ -139,6 +140,17 @@ try{
   for(const id of await p.locator('[data-handoff-remove]').evaluateAll(els=>els.map(e=>e.dataset.handoffRemove))){
     if(id!==source)await tap(remove(id));
   }
+  // Adding context to sources that previously fit must prevent dispatch.
+  await p.fill('.handoffQuery','长文上游');
+  for(const id of large){await wait(pick(id));await tap(pick(id));await wait(remove(id));}
+  await p.fill('.handoffContext','补'.repeat(3000));
+  await p.fill(instruction,prompt);
+  await p.selectOption(target,'review');
+  await tap(submit);
+  assert.match(await p.innerText('#formError'),/128,000/);
+  assert.equal(writes.length,0);
+  for(const id of large)await tap(remove(id));
+  await p.fill('.handoffQuery','');
   await tap('[data-handoff-kind=documents]');await wait(pick(text));
   await tap(pick(text));await tap(pick(attachment));await fit();
   await p.fill('.handoffContext',context);

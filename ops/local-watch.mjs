@@ -4,7 +4,7 @@ import {homedir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 import {inspectLocal} from './local-diagnostics.mjs';
-import {localReport,reportOf} from '../lib/local-status.mjs';
+import {localReport,reportOf,reportFormat} from '../lib/local-status.mjs';
 import {processCertificateAction} from './certificate-bridge.mjs';
 import {caddyControl} from './caddy-control.mjs';
 import {collectCertificates} from './certificate-monitor.mjs';
@@ -59,7 +59,7 @@ export async function snapshot(interactive=false){
     edge.state=certificateMonitor.state==='error'?'error':'warn';
     edge.detail='请到「证书管理」核对续签记录和证书链';
   }
-  const data={version:releaseVersion,checkedAt:Date.now(),certificateMonitor,inventory,checks:[startupCheck(homedir(),system,interactive),...checks]};
+  const data={format:reportFormat,version:releaseVersion,checkedAt:Date.now(),certificateMonitor,inventory,checks:[startupCheck(homedir(),system,interactive),...checks]};
   if(reportOf(data,Date.now()).checkedAt===null)throw Error('体检输出格式不正确');
   return data;
 }
@@ -78,7 +78,7 @@ export function publish(data){
   const previous=localReport(report,now,true);
   if(previous.checkedAt>checkedAt)return;
   const certificateMonitor=mergeCertificateHistory(summary.certificateMonitor,previous.certificateMonitor,checkedAt);
-  writeAtomic(report,JSON.stringify({version:releaseVersion,checkedAt,checks,certificateMonitor,inventory})+'\n');
+  writeAtomic(report,JSON.stringify({format:reportFormat,version:data.version,checkedAt,checks,certificateMonitor,inventory})+'\n');
   chmodSync(report,0o644);
 }
 // A child process puts a hard limit on synchronous OS calls as well as stalled I/O.

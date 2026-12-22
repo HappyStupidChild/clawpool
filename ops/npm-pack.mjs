@@ -35,6 +35,7 @@ const optional=new Set([
   // Only reviewed illustrations linked from the bundled operating guides.
   ...[
     'agent-slots-mobile','app-binding-mobile','app-checks','app-checks-mobile','app-expiry-mobile',
+    'app-settings','app-settings-mobile','certificate-monitor','certificate-monitor-mobile',
     'app-orders','app-orders-mobile','approval-notices-mobile','attempts-mobile','budgets',
     'capacity','capacity-mobile','coverage-mobile','device-config','dispatch-policy','draft-review-mobile','drafts',
     'drafts-mobile','enroll-readiness-mobile','enrollment-cleanup-mobile','enrollment-inbox-mobile','enrollment-overview-mobile',
