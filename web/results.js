@@ -86,6 +86,7 @@ function rsList(data,scope,personal){
       <button type="button" id="rsNext" ${page===pages?'disabled':''}>下一页</button>
     </div>`:''}`;
 }
+const resultCanHandoff=j=>j.canHandoff===true&&!j.outputWarning&&!j.artifactRemoved&&['manual','workflow'].includes(j.source);
 function rsPreviewBody(j,personal){
   return `<div class="rsInfo">
       <div class="rsIdentity"><div>${rsTarget(j)}</div><small>${esc(j.id)}</small></div>
@@ -95,8 +96,9 @@ function rsPreviewBody(j,personal){
       </div>
     </div>
     <div class="rsBar rsActions">${rsStar(j.starred)}
+      ${resultCanHandoff(j)?'<button type="button" id="rsHandoff">交给下一位</button>':''}
       <button type="button" id="rsDetail">任务详情${icon('next')}</button></div>
-    ${resultText(j)}`;
+    ${artifactPanel(j)}${resultText(j)}`;
 }
 
 const rsAdminFields=['node','assignedAgent','appId','capability'];
@@ -294,6 +296,8 @@ function renderResults(){
         new TextEncoder().encode(data.output).length!==data.bytes)throw Error();
       body.innerHTML=rsPreviewBody(data,personal);
       target.starred=data.starred;
+      target.canHandoff=resultCanHandoff(data);
+      target.artifact=data.artifact;
     }catch(error){
       if(!current())return;
       const text=[403,404].includes(error.status)?'这条结果已不可访问，请关闭后刷新列表。':'无法读取有效的结果，请重试。';
@@ -302,7 +306,7 @@ function renderResults(){
     }
   }
   function lockActions(){
-    for(const button of root.querySelectorAll('.rsStar,.rsOpen,#rsDetail'))button.disabled=!!write;
+    for(const button of root.querySelectorAll('.rsStar,.rsOpen,#rsDetail,#rsHandoff'))button.disabled=!!write;
   }
   async function star(row,wasStarred){
     if(write||!ready())return;
@@ -361,6 +365,12 @@ function renderResults(){
       case 'rsNext':return void read(number+1,{scroll:true});
       case 'rsClose':return close();
       case 'rsPreviewRetry':return preview&&open(preview.row);
+      case 'rsHandoff':{
+        if(!preview?.canHandoff||!ready()||write||!dialog.open||!dialog.contains(b))return;
+        const {id,agent}=preview.row,artifact=preview.artifact;
+        close();
+        return compose('','',undefined,undefined,{jobs:[{id,agent,artifact}]});
+      }
       case 'rsDetail':{
         if(!preview||!ready())return;
         const id=preview.row.id;

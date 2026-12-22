@@ -62,6 +62,7 @@ function flowStep(step){
         ${extra?`<span class="pill ${status}">${extra}</span>`:pill(status)}</div>
       ${route.length?`<div class="wfRoute">${route.map(v=>`<span>${esc(v)}</span>`).join('')}</div>`:''}
       <div class="wfActual"><span>实际执行</span><b>${esc(actual)}</b></div>
+      ${flowHandoffTrace(step)}
       ${jobId?`<div class="wfJob">
         <div><small>${esc(jobId)}</small>
         ${step.updatedAt?`<p>${step.attempts?'执行 '+step.attempts+' 次 · ':''}${esc(date(step.updatedAt))} 更新</p>`:''}</div>
@@ -79,7 +80,7 @@ function renderFlows(){
   host.innerHTML=`<section id="wfPage">
     <div id="wfReceipt" class="panel" tabindex="-1" hidden></div>
     <div class="wfIntro">
-      <p>按顺序执行，前一步的结果会传给下一步。打开步骤轨迹可查看实际执行设备与智能体。</p>
+      <p>步骤按顺序执行，默认接收上一步的结果。可指定共享资料和前序结果，在步骤轨迹核对交接。</p>
       <div>${pool.demo?flowBtn('Demo',icon('play')+'体验示例','simple'):''}
         ${flowBtn('Lookup','凭请求号查回','simple')}${flowBtn('Refresh',icon('refresh')+'刷新列表','simple')}</div>
     </div>
@@ -324,7 +325,7 @@ function renderFlows(){
     edit(example?'体验示例 · 工作流画布':'新建工作流',`<div id="wfEditor">
       ${example?'<p class="wfDemoHint">演示草稿 · 可逐步预检。点击启动工作流后才会模拟执行。</p>':''}
       <label>流程名称<input name="name" required maxlength="64"></label>
-      <p>设置 2 至 12 步，每步最多 2000 字。前一步的输出将作为下一步的参考资料，过长会截断。请确认所有目标都有权接收相关内容。</p>
+      <p>设置 2 至 12 步，每步最多 2,000 字。连线表示执行顺序，各步接收的内容由「交接与产出」决定。请核对接收设备和智能体的资料权限。</p>
       <datalist id="flowAgents">${selectItems(list(pool.nodes,'agents').slice(0,200))}</datalist>
       <datalist id="flowRoles">${selectItems([...roles])}</datalist>
       <div id="steps"></div>${button('addStep','','添加步骤')}</div>`,'启动工作流',submit);
@@ -348,11 +349,12 @@ function renderFlows(){
         field('prompt').value=prompt;
       }
     }
-    installFlowCanvas(draft);
+    const handoff=installFlowCanvas(draft);
     async function submit(data){
       if(!visible()||!draft.isConnected||sending||pending())return;
       const name=data.get('name').trim();
-      const steps=[...$('#steps').children].map(row=>({...flowStepRoute(row),prompt:row.querySelector('[name=prompt]').value.trim()}));
+      const {shared,handoffs}=handoff.read();
+      const steps=[...$('#steps').children].map((row,i)=>({...flowStepRoute(row),prompt:row.querySelector('[name=prompt]').value.trim(),handoff:handoffs[i]}));
       if(!name||steps.some(s=>!s.agent||!s.prompt))throw Error('请填写流程名称、每一步的目标和指令。');
       const requestId=crypto.randomUUID();
       sessionStorage.setItem(storage,requestId);
@@ -361,7 +363,7 @@ function renderFlows(){
       draft.inert=true;
       receiptBar();
       try{
-        const created=await request('workflows',{name,steps,requestId});
+        const created=await request('workflows',{name,steps,requestId,shared});
         if(!live()||pending()!==requestId)return;
         if(!portalId.test(created.id||''))throw Error();
         forget(requestId);
@@ -449,6 +451,7 @@ function renderFlows(){
           <span>${esc(w.actor)} · ${esc(date(w.createdAt))} 创建</span>
           <small>${esc(w.id)}</small></div>
         <div class="wfCaption"><b>步骤 ${w.step} / ${w.total}</b><span>${esc(clock(w.now))} 查询</span></div>
+        ${w.handoffError?`<p id="wfHandoffError" class="wfWarning" role="alert">${esc(w.handoffError)}</p>`:''}
         <div class="wfTimeline">${w.steps.map(flowStep).join('')}</div>
       </div>`,flowBtn('Reload',icon('refresh')+'刷新轨迹')+(w.cancelGuard?flowBtn('Cancel','取消工作流','danger'):''));
       $('#wfReload').onclick=()=>readDetail();
@@ -511,4 +514,162 @@ function renderFlows(){
   receiptBar();
   if(document.hidden)resume=true;
   else {load(filters);checkLink();}
+}
+
+// A customized source is an opaque step identity. Its index is calculated only
+// when rendering and submitting. Deletion never rebinds it to a replacement.
+function flowHandoffs(draft,inspector,redraw){
+  const rows=draft.querySelector('#steps'),state=new Map();
+  const shared=document.createElement('details');
+  shared.id='wfShared';
+  shared.className='wfInputs';
+  shared.innerHTML=`<summary><span>共享背景及资料</span><small></small></summary>
+    <label>公共背景（选填）<textarea id="wfContext" rows="3" maxlength="4000"
+      placeholder="说明业务目标、已有决定或需要统一的要求"></textarea></label>
+    <p>最多 4,000 字。默认发送给每一步，可在各步「交接与产出」中取消。</p>
+    <div id="wfSharedPicker"></div>
+    <p>与本步来源合并后，相同资料只传一次。超限或资料失效时停止交接，请核对接收方的资料权限。</p>`;
+  inspector.prepend(shared);
+  let lastError='';
+  const context=shared.querySelector('textarea');
+  const sharedPicker=createHandoffPicker({root:shared.querySelector('#wfSharedPicker'),mode:'shared',onChange:redraw});
+  context.oninput=redraw;
+  const count=v=>v.jobs.length+v.files.length;
+  function setup(row){
+    const box=document.createElement('details');
+    box.className='wfInputs wfStepInputs';
+    box.innerHTML=`<summary><span>交接与产出</span><small></small></summary>
+      <label class="tick"><input type="checkbox" data-wf-shared checked>使用共享背景及资料</label>
+      <div class="wfResults">
+        <div class="wfSourcesHead"><b>前序步骤结果</b>
+          <button type="button" class="simple" data-wf-auto>跟随上一步</button>
+          <button type="button" class="simple" data-wf-clear>全部取消</button></div>
+        <p class="wfSourcesHint"></p>
+        <div class="wfSourceList"></div>
+      </div>
+      <p class="wfSourceError" role="alert" hidden></p>
+      <div class="wfStepPicker"></div>
+      <label class="wfPublish">产出文件（选填）
+        <input type="text" data-wf-publish placeholder="例如 report.xlsx" maxlength="100" autocapitalize="none" spellcheck="false"></label>
+      <p>仅填文件名，限 PDF、DOCX、XLSX、PPTX、PNG、JPG、JPEG、TXT、MD、CSV 或 JSON。新版 Worker 需同时返回文字和文件，文件最大 1 MiB。引用此步时会一起传递。</p>`;
+    row.querySelector('[data-action=stepPreflight]').before(box);
+    const get=s=>box.querySelector(s);
+    const output=get('[data-wf-publish]');
+    output.oninput=redraw;
+    const item={box,output,ref:{},manual:null,include:get('[data-wf-shared]'),options:get('.wfSourceList'),
+      picker:createHandoffPicker({root:get('.wfStepPicker'),mode:'step',onChange:redraw})};
+    get('[data-wf-auto]').onclick=()=>{item.manual=null;redraw();};
+    get('[data-wf-clear]').onclick=()=>{item.manual=new Set();redraw();};
+    item.include.onchange=redraw;
+    item.options.onchange=e=>{
+      if(!e.target.hasAttribute('data-wf-source'))return;
+      item.manual=new Set(item.candidates.filter((_,i)=>item.options.children[i].querySelector('input').checked));
+      redraw();
+    };
+    state.set(row,item);
+  }
+
+  // Changes to order are applied synchronously by the canvas and again just
+  // before sending. The same live picker stays attached through all moves.
+  function sync(){
+    const list=[...rows.children],sharedValue={context:context.value.trim(),...sharedPicker.value()};
+    const hasShared=sharedValue.context||count(sharedValue);
+    shared.querySelector('small').textContent=hasShared?[sharedValue.context.length+' 字',count(sharedValue)+' 项'].join(' · '):'选填';
+    for(const [row,item] of state)if(!list.includes(row)){
+      item.picker.destroy();
+      state.delete(row);
+    }
+    const refs=list.map((row,i)=>{
+      if(!state.has(row))setup(row);
+      const {ref,output}=state.get(row),s=flowStepRoute(row);
+      ref.label=`步骤 ${i+1} · ${s.byRole?'岗位 ':''}${s.agent||'待填写'}${s.pin?' · '+s.pin:''}${output.value?' · '+output.value:''}`;
+      return ref;
+    });
+    for(const [i,row] of list.entries()){
+      const item=state.get(row),{box,manual,include,options}=item;
+      const earlier=item.candidates=refs.slice(0,i);
+      const sources=manual||new Set(earlier.slice(-1));
+      const missing=[...sources].filter(ref=>!earlier.includes(ref));
+      const steps=earlier.flatMap((ref,index)=>sources.has(ref)?[index+1]:[]);
+      const selected=item.picker.value(),publish=item.output.value;
+      const invalid=publish&&(publish.length>100||publish.trim()!==publish||!publish.isWellFormed()||
+        /[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(publish)||!/^.+\.(?:pdf|docx|xlsx|pptx|png|jpg|jpeg|txt|md|csv|json)$/i.test(publish));
+      item.output.setAttribute('aria-invalid',String(!!invalid));
+      item.handoff={steps,includeShared:include.checked,...selected,...(publish?{publish}:{})};
+      // Only selected predecessors contribute their published files. A
+      // previous step's own input attachments are never inherited implicitly.
+      row.toggleAttribute('data-needs-files',!!publish||item.picker.needsFiles()||
+        (include.checked&&sharedPicker.needsFiles())||steps.some(n=>state.get(list[n-1]).output.value));
+      const tooMany=key=>new Set([...(include.checked?sharedValue[key]:[]),...selected[key]]).size>6;
+      const problem=invalid?'请填写支持的产出文件名，最多 100 字符，不能有路径、不可见字符或首尾空格。':
+        missing.length?missing.map(ref=>refs.includes(ref)?ref.label+' 已移到本步之后':'原'+ref.label+' 已移除').join('、')+
+        '。请重新勾选来源，或点击「全部取消」。':tooMany('jobs')||tooMany('files')?'合并共享及本步来源后，历史结果和资料各限 6 项。':'';
+      item.problem=problem;
+      const error=box.querySelector('.wfSourceError');
+      error.hidden=!problem;
+      error.textContent=problem;
+      const details=[steps.length?'第 '+steps.join('、')+' 步':'',hasShared&&include.checked?'共享':'',
+        count(selected)?'另选 '+count(selected)+' 项':'',publish?'产出文件':''].filter(Boolean);
+      item.label=problem?'待核对':details.join(' · ')||'不引用';
+      box.classList.toggle('wfInvalid',!!problem);
+      box.querySelector('summary small').textContent=item.label;
+      box.querySelector('.wfSourcesHint').textContent=!i?'首步没有前序结果。':
+        (manual?'自选来源随原步骤移动。':'默认跟随上一步。')+'所选步骤的结果与产出文件会一起交接。';
+      box.querySelector('[data-wf-auto]').hidden=!manual;
+      box.querySelector('[data-wf-clear]').hidden=!i&&!manual;
+      while(options.children.length>earlier.length)options.lastElementChild.remove();
+      earlier.forEach((ref,k)=>{
+        let label=options.children[k];
+        if(!label){
+          label=document.createElement('label');label.className='tick';
+          label.innerHTML=`<input type="checkbox" data-wf-source="${k+1}"><span></span>`;
+          options.append(label);
+        }
+        label.firstElementChild.checked=sources.has(ref);
+        label.lastElementChild.textContent=ref.label;
+      });
+    }
+    if(lastError&&$('#editError').textContent===lastError&&list.every(row=>!state.get(row).problem)){
+      $('#editError').textContent='';
+      lastError='';
+    }
+    return hasShared?sharedValue:undefined;
+  }
+  function read(){
+    const shared=sync();
+    const handoffs=[...rows.children].map((row,i)=>{
+      const {box,problem,handoff}=state.get(row);
+      if(problem){
+        box.open=true;
+        box.querySelector('summary').focus({preventScroll:true});
+        box.querySelector('.wfSourceError').scrollIntoView({block:'center'});
+        lastError='请核对步骤 '+(i+1)+' 的交接与产出设置。';
+        throw Error(lastError);
+      }
+      return handoff;
+    });
+    return {shared,handoffs};
+  }
+  return {sync,read,get:row=>state.get(row),destroy(){
+    sharedPicker.destroy();
+    for(const item of state.values())item.picker.destroy();
+    state.clear();
+  }};
+}
+
+function flowHandoffTrace(step){
+  const h=step.handoff;
+  if(!h)return '';
+  const previous=h.steps??[],jobs=h.jobs??[],files=h.files??[];
+  const sources=[previous.length?'步骤 '+previous.join('、')+' 的结果':'',h.contextUnits?'公共背景 '+h.contextUnits+' 字':'',
+    jobs.length?jobs.length+' 条历史结果':'',files.length?files.length+' 份资料':''].filter(Boolean);
+  const publication=h.publish?`<p class="wfTraceOutput">指定产出文件 · ${esc(h.publish)}</p>`:'';
+  if(!sources.length)return '<p class="wfTraceEmpty">本步不引用其他内容</p>'+publication;
+  const status=h.units!=null?(step.attempts?'已交接':'已准备')+' · '+h.units.toLocaleString('zh-CN')+' 字符'+
+    (h.attachmentBytes?' · 附件 '+formatSize(h.attachmentBytes):''):
+    step.status==='waiting'?'待交接':step.status==='missing'?'记录待核对':'未交接';
+  return `<div class="wfTrace"><b>${esc(status)}</b><span>${esc(sources.join(' · '))}</span>
+    ${files.length||jobs.length?`<details><summary>核对交接清单</summary>
+      ${jobs.map(id=>`<small>历史任务 · ${esc(id)}</small>`).join('')}
+      ${files.map(f=>`<small>${f.source==='result'?'任务产出 · ':''}${esc(f.name)} · ${esc(f.id)}</small>`).join('')}</details>`:''}</div>${publication}`;
 }

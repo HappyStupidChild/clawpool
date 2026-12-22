@@ -66,7 +66,7 @@ function openPreflight(control){
   dialog.showModal();
 
   function route(){
-    if(step)return flowStepRoute(step);
+    if(step)return {...flowStepRoute(step),...(step.hasAttribute('data-needs-files')?{needsFiles:true}:{})};
     if(kind==='application')return {appId:id,capability};
     if(kind==='employee'){
       const [type,agent]=(fromCoverage?control.dataset.target:target.value).split(':');
@@ -79,7 +79,7 @@ function openPreflight(control){
     }
     const f=form.elements;
     return {agent:f.agent.value,byRole:f.byRole.value==='role',tag:f.tag.value,pin:f.pin.value,
-      skill:f.skill.value.trim(),desktop:f.desktop.checked};
+      skill:f.skill.value.trim(),desktop:f.desktop.checked,...(currentJobHandoff?.needsFiles()?{needsFiles:true}:{})};
   }
   function unavailable(message,retry){
     view.innerHTML=`<div id="pfError" role="alert" tabindex="-1">
@@ -138,7 +138,7 @@ function openPreflight(control){
   function overview({summary:s,availability,reason,scope,query:q}){
     const details=[
       q.pin?'指定设备 '+q.pin:kind==='manual'?'自动调度':'授权范围内调度',
-      q.tag&&'标签 '+q.tag,q.skill&&'技能 '+q.skill,q.desktop&&'独占桌面'
+      q.tag&&'标签 '+q.tag,q.skill&&'技能 '+q.skill,q.desktop&&'独占桌面',q.needsFiles&&'文件交接'
     ].filter(Boolean);
     const stat=(value,label)=>`<div><strong>${num(value)}</strong><span>${label}</span></div>`;
     const priority=q.pin?'已指定设备，仍需等待设备接单。':

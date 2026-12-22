@@ -34,7 +34,7 @@ async function setup(t){
   for(const suffix of ['a','b','c']){
     const id='mini-'+suffix;
     const agents=['main','editor'];
-    await api('worker/heartbeat',{id,agents,tags:['docs'],mock:false,slots:2,instance:'testing',
+    await api('worker/heartbeat',{id,agents,tags:['docs'],mock:false,slots:2,instance:'testing',acceptsAttachments:suffix==='a',
       cpu:suffix==='a'?20:10,memory:30,running:[],machine:{checkedAt:now,gateway:true,ready:true,
         fingerprint:suffix.repeat(64),hostname:'private-host',version:'2026.12.12',skills:[],
         agents:agents.map(id=>({id,skills:id==='editor'?[{name:'copy.edit',eligible:true,enabled:true}]:[]}))}
@@ -75,6 +75,22 @@ test('preview scopes are disjoint, staff-only and never write, reserve or charge
   assert.equal(pool.sql("SELECT lastUsedAt FROM apps WHERE id='desk'").get().lastUsedAt,null);
   assert.equal(apps.rates.size,0);
   assert.equal(pool.sql('SELECT count(*) n FROM jobs').get().n,0);
+});
+
+test('manual preview uses only a boolean file requirement and excludes older Workers',async t=>{
+  const {api,operator,admin}=await setup(t);
+  const report=await api(preview,{...manual,needsFiles:true},operator);
+  assert.equal(report.query.needsFiles,true);
+  assert.equal(report.summary.ready,1);
+  assert.deepEqual(report.options.filter(n=>n.availability==='ready').map(n=>n.id),['mini-a']);
+  const unsupported=await api(preview,{...manual,pin:'mini-b',needsFiles:true});
+  assert.equal(unsupported.availability,'unavailable');
+  assert.match(unsupported.options[0].reason,/不支持文件交接/);
+  assert.equal((await api(preview,{...manual,pin:'mini-b',needsFiles:false})).availability,'ready');
+  for(const needsFiles of ['true',1,null,{},['doc']])await api(preview,{...manual,needsFiles},admin,400);
+  for(const input of [employee,draft,published])await api(preview,{...input,needsFiles:true},admin,400);
+  for(const input of [{handoff:{}},{files:['a']},{publish:'工作簿.xlsx'},{context:'private'}])
+    await api(preview,{...manual,needsFiles:true,...input},admin,400);
 });
 
 test('preview never accepts prompt, knowledge, forged scope, ambiguous fields or malformed limits',async t=>{

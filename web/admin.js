@@ -634,7 +634,8 @@ function deviceEnrollment(n){
       </section>
       <section class="panel inset">
         <h2>执行机本地设置</h2>
-        ${infoRows({'Worker 版本':n.workerVersion||'未上报','接入方式':transportLabel(n),'公布入口':pool.workerUrl||'未公布',
+        ${infoRows({'Worker 版本':n.workerVersion||'未上报','接入方式':transportLabel(n),
+          '文件交接':n.machine?.acceptsAttachments?'支持附件和产出文件':pool.demo?'演示环境仅文本':'仅文本，需更新并重载 Worker','公布入口':pool.workerUrl||'未公布',
           '仅探测到':agents(discovered),'待本机放行':agents(pendingMembers(n)),
           '新增智能体':n.machine?.followAgents===true?'自动跟随 OpenClaw，仅授权派单':n.machine?.followAgents===false?'手动选择':'未上报'})}
         <p>${esc(transportNote(n))}</p>

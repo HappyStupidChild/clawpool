@@ -213,7 +213,7 @@ async function exercise(base){
   const [{body,key}]=starts;
   assert(key&&body.requestId===key);
   assert.equal(body.name,title);
-  assert.deepEqual(body.steps,expected);
+  assert.deepEqual(body.steps,expected.map((s,i)=>({...s,handoff:{steps:i?[i]:[],includeShared:true,jobs:[],files:[]}})));
   await p.waitForSelector('#editor',{state:'hidden'});
   await p.waitForSelector('.wfRow[data-id="'+id+'"]');
   let flow;

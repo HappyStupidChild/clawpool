@@ -123,7 +123,8 @@ async function exercise(mobile){
   const {base,admin,operator,viewer,employee,api,initial,main,uncertain,completed,cancelled,failed,
     first,second,progress,finish,advance,stats,bulk,clean,secrets,current}=await fixture();
   const url=part=>base+'/api/'+part;
-  const valid={requestId:'sample',name:newName,steps};
+  const valid={requestId:'sample',name:newName,steps:steps.map((s,i)=>({...s,
+    handoff:{steps:i?[i]:[],includeShared:true,jobs:[],files:[]}}))};
   for(const token of [viewer,employee]){
     await api(history,{},token,403);await api(path(main),undefined,token,403);
     await api(receipt,{requestId:'weekly'},token,403);
@@ -298,7 +299,8 @@ async function exercise(mobile){
   };
   const requestNumber=index=>{
     const {body,key}=starts[index];
-    assert.equal(body.name,newName);assert.deepEqual(body.steps,steps);
+    assert.equal(body.name,newName);
+    assert.deepEqual(body.steps,valid.steps);
     assert.equal(key,body.requestId);assert.match(key,/^[a-zA-Z0-9_-]{1,64}$/);
     return key;
   };

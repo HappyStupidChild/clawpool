@@ -48,6 +48,7 @@ function toast(text) {
 }
 
 function signOut(message = '') {
+  clearJobHandoff();
   resetTargetPicker();
   resetTargetGuides();
   resetApiGuide();
@@ -593,7 +594,7 @@ async function showDetail(explicit=false) {
     button('workflow',j.workflowId,icon('flow')+'查看工作流'):'';
   const decision=isAdmin()&&j.appId&&j.status!=='pending'?
     `<button type="button" data-action="appDecision" data-id="${esc(j.id)}" data-app="${esc(j.appId)}">审批记录</button>`:'';
-  const html = '<div class="detailState">'+pill(j.status)+followToggle(j)+trace+schedule+workflow+decision+'</div>'+reuseDetail(j) + rows({
+  const html = '<div class="detailState">'+pill(j.status)+followToggle(j)+trace+schedule+workflow+decision+'</div>'+reuseDetail(j)+handoffDetail(j) + rows({
       ...(j.scheduleDueAt!=null?{'定时派单':date(j.scheduleDueAt)+'（本地时间）'}:{}),
       ...(workflow?{'工作流步骤':j.workflowStep+' / '+j.workflowTotal}:{}),
       '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability,...(isAdmin()&&j.appRequestId?{'原请求号':j.appRequestId}:{})}:{}),
@@ -615,9 +616,10 @@ async function showDetail(explicit=false) {
   if (!$('#detail').open) $('#detail').showModal();
 }
 
-function compose(knowledge = '', targetAgent = '', employeeTarget, draft) {
+function compose(knowledge = '', targetAgent = '', employeeTarget, draft, handoff) {
   if(submitting){toast('正在同步提交结果，请稍后再新建任务');return false;}
   if(!receipts.mayCompose())return false;
+  clearJobHandoff();
   personalDrafts.reset();
   resetReuse();
   const { nodes } = pool;
@@ -652,6 +654,7 @@ function compose(knowledge = '', targetAgent = '', employeeTarget, draft) {
   }
   if(draft)fillReuse(draft);
   displayKnowledge(knowledge,draft?.knowledge);
+  startJobHandoff(handoff);
   availability();
   $('#composer').showModal();
   return true;
@@ -725,6 +728,18 @@ form.addEventListener('submit', async event => {
   }
   const knowledge = selectedKnowledge();
   if (knowledge.length) job.knowledge = knowledge;
+  const handoff=jobHandoffValue();
+  if(handoff){
+    if(handoff.publish&&!validArtifactName(handoff.publish)){
+      $('#formError').textContent='请核对产出文件名和后缀，不能含路径、控制字符或首尾空格。';
+      return;
+    }
+    if(knowledge.some(ref=>handoff.files.includes(ref.id||ref))){
+      $('#formError').textContent='同一份资料不能同时作为知识引用和交接资料，请移除一处。';
+      return;
+    }
+    job.handoff=handoff;
+  }
   if (!checkKnowledgeBudget()) return;
   attachReuse(job);
   personalDrafts.attach(job);
@@ -836,6 +851,7 @@ $('#detail').addEventListener('close', () => {
 });
 $('#composer').addEventListener('close',()=>{
   if(!$('#composer').open){
+    clearJobHandoff();
     personalDrafts.reset();
     form.elements.prompt.value='';
     $('#jobTitle').value='';

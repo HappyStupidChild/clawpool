@@ -35,6 +35,7 @@ function installFlowCanvas(draft){
   if(sample){sample.textContent='演示草稿 · 启动后模拟执行';tools.insertBefore(sample,tools.children[1]);}
   draft.append(tools,body);
   const mode=tools.querySelector('#fcMode');
+  const handoffs=flowHandoffs(draft,inspector,draw);
   const xy=new WeakMap(),width=192;
   let height=108;
   let selected=all()[0],scale=1,dx=0,dy=0,drag=null,timer,auto=true,compact=false,known=all();
@@ -138,15 +139,16 @@ function installFlowCanvas(draft){
     <circle cx="24" cy="23" r="12" fill="${color}"/><path d="${mark}" fill="white"/>
     <text x="45" y="28" font-size="15" font-weight="600" fill="#233454">${title}</text></g>`;
   function draw(){
+    handoffs.sync();
     const list=all();
     tools.querySelector('#fcCount').textContent=list.length+' / 12 步';
     at('Agent').disabled=at('Role').disabled=list.length>=12;
     cards.innerHTML=terminal('开始','#158773','M21 17L29 23 21 29Z')+list.map((row,i)=>{
-      const s=flowStepRoute(row),role=s.byRole;
+      const s=flowStepRoute(row),role=s.byRole,{label,problem}=handoffs.get(row);
       const title=limited(s.agent||'待选择',16),valid=s.agent&&field(row,'prompt').value.trim();
       const color=role?'#704bc5':'#235acf';
       const glyph=role?'M4 9H20V20H4Z M9 9V5H15V9 M4 14H20 M12 13V16':'M4 8H20V20H4Z M12 8V4 M9 13V15 M15 13V15';
-      return `<g class="fcNode${row===selected?' isActive':''}" data-fc-node="${i}" tabindex="0" role="button" aria-label="步骤 ${i+1}，${role?'岗位':'智能体'}，${title}">
+      return `<g class="fcNode${problem?' fcIssue':''}${row===selected?' isActive':''}" data-fc-node="${i}" tabindex="0" role="button" aria-label="步骤 ${i+1}，${role?'岗位':'智能体'}，${title}，交接与产出 ${esc(label)}">
         <rect class="fcCard" width="192" height="${height}" rx="14"/>
         <rect x="13" y="13" width="29" height="29" rx="9" fill="${color}"/>
         <path d="${glyph}" transform="translate(15.5 15)" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke="white" stroke-width="1.7"/>
@@ -209,7 +211,7 @@ function installFlowCanvas(draft){
   };
   const change=e=>{
     const row=e.target.closest('.flowStep');
-    if(!row||!xy.has(row))return;
+    if(!row||!xy.has(row)||e.target.closest('.wfStepInputs'))return;
     selected=row;draw();
   };
   rows.addEventListener('input',change);
@@ -303,9 +305,11 @@ function installFlowCanvas(draft){
   const replaced=new MutationObserver(()=>{if(!draft.isConnected)dispose()});
   replaced.observe(draft.parentElement,{childList:true});
   function dispose(){
+    handoffs.destroy();
     clearTimeout(timer);observer.disconnect();changes.disconnect();replaced.disconnect();
     dialog.removeEventListener('close',dispose);
   }
   dialog.addEventListener('close',dispose);
   resize();
+  return handoffs;
 }

@@ -58,6 +58,7 @@ function initializeDrafts(){
   }
   function dirty(){
     if(!ordinary())return false;
+    if(jobHandoffValue())return true;
     const data=read();
     return !!pending||(saved?baseline!==JSON.stringify(data)||!!saved.missing:
       !!(data.prompt.trim()||data.title||initialRefs!==null&&JSON.stringify(data.knowledge)!==initialRefs));
@@ -67,13 +68,15 @@ function initializeDrafts(){
     $('#formError').scrollIntoView({block:'nearest'});
   }
   function sync(){
+    const handoff=!!jobHandoffValue();
+    save.disabled=handoff;
     if(!saved){
       // A citation offered by the library is the initial selection. Protect
       // explicit additions, removals, reordered references and passage edits.
       initialRefs??=JSON.stringify(selectedKnowledge());
       return;
     }
-    $('#draftCompare').disabled=!!pending;
+    $('#draftCompare').disabled=!!pending||handoff;
     if(role()!=='employee')syncSavedPin(saved,$('#draftPin'));
     const state=$('#draftState');
     state.textContent=pending?'保存待核对':dirty()?'有未保存的更改':'已保存';
@@ -368,12 +371,14 @@ function initializeDrafts(){
   }
   function review(leaving=false,destination){
     if(!ordinary()||screen?.busy||submitting)return;
+    const handoff=!!jobHandoffValue();
+    if(handoff&&!leaving)return showError('草稿不保存交接说明、前序结果和交接资料，请移除后再保存。');
     if(!leaving&&!pending&&!canSubmit())return;
     const data=pending?.body||read();
     if(!leaving&&!data.prompt.trim()){
       showError('请先填写要保存的任务指令。');form.elements.prompt.focus();return;
     }
-    const ready=online()&&data.prompt.trim()&&(pending||(!saved?.missing||$('#draftMissing')?.checked)&&
+    const ready=!handoff&&online()&&data.prompt.trim()&&(pending||(!saved?.missing||$('#draftMissing')?.checked)&&
       data.pin!==reusePinPlaceholder);
     const title=pending?'核对上次保存':leaving?'更改尚未保存':saved?'更新个人草稿':'保存个人草稿';
     const t=show(title,`<div class="drReview">
@@ -383,7 +388,8 @@ function initializeDrafts(){
         pool.demo?'演示账号共用，重启后清空。请只填写模拟数据。':
         '指令、标题、目标与资料引用保存在调度器，换设备登录同一账号即可继续。请勿保存凭据或隐私信息。'}</p>
       ${role()==='employee'?'':'<p>草稿保留调度设置，重新打开时关闭自动重试和失联重派。</p>'}
-      ${!data.prompt.trim()?'<p class="drWarn">填写指令后才能保存草稿。可点「继续编辑」保留已选资料。</p>':
+      ${handoff?'<p class="drWarn">交接说明、历史结果和交接资料无法存入草稿。放弃更改会清除本次交接。</p>':
+        !data.prompt.trim()?'<p class="drWarn">填写指令后才能保存草稿。可点「继续编辑」保留已选资料。</p>':
         !ready?'<p class="drWarn">请先确认网络、指令、失效资料和执行节点，再保存草稿。</p>':''}
       <div class="drControls">
         ${button('draftKeep','继续编辑')}

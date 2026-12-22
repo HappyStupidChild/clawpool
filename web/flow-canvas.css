@@ -103,3 +103,46 @@ dialog#editor[open]:has(#wfEditor) {
   .fcBody { grid-template-columns:minmax(0,1fr) min(47vw,340px); grid-template-rows:minmax(0,1fr); }
   #editor:has(#wfEditor) .dialogFoot { padding-block:3px; }
 }
+
+/* Collapsible inputs stay in the scrollable inspector. Expanding a picker
+   never changes the graph viewport or the user's saved layout. */
+#fcInspector { min-width:0; }
+#fcInspector .wfInputs {
+  min-width:0; border:1px solid #dbe4f4; background:#fff; border-radius:10px;
+  padding:0 11px; overflow-wrap:anywhere;
+}
+#fcInspector .wfInputs[open] { grid-template-columns:minmax(0,1fr); gap:10px; padding-bottom:12px; }
+#fcInspector .wfInputs[open]>*+* { margin:0; }
+#fcInspector .wfInputs summary {
+  display:flex; align-items:center; justify-content:space-between; min-width:0;
+  gap:7px; font-weight:600; min-height:41px; color:#244587;
+}
+#fcInspector .wfInputs summary::-webkit-details-marker { display:none; }
+#fcInspector .wfInputs summary>span { flex:none; }
+#fcInspector .wfInputs summary small { margin-left:auto; color:#586e93; font-size:12px; font-weight:450; text-align:right; }
+#fcInspector .wfInputs summary:after {
+  content:''; width:6px; height:6px; margin:0 3px 3px 2px; flex:none;
+  border:solid #5373b0; border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+}
+#fcInspector .wfInputs[open] summary:after { transform:rotate(225deg); margin-block:4px 0; }
+#fcInspector #wfShared { background:#f0f5ff; border-color:#dbe6fc; margin-bottom:13px; }
+#wfShared label { font-size:13px; }
+#wfShared textarea { min-height:90px; }
+#fcInspector .wfInputs .tick { display:flex; margin:0; gap:8px; cursor:pointer; min-height:32px; }
+#fcInspector .wfInputs .tick:has(:checked) { color:#2048a0; }
+#fcInspector .wfInputs>p,.wfSourcesHint { font-size:12px; line-height:1.6; color:#546984; }
+#fcInspector .wfResults { border-block:1px solid #e4eaf4; padding:6px 0 8px; }
+.wfSourcesHead { display:flex; align-items:center; flex-wrap:wrap; gap:3px 9px; min-height:28px; font-size:12px; }
+.wfSourcesHead b { margin-right:auto; }
+#fcInspector .wfSourcesHead button { font-size:12px; min-height:32px; }
+.wfSourceList { max-height:230px; overflow:auto; }
+.wfSourceList label { padding:4px; }
+#fcInspector .wfInputs.wfInvalid { border-color:#d88262; }
+#fcInspector .wfInvalid summary small,#fcInspector .wfInputs .wfSourceError { color:#9d361b; }
+#fcInspector .wfInputs .wfSourceError { padding:9px; border-radius:8px; background:#fff1e6; }
+#fcCards .fcNode.fcIssue .fcCard { stroke:#bc4322; stroke-width:2.4; fill:#fff5ed; }
+@media(max-width:760px){
+  #fcInspector .wfInputs { padding-inline:9px; }
+  #fcInspector .wfInputs summary,#fcInspector .wfInputs .tick,#fcInspector .wfSourcesHead button { min-height:44px; }
+  #wfShared textarea { font-size:16px; }
+}

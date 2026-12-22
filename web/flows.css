@@ -204,3 +204,20 @@
   #flowDialog .dialogHead,#wfFoot { padding-block:5px; }
   #editor:has(#wfEditor) .dialogHead,#editor:has(#wfEditor) .dialogFoot { padding-block:5px; }
 }
+
+.wfTrace {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:3px; padding:8px 10px;
+  border-radius:8px; background:#f0f5ff; font-size:12px; color:#435d85; overflow-wrap:anywhere;
+}
+.wfTrace b { font-size:13px; color:#294e93; }
+.wfTrace details[open] { grid-template-columns:minmax(0,1fr); gap:6px; }
+.wfTrace details[open]>*+* { margin:0; }
+.wfTrace small { display:block; font-size:12px; }
+.wfTrace summary { min-height:28px; line-height:28px; }
+.wfTraceEmpty { font-size:12px; }
+@media(max-width:740px){
+  .wfTrace summary { min-height:40px; line-height:40px; }
+}
+.wfTraceOutput { background:#e9f6f1; color:#176750; padding:7px 10px; border-radius:8px; font-size:12px; overflow-wrap:anywhere; }
+#wfEditor .wfPublish { border-top:1px solid var(--rule); padding-top:10px; }
+#wfEditor .wfPublish input[aria-invalid=true] { border-color:#bb4622; }

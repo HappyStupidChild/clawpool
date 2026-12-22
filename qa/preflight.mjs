@@ -1,5 +1,5 @@
 // Disposable loopback cluster with synthetic job locks, role grants and usage.
-// The only browser POST allowed in these scenarios is the read-only preview.
+// Browser POSTs are limited to read-only previews and catalog lookups.
 import {launchPhone} from './phone-browser.mjs';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
@@ -50,12 +50,18 @@ try{
   const roleAgents=[['writer-cn','writer-en'],['editor'],['content'],['report'],['translation']];
   for(const [i,id] of ids.entries()){
     const agents=[...roleAgents[i],'main'];
-    fleet.heartbeat({id,instance:id,mock:false,agents,tags:[tag],slots:4,running:[],cpu:14,memory:36,
+    fleet.heartbeat({id,instance:id,mock:false,agents,tags:[tag],slots:4,running:[],cpu:14,memory:36,acceptsAttachments:i===0,
       machine:{fingerprint:String(i+1).repeat(64),managed:true,hostname:'private-host-'+i,ready:true,gateway:true,
         checkedAt:now,skills:[],agents:agents.map(id=>({id,skills:[{name:skill,enabled:true,eligible:i!==3}]}))}});
     fleet.settings(id,{name:names[i],department:[0,2,3].includes(i)?department:'产品研发部'});
     for(const a of roleAgents[i])fleet.agentSettings(id,a,{roles:['writer'],limit:a==='writer-en'?1:4,paused:false},master.id);
   }
+  const publish='最终汇总.xlsx',inputName='表格原件.xlsx',context='使用最新审核口径';
+  const input=pool.access.upload(master,{kind:'file',name:inputName,department,data:'YQ=='});
+  const source=await api('jobs',{agent:'main',pin:ids[0],prompt:'准备汇总附件',handoff:{publish}});
+  const {job}=pool.claim(ids[0],[],true);
+  assert.equal(job.id,source.id);
+  pool.finish({id:ids[0],jobId:job.id,lease:job.lease,ok:true,output:'统计完成',artifact:{name:publish,data:'YQ=='}});
   const occupy=(i,agent,desktop=false)=>{
     pool.access.job(master,{agent,pin:ids[i],prompt:'模拟在途任务',desktop});
     const {job}=pool.claim(ids[i]);assert.equal(job?.agent,agent);
@@ -66,7 +72,7 @@ try{
   const secrets=[admin,op,staff,viewer,app.token,...Object.values(workers)];
   const marker=()=>pool.sql('SELECT id,status,attempts FROM jobs ORDER BY rowid').all();
   const before=marker();
-  assert.equal(before.length,3);
+  assert.equal(before.length,4);
   for(const token of [viewer,staff])await api('dispatch/preview',manual,token,403);
   for(const body of [draft,published,personal])await api('dispatch/preview',body,op,403);
   await api('dispatch/preview',{...personal,agent:'unauthorized'},admin,403);
@@ -81,7 +87,8 @@ try{
     const p=await browser.newPage({viewport,isMobile:mobile,hasTouch:mobile,timezoneId:'Asia/Shanghai'});
     p.setDefaultTimeout(8000);
     const errors=[],posts=[],unexpected=[],leaks=[];
-    const privateFields=[...secrets,prompt,doc.id,docName,knowledge,description,'模拟在途任务','private-host-'];
+    const privateFields=[...secrets,prompt,doc.id,docName,knowledge,description,'模拟在途任务','private-host-',
+      publish,inputName,input.id,source.id,context];
     const clean=text=>privateFields.every(s=>!text.includes(s)&&!text.includes(encodeURIComponent(s)));
     let offline=false;
     p.on('pageerror',e=>errors.push(e.message));
@@ -93,6 +100,10 @@ try{
         return route.continue();
       }
       if(!clean(r.url()+' '+(r.postData()||'')))leaks.push('unexpected private data');
+      if(r.method()==='POST'&&r.url()===base+'/api/handoff/catalog'){
+        assert.deepEqual(r.postDataJSON(),{kind:r.postDataJSON().kind,q:'',page:1});
+        return route.continue();
+      }
       if(r.method()==='GET')return route.continue();
       if(r.method()!=='POST'||r.url()!==endpoint){
         unexpected.push(r.method()+' '+new URL(r.url()).pathname);return route.abort();
@@ -226,6 +237,25 @@ try{
     assert.deepEqual(marker(),before);
     console.log('PASS '+(mobile?'touch':'desktop')+' role routing, equal preference, per-Agent skill/limits, exclusive desktop, refresh, retry and full draft');
 
+    await click('#jobHandoff .handoffToggle');
+    await p.fill('#jobHandoff .handoffContext',context);
+    const withFile=async()=>{
+      const result=await preview('#jobPreflight',{...manual,needsFiles:true},'manual',ids);
+      assert.deepEqual(result.options.filter(n=>n.availability==='ready').map(n=>n.id),[ids[0]]);
+      assert.match(await text('#pfResult'),/文件交接/);
+      await close();
+    };
+    await p.fill('#jobHandoff .handoffPublish',publish);
+    await withFile();
+    await p.fill('#jobHandoff .handoffPublish','');
+    await click('[data-handoff-id="'+source.id+'"]');
+    await withFile();
+    await click('[data-handoff-remove="'+source.id+'"]');
+    await click('[data-handoff-kind=documents]');
+    await click('[data-handoff-id="'+input.id+'"]');
+    await withFile();
+    await click('[data-handoff-remove="'+input.id+'"]');
+    await click('#jobHandoff .handoffToggle');
     await p.selectOption(field('pin'),ids[2]);
     await fit('pinned');
     const locked=await preview('#jobPreflight',{...manual,pin:ids[2]},'manual',[ids[2]]);
@@ -291,7 +321,7 @@ try{
     }
     await close();
     const stable=marker();
-    assert.equal(stable.length,mobile?4:3);
+    assert.equal(stable.length,before.length+(mobile?1:0));
     console.log('PASS pinned target, independent desktop lock, unavailable skill, scoped draft and published grants');
 
     await go('users');await wait('.users');

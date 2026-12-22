@@ -217,7 +217,7 @@ function initializeReceipts(){
             }
             sessionStorage.removeItem(storageKey());
             reset();
-            if(composeReuse({...draft,prompt})){
+            if(composeReuse({...draft,prompt},item.job.handoff)){
               $('#jobTitle').value=item.job.title||'';
               $('#templateStatus').textContent='已取回编辑的指令，派单设置和资料已按原任务重新核对。';
               form.elements.prompt.focus();
@@ -226,7 +226,7 @@ function initializeReceipts(){
           }
           sessionStorage.removeItem(storageKey());
           reset();
-          if(!compose())return;
+          if(!compose('','',undefined,undefined,item.job.handoff))return;
           displayKnowledge();
           form.elements.pin.value='';
           form.elements.agent.value='';
@@ -264,7 +264,8 @@ function initializeReceipts(){
   restore.onclick=()=>{
     if(submitting)return toast('正在同步，请稍后再试');
     if(pending?.job?.fromDraft)return;
-    const note=pending?.job?.copyOf?'取回指令，按原任务重新核对资料和派单设置':'仅取回指令';
+    const note=(pending?.job?.copyOf?'取回指令，按原任务重新核对资料和派单设置':'取回指令')+
+      (pending?.job?.handoff?'并带回本次交接选项，请重新核对资料和目标':'');
     if(confirm('请先核对原任务没有生效。将再次查询回执，若仍查不到，'+note+'并清除本地提醒。下次提交会使用新请求号，可能重复执行。继续吗？'))checkReceipt(false,true);
   };
   clear.onclick=()=>{

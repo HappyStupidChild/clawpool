@@ -256,7 +256,7 @@ Open **任务队列 → 结果中心** on a [phone](docs/images/results-mobile.p
 
 Employees can see their own successful jobs. Administrators and operators can also search by the Mac and agent that ran a job or the application and capability that submitted it. Favorites are private to each account. Viewers have no access to results.
 
-The Worker returns text only. Automation must check [outputWarning](docs/api.md#结果完整性) even on a successful job. Stop for human review if text is missing, truncated or altered, or attachments were omitted. The application CLI command `node integrations/agent-cli.mjs result --id JOB_ID` prints the text verbatim on success and exits with code 4 on a warning.
+The application CLI returns text. Automation must check [outputWarning](docs/api.md#结果完整性) even on a successful job. Stop for human review if text is missing, truncated or altered, or attachments were omitted. The application CLI command `node integrations/agent-cli.mjs result --id JOB_ID` prints the text verbatim on success and exits with code 4 on a warning.
 
 ## See which Mac ran each attempt
 
@@ -342,6 +342,16 @@ If your phone lost the response, sign in with the same account and use **查回�
 Drag a card to reposition it. Drag a blue output onto a different card to make it the next step, or use the arrow buttons in the form. Click a connector’s plus sign to insert a step. Switching views keeps the current draft. The [Dify](https://github.com/langgenius/dify) canvas was a design reference. ClawPool executes a linear sequence of 2–12 steps.
 
 ![Desktop workflow canvas in the demo](docs/images/flow-canvas.png)
+
+### Pass results and files to another agent
+
+Open **结果中心 → 查看结果 → 交给下一位** on one of your own successful manual jobs or workflow steps with a complete result. Select the next agent or role, write a new instruction and review the inputs before submitting. The selected result includes its text and any requested output file. ClawPool does not automatically transfer earlier instructions, input documents, workspaces or browser sessions.
+
+In **新建任务 → 交接资料与产出文件**, add context, select up to six previous results and six library documents, or request one output file by name. Each handoff allows up to 128,000 characters including source labels and up to six attachments totaling 5 MiB. Drafts, templates and **编辑为新任务** do not carry these selections forward.
+
+In a workflow, set **共享背景及资料** for common inputs. Use **交接与产出** on each step to choose earlier results or opt out of shared inputs. For example, one Mac produces `summary.xlsx`, another checks the figures, and a third takes both results to prepare a brief. See the [three-step example](docs/business.md#让不同步骤收到不同资料).
+
+Receiving attachments or delivering a file requires an updated Worker with attachment support. The demo handles text only. A requested file must be at most 1 MiB and accompany a complete text response. Only the author can download or remove it. Removal keeps the text, prevents reuse of that result and stops queued tasks that depend on the file. Tasks already claimed can finish. See the [handoff guide and limits](docs/business.md#跨设备交接结果与资料).
 
 ### Follow a workflow across Macs
 
@@ -462,3 +472,7 @@ Third-party components retain their respective terms. [The QR code module](web/q
 ## Acknowledgments
 
 Thank you to the maintainers and contributors of OpenClaw, Paperclip, BullMQ, ioredis, Redis, Temporal, LiteLLM, PostgreSQL, Prometheus, Grafana, Caddy, RustDesk, NanoMDM, Home Assistant, Bitwarden and ntfy. We also thank Project Nayuki for local QR generation, Microsoft Playwright for browser testing, and [Tencent WeKnora](https://github.com/Tencent/WeKnora) for the README layout reference. The [attribution table](THIRD_PARTY_NOTICES.md) distinguishes bundled code, optional integrations, tools and design references.
+
+## Release notes
+
+The [unreleased changes](CHANGELOG.md#未发布) include handoffs of context, results and files across agents and Macs. See the [release history](https://github.com/HappyStupidChild/clawpool/releases) for published builds.

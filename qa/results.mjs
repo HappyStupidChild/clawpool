@@ -95,6 +95,7 @@ async function seed(){
     now+=12000;
     await send('finish',{jobId:id,lease:job.lease,...outcome,output});
     if(outcome.ok)record(id,agent,output,source,warning,token===mine);
+    if(outcome.ok&&source==='manual'&&!warning)forwardable.set(id,token);
   }
   now=at('09:10:00');
   await run('failed','writer',failure,{outcome:{ok:false}});
@@ -128,10 +129,13 @@ async function seed(){
 const baseFields=['id','agent','byRole','source','createdAt','updatedAt','attempts','starred','bytes','outputWarning'];
 const staffFields=['node','assignedAgent','appId','capability'];
 const records=new Map();
+const forwardable=new Map();
 function compareRow(j,expected,user,preview=false){
   const staff=user===admin||user===operator;
-  const expectedKeys=[...baseFields,...(staff?staffFields:[]),...(preview?['output']:[])].sort();
+  const handoff=preview&&forwardable.get(expected.id)===user;
+  const expectedKeys=[...baseFields,...(staff?staffFields:[]),...(preview?['output']:[]),...(handoff?['canHandoff']:[])].sort();
   assert.deepEqual(Object.keys(j).sort(),expectedKeys);
+  if(handoff)assert.equal(j.canHandoff,true);
   assert.deepEqual([j.id,j.agent,j.byRole,j.source,j.updatedAt,j.bytes,j.outputWarning,j.starred],
     [expected.id,expected.agent,scope.roles.includes(expected.agent),expected.source,expected.updatedAt,
       Buffer.byteLength(expected.output),expected.warning,records.get(user).has(expected.id)]);
@@ -167,7 +171,10 @@ function expectedRows(user,params){
   return {warningCounts,counts:{all:matches.length,starred:starred.length},items:params.starred?starred:matches};
 }
 async function openDevice(mobile){
-  const p=await browser.newPage({viewport:mobile?phone:desktop,hasTouch:mobile,isMobile:mobile,
+  // WebKit can displace synthetic mouse coordinates on a secondary macOS
+  // display. Use touch at both widths there, and a desktop mouse in Chromium.
+  const touch=mobile||process.argv.includes('--webkit');
+  const p=await browser.newPage({viewport:mobile?phone:desktop,hasTouch:touch,isMobile:mobile,
     timezoneId:'Asia/Shanghai',serviceWorkers:'block'});
   p.setDefaultTimeout(8500);
   let user,delayed=null,corrupt=null,disconnected=false,loseStar=false;
@@ -214,7 +221,7 @@ async function openDevice(mobile){
     }
     return route.continue();
   });
-  const click=s=>p.locator(s).first()[mobile?'tap':'click']();
+  const click=s=>p.locator(s).first()[touch?'tap':'click']();
   const wait=s=>p.locator(s).first().waitFor({state:'visible'});
   const hidden=s=>p.locator(s).first().waitFor({state:'hidden'});
   const text=s=>p.locator(s).first().textContent();
@@ -295,6 +302,7 @@ async function openDevice(mobile){
     compareRow(data,rows.find(j=>j.id===id),user,true);
     assert.ok(safe(JSON.stringify(data)));
     await wait('#rsPreview[open] .resultText');
+    assert.equal(await p.locator('#rsHandoff').isVisible(),forwardable.get(id)===user);
     assert.equal(details.length,count);
     assert.ok(safe(await text('#rsPreview')));
     if(user===mine)assert.ok(!(await text('#rsPreview')).includes(node));
@@ -355,6 +363,7 @@ async function openDevice(mobile){
     return query('[data-results]');
   };
   async function start(){
+    await p.bringToFront();
     await p.goto(base+'/#jobs');await login(mine);
     const data=await query('[data-results]');
     assert.ok(data.total>200);
@@ -388,6 +397,7 @@ async function openDevice(mobile){
     }
   }
   async function exercise(){
+    await p.bringToFront();
     const initial=await query('#rsRefresh');
     if(mobile){
       await p.setViewportSize({width:667,height:320});await fit('landscape list');

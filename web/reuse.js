@@ -108,9 +108,9 @@ async function readReuse(source,button=null){
   }
 }
 
-function composeReuse(draft){
+function composeReuse(draft,handoff){
   const target={agent:draft.targetAllowed?draft.agent:'',byRole:draft.byRole};
-  return compose('','',target,draft);
+  return compose('','',target,draft,handoff);
 }
 function fillReuse(d){
   const f=form.elements,personal=role()==='employee';
@@ -122,7 +122,7 @@ function fillReuse(d){
   const note=$('#reuseNote');
   note.hidden=false;
   note.innerHTML=`<div class="reuseSource">${icon('copy')}<strong>原任务</strong><span>${esc(d.id)}</span></div>
-    <p>提交后将独立执行，请先核对原操作和引用资料。${personal?'':'默认执行 1 次，已关闭自动重试与失联重派。'}</p>
+    <p>提交后将独立执行，原任务的交接说明、前序结果、交接资料和产出文件要求不会自动带入，请按需重新设置。${personal?'':'默认执行 1 次，已关闭自动重试与失联重派。'}</p>
     ${mustChoose?'<p class="reuseWarn" id="reuseTargetNotice">原目标授权已变化，请重新选择岗位或智能体。</p>':''}
     ${personal?'':'<p hidden class="reuseWarn" id="reusePinNotice"></p>'}
     ${d.missing?`<div class="reuseMissing"><strong>${d.missing} 份原引用资料已失效或无权访问，未带入。</strong>
