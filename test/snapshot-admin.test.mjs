@@ -82,7 +82,7 @@ test('snapshot management is restricted to real administrators and a fixed targe
   await api('/backup',{},415,c.admin,{'content-type':'text/plain'});
   await api('/verify',{id:'a'.repeat(300)},413);
   await api('/restore',{},404);
-  await api('/delete',{},404);
+  await api('/delete',{},400);
   const demo=await fixture(t,{enabled:false,demo:true});
   await demo.api('',null,403);
   await demo.api('/backup',{},403);
@@ -185,4 +185,183 @@ test('catalog uses only current-key regular private files, and refuses untrusted
   assert.deepEqual(denied.items,[]);
   await api('/verify',{id:expected[0].id},409);
   await api('/backup',{},409);
+});
+
+const standard={revision:0,enabled:true,mode:'interval',minutes:60,at:'02:00',timeZone:'Asia/Shanghai'};
+const removal=(item,lastCopy=false)=>({id:item.id,revision:item.revision,confirm:true,lastCopy});
+test('schedule, deletion and paging require real administrators and exact request shapes',async t=>{
+  const c=await fixture(t,{enabled:false});
+  const {api,pool}=c;
+  const op=pool.access.issue({id:'maint',role:'operator'},master).token;
+  const demo=await fixture(t,{enabled:false,demo:true});
+  assert.equal((await api()).configured,false);
+  assert.equal((await api()).schedule,null);
+  for(const [path,body] of [['/schedule',standard],['/delete',removal({id:'1'.repeat(24),revision:'2'.repeat(32)})]]){
+    await api(path,body,401,'');
+    await api(path,body,403,op);
+    await demo.api(path,body,403);
+    await api(path+'?page=1',body,400);
+    await api(path,null,405);
+    await api(path,body,409);
+  }
+  for(const query of ['?page=0','?page=1&page=2','?page=-2','?page=1&path=x','?page=2.5','?page=1a'])
+    await api(query,null,400);
+  c.start();
+  const initial=await c.idle();
+  assert.deepEqual(initial.schedule,standard);
+  for(const patch of [{minutes:0},{minutes:'15'},{minutes:10081},{at:'24:00'},{enabled:1},{timeZone:'Bad/Zone'},
+    {mode:'once'},{revision:-1},{dir:'/tmp'},{keep:2},{key:'x'},{timeZone:null}]){
+    await api('/schedule',{...standard,...patch},400);
+  }
+  assert.deepEqual((await api()).schedule,standard);
+  assert.equal((await api()).nextAt,initial.nextAt);
+  const daily={...standard,mode:'daily',at:'01:27'};
+  const second=pool.access.issue({id:'admin-2',role:'admin'},master).token;
+  const results=await Promise.all([api('/schedule',daily,[200,409]),api('/schedule',{...daily,at:'02:27'},[200,409],second)]);
+  assert.equal(results.filter(r=>r.revision===1).length,1);
+  const stored=await api();
+  assert.equal(stored.intervalSeconds,86400);
+  assert.deepEqual(stored.schedule,results.find(r=>r.revision===1));
+  assert.equal(pool.sql("SELECT count(*) n FROM audits WHERE action='snapshots/schedule'").get().n,1);
+  await api('/schedule',standard,409);
+});
+
+test('disabled automation persists without losing manual backup, verify or deletion',async t=>{
+  const c=await fixture(t);
+  const {api,idle,files,pool}=c;
+  const before=await idle(),original=files();
+  const saved=await api('/schedule',{...standard,enabled:false,minutes:15});
+  assert.equal(saved.revision,1);
+  await c.stop();
+  c.now+=86400000;
+  c.start();
+  const paused=await idle();
+  assert.equal(paused.enabled,false);
+  assert.equal(paused.configured,true);
+  assert.equal(paused.intervalSeconds,null);
+  assert.equal(paused.nextAt,null);
+  assert.equal(paused.overdue,false);
+  assert.deepEqual(paused.schedule,saved);
+  assert.deepEqual(files(),original);
+  assert.equal(paused.lastSuccess,before.lastSuccess);
+  await api('/backup',{},202);
+  await api('/delete',removal(before.items[0],true),409);
+  const manual=await idle();
+  assert.equal(manual.count,2);
+  assert.equal(manual.autoCount,1);
+  assert.equal(manual.manualId,manual.items.find(i=>i.manual).id);
+  await api('/verify',{id:manual.manualId},202);
+  const checked=await idle();
+  assert.equal(checked.last.ok,true);
+  await api('/delete',removal(before.items[0]));
+  const remaining=await api();
+  assert.equal(remaining.autoCount,0);
+  assert.equal(remaining.lastSuccess,null);
+  assert.equal(pool.evidence().lastBackup.kind,'定时副本已清空');
+  assert.equal(remaining.overdue,false);
+  const resumed=await api('/schedule',{...saved,enabled:true});
+  assert.equal(resumed.revision,2);
+  assert.equal((await api()).nextAt,c.now+900000);
+  assert.equal((await api()).overdue,true);
+  assert.deepEqual(files().length,1);
+  await c.stop();
+  c.now+=900000*5;
+  c.start();
+  const caughtUp=await idle();
+  assert.equal(caughtUp.count,2);
+  assert.equal(caughtUp.nextAt,c.now+900000);
+  assert.equal(caughtUp.overdue,false);
+  assert.equal(caughtUp.lastSuccess,c.now);
+  await c.stop();c.start();
+  assert.equal((await idle()).count,2);
+});
+
+test('changing a daily schedule preserves its time zone across restart and suppresses obsolete runs',async t=>{
+  const c=await fixture(t);
+  await c.idle();
+  c.now=Date.parse('2026-12-21T17:59:45Z');
+  const daily=await c.api('/schedule',{...standard,mode:'daily'});
+  const due=Date.parse('2026-12-21T18:00:00Z');
+  assert.equal((await c.api()).nextAt,due);
+  await c.stop();
+  c.now=due-1;c.start();
+  assert.equal((await c.idle()).count,1);
+  await c.stop();c.now=due;c.start();
+  const dailyRun=await c.idle();
+  assert.equal(dailyRun.count,2);
+  assert.equal(dailyRun.nextAt,due+86400000);
+  assert.equal(dailyRun.last.automatic,true);
+  const switched=await c.api('/schedule',{...daily,mode:'interval',minutes:10080});
+  assert.equal((await c.api()).nextAt,due+7*86400000);
+  await c.stop();c.now+=86400000;c.start();
+  const current=await c.idle();
+  assert.equal(current.last,null);
+  assert.deepEqual(current.schedule,switched);
+  assert.equal(current.nextAt,due+7*86400000);
+});
+
+test('page through older snapshots without leaking paths, delete the chosen row and clamp the last page',async t=>{
+  const c=await fixture(t);
+  const start=await c.idle();
+  const name=c.files()[0],file=readFileSync(join(c.dir,name));
+  for(let i=1;i<=50;i++){
+    const stamp=start.items[0].createdAt-i;
+    const copy=name.replace(/\d{13}-[a-f0-9]{24}[.]cps$/,stamp+'-'+i.toString(16).padStart(24,'0')+'.cps');
+    writeFileSync(join(c.dir,copy),file,{mode:0o600});
+  }
+  const catalog=await c.api();
+  assert.equal(catalog.count,51);
+  assert.equal(catalog.pages,2);
+  assert.equal(catalog.items.length,50);
+  assert.equal(catalog.autoCount,51);
+  const end=await c.api('?page=2');
+  assert.equal(end.page,2);
+  assert.equal(end.items.length,1);
+  assert.equal(end.items[0].createdAt,start.items[0].createdAt-50);
+  await c.api('/delete',removal(end.items[0]));
+  const after=await c.api('?page=2');
+  assert.equal(after.page,1);
+  assert.deepEqual(after.items,catalog.items);
+  assert.equal(after.lastSuccess,catalog.lastSuccess);
+});
+
+test('an in-process timer fires only the saved plan and never resurrects a disabled schedule',async t=>{
+  const {snapshotDashboard,snapshotCommand}=await import('../lib/snapshot-admin.mjs');
+  const {setImmediate:yieldTurn}=await import('node:timers/promises');
+  const c=await fixture(t,{enabled:false,keep:5});
+  c.now=Date.parse('2026-12-21T17:57:00Z');
+  t.mock.timers.enable({apis:['setTimeout']});
+  c.start();
+  const apply=body=>snapshotCommand(c.pool,master,'schedule',body,()=>{});
+  const tick=ms=>{c.now+=ms;t.mock.timers.tick(ms)};
+  const idle=async()=>{
+    for(let i=0;i<5000;i++){
+      const data=await snapshotDashboard(c.pool);
+      if(!data.active)return data;
+      await yieldTurn();
+    }
+    assert.fail('expected snapshot completion');
+  };
+  const initial=await idle();
+  assert.equal(initial.count,1);
+  let plan=await apply({...standard,minutes:1});
+  tick(30000);
+  plan=await apply({...plan,mode:'daily',at:'01:59'});
+  tick(89999);
+  assert.equal((await idle()).count,1);
+  tick(1);
+  const daily=await idle();
+  assert.equal(daily.count,2);
+  assert.equal(daily.lastSuccess,c.now);
+  plan=await apply({...plan,mode:'interval'});
+  tick(60000);
+  const interval=await idle();
+  assert.equal(interval.count,3);
+  assert.equal(interval.lastSuccess,c.now);
+  await apply({...plan,enabled:false});
+  tick(86400000);
+  assert.equal((await idle()).count,3);
+  assert.equal((await idle()).nextAt,null);
+  await c.stop();
+  t.mock.timers.reset();
 });

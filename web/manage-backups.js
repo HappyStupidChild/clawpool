@@ -34,29 +34,76 @@ function managedBackupView(root){
       <div id="mbOutcome" role="status" hidden></div>
       <p id="mbError" role="alert" hidden></p>
     </section>
+    <section id="mbPlanBox" class="panel" aria-labelledby="mbPlanTitle" hidden>
+      <form id="mbPlan" novalidate>
+        <div class="mbTop">
+          <div class="mbHeading"><span class="mbMark">${icon('clock')}</span>
+            <div><h2 id="mbPlanTitle">自动备份计划</h2><p id="mbCurrentPlan"></p></div>
+          </div>
+          <button type="button" id="mbSwitch" role="switch" aria-checked="false" aria-label="自动备份" aria-describedby="mbDraft">
+            <span id="mbSwitchLabel"></span><span aria-hidden="true" class="mbTrack"></span>
+          </button>
+        </div>
+        <fieldset id="mbSchedule" aria-label="计划设置" disabled>
+          <label>执行方式
+            <select id="mbMode"><option value="interval">按固定间隔</option><option value="daily">每天定时</option></select>
+          </label>
+          <label id="mbInterval">间隔分钟数
+            <input id="mbMinutes" type="number" inputmode="numeric" min="1" max="10080" step="1" required autocomplete="off" aria-describedby="mbDraft">
+          </label>
+          <label id="mbTimeField" hidden>执行时间
+            <input id="mbAt" type="time" step="60" required aria-describedby="mbDraft">
+          </label>
+          <label id="mbZoneField" hidden>执行时区<select id="mbTimeZone"></select></label>
+        </fieldset>
+        <div id="mbConflict" role="alert" hidden>
+          <p>其他管理员已更新计划。请核对最新设置，再决定如何处理你的草稿。</p>
+          <button type="button" id="mbMerge">保留我的改动并核对</button>
+        </div>
+        <div class="mbPlanFoot">
+          <p id="mbDraft" role="status"></p>
+          <div class="mbTools"><button type="button" id="mbReset">撤销更改</button>
+            <button id="mbSave" class="primary" type="submit" disabled>保存计划</button></div>
+        </div>
+      </form>
+    </section>
     <section class="panel mbInventory" aria-labelledby="mbInventoryTitle">
       <div class="mbListHead">
-        <div><h2 id="mbInventoryTitle">本机加密快照</h2><p id="mbCount"></p></div>
-        <label>筛选快照
-          <select id="mbFilter">
-            <option value="all">全部</option><option value="pending">待校验</option>
-            <option value="passed">校验通过</option><option value="failed">校验失败</option>
-            <option value="manual">手动备份</option><option value="auto">自动与命令行</option>
-          </select>
-        </label>
+        <div><h2 id="mbInventoryTitle" tabindex="-1">本机加密快照</h2><p id="mbCount"></p></div>
+        <div class="mbListTools">
+          <label id="mbJump" hidden>跳页<select id="mbPageNumber" aria-label="跳转到快照页"></select></label>
+          <label>筛选本页
+            <select id="mbFilter">
+              <option value="all">全部</option><option value="pending">待校验</option>
+              <option value="passed">校验通过</option><option value="failed">校验失败</option>
+              <option value="manual">手动备份</option><option value="auto">自动与命令行</option>
+            </select>
+          </label>
+        </div>
       </div>
       <div id="mbList" aria-live="off"></div>
+      <div id="mbPager" hidden>
+        <button id="mbPrev" type="button">上一页</button>
+        <span id="mbPageInfo"></span>
+        <button id="mbNext" type="button">下一页</button>
+      </div>
     </section>
     <details class="panel" id="mbGuide">
       <summary>如何保管机外副本、校验和恢复？</summary>
       <ol>
         <li>本机快照包括调度数据库里的任务、上传文件、成员和审计记录。请另行备份部署配置、证书、外部服务和各台 Mac 的 OpenClaw 工作区。</li>
         <li>仅将已完成的 <code>.cps</code> 文件复制到受控的机外存储。把对应的 <code>SNAPSHOT_KEY</code> 独立托管，切勿放在同一处或发到聊天中。</li>
-        <li>本页只校验本机副本。按 <code>docs/recovery.md</code> 在隔离环境校验机外副本并恢复到全新目录，核对任务和凭据后再决定是否切换。此处不提供删除或覆盖生产库的操作。</li>
+        <li>删除本机快照前，请确认有可用的机外副本。本页只校验本机快照。按 <code>docs/recovery.md</code> 在隔离环境校验机外副本并恢复到全新目录，核对任务和凭据后再决定是否切换。</li>
       </ol>
     </details>
     <dialog id="mbDialog" aria-labelledby="mbDecision" aria-describedby="mbExplain">
-      <h2 id="mbDecision"></h2><p id="mbExplain"></p><p id="mbDecisionError" role="alert" hidden></p>
+      <h2 id="mbDecision"></h2><p id="mbExplain"></p>
+      <div id="mbLastWarning" role="alert" hidden>
+        <strong>这是最后一份本机快照</strong>
+        <p>删除后，当前密钥下将没有可用的本机恢复点。请先确认机外备份可用。</p>
+        <label id="mbAckLabel" hidden><input type="checkbox" id="mbAcknowledge">我确认要删除最后一份快照，并了解无法撤销。</label>
+      </div>
+      <p id="mbDecisionError" role="alert" hidden></p>
       <div class="dialogFoot"><button type="button" id="mbCancel">取消</button>
         <button type="button" id="mbConfirm" class="primary"></button></div>
     </dialog>
@@ -69,6 +116,7 @@ function managedBackupView(root){
     activeToken===token&&sessionStorage.getItem(tokenKey)===token;
   const online=()=>current()&&$('#warning').hidden;
   let data=null,requestSeq=0,reading=false,writing=false,decision=null,timer,previousRows='',readFailed=false;
+  let basePlan=null,blockedUntilRead=false,requestedPage=1,notice='';
   const bytes=n=>{
     if(n==null)return '未读取';
     const i=n>0?Math.min(4,Math.floor(Math.log(n)/Math.log(1024))):0;
@@ -78,16 +126,105 @@ function managedBackupView(root){
   const checkOf=item=>item.failedAt!=null?'failed':item.verifiedAt!=null?'passed':'pending';
   const operation=t=>t.action==='verify'?'校验':t.automatic?'自动备份':'手动备份';
   const itemFor=id=>data?.items.find(row=>row.id===id);
-  const lock=()=>!online()||!data?.enabled||!data.available||!!data.active||writing;
+  const lock=()=>!online()||!data?.configured||!data.available||!!data.active||writing||blockedUntilRead;
   const cooldown=at=>at!=null&&data.now<at;
   const blocked=id=>lock()||(id?!itemFor(id)||cooldown(itemFor(id).verifyAllowedAt):cooldown(data.backupAllowedAt));
+  const deleteBlocked=item=>lock()||!item||!/^[a-f0-9]{32}$/.test(item.revision);
   const text=(key,value)=>{
     const node=el(key);
     node.hidden=!value;
     if(node.textContent!==value)node.textContent=value;
   };
+
+  const localZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zones=el('TimeZone');
+  const choices=new Set();
+  function addZone(zone){
+    if(!zone||choices.has(zone))return;
+    choices.add(zone);
+    const alias={'Asia/Shanghai':'上海 · Asia/Shanghai',UTC:'协调世界时 · UTC'}[zone];
+    zones.add(new Option((alias||zone)+(zone===localZone?'（本机）':''),zone));
+  }
+  ['Asia/Shanghai','UTC',localZone,...Intl.supportedValuesOf?.('timeZone')??[]].forEach(addZone);
+  const planLabel=plan=>plan.mode==='daily'?'每天 '+plan.at+' · '+plan.timeZone:'每 '+plan.minutes+' 分钟';
+  const nextLabel=d=>{
+    if(!d.enabled||d.nextAt==null)return '当前无下次执行时间';
+    if(d.schedule?.mode!=='daily')return '下次预计 '+when(d.nextAt);
+    const zone=d.schedule.timeZone;
+    try{
+      return '下次 '+new Intl.DateTimeFormat('zh-CN',{timeZone:zone,hourCycle:'h23',
+        month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(d.nextAt)+' · '+zone;
+    }catch{return '下次预计 '+when(d.nextAt)+'（本机）'}
+  };
+  const planFields=['enabled','mode','minutes','at','timeZone'];
+  const samePlan=(a,b)=>a.revision===b.revision&&planFields.every(k=>a[k]===b[k]);
+  function setPlan(schedule,draft=schedule){
+    basePlan={...schedule};
+    el('Switch').setAttribute('aria-checked',String(draft.enabled));
+    el('Mode').value=draft.mode;
+    el('Minutes').value=draft.minutes||'';
+    el('At').value=draft.at;
+    addZone(draft.timeZone);
+    zones.value=draft.timeZone;
+  }
+  function draftPlan(){
+    return {revision:basePlan.revision,enabled:el('Switch').getAttribute('aria-checked')==='true',
+      mode:el('Mode').value,minutes:Number(el('Minutes').value),at:el('At').value,timeZone:zones.value};
+  }
+  const invalidMinutes=v=>!Number.isInteger(v)||v<1||v>10080;
+  const invalidTime=v=>!/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+  function planPayload(){
+    const draft=draftPlan();
+    if(draft.mode==='interval'&&invalidTime(draft.at))draft.at=basePlan.at;
+    if(draft.mode==='daily'&&invalidMinutes(draft.minutes))draft.minutes=basePlan.minutes;
+    return draft;
+  }
+  function syncPlan(){
+    const saved=data?.schedule;
+    // Never repaint a draft from a polled response. A changed revision needs
+    // explicit reconciliation before another save can be submitted.
+    if(saved&&(!basePlan||(!samePlan(basePlan,saved)&&samePlan(basePlan,draftPlan()))))setPlan(saved);
+    el('PlanBox').hidden=!basePlan||!!data&&!data.configured;
+    if(!basePlan)return;
+    const draft=draftPlan(),daily=draft.mode==='daily',dirty=!samePlan(basePlan,draft);
+    const conflict=!!saved&&!samePlan(saved,basePlan);
+    const invalid=daily?invalidTime(draft.at):invalidMinutes(draft.minutes);
+    const locked=!saved||!online()||writing||blockedUntilRead||!data.configured;
+    el('Switch').disabled=el('Schedule').disabled=locked;
+    el('Interval').hidden=daily;
+    el('TimeField').hidden=el('ZoneField').hidden=!daily;
+    el('Schedule').dataset.mode=draft.mode;
+    el('Conflict').hidden=!conflict;
+    el('Merge').disabled=locked;
+    el('Reset').disabled=locked||!dirty;
+    el('Save').disabled=locked||conflict||invalid||samePlan(basePlan,planPayload());
+    text('Reset',conflict?'载入最新计划':'撤销更改');
+    text('CurrentPlan',saved?(saved.enabled?'当前已开启 · ':'当前已关闭 · ')+planLabel(saved):'正在等待最新计划');
+    text('SwitchLabel',draft.enabled?'开启':'关闭');
+    const hint=invalid?(daily?'请选择执行时间。':'请输入 1 到 10080 之间的整数分钟数。'):
+      conflict?'计划有更新。请先处理草稿。':!saved?'草稿已保留，请恢复连接后核对。':
+      dirty?'尚未保存。'+(draft.enabled?'确认后将按新计划执行。':'关闭后仍可手动备份、校验和删除。'):
+      '保存并确认后生效。'+(daily?'按所选时区执行。':'从保存时刻重新计算间隔。');
+    el('Draft').dataset.tone=invalid?'error':dirty?'warn':'';
+    text('Draft',hint);
+  }
+  function pageControls(){
+    const show=!!data?.available&&data.pages>1;
+    el('Pager').hidden=el('Jump').hidden=!show;
+    if(!show)return;
+    text('PageInfo',data.page+' / '+data.pages);
+    const select=el('PageNumber');
+    if(select.options.length!==data.pages){
+      select.replaceChildren(...Array.from({length:data.pages},(_,i)=>new Option((i+1)+' / '+data.pages,i+1)));
+    }
+    select.value=String(data.page);
+    select.disabled=writing||blockedUntilRead;
+    el('Prev').disabled=select.disabled||data.page===1;
+    el('Next').disabled=select.disabled||data.page>=data.pages;
+  }
   function renderRows(){
-    if(!data||!data.enabled||!data.available){
+    pageControls();
+    if(!data?.configured||!data.available){
       previousRows='';
       el('List').replaceChildren();
       filter.disabled=true;
@@ -95,7 +232,7 @@ function managedBackupView(root){
     }
     filter.disabled=false;
     const rows=data.items.filter(item=>['all',checkOf(item),item.manual?'manual':'auto'].includes(filter.value));
-    text('Count',data.count>data.items.length?'共 '+data.count+' 份，显示最新 '+data.items.length+' 份中的 '+rows.length+' 份':
+    text('Count',data.pages>1?'共 '+data.count+' 份，第 '+data.page+' / '+data.pages+' 页。本页显示 '+rows.length+' / '+data.items.length+' 份。':
       '当前密钥下共 '+data.count+' 份，显示 '+rows.length+' 份。');
     const names={pending:'待校验',failed:'校验失败',passed:'校验通过'};
     const html=rows.map(item=>{
@@ -110,49 +247,58 @@ function managedBackupView(root){
         </div>
         <div class="mbCheck"><strong data-check="${state}"><span class="dot"></span>${names[state]}</strong>
           <small>${at!=null?esc(when(at)):'尚未检查此副本'}</small></div>
-        <button type="button" data-mb-verify="${esc(item.id)}" ${blocked(item.id)?'disabled':''}
-          aria-label="${title} ${esc(when(item.createdAt))} 的快照"${wait?' title="可再次校验时间 '+esc(when(item.verifyAllowedAt))+'"':''}>${title}</button>
+        <div class="mbRowActions">
+          <button type="button" data-mb-verify="${esc(item.id)}" ${blocked(item.id)?'disabled':''}
+            aria-label="${title} ${esc(when(item.createdAt))} 的快照"${wait?' title="可再次校验时间 '+esc(when(item.verifyAllowedAt))+'"':''}>${title}</button>
+          <button type="button" data-mb-delete="${esc(item.id)}" ${deleteBlocked(item)?'disabled':''}
+            aria-label="删除 ${esc(when(item.createdAt))} 的快照 ${esc(item.id.slice(-8))}">删除</button>
+        </div>
       </li>`;
     }).join('');
     const result=html?'<ul>'+html+'</ul>':'<p class="mbEmpty">'+
-      (data.items.length?'没有符合筛选条件的快照。':'还没有可用的加密快照，请核对自动任务和存储目录。')+'</p>';
+      (data.items.length?'本页没有符合筛选条件的快照。':'当前没有加密快照。可点击「立即备份」创建一份。')+'</p>';
     if(previousRows===result)return;
-    const focus=document.activeElement?.dataset.mbVerify;
+    const focus=document.activeElement?.dataset;
     el('List').innerHTML=result;
     previousRows=result;
-    if(focus)view.querySelector('[data-mb-verify="'+focus+'"]')?.focus({preventScroll:true});
+    if(focus?.mbVerify)view.querySelector('[data-mb-verify="'+CSS.escape(focus.mbVerify)+'"]')?.focus({preventScroll:true});
+    if(focus?.mbDelete)view.querySelector('[data-mb-delete="'+CSS.escape(focus.mbDelete)+'"]')?.focus({preventScroll:true});
   }
   function present(){
     const d=data;
     let tone='ok',title='自动备份正常',intro='';
     if(!online()||!d){
       tone='unknown';title=online()?'无法读取快照':'同步中断';
-      intro='已停用备份和校验操作。请恢复连接后重新读取。';
-    }else if(!d.enabled){
+      intro='已停用管理操作。请恢复连接后重新读取。';
+    }else if(!d.configured){
       tone='unknown';title='尚未启用自动快照';
       intro='请在调度端配置 SNAPSHOT_DIR 和 SNAPSHOT_KEY，并在维护窗口重新启动调度服务。';
     }else if(!d.available){
       tone='error';title='快照目录不可用';intro='请检查目录权限、磁盘和持久卷，恢复后再刷新。';
+    }else if(!d.enabled){
+      tone='unknown';title='自动备份已关闭';intro='仍可手动创建、校验和删除本机快照。';
     }else if(d.lastFailed){
       tone='error';title='最近一次自动备份失败';intro='请核对存储空间、权限和调度端日志，确认下次自动备份成功。';
     }else if(d.active?.automatic&&!d.lastSuccess){
       tone='unknown';title='首次自动备份进行中';intro='完成后会自动显示本机快照。';
-    }else if(d.overdue||!d.items.some(item=>!item.manual)){
-      tone='warn';title=d.overdue?'自动备份超过预期时间':'未找到定时快照';
+    }else if(d.overdue){
+      tone='warn';title='自动备份超过预期时间';
       intro='请检查调度服务和快照目录。手动备份不会清除自动备份告警。';
+    }else if(!d.autoCount){
+      tone='unknown';title='等待下次自动备份';intro='未找到定时快照。现在也可以手动备份。';
     }else if(d.items.some(item=>item.failedAt!=null)){
       tone='error';title='有快照校验失败';
-      intro='请筛选「校验失败」并保留原文件，核对密钥和其他副本。最近一次自动备份成功于 '+when(d.lastSuccess)+'。';
+      intro='请在本页筛选「校验失败」并保留原文件，核对密钥和其他副本。';
     }else{
       intro='最近一次成功于 '+when(d.lastSuccess)+'。';
     }
     view.dataset.tone=tone;
     text('Title',title);text('Summary',intro);
-    const ready=d?.enabled&&d.available;
+    const ready=d?.configured&&d.available;
     el('Metrics').hidden=!ready;
     if(ready){
       const metric=(label,value,note)=>'<div><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></div>';
-      el('Metrics').innerHTML=metric('自动计划','每 '+d.intervalSeconds/60+' 分钟','下次预计 '+when(d.nextAt))+
+      el('Metrics').innerHTML=metric('自动计划',d.enabled&&d.schedule?(d.schedule.mode==='daily'?'每天 '+d.schedule.at:planLabel(d.schedule)):'已关闭',nextLabel(d))+
         metric('本机快照',d.count+' 份','合计 '+bytes(d.bytes))+
         metric('磁盘可用空间',bytes(d.freeBytes),'备份需预留临时空间');
     }
@@ -163,9 +309,11 @@ function managedBackupView(root){
     el('Refresh').disabled=writing||!online();
     const task=d?.active,last=d?.last;
     el('Outcome').dataset.result=task?'busy':last?.ok?'ok':'error';
-    text('Outcome',task?operation(task)+'进行中，开始于 '+when(task.startedAt)+'。':
+    text('Outcome',task?operation(task)+'进行中，开始于 '+when(task.startedAt)+'。':notice?notice:
       last&&!last.automatic?operation(last)+(last.ok?'成功':'失败')+' · '+when(last.finishedAt)+
         (last.ok?'':last.action==='verify'?'。请保留原文件，核对密钥并校验其他副本。':'。请核对存储空间和目录权限。'):'');
+    if(notice&&!task)el('Outcome').dataset.result='ok';
+    syncPlan();
     renderRows();
     if(dialog.open&&!writing&&decision&&!sameTarget()){
       confirm.disabled=true;
@@ -188,10 +336,12 @@ function managedBackupView(root){
     const seq=++requestSeq;
     reading=true;
     try{
-      const response=await request('snapshots');
+      const response=await request('snapshots'+(requestedPage>1?'?page='+requestedPage:''));
       if(!current()||seq!==requestSeq)return;
       if(!online()){unavailable();return}
       if(readFailed){text('Error','');readFailed=false}
+      blockedUntilRead=false;
+      requestedPage=response.page;
       data=response;
       present();
       if(data.active)timer=setTimeout(()=>read(),1000);
@@ -205,60 +355,167 @@ function managedBackupView(root){
       if(seq===requestSeq)reading=false;
     }
   }
-  const manualId=()=>data?.items.find(row=>row.manual)?.id;
   function sameTarget(){
-    if(!decision||blocked(decision.id))return false;
-    if(!decision.id)return decision.prior===manualId();
-    const file=itemFor(decision.id);
-    return file.createdAt===decision.createdAt&&file.bytes===decision.bytes;
+    if(!decision||!online())return false;
+    const {action,id}=decision;
+    if(action==='schedule')return !el('Save').disabled&&samePlan(decision.plan,planPayload())&&
+      data?.schedule?.revision===decision.plan.revision;
+    if(action==='backup')return !blocked()&&decision.prior===data.manualId;
+    const item=itemFor(id);
+    if(!item||item.revision!==decision.revision)return false;
+    if(action==='delete')return !deleteBlocked(item)&&decision.lastCopy===(data.count===1);
+    return !blocked(id);
   }
-  function ask(id){
-    if(!current()||blocked(id)||dialog.open)return;
+  function ask(action,id){
+    if(!online()||dialog.open||writing)return;
     const item=id?itemFor(id):null;
-    decision=item?{id,createdAt:item.createdAt,bytes:item.bytes}:{prior:manualId()};
-    text('Decision',item?'校验这份快照？':'立即创建加密快照？');
-    text('Explain',item?'将校验 '+when(item.createdAt)+' 的副本（'+bytes(item.bytes)+'），在私有临时目录中验证文件认证、数据库完整性与外键。不会替换或切换当前数据库。':
-      '完成后会替换上一份后台手动快照。自动计划和定时保留份数保持不变。两次手动备份至少间隔 5 分钟。');
+    decision={action,id,revision:item?.revision};
+    let title,message,label;
+    if(action==='schedule'){
+      if(el('Save').disabled)return;
+      const draft=planPayload();
+      decision.plan=draft;
+      title=draft.enabled?'保存自动备份计划？':basePlan.enabled?'关闭自动备份？':'保存计划并保持关闭？';
+      message=draft.enabled?'确认后将按「'+planLabel(draft)+'」执行。'+
+        (draft.mode==='daily'?'下次执行从此时往后的首个计划时间开始。':'从保存时刻起重新计算间隔。'):
+        (basePlan.enabled?'将关闭自动备份，':'自动备份将保持关闭，')+
+        '保留「'+planLabel(draft)+'」设置和已有快照。仍可手动备份、校验和删除。';
+      message+='正在执行的任务不受影响。';
+      label=draft.enabled||!basePlan.enabled?'确认保存':'确认关闭';
+    }else if(action==='backup'){
+      if(blocked())return;
+      decision.prior=data.manualId;
+      title='立即创建加密快照？';
+      message='完成后会替换上一份后台手动快照。自动计划和定时保留份数保持不变。两次手动备份至少间隔 5 分钟。';
+      label='确认备份';
+    }else if(action==='delete'){
+      if(deleteBlocked(item))return;
+      decision.lastCopy=data.count===1;
+      title='删除本机快照？';
+      message='即将永久删除 '+when(item.createdAt)+' 创建的'+(item.manual?'手动':'定时或命令行')+
+        '快照，大小 '+bytes(item.bytes)+'，编号末八位 '+item.id.slice(-8)+'。此操作不可恢复，不影响正在使用的数据库。';
+      label=decision.lastCopy?'继续核对':'确认删除';
+    }else{
+      if(!item||blocked(id))return;
+      title='校验这份快照？';
+      message='将校验 '+when(item.createdAt)+' 的副本（'+bytes(item.bytes)+'），在私有临时目录中验证文件认证、数据库完整性与外键。不会替换或切换当前数据库。';
+      label='确认校验';
+    }
+    dialog.dataset.action=action;
+    el('LastWarning').hidden=!decision.lastCopy;
+    el('AckLabel').hidden=true;
+    el('Acknowledge').checked=false;
+    text('Decision',title);
+    text('Explain',message);
     text('DecisionError','');
-    text('Confirm',item?'确认校验':'确认备份');
+    text('Confirm',label);
     confirm.disabled=cancel.disabled=false;
     dialog.showModal();
     cancel.focus();
   }
   async function apply(){
     if(!current()||writing||!dialog.open||!sameTarget()||confirm.disabled)return;
-    const id=decision.id;
+    const {action,id,lastCopy,revision,plan}=decision;
+    if(lastCopy){
+      if(el('AckLabel').hidden){
+        el('AckLabel').hidden=false;
+        text('Decision','确认删除最后一份快照？');
+        text('Confirm','删除最后一份');
+        confirm.disabled=true;
+        el('Acknowledge').focus();
+        return;
+      }
+      if(!el('Acknowledge').checked)return;
+    }
+    const body=action==='delete'?{id,revision,confirm:true,lastCopy}:action==='schedule'?plan:id?{id}:{};
     writing=true;
     requestSeq++;
     reading=false;
     clearTimeout(timer);
-    confirm.disabled=cancel.disabled=true;
+    confirm.disabled=cancel.disabled=el('Acknowledge').disabled=true;
     text('Error','');
+    notice='';
     present();
     try{
-      const result=await request('snapshots/'+(id?'verify':'backup'),id?{id}:{});
-      if(current()&&online()&&data)data.active=result;
+      const result=await request('snapshots/'+action,body);
+      if(!current())return;
+      if(action==='schedule'){
+        setPlan(result);
+        toast(result.enabled?'已保存自动备份计划。':'计划已保存，自动备份已关闭。');
+      }else if(action==='delete'){
+        notice='已删除编号末八位为 '+id.slice(-8)+' 的本机快照。';
+        toast('快照已删除。');
+      }else if(online()&&data){
+        data.active=result;
+        if(action==='backup')requestedPage=1;
+      }
     }catch(error){
-      if(current())text('Error',error.status?error.message:'未收到操作回执，请先刷新核对结果，避免重复提交。');
+      if(current()){
+        const message=error.status?error.message:'未收到操作回执，请先刷新核对结果，避免重复提交。';
+        text('Error',message);
+        toast(message);
+      }
     }finally{
       writing=false;
       if(current()){
+        el('Acknowledge').disabled=false;
         if(dialog.open)dialog.close();
+        blockedUntilRead=true;
         if(!online())unavailable();
         else{present();await read(true)}
       }
     }
   }
+  async function showPage(n){
+    if(!online()||!data||writing||blockedUntilRead||!Number.isInteger(n)||n<1||n>data.pages)return;
+    requestedPage=n;
+    blockedUntilRead=true;
+    present();
+    await read(true);
+    if(current()&&data){
+      el('InventoryTitle').focus({preventScroll:true});
+      el('InventoryTitle').scrollIntoView({block:'start'});
+    }
+  }
+  el('Prev').onclick=()=>showPage(data?.page-1);
+  el('Next').onclick=()=>showPage(data?.page+1);
+  el('PageNumber').onchange=e=>showPage(Number(e.target.value));
+  el('Plan').oninput=el('Plan').onchange=syncPlan;
+  el('Plan').onsubmit=e=>{e.preventDefault();ask('schedule')};
+  el('Switch').onclick=e=>{
+    const button=e.currentTarget;
+    button.setAttribute('aria-checked',String(button.getAttribute('aria-checked')!=='true'));
+    syncPlan();
+  };
+  el('Reset').onclick=()=>{
+    if(!data?.schedule)return;
+    setPlan(data.schedule);
+    text('Error','');
+    syncPlan();
+  };
+  el('Merge').onclick=()=>{
+    if(!data?.schedule)return;
+    const draft=draftPlan(),merged={...data.schedule};
+    for(const key of planFields)if(draft[key]!==basePlan[key])merged[key]=draft[key];
+    setPlan(data.schedule,merged);
+    text('Error','');
+    syncPlan();
+  };
   filter.onchange=renderRows;
   el('Refresh').onclick=()=>{text('Error','');read(true)};
-  el('Backup').onclick=()=>ask();
+  el('Backup').onclick=()=>ask('backup');
   el('List').onclick=e=>{
-    const button=e.target.closest('[data-mb-verify]');
-    if(button)ask(button.dataset.mbVerify);
+    const button=e.target.closest('[data-mb-verify],[data-mb-delete]');
+    if(!button||button.disabled)return;
+    const {mbVerify,mbDelete}=button.dataset;
+    ask(mbDelete?'delete':'verify',mbDelete||mbVerify);
   };
   confirm.onclick=apply;
+  el('Acknowledge').onchange=e=>{
+    confirm.disabled=!e.target.checked||!sameTarget()||!el('DecisionError').hidden;
+  };
   cancel.onclick=()=>dialog.close();
   dialog.oncancel=e=>{if(writing)e.preventDefault()};
-  dialog.onclose=()=>{decision=null};
+  dialog.onclose=()=>{if(!dialog.open)decision=null};
   return {current,refresh:()=>read()};
 }

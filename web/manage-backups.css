@@ -37,9 +37,9 @@
 #mbOutcome[data-result=busy] { background:#ecf2ff; color:#254caa; }
 #mbError,#mbDecisionError,#mbOutcome[data-result=error] { background:#fff0f3; color:#a12341; }
 .mbListHead label { flex-wrap:wrap; gap:7px; }
-#mbFilter { min-height:44px; padding:7px 12px; font-size:14px; }
+#mbFilter,#mbPageNumber { min-height:44px; padding:7px 12px; font-size:14px; }
 #mbList ul { list-style:none; margin:0; padding:0; }
-.mbRow { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 92px; align-items:center; gap:14px;
+.mbRow { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto; align-items:center; gap:14px;
   border-top:1px solid var(--rule); padding:14px 23px; }
 .mbFile { width:38px; height:38px; border-radius:11px; color:#2855bb; background:#eef4ff; }
 .mbFile .icon { width:21px; height:21px; }
@@ -83,4 +83,76 @@
   .mbFile { display:none; }
   .mbMetrics>div { grid-template-columns:minmax(0,1fr); }
   .mbMetrics strong,.mbMetrics small { text-align:left; }
+}
+
+/* Schedule editing and snapshot actions stay scoped to the management panel. */
+#mbPlanBox { padding:20px 23px; }
+#mbPlanBox .mbMark { color:#2955b7; background:#ecf3ff; }
+#mbCurrentPlan { margin-top:3px; }
+#mbSwitch { padding:6px 0 6px 8px; background:none; border:0; color:#536681; font-weight:600; }
+#mbSwitch[aria-checked=true] { color:#2450c7; }
+.mbTrack { height:24px; width:43px; border-radius:14px; background:#8796af; padding:3px; }
+.mbTrack::before { content:""; display:block; height:18px; width:18px; border-radius:50%; background:white;
+  box-shadow:0 1px 3px #29446a40; }
+#mbSwitch[aria-checked=true] .mbTrack { background:#2855d5; }
+#mbSwitch[aria-checked=true] .mbTrack::before { transform:translateX(19px); }
+#mbSchedule { min-inline-size:0; padding:0; border:0; margin:18px 0 14px; display:grid; gap:13px;
+  grid-template-columns:repeat(2,minmax(0,1fr)); }
+#mbSchedule[data-mode=daily] { grid-template-columns:minmax(0,1fr) minmax(0,.8fr) minmax(0,1.25fr); }
+#mbSchedule label { min-width:0; color:#455e83; }
+#mbSchedule :is(input,select) { min-height:44px; color:var(--ink); max-width:100%; font:inherit; font-size:14px; }
+#mbSchedule input[type=time] { -webkit-appearance:none; display:block; }
+#mbSchedule :is(input,select):disabled { opacity:.7; }
+.mbPlanFoot,.mbRowActions,#mbPager { display:flex; align-items:center; gap:10px; }
+.mbPlanFoot { flex-wrap:wrap; justify-content:space-between; }
+.mbPlanFoot .mbTools { margin-left:auto; }
+#mbDraft[data-tone=warn] { color:#8d5106; }
+#mbDraft[data-tone=error],#mbPage [data-mb-delete] { color:#a9263d; }
+#mbConflict { padding:12px 14px; margin:0 0 15px; background:#fff5df; border-radius:10px;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+#mbConflict p { color:#874707; }
+#mbConflict button { color:#874707; background:#fffdf9; border-color:#e5cb98; }
+.mbRowActions { justify-content:flex-end; gap:8px; }
+.mbRowActions button { min-width:64px; }
+#mbPage [data-mb-delete] { border-color:#e9d5d9; }
+#mbPage [data-mb-delete]:hover:enabled { background:#fff1f3; }
+#mbPager { padding:12px 23px; justify-content:flex-end; border-top:1px solid var(--rule); }
+#mbPager button { flex:none; }
+#mbPageNumber { width:auto; min-width:82px; }
+#mbLastWarning { padding:13px 15px; color:#94263b; border:1px solid #f4c8d2; border-radius:11px; background:#fff1f3; }
+#mbLastWarning p { margin:4px 0 0; color:#94263b; }
+#mbAckLabel { margin-top:9px; display:flex; align-items:center; gap:10px; min-height:44px; font-weight:650; cursor:pointer; }
+#mbAcknowledge { cursor:pointer; width:19px; height:19px; flex:none; margin:0; padding:0; accent-color:#ae2343; }
+#mbDialog[data-action=delete] #mbConfirm { background:#b22943; border-color:#b22943; color:white; }
+#mbDialog[data-action=delete] #mbConfirm:enabled:hover { background:#9e203d; }
+@container backup (max-width:730px) {
+  #mbPlanBox { padding:15px 16px; }
+  #mbSchedule[data-mode=daily] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #mbZoneField { grid-column:1/-1; }
+  #mbSchedule :is(input,select),#mbPageNumber { font-size:16px; }
+  #mbPlanBox .mbTop { flex-wrap:nowrap; }
+  #mbSwitch { flex:none; }
+  #mbPager { padding:12px 15px; }
+}
+@container backup (max-width:540px) {
+  .mbPlanFoot .mbTools { margin:0; }
+  .mbPlanFoot .mbTools button { flex:1; }
+  #mbSchedule,#mbSchedule[data-mode=daily] { grid-template-columns:minmax(0,1fr); gap:10px; margin:14px 0; }
+  #mbPlanBox .mbMark { display:none; }
+  #mbPager { justify-content:space-between; gap:5px; flex-wrap:wrap; }
+  #mbPager button,#mbPageNumber { padding-inline:7px; }
+}
+@container backup (max-width:380px) {
+  .mbRow { grid-template-columns:minmax(0,1fr); }
+  .mbRowActions button { flex:1; }
+  #mbPage #mbSwitchLabel { display:none; }
+}
+.mbListTools { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+#mbInventoryTitle { scroll-margin-top:118px; }
+#mbPageInfo { font-size:13px; color:#526784; }
+@container backup (max-width:540px) {
+  .mbListTools { width:100%; }
+  #mbJump { flex-wrap:nowrap; }
+  #mbPageNumber { flex:1; }
+  #mbInventoryTitle { scroll-margin-top:76px; }
 }

@@ -28,16 +28,21 @@ try{
   const api=base+'/api/snapshots',route='#management/backups';
   browser=await launchPhone(tmp);
   const p=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,
-    serviceWorkers:'block',timezoneId:'Asia/Shanghai'});
+    serviceWorkers:'block',timezoneId:'Asia/Tokyo'});
   p.setDefaultTimeout(9000);
   const writes=[],errors=[];
-  let permit='',hold=false,unreachable=false,readCount=0;
+  let permit='',hold=false,unreachable=false,readCount=0,beforeWrite;
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',async r=>{
     const req=r.request();
     if(permit&&req.url()===api+'/'+permit&&req.method()==='POST'){
       writes.push([permit,req.postDataJSON()]);
       permit='';
+      if(beforeWrite){
+        const interfere=beforeWrite;
+        beforeWrite=undefined;
+        await interfere();
+      }
       return r.continue();
     }
     if(req.method()!=='GET'||!req.url().startsWith(base+'/')){
@@ -75,12 +80,19 @@ try{
       .map(el=>[el.id||el.tagName,el.clientWidth,el.scrollWidth,el.getBoundingClientRect().height]));
     assert.deepEqual(errors,[],width+'px');
   }
-  async function confirm(action){
+  async function confirm(action,expected=['delete','schedule'].includes(action)?200:202){
     await wait('#mbDialog[open]');
     permit=action;
     const [result]=await Promise.all([p.waitForResponse(api+'/'+action),p.tap('#mbConfirm')]);
-    assert.equal(result.status(),202);
+    assert.equal(result.status(),expected,action);
     await p.waitForSelector('#mbDialog',{state:'hidden'});
+    return result.json();
+  }
+  async function adminRequest(body){
+    const r=await fetch(api+(body?'/schedule':''),{method:body?'POST':'GET',body:JSON.stringify(body),
+      headers:{authorization:'Bearer '+admin,'content-type':'application/json'}});
+    assert.equal(r.status,200);
+    return r.json();
   }
   await p.goto(base+'/'+route);
   await login(admin);
@@ -92,6 +104,54 @@ try{
   await wait('[data-mb-verify]');
   assert.equal(await p.locator('.mbRow').count(),1);
   assert.match(await p.innerText('#mbPolicy'),/保留最近 3 份/);
+  // Exercise both modes and a real concurrent edit through another client.
+  const initial={revision:0,enabled:true,mode:'interval',minutes:60,at:'02:00',timeZone:'Asia/Shanghai'};
+  assert.deepEqual((await adminRequest()).schedule,initial);
+  assert.equal(await p.getAttribute('#mbSwitch','aria-checked'),'true');
+  assert.ok(await p.isDisabled('#mbSave'));
+  for(const invalid of ['0','10081','1.2']){
+    await p.fill('#mbMinutes',invalid);
+    assert.ok(await p.isDisabled('#mbSave'));
+  }
+  await p.fill('#mbMinutes','90');
+  await p.evaluate(()=>refresh(false));
+  assert.equal(await p.inputValue('#mbMinutes'),'90');
+  await p.tap('#mbSave');
+  await text('#mbExplain','90 分钟');
+  await p.tap('#mbCancel');
+  assert.equal(writes.length,0);
+  await p.tap('#mbSave');
+  beforeWrite=()=>adminRequest({...initial,at:'04:15'});
+  await confirm('schedule',409);
+  await wait('#mbConflict');
+  assert.equal(await p.inputValue('#mbMinutes'),'90');
+  assert.ok(await p.isDisabled('#mbSave'));
+  await p.tap('#mbMerge');await p.tap('#mbSave');
+  const merged=await confirm('schedule');
+  assert.deepEqual(merged,{...initial,minutes:90,at:'04:15',revision:2});
+  await text('#mbCurrentPlan','90 分钟');
+  await p.selectOption('#mbMode','daily');
+  assert.equal(await p.inputValue('#mbAt'),'04:15');
+  for(const zone of ['Asia/Tokyo','UTC','Asia/Shanghai'])
+    assert.equal(await p.locator('#mbTimeZone option[value="'+zone+'"]').count(),1);
+  await p.fill('#mbAt','01:23');
+  await p.selectOption('#mbTimeZone','UTC');
+  await fit(320,560);
+  await p.tap('#mbSave');await text('#mbExplain','01:23 · UTC');
+  const daily=await confirm('schedule');
+  assert.deepEqual(daily,{...merged,mode:'daily',at:'01:23',timeZone:'UTC',revision:3});
+  await text('#mbMetrics','01:23');
+  await p.tap('#mbSwitch');await p.tap('#mbSave');
+  await text('#mbDecision','关闭自动备份');
+  const disabled=await confirm('schedule');
+  assert.deepEqual(disabled,{...daily,enabled:false,revision:4});
+  await text('#mbTitle','自动备份已关闭');
+  const paused=await adminRequest();
+  assert.equal(paused.nextAt,null);
+  assert.equal(paused.configured,true);
+  assert.equal(paused.count,1);
+  assert.ok(await p.isEnabled('#mbBackup'));
+  const scheduleWrites=writes.length;
   await p.tap('#mbGuide summary');
   await p.selectOption('#mbFilter','auto');
   await p.tap('#mbBackup');
@@ -100,11 +160,11 @@ try{
   await p.evaluate(()=>refresh(false));
   assert.ok(await p.isVisible('#mbDialog[open]'));
   await p.tap('#mbCancel');
-  assert.equal(writes.length,0);
+  assert.equal(writes.length,scheduleWrites);
   await p.tap('#mbBackup');
   await confirm('backup');
   await text('#mbOutcome','手动备份成功');
-  assert.deepEqual(writes,[['backup',{}]]);
+  assert.deepEqual(writes.at(-1),['backup',{}]);
   assert.equal(await p.inputValue('#mbFilter'),'auto');
   assert.ok(await p.evaluate(()=>document.querySelector('#mbGuide').open));
   assert.equal(await p.isEnabled('#mbBackup'),false);
@@ -114,16 +174,24 @@ try{
   await wait('[data-check=passed]');
   assert.deepEqual(writes.at(-1),['verify',{id}]);
   assert.equal(await p.isEnabled('[data-mb-verify]'),false);
+  await p.tap('#mbSwitch');await p.tap('#mbSave');
+  await confirm('schedule');
+  await text('#mbTitle','自动备份正常');
   await p.selectOption('#mbFilter','all');
   assert.equal(await p.locator('.mbRow').count(),2);
   for(const [w,h] of [[320,560],[390,844],[768,1000],[844,390],[1440,1030]])await fit(w,h);
   const body=await p.innerText('#mbPage');
   assert.ok(!body.includes(dir)&&!body.includes(env.SNAPSHOT_KEY));
   if(process.argv.includes('--screenshots')){
-    for(const [width,height,name] of [[1440,1050,'desktop'],[390,840,'phone']]){
+    await p.waitForSelector('#toast',{state:'hidden'});
+    for(const [width,height,name] of [[1440,1450,'desktop'],[390,840,'phone']]){
       await p.setViewportSize({width,height});
-      await p.evaluate(()=>{window.scrollTo(0,0);document.activeElement?.blur()});
-      await p.screenshot({path:join(temp,'managed-backups-'+name+'.png'),fullPage:name==='desktop',animations:'disabled'});
+      await p.evaluate(phone=>{
+        document.activeElement?.blur();
+        if(phone)document.querySelector('#mbPlanBox').scrollIntoView({block:'center'});
+        else window.scrollTo(0,0);
+      },name==='phone');
+      await p.screenshot({path:join(temp,'managed-backups-'+name+'.png'),animations:'disabled'});
     }
   }
   // A verification badge must not survive a rewrite of the encrypted copy.
@@ -137,7 +205,7 @@ try{
   await wait('[data-check=failed]');
   await text('#mbOutcome','校验失败');
   await text('#mbTitle','有快照校验失败');
-  assert.equal(writes.length,3);
+  assert.equal(writes.length,scheduleWrites+4);
   unreachable=true;
   await p.tap('#mbRefresh');
   await text('#mbTitle','无法读取快照');
@@ -153,6 +221,81 @@ try{
   await controllerOffline(p,false);
   await wait('[data-check=failed]');
   assert.equal(await p.inputValue('#mbFilter'),'manual');
+  // Disabling the plan leaves the current key's snapshots and deletion controls usable.
+  await p.tap('#mbSwitch');await p.tap('#mbSave');
+  await confirm('schedule');await text('#mbTitle','自动备份已关闭');
+  await fit(320,560);
+  const deletion='[data-mb-delete]';
+  const delCount=writes.length;
+  await p.tap(deletion);
+  await text('#mbExplain',id.slice(-8));
+  assert.match(await p.innerText('#mbExplain'),/手动快照.*大小.*不可恢复/);
+  assert.ok(await p.isHidden('#mbLastWarning'));
+  await fit(320,560);
+  await p.tap('#mbCancel');
+  assert.equal(writes.length,delCount);
+  // Replace bytes during submission. The server should reject the stale revision,
+  // refresh the row and require a new confirmation.
+  const before=(await adminRequest()).items.find(item=>item.id===id);
+  await p.tap(deletion);
+  beforeWrite=()=>writeFileSync(manual,Buffer.concat([data,Buffer.from([1])]));
+  await confirm('delete',409);
+  await wait('#mbError');
+  await wait(deletion+':enabled');
+  assert.equal((await adminRequest()).count,2);
+  assert.deepEqual(writes.at(-1),['delete',{id,revision:before.revision,confirm:true,lastCopy:false}]);
+  const replacement=(await adminRequest()).items.find(item=>item.id===id);
+  assert.notEqual(replacement.revision,before.revision);
+  await p.tap(deletion);await confirm('delete');
+  assert.deepEqual(writes.at(-1),['delete',{id,revision:replacement.revision,confirm:true,lastCopy:false}]);
+  await text('#mbOutcome','已删除');
+  await text('#mbCount','共 1 份');
+  await p.selectOption('#mbFilter','all');
+  const last=(await adminRequest()).items[0];
+  await p.tap(deletion);
+  await wait('#mbLastWarning');
+  await text('#mbExplain',last.id.slice(-8));
+  await p.tap('#mbConfirm');
+  await wait('#mbAcknowledge');
+  assert.ok(await p.isDisabled('#mbConfirm'));
+  await fit(320,560);
+  await p.tap('#mbCancel');
+  assert.equal((await adminRequest()).count,1);
+  await p.tap(deletion);await p.tap('#mbConfirm');
+  assert.ok(!await p.isChecked('#mbAcknowledge'));
+  await p.tap('#mbAcknowledge');
+  await confirm('delete');
+  assert.deepEqual(writes.at(-1),['delete',{id:last.id,revision:last.revision,confirm:true,lastCopy:true}]);
+  await text('#mbCount','共 0 份');
+  assert.equal((await adminRequest()).count,0);
+  // Exercise the second page with synthetic, unverified names in the isolated
+  // directory. Their contents are deliberately never reported as verified.
+  const stamp=Date.now()-100000;
+  const prefix=manual.slice(0,manual.indexOf('manual-'));
+  assert.ok(prefix.startsWith(dir+'/clawpool-'));
+  for(let i=1;i<=51;i++){
+    const name=prefix+(stamp+i)+'-'+i.toString(16).padStart(24,'0')+'.cps';
+    writeFileSync(name,'disposable pagination fixture',{mode:0o600,flag:'wx'});
+  }
+  await p.tap('#mbRefresh');
+  await wait('#mbPager');
+  await fit(320,560);
+  assert.equal(await p.locator('.mbRow').count(),50);
+  await p.tap('#mbNext');await text('#mbCount','第 2 / 2 页');
+  await fit(320,560);
+  assert.equal(await p.locator('.mbRow').count(),1);
+  await p.selectOption('#mbFilter','passed');await text('#mbList','本页没有');
+  await p.selectOption('#mbFilter','all');
+  await p.tap('#mbPrev');await text('#mbCount','第 1 / 2 页');
+  await p.selectOption('#mbPageNumber','2');await text('#mbCount','第 2 / 2 页');
+  await p.tap(deletion);
+  assert.ok(await p.isHidden('#mbLastWarning'));
+  await confirm('delete');
+  await text('#mbCount','共 50 份');
+  assert.equal(writes.at(-1)[1].lastCopy,false);
+  assert.equal(writes.at(-1)[1].id,'1'.padStart(24,'0'));
+  assert.ok(await p.isHidden('#mbPager'));
+  assert.equal(await p.locator('.mbRow').count(),50);
   // Hold a real GET across navigation and a role change. Late replies must
   // never repopulate the dashboard or enable another account's controls.
   pending={ready:Promise.withResolvers(),release:Promise.withResolvers(),done:Promise.withResolvers()};
@@ -163,16 +306,16 @@ try{
   await p.waitForSelector('#mbPage',{state:'detached'});
   await p.evaluate(()=>document.querySelector('#logout').click());
   await p.waitForSelector('#login',{state:'visible'});
-  const before=readCount;
+  const adminReads=readCount;
   await p.evaluate(route=>{location.hash=route},route);
   await login(operator);
   pending.release.resolve();
   await pending.done.promise;
   await p.evaluate(()=>refresh(false));
-  assert.equal(readCount,before);
+  assert.equal(readCount,adminReads);
   assert.equal(await p.locator('#mbPage').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS backup controls, real encrypted copy and verification, tampering, permissions, stale responses and mobile layouts');
+  console.log('PASS schedules, concurrent edits, encrypted manual backup, verification, paged deletion, last-copy confirmation, session isolation and responsive layouts');
 }finally{
   pending?.release.resolve();
   await browser?.close();

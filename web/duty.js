@@ -64,7 +64,7 @@ function dutyPanel(missing=0){
     action('blueprints','','查看方案'));
   if(operations.total)add(operations.total+' 项运维申请待审批','最早申请于 '+date(operations.oldestAt),link('commands/pending','查看申请'));
   if(!pool.demo && (backup.lastFailed||backup.overdue||(!backup.enabled&&pool.nodes.length))){
-    const label=backup.lastFailed?'最近一次快照失败':backup.overdue?'控制端快照缺少近期成功记录':'尚未启用控制端定时快照';
+    const label=backup.schedule&&!backup.enabled?'调度端自动备份已关闭':backup.lastFailed?'最近一次快照失败':backup.overdue?'控制端快照缺少近期成功记录':'尚未启用控制端定时快照';
     add(label,backup.lastSuccess!==null?'最后成功时间 '+date(backup.lastSuccess):'尚无可确认的成功记录',
       action('snapshotInfo','','检查备份'),backup.lastFailed||backup.overdue);
   }
@@ -93,14 +93,15 @@ function dutyPanel(missing=0){
 function backupGuide(){
   const {backup}=pool.attention;
   info('检查控制端备份',`${infoRows({
-    '定时快照':backup.enabled?'每 '+backup.intervalSeconds/60+' 分钟':'未启用',
+    '定时快照':!backup.enabled?(backup.schedule?'已关闭':'未启用'):backup.schedule?.mode==='daily'?
+      '每天 '+backup.schedule.at+' · '+backup.schedule.timeZone:'每 '+backup.intervalSeconds/60+' 分钟',
     '最近成功':backup.lastSuccess!==null?date(backup.lastSuccess):'无记录',
     '最近结果':backup.lastFailed?'失败':backup.overdue?'缺少近期成功记录':backup.lastSuccess!==null?'成功':'未知'
   })}
   <ol class="backupSteps"><li>联系控制端管理员，检查快照目录权限、磁盘空间和服务日志。</li>
     <li>核对控制端配置中的快照目录、周期与密钥托管。请勿通过工单或聊天传递密钥。</li>
     <li>按完整包中的 <code>docs/recovery.md</code> 验证机外副本，并在隔离目录演练恢复。</li></ol>
-  <p>统计从最近一次灾备恢复后开始。启用定时快照后，若暂时没有成功记录或已超过两个周期，请检查。本页仅显示状态，完整恢复仍需演练。</p>
+  <p>最近一次灾备恢复或清空定时快照后重新统计。启用定时快照后，若暂时没有成功记录或已超过两个周期，请检查。本页仅显示状态，完整恢复仍需演练。</p>
   ${canOpen('management')?'<a href="#management/backups">进入调度端备份与校验 ›</a>':''}`);
 }
 

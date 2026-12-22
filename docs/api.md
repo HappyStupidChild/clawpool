@@ -21,7 +21,9 @@
 管理员和运维员还可读取 `machine.upgradeVersions`。缺失代表客户端未上报，空数组表示没有可用授权。提交升级命令时，每台目标设备必须已开启管理、明确授权所选版本且当前版本更低。下发前若授权或版本变化导致条件失效，系统取消对应操作。详见[升级指南](openclaw-upgrades.md)。
 
 - [服务体检](managed-services.md)使用 `GET /api/services` 读取 `revision`、`required`、`locked`、`checks`、`containers`。保存时向同一路径 POST 当前 `revision` 和完整的 `required` 数组，初版为 0。清单过期或版本冲突时返回 409。此设置只改变体检统计范围。
-- [调度端备份](managed-backups.md)使用 `GET /api/snapshots` 读取计划、清单和最近一次操作结果。`POST /api/snapshots/backup` 接受空对象，`POST /api/snapshots/verify` 接受由清单返回的 `{"id":"…"}`。HTTP 202 仅代表已受理，请轮询清单中的 `active` 和 `last`。接口不接收文件路径或密钥，不提供下载、恢复或删除。
+- [调度端备份](managed-backups.md)使用 `GET /api/snapshots` 读取计划、清单和最近一次操作结果。`POST /api/snapshots/backup` 接受空对象，`POST /api/snapshots/verify` 接受由清单返回的 `{"id":"…"}`。HTTP 202 仅代表已受理，请轮询清单中的 `active` 和 `last`。接口不接收文件路径或密钥，不提供下载或恢复。清单支持 `?page=2`，每页最多 50 份。超出范围返回最后一页，`page` 与 `pages` 为实际页码和总页数。`count`、`autoCount` 和 `manualId` 覆盖全部页面。
+- `configured` 表示已配置存储和密钥，`enabled` 只代表自动计划开关。向 `POST /api/snapshots/schedule` 提交清单返回的完整 `schedule`，例如 `{"revision":0,"enabled":true,"mode":"daily","minutes":60,"at":"02:00","timeZone":"Asia/Shanghai"}`。支持 `daily` 和 `interval`，间隔范围 1 至 10080 分钟，时间为 24 小时制，时区为 UTC 或 IANA 地区名。HTTP 200 返回新的计划及修订号。修订冲突时返回 409，需重新读取。
+- `POST /api/snapshots/delete` 仅接受当前快照的 `id`、文件修订标记 `revision` 和两个布尔值 `confirm`、`lastCopy`。用户确认后才可提交 `confirm: true`。最后一份须额外核对后提交 `lastCopy: true`，其他情况下须为 `false`。成功返回 HTTP 200 和 `{"id":"…","deleted":true}`。404 表示文件不存在，409 表示任务冲突、文件变化或确认条件不符。请刷新清单，避免自动重试。
 
 `GET /api/local-diagnostics` 返回调度机最近一次体检的 `checkedAt`、`stale` 和 `checks`。每一项包含 `id`、`state` 和 `detail`。摘要缺失或版本不一致时返回空列表，超过 180 秒标记过期。此接口不会触发命令执行。
 
