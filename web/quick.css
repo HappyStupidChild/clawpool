@@ -202,3 +202,25 @@
 @media(min-width:1281px) and (max-width:1480px) {
   .topbar nav:has(#pendingCount:not([hidden]),#appCount:not([hidden]),#followBadge:not([hidden])) { gap:0 7px; }
 }
+
+/* The administrator has a thirteenth navigation item on live controllers.
+   Let tablet layouts form two balanced rows and reserve room for counts. */
+@media(min-width:741px) and (max-width:950px) {
+  .topbar nav:has(a[href="#certificates"]:not([hidden])) {
+    display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:0 2px;
+  }
+  .topbar nav:has(a[href="#certificates"]:not([hidden])) a { font-size:13px; }
+}
+@media(min-width:951px) and (max-width:1080px) {
+  .topbar nav:has(a[href="#certificates"]:not([hidden])) { gap:0 5px; }
+  .topbar nav:has(a[href="#certificates"]:not([hidden])) a { font-size:13px; }
+}
+@media(min-width:1281px) {
+  .topbar nav:has(a[href="#certificates"]:not([hidden])) {
+    flex:auto; justify-content:space-between; gap:0 6px;
+  }
+  .topbar nav:has(a[href="#certificates"]:not([hidden])) .icon { display:none; }
+}
+@media(min-width:1281px) and (max-width:1420px) {
+  .topbar nav:has(a[href="#certificates"]:not([hidden])) a { font-size:13px; }
+}

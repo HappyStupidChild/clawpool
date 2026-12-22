@@ -17,6 +17,10 @@
 
 `GET /api/local-diagnostics` 返回调度机最近一次体检的 `checkedAt`、`stale` 和 `checks`。每一项包含 `id`、`state` 和 `detail`。摘要缺失或版本不一致时返回空列表，超过 180 秒标记过期。此接口不会触发命令执行。
 
+管理员可在 `GET /api/state` 的 `certificateMonitor` 查看 [Docker Worker 证书](docker-stack.md#证书管理与手动续签)报告。`mode` 为 `auto`、`paused`、`renewing` 或 `unknown`，`expectedRenewAt` 是估算值。`events` 仅含时间与签发、续签或失败类型。`certificateAction` 表示最近的控制请求，`certificateCooldowns` 给出下一次允许暂停和立即续签的时间。接口不提供私钥、原始日志或 Caddy 管理地址。
+
+仅在 `certificateControlAvailable` 为真、报告有效且入口处于支持的模式时，管理员可以向 `POST /api/certificate-actions` 发送 `{"action":"renew","checkedAt":1797900000000}`。使用该报告的毫秒时间戳，操作可选 `pause`（暂停 1 小时）、`enable`（恢复自动）和 `renew`（立即续签并恢复自动）。HTTP 202 代表已排队。等待 `certificateAction.status` 变为 `succeeded`、`failed` 或 `expired` 并核对最新报告。409 表示状态变化、请求冲突或前提不满足，429 表示操作过于频繁。仅容器内本地代理可以通过回环领取和回传结果。
+
 新版节点的 `machine.startup` 包含 `worker`、`gateway` 和 `remote`。前两项取值为 `ready`、`missing`、`disabled`、`stopped`、`mismatch` 或 `unknown`，远控客户端取值为 `running`、`installed`、`missing` 或 `unknown`。应同时核对节点心跳。离线设备只保留上次状态，客户端运行中不代表远控已获授权。
 
 ## 外部应用接口

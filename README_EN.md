@@ -28,6 +28,8 @@ From the repository root, use `npm run upstream -- fetch --all` for editable che
 
 **Docker Desktop groups services by Compose project.** The full LAN setup runs ten containers across six projects. Only `pool` in the `clawpool` project schedules tasks. You can maintain the optional services independently. Run `docker compose ls --all` to list projects or see the [project and service map in Chinese](docs/docker-stack.md#项目与容器对照表).
 
+**Certificate management** is available to admins from the navigation bar or the mobile More menu. The dedicated Docker Worker ingress uses automatic renewal by default. Check the live chain, renewal log and alerts, pause for one hour, resume early or request a verified renewal in the [certificate guide](docs/docker-stack.md#证书管理与手动续签).
+
 Git links under `upstream/src` pin independent repositories. The [server example](ops/server.env.example) and [worker example](ops/worker.env.example) contain no credentials. Generate local configuration with `node ops/init.mjs http://127.0.0.1:4310` for loopback testing or choose a reachable HTTPS worker URL. Keep the resulting files private. Maintainers can run `npm run verify:sources -- --remote` to check the pinned commits and the remote main revision.
 
 **New enrollment flow.** Assign each Mac an optional display name and a unique node ID. In the default **连接后勾选** mode, RC63 Workers discover agents on the target Mac. The controller waits for an administrator to select agents and shared concurrency after the first heartbeat. A selection cannot exceed local permissions without approval on that Mac. Use **预设配置** for older Workers or a known deployment profile.

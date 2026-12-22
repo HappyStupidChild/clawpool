@@ -85,6 +85,7 @@ function canOpen(view) {
   if (view==='progress') return role()==='employee';
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
+  if (view==='certificates') return isAdmin()&&!pool.demo;
   if (['users','apps','appOrders','coverage'].includes(view)) return isAdmin();
   if (view==='operationBatches' || view==='files' || view==='workflows' || view==='agents' || view==='queue' || view==='executions' || view==='load' || view==='connections') return canOperate();
   return true;
@@ -92,6 +93,8 @@ function canOpen(view) {
 
 function configureSession() {
   for (const link of document.querySelectorAll('nav a')) link.hidden = !canOpen(link.hash.slice(1));
+  const badge=$('#cmBadge');
+  badge.hidden=!certificateAlert()&&!(isAdmin()&&!pool.demo&&pool.tlsCertificates?.some(c=>c.status!=='ok'||c.nameMatches===false));
   const pending = pool.commandCounts?.pending ?? pool.commands.filter(c=>c.status==='pending').length;
   $('#pendingCount').hidden = !pending;
   $('#pendingCount').textContent = pending;
@@ -156,7 +159,7 @@ function setupRoute() {
   $('#contextAction').textContent = quick?.[0] || '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','coverage','files'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','coverage','files'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜设备或智能体',jobs:'搜索本页任务、应用或技能',apps:'搜索应用、能力、节点或智能体',usage:'搜索部门或智能体',

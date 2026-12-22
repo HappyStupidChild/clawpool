@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  overview:'集群概览', nodes:'节点管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', operationBatches:'运维批次', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
+  overview:'集群概览', nodes:'节点管理', certificates:'证书管理', connections:'接入诊断', coverage:'授权覆盖', agents:'智能体目录', commands:'运维审批', operationBatches:'运维批次', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入', appOrders:'应用工单'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -142,7 +142,7 @@ async function request(path, body, requestId) {
 let navigationPress=null;
 $('#content').addEventListener('pointerdown',event=>{
   if(!event.isPrimary)return;
-  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#aoPage button,[data-app-check],#followingPage button,#nfList button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=expiryNotices],[data-action=outageNotices],[data-action=outageHistory],[data-action=pendingEnrollments],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
+  const control=event.target.closest('#opPage button:not([data-action]):not(#opClear),#opPage button[data-action=inspect],#obPage button,#aoPage button,[data-app-check],#followingPage button,#nfList button,#cmControl button,#nfList [data-select-node],a[href^="#"],button:is([data-action=targetGuides],[data-action=approvalNotices],[data-action=expiryNotices],[data-action=outageNotices],[data-action=outageHistory],[data-action=pendingEnrollments],[data-action=appLedger],[data-action=appConnect],[data-action=coverageBatch],[data-action=appJobs],[data-action=appReceipts],[data-action=job],[data-action=attempts],[data-action=node])');
   navigationPress=event.button===0&&control?{control,id:event.pointerId,until:performance.now()+5000}:null;
 },true);
 window.addEventListener('pointerup',event=>{
@@ -284,6 +284,7 @@ function markStale(){
   memberRoster.stale();
   syncFirstAgent();
   if(page==='nodes'&&deviceId&&['summary','enrollment'].includes(deviceTab))render();
+  else if(page==='certificates')renderCertificateMonitor();
   else nodeList.sync();
   $('#syncText').textContent='上次同步 · '+clock(pool.now);
   $('.sync').classList.add('stale');
@@ -443,6 +444,7 @@ function render() {
       html = nodeManagement(); break;
     case 'coverage': return renderCoverage();
     case 'connections': return renderConnections();
+    case 'certificates': return renderCertificateMonitor();
     case 'commands': return renderOperations();
     case 'operationBatches': return renderOperationBatches();
     case 'users': html = coverageEntry('Users') + targetGuidesEntry() + usersPage(); break;

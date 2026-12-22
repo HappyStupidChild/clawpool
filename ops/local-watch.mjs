@@ -1,10 +1,14 @@
-// Periodic, read-only diagnostics on the scheduler Mac. No credentials or Docker socket enter the controller.
+// Diagnostics are read-only. Only the publish cycle consumes explicit admin actions.
 import {chmodSync,existsSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 import {inspectLocal} from './local-diagnostics.mjs';
-import {reportOf} from '../lib/local-status.mjs';
+import {localReport,reportOf} from '../lib/local-status.mjs';
+import {processCertificateAction} from './certificate-bridge.mjs';
+import {caddyControl} from './caddy-control.mjs';
+import {collectCertificates} from './certificate-monitor.mjs';
+import {mergeCertificateHistory} from '../lib/certificate-report.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {changeAgent,checkMac,launchLabel,loginFile,nodePath,stableNode,system,trusted,writeAtomic,xml} from './login-agent.mjs';
 
@@ -44,8 +48,18 @@ export function startupCheck(home=homedir(),run=system,interactive=false){
   }catch{return row('unknown','请在 Docker Desktop 及系统登录项核实自启设置')}
 }
 export async function snapshot(interactive=false){
-  const {checks}=await inspectLocal();
-  const data={version:releaseVersion,checkedAt:Date.now(),checks:[startupCheck(homedir(),system,interactive),...checks]};
+  const [{checks},certificateMonitor]=await Promise.all([inspectLocal(),collectCertificates().catch(()=>null)]);
+  if(certificateMonitor?.scopeKey){
+    const status=await caddyControl('status');
+    certificateMonitor.mode=status.mode;
+    certificateMonitor.pausedUntil=status.pauseUntil;
+  }
+  const edge=checks.find(c=>c.id==='edge');
+  if(edge?.state==='ok'&&certificateMonitor&&(['warn','error'].includes(certificateMonitor.state)||certificateMonitor.reason==='noLogs'||certificateMonitor.mode==='paused')){
+    edge.state=certificateMonitor.state==='error'?'error':'warn';
+    edge.detail='请到「证书管理」核对续签记录和证书链';
+  }
+  const data={version:releaseVersion,checkedAt:Date.now(),certificateMonitor,checks:[startupCheck(homedir(),system,interactive),...checks]};
   if(reportOf(data,Date.now()).checkedAt===null)throw Error('体检输出格式不正确');
   return data;
 }
@@ -57,10 +71,14 @@ function prepare(){
 }
 export function publish(data){
   prepare();
-  const summary=reportOf(data,Date.now());
+  const now=Date.now(),summary=reportOf(data,now,true);
   if(summary.stale)throw Error('请重新生成有效的体检摘要');
   // The container's non-root user needs read access. Only the whitelisted fields are published.
-  writeAtomic(report,JSON.stringify({version:releaseVersion,checkedAt:summary.checkedAt,checks:summary.checks})+'\n');
+  const {checkedAt,checks}=summary;
+  const previous=localReport(report,now,true);
+  if(previous.checkedAt>checkedAt)return;
+  const certificateMonitor=mergeCertificateHistory(summary.certificateMonitor,previous.certificateMonitor,checkedAt);
+  writeAtomic(report,JSON.stringify({version:releaseVersion,checkedAt,checks,certificateMonitor})+'\n');
   chmodSync(report,0o644);
 }
 // A child process puts a hard limit on synchronous OS calls as well as stalled I/O.
@@ -83,7 +101,20 @@ async function main(){
     }
     console.log('登录后自动体检已启用，每 60 秒更新一次');return;
   }
-  if(action==='publish'){publish(collectOnce());return}
+  if(action==='publish'){
+    const refresh=()=>{
+      const data=collectOnce();
+      publish(data);
+      return reportOf(data,Date.now(),true);
+    };
+    const report=refresh();
+    // A stopped controller must not prevent the independent health snapshot.
+    // Claim only a short-lived, authenticated request for this observed edge.
+    await processCertificateAction(report,{control:caddyControl,refresh}).catch(()=>{
+      console.error('证书操作通道未就绪，体检报告已保存。请核对控制端和入口版本。');
+    });
+    return;
+  }
   const data=await snapshot(action==='check');
   if(action==='collect'){
     // A timed-out probe may still own a socket. Finish once stdout has flushed.

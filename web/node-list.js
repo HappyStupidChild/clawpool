@@ -32,6 +32,7 @@ const nodeList=(()=>{
         <div class="nfHealthHead">
           <div class="nfHealthTitle">${icon('events')}<h2>调度端自动体检</h2><span id="nfVerdict" role="status">正在读取</span></div>
           <div class="nfButtons">
+            <a href="#certificates" id="nfCertificates">${icon('certShield')}证书管理</a>
             <button type="button" id="nfRead" class="simple" title="读取最近一次体检报告">${icon('refresh')}刷新报告</button>
             <button type="button" id="nfToggle" aria-controls="nfReport" aria-expanded="false">查看详情</button>
           </div>
