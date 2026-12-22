@@ -3,6 +3,7 @@
 /.worker-probe-*/
 /.worker-notices/
 /.worker-updates/
+/.device-policy/
 *.crt
 *.key
 *.pem

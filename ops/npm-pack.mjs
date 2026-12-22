@@ -16,7 +16,7 @@ const required=new Set([
   'integrations/examples/langchain_tools.py','integrations/examples/n8n.json',
   'integrations/examples/openclaw/clawpool/SKILL.md','integrations/examples/openclaw/mcp.example.json',
   'CHANGELOG.md','docs/acceptance.md','docs/access.md','docs/accounting.md','docs/apps.md','docs/blueprints.md',
-  'docs/managed-services.md','docs/managed-backups.md','docs/openclaw-upgrades.md','docs/worker-updates.md','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','启用远程升级.command',
+  'docs/managed-services.md','docs/managed-backups.md','docs/device-config.md','docs/openclaw-upgrades.md','docs/worker-updates.md','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','启用远程升级.command',
   'docs/dispatch.md','docs/ledger.md','docs/lom.md','docs/mcp.md','docs/notifications.md','docs/operations.md',
   'docs/platforms.md','docs/recovery.md','docs/schedules.md','docs/start-and-unlock.md','docs/tracking.md','docs/worker.md',
   'package.json','LICENSE','NOTICE','THIRD_PARTY_NOTICES.md','server.mjs','worker.mjs','.dockerignore','Dockerfile',
@@ -36,7 +36,7 @@ const optional=new Set([
   ...[
     'agent-slots-mobile','app-binding-mobile','app-checks','app-checks-mobile','app-expiry-mobile',
     'app-orders','app-orders-mobile','approval-notices-mobile','attempts-mobile','budgets',
-    'capacity','capacity-mobile','coverage-mobile','dispatch-policy','draft-review-mobile','drafts',
+    'capacity','capacity-mobile','coverage-mobile','device-config','dispatch-policy','draft-review-mobile','drafts',
     'drafts-mobile','enroll-readiness-mobile','enrollment-cleanup-mobile','enrollment-inbox-mobile','enrollment-overview-mobile',
     'expiry-notices-mobile','flow-canvas','flow-canvas-mobile','flows','flows-mobile','following','following-mobile',
     'impact-mobile','ledger','ledger-mobile','library','library-mobile',

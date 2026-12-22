@@ -4,6 +4,8 @@
 
 [Worker 发布检测和升级接口](https://github.com/HappyStupidChild/clawpool/blob/main/docs/worker-updates.md#管理接口)只供管理员使用。
 
+正式管理员通过 POST /api/device-config/read 读取最多 50 个节点的脱敏配置，POST /api/device-config/apply 仅接受按设备版本绑定的结构化变更，新密钥需要逐台封装。操作可通过运维批次与回执查询。[授权与使用指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/device-config.md)
+
 | 接口 | 凭据 | 可访问位置 |
 | --- | --- | --- |
 | `/api/v1/…` 与 `/mcp` | 每个应用单独签发的 `cp_` 令牌 | 独立应用 HTTPS 入口或同机回环 |

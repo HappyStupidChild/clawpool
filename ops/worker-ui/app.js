@@ -142,6 +142,7 @@ function showHealth(data) {
   const registered = !!data.config;
   $('serviceActions').hidden = !registered;
   showUpgradeAccess(data.config);
+  showPolicy(data);
   const opt=data.remoteUpdate;
   $('workerPermission').hidden=!registered||!opt;
   $('allowUpdates').hidden=!opt?.available||opt.enabled||!data.config?.outbox;
@@ -649,6 +650,161 @@ $('probe').onclick = ()=>run('正在验证已登记的 Worker 入口…',async()
   $('probeResult').hidden = false;
   $('probeResult').scrollIntoView({block:'nearest'});
 });
+
+// Keep the redacted service inventory separate from the authorization list.
+// Neither collecting nor editing a permission ever needs a provider key.
+const policyDialog=$('policyDialog');
+let editingPolicy,policyRows=[];
+function showPolicy(data){
+  const managed=data.config?.managed,policy=data.policy;
+  $('policyCard').hidden=!data.config;
+  $('policyActions').hidden=$('policyScope').hidden=!managed||!policy;
+  if(!managed||!policy){
+    rows('policyScope',[]);
+    badge('policyBadge',managed?'需检查':'只读探测',managed?'warn':'');
+    set('policyHint',managed?'未能读取本机授权。请检查执行机包、配置和文件权限，再重新检测。':
+      '如需允许调度端调整运行参数、模型和临时防休眠，请先在「配置执行机.command」开启受限管理。');
+    return;
+  }
+  const {runtime,mac,providers}=policy.permissions;
+  const any=runtime||mac||providers.length;
+  badge('policyBadge',any?'已配置':'未授权',any?'ok':'');
+  rows('policyScope',[
+    ['运行参数',runtime?'允许':'关闭'],['临时防休眠',mac?'允许':'关闭'],
+    ['模型服务商',providers.length+' 个'],['密钥管理',providers.filter(p=>p.keys).length+' 个服务商']
+  ]);
+  set('policyHint',policy.reason||'按服务商限定模型参数、请求地址和密钥管理。调度端无法查看原密钥。');
+}
+function providerChoice(provider,grant,index){
+  const {id,baseUrl,create,profile}=provider;
+  // Never silently transfer an old permission to a changed auth-profile URL.
+  const shifted=profile&&grant&&(grant.urls.length!==1||grant.urls[0]!==baseUrl);
+  const editable=provider.editable&&!shifted;
+  const box=document.createElement('div');
+  box.className='policyProvider';
+  function tick(parent,label,checked){
+    const row=document.createElement('label'),input=document.createElement('input');
+    row.className='tick';
+    input.type='checkbox';
+    input.checked=checked;
+    row.append(input,document.createTextNode(label));
+    parent.append(row);
+    return input;
+  }
+  const enabled=tick(box,id+' · '+(editable?(create?'允许创建专用服务商':'允许管理模型参数'):grant?'仅可取消原授权':'仅供查看'),!!grant);
+  enabled.className='policyGrant';
+  enabled.disabled=!editable&&!grant;
+  const endpoint=document.createElement('code');
+  endpoint.textContent=baseUrl||(create?'需填入 HTTPS 地址并授权密钥管理':'当前地址已隐藏或未配置');
+  box.append(endpoint);
+  const detail=document.createElement('div'),label=document.createElement('label'),urls=document.createElement('textarea');
+  label.textContent='精确允许的请求地址';
+  urls.id='policyUrl'+index;
+  label.htmlFor=urls.id;
+  urls.setAttribute('data-url-list','');
+  urls.rows=2;
+  urls.maxLength=2568;
+  urls.setAttribute('autocapitalize','off');
+  urls.setAttribute('spellcheck','false');
+  urls.value=grant?grant.urls.join('\n'):baseUrl;
+  urls.readOnly=!editable||!!profile;
+  if(profile&&editable){
+    urls.value=baseUrl;
+    label.textContent='仅允许当前地址。独立认证档案可能优先于这里的密钥。';
+  }
+  if(shifted)label.textContent='地址或认证配置已变化，请先撤销原授权，核对后再重新授权。';
+  urls.placeholder='https://gateway.example.com/v1';
+  detail.append(label,urls);
+  const keys=tick(detail,'允许轮换或清除该服务商的密钥',!!grant?.keys);
+  keys.disabled=!editable;
+  detail.hidden=!enabled.checked;
+  box.append(detail);
+  $('policyProviders').append(box);
+  return {id,enabled,detail,urls,keys,create,editable};
+}
+function approvedAddress(s,keys){
+  if(s.length>320||!/^https?:\/\/(?:[A-Za-z0-9._-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?(?:\/[A-Za-z0-9._~/-]*)?$/.test(s))return false;
+  let u;
+  try{u=new URL(s)}catch{return false}
+  const path=s.slice(s.indexOf('://')+3).replace(/^[^/]*/,'');
+  return s===u.origin+path&&u.port!=='0'&&!path.includes('//')&&!path.split('/').some(p=>p==='.'||p==='..')&&
+    (u.protocol==='https:'||!keys&&['localhost','127.0.0.1','[::1]'].includes(u.hostname));
+}
+function previewPolicy(){
+  if(!editingPolicy)return;
+  const next={runtime:$('policyRuntime').checked,mac:$('policyMac').checked,providers:[]};
+  let issue='';
+  for(const row of policyRows){
+    row.detail.hidden=!row.enabled.checked;
+    if(!row.enabled.checked)continue;
+    const keys=row.keys.checked,urls=row.urls.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    const bad=row.create&&!keys||!urls.length||urls.length>8||new Set(urls).size!==urls.length||!urls.every(v=>approvedAddress(v,keys));
+    row.urls.setAttribute('aria-invalid',String(bad));
+    if(!row.editable&&!issue)issue='请先核对 '+row.id+'。当前不可管理，请取消勾选后再保存。';
+    if(row.create&&!keys&&!issue)issue='创建 '+row.id+' 需要同时允许密钥管理。';
+    if(bad&&!issue)issue='请核对 '+row.id+' 的请求地址。需填写 1 至 8 个不同的规范地址，开启密钥管理时仅允许 HTTPS。';
+    next.providers.push({id:row.id,urls,keys});
+  }
+  if(next.providers.length>64)issue='每台设备最多授权 64 个服务商。';
+  const canonical=p=>JSON.stringify({...p,providers:[...p.providers].sort((a,b)=>a.id.localeCompare(b.id))});
+  const same=canonical(next)===canonical(editingPolicy.policy.permissions);
+  const empty=!next.runtime&&!next.mac&&!next.providers.length;
+  set('policyPreview',issue||(same?'当前授权未变更。':empty?'将撤销本机设备配置授权。':
+    '保存后允许运行参数调整 '+(next.runtime?'是':'否')+' · 临时防休眠 '+(next.mac?'是':'否')+' · 服务商 '+
+    next.providers.length+' 个 · 密钥管理 '+next.providers.filter(p=>p.keys).length+' 个'));
+  $('policyPreview').toggleAttribute('data-warning',!!issue||empty&&!same);
+  $('policyApply').disabled=!!issue||same;
+  $('policyApply').textContent=empty&&!same?'撤销全部配置授权':'保存授权';
+  $('policyApply').className=empty&&!same?'danger':'primary';
+  return !issue&&!same?next:null;
+}
+$('policyEdit').onclick=()=>{
+  if(!status?.config?.managed||!status.policy||busy||closed)return;
+  if(changed()||conflict)return feedback('请先保存本机配置或还原修改，再编辑授权。',true);
+  editingPolicy=status;
+  const {id}=status.config,{permissions,providers}=status.policy;
+  set('policyTarget','仅允许当前节点 '+id+' 的调度端管理员调整以下设置。取消勾选可撤销对应权限。');
+  set('policyConfirmLabel','请输入节点 ID「'+id+'」确认更改');
+  $('policyConfirm').value='';
+  $('policyRuntime').checked=permissions.runtime;
+  $('policyMac').checked=permissions.mac;
+  $('policyProviders').replaceChildren();
+  const choices=[...providers];
+  for(const grant of permissions.providers)
+    if(!choices.some(p=>p.id===grant.id))choices.push({id:grant.id,editable:false});
+  policyRows=choices.map((p,i)=>providerChoice(p,permissions.providers.find(g=>g.id===p.id),i));
+  if(!choices.length)set('policyProviders','暂未检测到模型服务商。');
+  set('policyError','');
+  previewPolicy();
+  policyDialog.showModal();
+  policyDialog.scrollTop=0;
+};
+$('policyForm').oninput=()=>{set('policyError','');previewPolicy()};
+$('policyCancel').onclick=()=>policyDialog.close();
+policyDialog.onclose=()=>{
+  editingPolicy=null;
+  policyRows=[];
+  $('policyProviders').replaceChildren();
+  $('policyConfirm').value='';
+};
+$('policyForm').onsubmit=e=>{
+  e.preventDefault();
+  if(!editingPolicy||status!==editingPolicy||closed||busy)return;
+  const permissions=previewPolicy();
+  if(!permissions)return;
+  const {id,revision}=editingPolicy.config,policyRevision=editingPolicy.policy.revision;
+  const confirm=$('policyConfirm').value.trim();
+  if(confirm!==id){
+    set('policyError','输入与当前节点 ID 不一致，请重新核对。');
+    $('policyConfirm').focus();
+    return;
+  }
+  policyDialog.close();
+  run('正在保存设备配置授权…',async()=>{
+    const result=await api('policy',{id,revision,policyRevision,permissions,confirm});
+    return afterWrite(id,result.message);
+  });
+};
 
 // This local editor changes just the upgrade allowlist. It never enables management,
 // restarts the Worker, contacts a registry or triggers the upgrade itself.

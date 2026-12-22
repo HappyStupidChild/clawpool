@@ -88,7 +88,7 @@ function checkedOperationReceipt(result,owner,requestId,submission){
   return {owner,requestId,batchId,ids,nodes,status};
 }
 
-async function submitOperation(body){
+async function submitOperation(body,configuration){
   if(operationUnconfirmed())return;
   if(!operationOnline())throw Error('连接中断，请恢复网络后重新提交。');
   const owner=pool.user.id, token=activeToken, handler=editHandler, hash=location.hash, access=role();
@@ -103,7 +103,10 @@ async function submitOperation(body){
   for(const event of ['offline','pagehide','hashchange','visibilitychange'])
     window.addEventListener(event,interrupt,{signal:events.signal,capture:true});
   try{
-    const result=await request('commands',{...body,requestId},requestId);
+    // Configuration confirmations use the same receipt recovery without placing
+    // provider settings or sealed credentials in ordinary operation arguments.
+    const result=configuration?await request('device-config/apply',{...configuration,requestId},requestId):
+      await request('commands',{...body,requestId},requestId);
     if(!current())return;
     if(events.signal.aborted||!operationOnline())return void operationUnconfirmed();
     operationReceipt=checkedOperationReceipt(result,owner,requestId,body);
@@ -208,6 +211,9 @@ function operationDetail(c){
     </section>
     <section><h3>操作参数</h3>${args?`<dl>${args}</dl>`:'<small>无附加参数</small>'}</section>
     ${upgradePanel(c)}
+    ${c.kind==='config.apply'&&isAdmin()&&!pool.demo?`<section><h3>配置核对</h3>
+      <a href="#management/configuration/${esc(c.node)}">查看该设备最近上报的配置 ${icon('next')}</a>
+      <p>配置记录仅列出变更范围。请核对设备回执与最近上报时间。</p></section>`:''}
     ${c.kind==='worker.update'&&isAdmin()&&!pool.demo?`<section><h3>Worker 版本</h3>
       <p>升级目标 · ${esc(c.args.version)}　最近心跳 · ${esc(findNode(c.node)?.workerVersion||'未上报')}</p>
       <button type="button" class="simple" id="opWorkerUpdates" data-node="${esc(c.node)}">查看 Worker 版本与升级</button></section>`:''}

@@ -1,0 +1,101 @@
+/* Management and device detail share this admin-only view. */
+#dcView,.dcDialog { min-width:0; overflow-wrap:anywhere; }
+#dcView button,.dcDialog button,#dcView select,#dcView a,#dcView summary,.dcDialog input,.dcDialog select {
+  min-height:42px; max-width:100%;
+}
+#dcView button:disabled,.dcDialog button:disabled { cursor:not-allowed; }
+#dcView a { font-size:13px; }
+.dcTop,.dcSection { padding:19px 22px; }
+.dcHeading,.dcLine,.dcActions,.dcSwitch,.dcBadges { display:flex; align-items:center; flex-wrap:wrap; gap:8px 13px; }
+.dcLine,.dcHeading { justify-content:space-between; }
+.dcHeading label { flex:1 1 215px; max-width:32%; color:var(--muted); }
+.dcHeading select { color:var(--ink); font-weight:600; }
+#dcSummary { flex:1 1 200px; min-width:0; }
+#dcSummary a { min-height:34px; font-weight:600; }
+#dcSummary .icon,.dcActions .icon { width:16px; height:16px; }
+#dcNote>p { margin-top:12px; border-top:1px solid var(--rule); padding-top:8px; }
+#dcNote .simple { min-height:32px; margin-left:6px; }
+.dcSwitch { margin:16px 0; background:#e8eef8; border-radius:12px; width:fit-content; padding:4px; gap:3px; }
+.dcSwitch button { background:transparent; color:#53647c; border-color:transparent; font-size:13px; font-weight:600; }
+.dcSwitch button[aria-pressed=true] { background:white; border-color:#e4eaf6; color:#214db8; box-shadow:0 1px 4px #12224e10; }
+.dcSwitch button:not([aria-pressed=true]):hover { color:var(--blue); }
+.dcSection { margin-top:14px; }
+.dcLine h3 { font-size:17px; display:flex; align-items:center; gap:9px; min-width:0; }
+.dcLine h3 .icon { color:#365ece; }
+.dcLine .dcReason { color:#87520f; background:#fff7e8; border-radius:8px; padding:7px 10px; }
+.dcCells { margin:14px 0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 18px; }
+.dcCells dt,.dcChoice small,#dcCount { color:var(--muted); font-weight:400; font-size:12px; }
+.dcCells dd { margin-top:3px; font-size:14px; font-weight:550; }
+.dcEndpoint .dcCells { border-radius:10px; padding:13px 15px; background:#f1f6ff; grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)); }
+.dcEndpoint .dcCells dd { color:#214783; }
+.dcModels { border-top:1px solid var(--rule); }
+.dcModels[open] { gap:0; }
+.dcModels[open]>*+* { margin:0; }
+.dcModels summary { line-height:1.65; padding:11px 0 5px; }
+.dcModel { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.4fr); gap:5px 12px; padding:11px 0; }
+.dcModel b { font-weight:550; }
+.dcModel+.dcModel { border-top:1px dashed var(--rule); }
+.dcModel p+p+p { grid-column:1/-1; }
+.dcAgents { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:7px; margin:10px 0; }
+.dcAgents a { background:#f4f8fe; padding:10px 12px; border-radius:9px; }
+.dcAgents a span { color:var(--muted); margin-left:auto; }
+.dcAgents a:hover { background:#e7f0ff; }
+.dcBadges { gap:6px; margin:9px 0 15px; }
+.dcBadges span { font-size:12px; border:1px solid #d3e3f8; color:#375079; padding:5px 10px; border-radius:10px; background:#f6faff; }
+.dcFooter { margin-top:14px; }
+.dcFooter .dcActions { gap:6px 17px; }
+.dcDialog { display:grid; gap:13px; }
+.dcDialog>*,.dcGrid>*,.dcChoice>*,.dcDiff>*,.dcPreview,.dcFallback>* { min-width:0; }
+.dcDialog select { text-overflow:ellipsis; }
+.dcTargets,.dcReviews,#dcChoices { border-radius:10px; overflow:auto; overscroll-behavior:contain; max-height:clamp(160px,33dvh,400px); }
+.dcTargets { padding:12px 14px; background:#f2f6ff; font-size:13px; max-height:160px; }
+.dcTargets p { margin-top:6px; }
+.dcReviews,#dcChoices { border:1px solid var(--rule); padding-inline:12px; }
+#dcChoices>p { padding:14px 0; }
+.dcChoice { display:flex; gap:10px; align-items:center; min-height:48px; padding:8px 0; cursor:pointer; }
+.dcChoice input { flex:none; padding:0; width:18px; height:18px; min-height:18px; accent-color:var(--blue); }
+.dcChoice:has(:disabled) { color:var(--muted); cursor:not-allowed; }
+.dcChoice small { display:block; }
+.dcChoice+.dcChoice,.dcPreview+.dcPreview { border-top:1px solid var(--rule); }
+.dcGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.dcFallback { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-bottom:8px; }
+.dcPreview { padding:12px 0; }
+.dcPreview dl { display:block; margin:6px 0 0; }
+.dcPreview p { margin-top:5px; }
+.dcDiff { display:grid; grid-template-columns:96px minmax(0,1fr); gap:6px; margin-top:4px; font-size:13px; }
+.dcDiff dd b { color:#194bb7; }
+@media(max-width:1180px){
+  #mgCenter .mgTabs a { flex:1 1 11%; padding:8px 2px; flex-direction:column; gap:3px; font-size:13px; }
+}
+@media(max-width:900px){
+  .dcHeading label { max-width:100%; }
+  .dcModel,.dcCells,.dcEndpoint .dcCells { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .dcEndpoint .dcCells>div:first-child,.dcModel p+p { grid-column:1/-1; }
+}
+@media(max-width:720px){
+  #mgCenter .mgTabs a { flex-basis:21%; font-size:12px; }
+  #dcView button,#dcView select,.dcDialog button,.dcDialog select,.dcDialog input:not([type=checkbox]) { min-height:44px; }
+  #dcView select,.dcDialog input,.dcDialog select { font-size:16px; }
+  .dcTop,.dcSection { padding:15px; }
+  .dcSwitch { width:100%; flex-wrap:nowrap; }
+  .dcSwitch button { flex:auto; padding:5px 4px; font-size:13px; }
+  .dcHeading .dcActions { flex:1 1 100%; }
+  .dcHeading .dcActions button { flex:auto; }
+  .dcLine h2 { font-size:16px; }
+  .dcCells,.dcEndpoint .dcCells { gap:12px; }
+  .dcModel { grid-template-columns:minmax(0,1fr); }
+  .dcAgents a { flex-wrap:wrap; }
+  .dcActions { gap:6px 9px; }
+  .dcActions button { padding-inline:11px; }
+  .dcReviews,#dcChoices { max-height:38dvh; }
+  #editor:has(.dcDialog) .dialogFoot { position:sticky; bottom:0; border-top:1px solid var(--rule); background:#fff;
+    padding-bottom:max(10px,env(safe-area-inset-bottom)); }
+  #editor:has(.dcDialog) { padding-bottom:0; }
+}
+@media(max-width:430px){
+  .dcSwitch button { flex-direction:column; gap:2px; font-size:12px; }
+  .dcGrid { grid-template-columns:minmax(0,1fr); }
+  .dcAgents a span { width:100%; order:3; }
+  .dcAgents a .icon { margin-left:auto; }
+  .dcEndpoint .dcCells { grid-template-columns:minmax(0,1fr); }
+}

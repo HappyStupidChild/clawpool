@@ -82,6 +82,30 @@ function preset(){
   }
   catch{return null}
 }
+// The local panel works even if a previous standalone installation lacks
+// the policy module. A failed policy lookup must never grant a new scope.
+async function policyView(id){
+  try{
+    const [{panelPolicy},{validPermissions,revisionId,labels,newProvider},{validProvider,safeBaseUrl}]=await Promise.all([
+      import('../lib/device-policy.mjs'),import('../lib/device-settings.mjs'),import('../lib/claw-config.mjs')
+    ]);
+    const view=await panelPolicy(dir,id);
+    if(!revisionId(view?.revision)||!validPermissions(view.permissions)||!Array.isArray(view.providers))return null;
+    const {runtime,mac,providers}=view.permissions;
+    const seen=new Set(),choices=[];
+    for(const p of view.providers){
+      if(!validProvider(p?.id)||seen.has(p.id))return null;
+      seen.add(p.id);
+      const baseUrl=safeBaseUrl(p.baseUrl);
+      const create=p.create===true&&newProvider(p.id)&&!p.baseUrl&&p.profile!==true;
+      choices.push({id:p.id,baseUrl,editable:p.editable===true&&(!!baseUrl||create),
+        ...(create?{create:true}:{}),...(p.profile===true?{profile:true}:{})});
+    }
+    return {revision:view.revision,providers:choices,
+      permissions:{runtime,mac,providers:providers.map(({id,urls,keys})=>({id,urls,keys}))},
+      reason:Object.values(labels).includes(view.reason)?view.reason:''};
+  }catch{return null}
+}
 function manager(clock){
   let pending;
   const revisionKey=random();
@@ -132,7 +156,8 @@ function manager(clock){
         try{remoteUpdate=permissionState(dir,config.id);}
         catch{remoteUpdate={available:false,enabled:false,reason:'请检查本机升级授权文件和目录权限。'};}
       }
-      return {version:releaseVersion,remoteUpdate,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
+      const policy=config?.managed?await policyView(config.id):null;
+      return {version:releaseVersion,remoteUpdate,policy,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='check'){
@@ -185,6 +210,34 @@ function manager(clock){
       saveConfig(dir,config.id,current,{AGENTS:agents.join(','),TAGS:tags.join(','),SLOTS:String(slots),
         WORKER_FOLLOW_AGENTS:options.followAgents?'1':'0',WORKER_SLOT_CEILING:String(options.slotCeiling??'')});
       return {message:'已保存到本机。请在下一轮探测和心跳后核对调度端的生效范围。旧版 Worker 请先排空任务再升级并重载。'};
+    }
+    if(action==='policy'){
+      fields(body,['id','revision','policyRevision','permissions','confirm']);
+      const {config}=profile(body.id);
+      ensure(config.managed,'请先在「配置执行机.command」开启受限管理，再重新检测。');
+      ensure(body.confirm===config.id,'请手动输入当前节点 ID 确认授权。');
+      ensure(body.revision===config.revision,'本机配置已变化，请重新检测。');
+      const view=await policyView(config.id);
+      ensure(view,'授权模块不可用，请核对本机程序和权限。');
+      ensure(view.revision===body.policyRevision,'本机配置授权已变化，请重新检测后核对。');
+      const {validPermissions}=await import('../lib/device-settings.mjs');
+      const next=body.permissions;
+      ensure(validPermissions(next),'请核对授权范围和完整地址。仅允许 HTTPS 或本机回环地址，密钥管理限 HTTPS。');
+      for(const grant of next.providers){
+        const candidate=view.providers.find(p=>p.id===grant.id&&p.editable);
+        ensure(candidate,'请取消不可用的服务商授权后再保存。');
+        if(candidate.create)ensure(grant.keys&&grant.urls.every(s=>s.startsWith('https://')),
+          '新服务商需使用 HTTPS 并授权密钥管理。');
+        if(candidate.profile)ensure(grant.urls.length===1&&grant.urls[0]===candidate.baseUrl,
+          '存在独立认证配置时，仅允许当前请求地址。');
+      }
+      const {config:fresh}=profile(config.id);
+      ensure(fresh.managed&&fresh.revision===config.revision,'本机配置已变化，请重新检测。');
+      try{
+        const {savePanelPolicy}=await import('../lib/device-policy.mjs');
+        await savePanelPolicy(dir,config.id,view.revision,next);
+      }catch{fail('授权保存未确认，请重新检测，核对本机配置、请求地址和文件权限。')}
+      return {message:'已保存本机设备配置授权。请在调度端核对最新心跳。未修改模型设置或密钥。'};
     }
     if(action==='upgrades'){
       fields(body,['id','revision','versions','confirm']);
@@ -258,7 +311,7 @@ export async function startPanel({clock=Date.now,idleMs=1800000}={}){
         const [file,type]=assets.get(req.url);
         return send(200,readFileSync(join(dir,'worker-ui',file)),type);
       }
-      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|upgrades|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
+      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|upgrades|policy|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
       if(req.headers.origin!==origin||req.headers.authorization!=='Bearer '+key||
          !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||
          (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();

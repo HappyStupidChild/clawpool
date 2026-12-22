@@ -176,6 +176,17 @@
           <dl id="detection"></dl>
           <ul id="issues" hidden></ul>
         </section>
+        <section class="card" id="policyCard" aria-labelledby="policyTitle" hidden>
+          <div class="line">
+            <h2 id="policyTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>设备配置授权</h2>
+            <span id="policyBadge" class="badge"></span>
+          </div>
+          <p id="policyHint"></p>
+          <dl id="policyScope" hidden></dl>
+          <div id="policyActions" class="actions" hidden>
+            <button id="policyEdit" type="button" aria-haspopup="dialog">编辑授权</button>
+          </div>
+        </section>
         <section class="card" id="upgradeCard" aria-labelledby="upgradeTitle" hidden>
           <div class="line">
             <h2 id="upgradeTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>OpenClaw 升级授权</h2>
@@ -226,6 +237,29 @@
     </div>
     <footer>仅限本机使用。空闲 30 分钟后面板服务自动退出，关闭面板不会停止 Worker。</footer>
   </main>
+  <dialog id="policyDialog" aria-labelledby="policyHeading">
+    <form id="policyForm" method="dialog" autocomplete="off">
+      <h2 id="policyHeading">设备配置授权</h2>
+      <p id="policyTarget"></p>
+      <label class="tick"><input id="policyRuntime" type="checkbox">允许运行参数调整</label>
+      <p class="scopeHelp">包括并发、超时、主模型、备用模型与图像模型。模型仍受本机允许名单限制。</p>
+      <label class="tick"><input id="policyMac" type="checkbox">允许 Mac 临时防休眠</label>
+      <p class="scopeHelp">允许调度端发起或结束临时防休眠，每次最长 8 小时。锁屏和显示器休眠保持不变。如需提前结束，请在撤销前先从调度端停止。</p>
+      <h3 class="divider">模型服务商</h3>
+      <p>只勾选需要托管的服务商。每行一个完整请求地址，最多 8 个，不能含账号、密钥、查询参数或通配符。仅接受 HTTPS 或本机回环地址。</p>
+      <p>允许密钥管理时，所有地址必须使用 HTTPS。切换地址需要同时配置新密钥，此处无需填写密钥。</p>
+      <p>需要独立的服务商时，先在「配置执行机.command」的模型允许名单中添加 <code>clawpool-xxx/model</code> 并重新检测，再在此授权。</p>
+      <div id="policyProviders"></div>
+      <p id="policyPreview" role="status"></p>
+      <label id="policyConfirmLabel" for="policyConfirm"></label>
+      <input id="policyConfirm" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p id="policyError" role="alert" hidden></p>
+      <div class="actions">
+        <button id="policyApply" class="primary" type="submit" disabled>保存授权</button>
+        <button id="policyCancel" type="button">取消</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="upgradeDialog" aria-labelledby="upgradeDialogTitle">
     <form id="upgradeForm" method="dialog" autocomplete="off">
       <h2 id="upgradeDialogTitle">编辑 OpenClaw 升级授权</h2>

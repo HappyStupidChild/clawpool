@@ -154,6 +154,24 @@ dd { text-align: right; font-weight: 550; }
 #services { align-items: center; }
 dialog { width: min(420px, 94%); padding: 23px; color: var(--ink); border: 0; border-radius: 16px; box-shadow: 0 20px 70px #17365d40; }
 dialog::backdrop { background: #09203966; }
+#policyDialog { width:min(610px,94%); max-height:92dvh; overflow:auto; }
+#policyDialog .scopeHelp { margin:3px 0 0 26px; }
+#policyDialog h3 { margin-top:20px; }
+#policyTarget { color:var(--ink); margin:9px 0 12px; }
+#policyProviders { display:grid; gap:10px; margin:14px 0; }
+.policyProvider { border:1px solid var(--line); border-radius:10px; padding:13px 15px; background:var(--light); }
+.policyProvider:has(.policyGrant:checked) { border-color:#8dcab9; background:#f1faf7; }
+.policyProvider > label { margin:0; }
+.policyProvider code { display:block; margin:5px 0 0 26px; color:var(--muted); }
+.policyProvider [data-url-list] { margin-top:10px; }
+.policyProvider textarea { font:13px/1.55 ui-monospace,monospace; }
+#policyPreview { color:var(--teal); }
+#policyDialog #policyError,#policyPreview[data-warning] { color:#9a3530; }
+@media(max-width:570px){
+  #policyDialog { padding:17px; }
+  #policyDialog textarea { font-size:16px; }
+  #policyDialog .tick { min-height:34px; }
+}
 #upgradeList { display:flex; flex-wrap:wrap; gap:6px; max-height:122px; overflow:auto; }
 #upgradeList:not(:empty),#upgradeActions { margin-top:13px; }
 #upgradeList span { font-size:13px; color:#1b4d91; background:#edf4ff; padding:3px 9px; border-radius:6px; }

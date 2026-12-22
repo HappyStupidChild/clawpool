@@ -57,13 +57,13 @@ function workerConsoleGuide(n){
 }
 
 function renderManagement(){
-  const tabIcons={home:'home',services:'events',backups:'backupIcon',versions:'updateIcon',
+  const tabIcons={home:'home',configuration:'server',services:'events',backups:'backupIcon',versions:'updateIcon',
     notifications:'bell',dispatch:'controls',storage:'file'};
   if(page!=='management'||!canOpen('management'))return;
-  const tabs={home:'管理概览',dispatch:'调度策略',storage:'存储配额',services:'服务体检',backups:'调度端备份',versions:'版本与升级',notifications:'通知设置'};
+  const tabs={home:'管理概览',configuration:'设备配置',dispatch:'调度策略',storage:'存储配额',services:'服务体检',backups:'调度端备份',versions:'版本与升级',notifications:'通知设置'};
   const key=location.hash.split('/')[1];
   const tab=Object.hasOwn(tabs,key)?key:'home';
-  const identity=JSON.stringify([tab,pool.user.id]);
+  const identity=JSON.stringify([tab,pool.user.id,tab==='configuration'?location.hash:'']);
   let panel=$('#managementPanel');
   if(!panel||panel.dataset.view!==identity){
     update($('#content'),`<div id="mgCenter">
@@ -72,6 +72,7 @@ function renderManagement(){
       <div id="managementPanel" data-view="${esc(identity)}"></div></div>`);
     panel=$('#managementPanel');
   }
+  if(tab==='configuration')return renderDeviceConfig(panel);
   if(tab==='dispatch'||tab==='storage')return renderResourcePolicy(panel,tab);
   if(tab==='services')return renderManagedServices(panel);
   if(tab==='backups')return renderManagedBackups(panel);
@@ -85,7 +86,7 @@ function renderManagementLinks(panel,tab){
   const groups=tab==='notifications'?
     [['手机通知',['followNotices','outageNotices','approvalNotices','expiryNotices']]]:
     [['调度端',['mgDispatch','mgStorage','mgServices','certificates','mgBackups','mgVersions','mgNotices','endpoints']],
-     ['设备接入与运维',['workerConsole','pendingEnrollments','batches','connections','blueprints','readiness','trialCoverage','operationBatches','load','coverage']],
+     ['设备接入与运维',['mgConfiguration','workerConsole','pendingEnrollments','batches','connections','blueprints','readiness','trialCoverage','operationBatches','load','coverage']],
      ['权限与用量',['users','orgDepartments','orgPositions','apps','appOrders','pricing','budgets','audit']]];
   const intro=tab==='notifications'?'分别配置当前账号的提醒内容和接收方式，打开设置不会发送通知。':
     `当前调度端 ${esc(pool.controllerVersion||'版本待确认')} · ${pool.nodes.filter(n=>n.online).length} / ${pool.nodes.length} 台设备在线`;
@@ -230,8 +231,9 @@ function workerReleaseControls(host){
     <div class="wuSource" role="status"></div>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.64/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.65/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
+      <p>如果本机控制台仍为 rc.64，即使后台 Worker 已升级，也需按以上步骤从新版首次启用包运行一次「启用远程升级.command」，再重新打开执行机控制台，才能编辑设备配置授权。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>
     </details>
     <div class="wuTools">
