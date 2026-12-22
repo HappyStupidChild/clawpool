@@ -2,6 +2,8 @@
 
 [首次分配与审批](apps.md) · [外部平台示例](platforms.md) · [MCP 与命令行](mcp.md) · [独立 HTTPS 入口](access.md) · [OpenAPI 3.0.3 文件](../integrations/openapi.json)
 
+[Worker 发布检测和升级接口](https://github.com/HappyStupidChild/clawpool/blob/main/docs/worker-updates.md#管理接口)只供管理员使用。
+
 | 接口 | 凭据 | 可访问位置 |
 | --- | --- | --- |
 | `/api/v1/…` 与 `/mcp` | 每个应用单独签发的 `cp_` 令牌 | 独立应用 HTTPS 入口或同机回环 |

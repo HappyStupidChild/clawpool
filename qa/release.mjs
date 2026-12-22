@@ -1,5 +1,6 @@
 // Smoke-test all distribution archives on loopback with isolated homes and a fake CLI.
 import {spawn,execFileSync} from 'node:child_process';
+import {verifyWorkerBundle,workerBundleName} from '../lib/worker-release.mjs';
 import {trialPrompt,releaseVersion} from '../lib/protocol.mjs';
 import {envExamples,verifyExample} from '../ops/env-examples.mjs';
 import {createHash,randomUUID} from 'node:crypto';
@@ -22,7 +23,7 @@ const apps=join(root,'ClawPool-Apps');
 const children=[];
 let receiver;
 const run=(cwd,script,args=[],input)=>execFileSync(process.execPath,[script,...args],{cwd,env,input,encoding:'utf8',timeout:12000});
-const env={HOME:root,TMPDIR:root,XDG_CACHE_HOME:root,PATH:[root,dirname(process.execPath),'/usr/bin','/bin'].join(delimiter)};
+const env={CLAWPOOL_WORKER_RELEASE_OFFLINE:'1',HOME:root,TMPDIR:root,XDG_CACHE_HOME:root,PATH:[root,dirname(process.execPath),'/usr/bin','/bin'].join(delimiter)};
 function verifyContents(archive,name){
   const prefix='ClawPool-'+name+'/';
   const entries=execFileSync('unzip',['-Z1',archive],{env,encoding:'utf8'}).trimEnd().split('\n');
@@ -39,7 +40,7 @@ function verifyContents(archive,name){
     assert.doesNotMatch(path,/\/ntfy\.json(?:\.|$)/);
     assert.doesNotMatch(path,/(^|\/)(?:\.git|\.local|\.env|\.DS_Store|node_modules|data|dist)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i);
   }
-  if(name==='Worker')for(const file of ['lib/protocol.mjs','lib/startup.mjs','ops/worker-service.mjs','ops/login-agent.mjs','ops/worker-panel.mjs','ops/worker-preflight.mjs','lib/worker-network.mjs','lib/dispatch-settings.mjs','ops/worker-ui/index.html','ops/worker-ui/app.js','ops/worker-ui/style.css','lib/outbox.mjs','lib/return-queue.mjs','ops/onboard.mjs','ops/enroll.mjs','docs/delivery.md']){
+  if(name==='Worker')for(const file of ['lib/worker-installer.mjs','lib/worker-release.mjs','lib/worker-catalog.mjs','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','docs/worker-updates.md','lib/protocol.mjs','lib/startup.mjs','ops/worker-service.mjs','ops/login-agent.mjs','ops/worker-panel.mjs','ops/worker-preflight.mjs','lib/worker-network.mjs','lib/dispatch-settings.mjs','ops/worker-ui/index.html','ops/worker-ui/app.js','ops/worker-ui/style.css','lib/outbox.mjs','lib/return-queue.mjs','ops/onboard.mjs','ops/enroll.mjs','docs/delivery.md']){
     assert.ok(entries.includes(prefix+file),'missing '+file);
   }
 }
@@ -92,7 +93,20 @@ async function waitFor(f) {
 }
 try {
   const sums=readFileSync(join(base,'dist/SHA256SUMS'),'utf8').trim().split('\n');
-  assert.equal(sums.length,3);
+  if(sums.length===5){
+    const path=join(base,'dist','ClawPool-Worker-Bootstrap.zip');
+    verifyContents(path,'Worker');
+    for(const name of [workerBundleName,'ClawPool-Worker-Bootstrap.zip']){
+      const digest=createHash('sha256').update(readFileSync(join(base,'dist',name))).digest('hex');
+      assert(sums.includes(digest+'  '+name));
+    }
+    const bytes=readFileSync(join(base,'dist',workerBundleName));
+    assert.deepEqual(bytes,execFileSync('unzip',['-p',path,'ClawPool-Worker/'+workerBundleName],{env,maxBuffer:2100000}));
+    const bundle=JSON.parse(bytes);
+    assert.equal(bundle.version,releaseVersion);
+    assert.deepEqual(verifyWorkerBundle(bundle),readFileSync(join(base,'dist/ClawPool-Worker.zip')));
+    console.log('PASS signed publisher artifact and offline bootstrap ZIP');
+  }else assert.equal(sums.length,3);
   for(const name of ['Controller','Worker','Apps']){
     const archive=join(base,'dist','ClawPool-'+name+'.zip');
     const digest=createHash('sha256').update(readFileSync(archive)).digest('hex');
@@ -113,7 +127,7 @@ try {
     execFileSync('zsh',['-n',join(control,f)],{env});
   }
   // The system unzip can replace non-ASCII names in -Z1 output. Verify the extracted scripts.
-  for(const f of ['接入或启动执行机.command','配置执行机.command','管理自启.command','执行机控制台.command']){
+  for(const f of ['接入或启动执行机.command','配置执行机.command','管理自启.command','执行机控制台.command','启用远程升级.command']){
     assert.ok(statSync(join(worker,f)).mode&0o100);
     execFileSync('zsh',['-n',join(worker,f)],{env});
   }

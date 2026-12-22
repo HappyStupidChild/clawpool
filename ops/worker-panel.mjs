@@ -12,6 +12,7 @@ import {EnrollmentError,enroll,dispatchOptions} from './enroll.mjs';
 import {localDispatch,readDispatchNotice} from '../lib/dispatch-settings.mjs';
 import {checkLocation,macLogin,preflight,startupRisk} from './worker-preflight.mjs';
 import {guardLaunch,internalCa,localFile,parse,registrationFormat,savedIds,savedSettings,validate} from './onboard.mjs';
+import {permissionState,setPermission} from './worker-permission.mjs';
 import {LocalError,readConfig,saveConfig} from './worker-settings.mjs';
 
 const dir=import.meta.dirname, rootFile=join(dir,'root.crt'), presetFile=join(dir,'../接入配置.txt');
@@ -126,7 +127,12 @@ function manager(clock){
       const startup=await inspectStartup({id});
       const initial=config?null:preset();
       const presetIssue=!config&&!initial&&present(presetFile)?'无法读取「接入配置.txt」，请核对文件内容与权限，或重新导入调度端提供的单行配置。':'';
-      return {version:releaseVersion,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
+      let remoteUpdate;
+      if(config){
+        try{remoteUpdate=permissionState(dir,config.id);}
+        catch{remoteUpdate={available:false,enabled:false,reason:'请检查本机升级授权文件和目录权限。'};}
+      }
+      return {version:releaseVersion,remoteUpdate,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='check'){
@@ -205,6 +211,12 @@ function manager(clock){
       fields(body,['id','action','confirm']);
       const {id,action:verb}=body;
       ensure(typeof id==='string'&&id===body.confirm,'请手动输入当前节点 ID 确认操作。');
+      if(verb==='allowUpdates'||verb==='denyUpdates'){
+        ensure(macLogin(),'请在执行机的 macOS 普通登录账户下操作。');
+        profile(id);
+        setPermission(dir,id,verb==='allowUpdates');
+        return {message:verb==='allowUpdates'?'已允许调度端管理员分发已签名的新版 Worker。请核对登录自启和后续心跳。':'已关闭后续远程升级授权。已激活的版本继续运行。'};
+      }
       ensure(['install','repair','uninstall','gateway'].includes(verb),'不支持此启动项操作。');
       profile(id);
       await service(id,verb);

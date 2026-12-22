@@ -1,4 +1,4 @@
-import { startWorker } from './lib/worker.mjs';
+import { workerInstaller } from './lib/worker-installer.mjs';
 import { dispatchSource, localDispatch } from './lib/dispatch-settings.mjs';
 import { join, resolve } from 'node:path';
 
@@ -16,7 +16,12 @@ try {
     if(JSON.stringify(dispatch.read())!==JSON.stringify(options))
       throw Error('启动环境与本机接单设置不一致，请检查重复的环境变量。');
   }
+  const installer=workerInstaller({root:import.meta.dirname,id:WORKER_ID,configured:!!dispatch,persistent:persistent==='1'});
+  const startWorker=await installer.start().catch(()=>{
+    throw Error('Worker 启动失败，请检查本机安装目录和版本，试运行失败后登录服务将恢复原版。');
+  });
   const worker = startWorker({
+    installer, directory:import.meta.dirname,
     startupLog: console.log,
     outboxDirectory: persistent==='1' ? import.meta.dirname : undefined,
     url: POOL_URL, token: WORKER_TOKEN, id: WORKER_ID,

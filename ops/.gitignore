@@ -2,6 +2,7 @@
 /.status/
 /.worker-probe-*/
 /.worker-notices/
+/.worker-updates/
 *.crt
 *.key
 *.pem

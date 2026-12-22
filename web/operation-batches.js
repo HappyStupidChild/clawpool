@@ -43,7 +43,7 @@ function obValid(data,scope,owner){
     if(!obShape(row,['batchId','actor','kind','createdAt','updatedAt','members']))return false;
     const {batchId,actor,kind,createdAt,updatedAt,members}=row;
     if(!validRef(batchId)||batches.has(batchId)||!obId(actor)||(scope.mine&&actor!==owner)||
-      typeof kind!=='string'||!(Object.hasOwn(commandNames,kind)||kind==='agent.skills'||
+      typeof kind!=='string'||!(Object.hasOwn(operationLabels,kind)||
         kind.startsWith('power.')&&Object.hasOwn(powerNames,kind))||
       !obTime(createdAt)||!obTime(updatedAt)||i&&createdAt>items[i-1].createdAt||
       !Array.isArray(members)||!members.length||members.length>50)return false;

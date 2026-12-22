@@ -196,6 +196,14 @@
           </dl>
           <p id="serviceHint"></p>
           <p id="heartbeatHint">进程运行只说明程序已启动。请在调度端「节点管理」核对最近心跳和接单状态。</p>
+          <div id="workerPermission" hidden>
+            <h3>Worker 远程升级</h3>
+            <p id="workerPermissionHint"></p>
+            <div class="actions">
+              <button id="allowUpdates" type="button">允许远程升级</button>
+              <button id="denyUpdates" type="button" class="danger">关闭远程升级</button>
+            </div>
+          </div>
           <div class="actions" id="serviceActions" hidden>
             <button id="install" type="button" class="primary">安装登录自启</button>
             <button id="repair" type="button">修复并重载</button>

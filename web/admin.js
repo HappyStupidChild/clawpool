@@ -12,7 +12,9 @@ const commandNames = {
   'model.set':'设置模型', 'agent.add':'添加智能体', 'agent.remove':'解绑智能体', 'skill.enable':'启用技能',
   'skill.disable':'停用技能', backup:'备份主配置', restore:'恢复主配置', upgrade:'升级 OpenClaw'
 };
-const operationName = kind => kind==='agent.skills' ? '设置智能体技能' : powerNames[kind] || commandNames[kind] || kind;
+// Dedicated editors validate these actions. Keep them out of the generic command picker.
+const operationLabels = {...commandNames,'agent.skills':'设置智能体技能','worker.update':'升级 Worker'};
+const operationName = kind => powerNames[kind] || operationLabels[kind] || kind;
 const deviceTabs = {summary:'运行状态', enrollment:'接入配置', agents:'智能体与技能', power:'电源与安全', backups:'配置备份', commands:'运维记录', jobs:'执行任务'};
 const button = (verb,id,label,style='') =>
   `<button type="button" data-action="${verb}" data-id="${esc(id)}" class="${style}">${label}</button>`;
@@ -38,6 +40,7 @@ let editor, editForm;
 let remoteView=0, remoteOpening=false;
 
 function clearWorkspace() {
+  workerSelection=null;
   remoteView++;
   enrollmentView=null;
   resetJobResolution();
@@ -107,6 +110,7 @@ function configureSession() {
 }
 
 function setupRoute() {
+  if(location.hash!=='#management/versions')workerSelection=null;
   remoteView++;
   enrollmentView=null;
   resetJobResolution();
@@ -315,6 +319,7 @@ function nodeActions() {
       ${isAdmin()?'<button type="button" class="batchOnly" id="cvBatch" data-action="coverageBatch">移出影响评估</button>':''}
       ${button('batchPause','','暂停接单','batchOnly')}
       ${button('batchResume','','恢复接单','batchOnly')}
+      ${isAdmin()&&!pool.demo?button('workerUpdates','','升级 Worker','batchOnly'):''}
       ${button('batchCommand','','批量运维','primary batchOnly')}
     </div>`:'';
 }
@@ -443,8 +448,9 @@ function deviceOverview(n,m) {
       ${!pool.demo&&canOperate()?`<p>${esc(transportNote(n))}</p>
         <div class="tools">${button('workerConsole',n.id,icon('workerIcon')+'执行机控制台打开方式')}
           ${showEnrollment()?'<a href="#certificates">'+icon('certShield')+'核对入口证书</a>':''}</div>`:''}
+      ${isAdmin()&&!pool.demo?`<div class="tools">${button('workerUpdates',n.id,icon('updateIcon')+'Worker 版本与升级')}</div>`:''}
       ${showEnrollment()?`<a class="neSummary" href="#nodes/${esc(n.id)}/enrollment">核对接入配置与调度限制 ›</a>`:''}
-      ${canOperate() ? '<p>设备本机设置 WORKER_MANAGED=1 才能执行写操作。可用模型、技能、升级版本和允许解绑的智能体分别由 WORKER_MODELS、WORKER_SKILLS、WORKER_UPGRADES 和 WORKER_REMOVABLE 控制。</p>' : ''}
+      ${canOperate() ? '<p>设备本机设置 WORKER_MANAGED=1 才能执行 OpenClaw 写操作。可用模型、技能、升级版本和允许解绑的智能体分别由 WORKER_MODELS、WORKER_SKILLS、WORKER_UPGRADES 和 WORKER_REMOVABLE 控制。</p>' : ''}
       ${isAdmin() && !pool.demo && n.dynamic && !n.active && (!n.online || n.paused) ?
         action('revoke',n.id,'注销设备') : ''}
     </section>${deliveryView(n)}${nodeUsage(n.usage)}</div></div>`;
@@ -1196,6 +1202,7 @@ async function handleWorkspaceAction(control) {
     case 'clearBatch': batch.clear(); return nodeList.sync();
     case 'batchPause': return processBatch('pause');
     case 'batchResume': return processBatch('resume');
+    case 'workerUpdates': return openWorkerUpdates(id?[id]:[...batch]);
     case 'batchCommand': return commandEditor([...batch]);
     case 'enrollmentRetry':
       if(deviceId===id&&deviceTab==='enrollment'&&showEnrollment()){enrollmentView=null;render()}

@@ -84,3 +84,43 @@
 .mgVersions .mgControls { max-width:220px; gap:6px 10px; }
 .mgVersions .mgControls [data-probe-version] {min-height:44px;}
 @media(max-width:740px){.mgVersions .mgControls {max-width:none;justify-content:flex-start}}
+
+#wuPanel { padding:21px 23px; margin-bottom:16px; overflow-wrap:anywhere; }
+#wuPanel button,#wuPanel .mgControls a,#wuPanel summary,#wuPanel input[type=search] { min-height:44px; }
+#wuPanel button:disabled { cursor:not-allowed; }
+.wuSource { background:#edf4ff; color:#204890; padding:11px 15px; border-radius:10px; margin:10px 0 2px;
+  display:flex; align-items:baseline; flex-wrap:wrap; gap:5px 14px; }
+.wuSource span { color:#465f89; font-size:12px; }
+.wuSource p { width:100%; color:#88420b; }
+.wuGuide { color:#2959aa; font-size:13px; }
+.wuGuide summary { line-height:1.6; padding:11px 0; }
+.wuGuide p { line-height:1.8; margin-bottom:8px; }
+.wuGuide a { text-decoration:underline; }
+.wuTools { display:flex; flex-wrap:wrap; align-items:center; gap:6px 15px; }
+.wuTools input { flex:1 1 190px; min-width:0; }
+#wuCount { margin-top:10px; }
+#wuRows { max-height:clamp(300px,52vh,570px); margin-top:10px; overflow:auto; }
+.wuRow { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto; align-items:center;
+  gap:8px 18px; padding:10px 4px; border-top:1px solid var(--rule); font-size:13px; }
+.wuRow:has(input:checked) { background:#f5f9ff; }
+.wuRow label { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; }
+.wuRow label input { width:17px; height:17px; padding:0; flex:none; accent-color:var(--blue); }
+.wuRow b { font-size:14px; font-weight:600; color:var(--ink); }
+.wuRow small { display:block; color:var(--muted); font-size:12px; margin-top:3px; }
+.wuAvailable { color:#146b54; font-weight:600; }
+@media(max-width:740px) {
+  #wuPanel { padding:15px; }
+  #wuPanel .mgHead { gap:4px; }
+  .wuRow { grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; padding:12px 3px; }
+  .wuRow .mgControls { grid-area:1/2; }
+  .wuRow > div:first-of-type { grid-column:1/-1; padding-left:27px; }
+  .wuTools { gap:6px 12px; }
+  .wuTools input { flex-basis:100%; font-size:16px; }
+  #wuSubmit { flex:auto; }
+}
+@media(max-width:390px) {
+  .wuTools button,#wuRows button { padding-inline:8px; }
+  #wuClear { padding-inline:2px; }
+  .wuRow .mgControls { gap:6px; }
+  .wuRow .mgControls a { justify-content:center; min-width:38px; }
+}

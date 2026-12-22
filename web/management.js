@@ -128,6 +128,11 @@ function releaseSummary(n){
 }
 
 function renderManagedVersions(panel){
+  if(!panel.querySelector('#wuPanel')){
+    update(panel,'<section id="wuPanel" class="panel" aria-label="Worker 远程升级"></section><div id="mgClawVersions"></div>');
+    panel.syncWorkers=workerReleaseControls(panel.querySelector('#wuPanel'));
+  }
+  panel.syncWorkers();
   const offline=!$('#warning').hidden;
   function row(n){
     const m=n.machine, {issue,versions}=clawUpgradeReview([n]).items[0];
@@ -146,7 +151,7 @@ function renderManagedVersions(panel){
         <button type="button" data-upgrade-node="${esc(n.id)}" ${issue||busy?'disabled':''}>${!n.online?'离线':busy?'暂不可用':'选择版本'}</button></div>
     </article>`;
   }
-  update(panel,`<section class="mgHelp panel"><div><h2>OpenClaw 升级授权</h2>
+  update(panel.querySelector('#mgClawVersions'),`<section class="mgHelp panel"><div><h2>OpenClaw 升级授权</h2>
     <p>在目标 Mac 双击「执行机控制台.command」，进入「OpenClaw 升级授权」编辑固定版本。首次启用受控管理请用「配置执行机.command」选择「启用或调整管理授权」。</p>
     <p>排空任务和待补传结果后重载 Worker。设备将重新上报 <code>WORKER_UPGRADES</code>。旧版未上报名单时，请先更新执行机程序。版本列表只表示本机许可，不代表软件包当前可下载。</p></div>
     <a href="https://github.com/openclaw/openclaw/releases" target="_blank" rel="noopener noreferrer">官方版本记录 ↗</a></section>
@@ -167,5 +172,185 @@ function renderManagedVersions(panel){
     if(!n||!panel.isConnected||!canOpen('management')||!$('#warning').hidden||!n.online||n.active||
       n.openCommand||!allowedUpgrades(n).length||activeToken!==sessionStorage.getItem(tokenKey))return;
     commandEditor([id],'upgrade');
+  };
+}
+
+// The node list clears its selection on navigation. Carry just the IDs to
+// the next admin view; never persist the choice or submit on navigation.
+let workerSelection=null;
+function openWorkerUpdates(ids){
+  if(!pool||!isAdmin()||pool.demo||!operationOnline())return;
+  workerSelection={owner:pool.user.id,ids};
+  location.hash='management/versions';
+}
+
+function workerReleaseControls(host){
+  const owner=pool.user.id,token=activeToken,hash=location.hash;
+  const selected=new Set(workerSelection?.owner===owner?workerSelection.ids:[]);
+  const promoted=new Set(selected);
+  workerSelection=null;
+  const current=()=>host.isConnected&&location.hash===hash&&pool?.user?.id===owner&&
+    isAdmin()&&!pool.demo&&activeToken===token&&token===sessionStorage.getItem(tokenKey);
+  const reasons={
+    source:'源码或 npm 安装，请通过原安装方式更新',
+    platform:'远程升级需要 macOS',service:'请安装并使用 Worker 登录自启服务',
+    disabled:'请在执行机上授权远程升级',outbox:'请先启用结果补传',
+    storage:'请检查本机升级目录和权限',activating:'新版本正在核验'
+  };
+  let release=null,reading=false,nextRead=0,shown=[];
+  const parts=value=>{
+    const match=typeof value==='string'&&/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(?:-rc\.(0|[1-9]\d{0,4}))?$/.exec(value);
+    return match?[+match[1],+match[2],+match[3],+(match[4]??Infinity)]:null;
+  };
+  const ready=()=>!!parts(release?.version)&&/^[0-9a-f]{64}$/.test(release?.sha256);
+  const issue=n=>{
+    if(!n)return '设备已移出清单';
+    if(!n.online)return '离线，等待新心跳';
+    if(n.mock)return '模拟节点无法升级';
+    if(n.setupPending)return '请先确认接入配置';
+    if(n.openCommand)return '运维操作'+(commandStates[n.openCommand.status]||'待处理');
+    if(n.machine?.power?.pendingPower)return '已有电源计划';
+    if(n.maintenance)return '设备正在维护';
+    const capability=n.machine?.workerUpdate;
+    if(capability?.protocol!==1)return '旧版或未上报能力，请在本机首次启用';
+    if(!capability.enabled)return reasons[capability.reason]||'未授权远程升级';
+    const from=parts(n.workerVersion),to=parts(release?.version);
+    if(!from)return '当前版本未确认';
+    if(!ready())return '暂无已验签的升级包';
+    const diff=to.findIndex((part,i)=>part!==from[i]);
+    if(diff<0)return '与目标版本一致';
+    if(from[diff]>to[diff])return '本机版本更高，跳过降级';
+    if(!n.delivery||n.delivery.fault||n.delivery.blocked)return '请检查结果补传队列';
+    return '';
+  };
+  host.innerHTML=`<div class="mgHead">
+    <h2>Worker 远程升级</h2>
+    <div class="mgControls"><a href="#operationBatches">运维批次 ${icon('next')}</a>
+      <button type="button" id="wuRefresh">${icon('refresh')}检查更新</button></div></div>
+    <div class="wuSource" role="status"></div>
+    <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
+      <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.64/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
+      <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>
+    </details>
+    <div class="wuTools">
+      <input type="search" maxlength="128" placeholder="搜索设备名、ID 或版本" aria-label="搜索 Worker 设备名、ID 或版本">
+      <button type="button" id="wuSelect">勾选可升级</button><button type="button" id="wuClear" class="simple">清空</button>
+      <button type="button" class="primary" id="wuSubmit">升级所选</button>
+    </div>
+    <p id="wuCount" role="status"></p>
+    <div id="wuRows" data-scroll-key="worker-fleet"></div>`;
+  const query=host.querySelector('input[type=search]'),rows=$('#wuRows');
+  const display=n=>agentWithId(n.name,n.id);
+  const selectedNodes=()=>[...selected].map(findNode);
+  function render(){
+    if(!current())return;
+    const offline=!operationOnline();
+    const checking=!!release?.checking;
+    const source=release?.source==='local'?'本地签名包':'GitHub Release';
+    const message=ready()?`已验签 · 目标 ${esc(release.version)} · ${source}`:
+      checking||reading?'正在读取升级包…':'暂无已验签的升级包';
+    update(host.querySelector('.wuSource'),`<strong>${message}</strong>
+      <span>${checking?'正在检查更新…':release?.checkedAt?'上次检查 · '+date(release.checkedAt):'调度端自动检查'}</span>
+      ${release?.error?`<p>${esc(release.error)}${ready()?' · 仍可使用上次验签通过的版本。':''}</p>`:''}`);
+    $('#wuRefresh').disabled=reading||checking||offline;
+    const needle=query.value.trim().toLowerCase();
+    const items=pool.nodes.map(n=>({n,why:issue(n)}));
+    if(promoted.size)items.sort((a,b)=>Number(promoted.has(b.n.id))-Number(promoted.has(a.n.id)));
+    shown=items.filter(({n})=>[n.name,n.id,n.workerVersion].some(v=>v?.toLowerCase().includes(needle)));
+    const valid=shown.filter(x=>!x.why),blocked=selectedNodes().filter(issue);
+    const hidden=selected.size-shown.filter(({n})=>selected.has(n.id)).length;
+    const latest=new Map();
+    for(const c of pool.commands)if(c.kind==='worker.update'&&!latest.has(c.node))latest.set(c.node,c);
+    $('#wuSelect').disabled=offline||selected.size>=50||!valid.some(({n})=>!selected.has(n.id));
+    $('#wuClear').disabled=!selected.size;
+    $('#wuSubmit').disabled=offline||!selected.size||!!blocked.length||checking||!ready();
+    $('#wuSubmit').textContent='升级所选'+(selected.size?' · '+selected.size:'');
+    $('#wuCount').textContent=`显示 ${shown.length} 台 · 可升级 ${valid.length} 台 · 已选 ${selected.size} / 50 台`+
+      (hidden?'（含未显示的 '+hidden+' 台）':'')+(blocked.length?' · 有 '+blocked.length+' 台暂不可升级，请移出选择或清空重选。':'');
+    const focus=document.activeElement||document.body;
+    const key=focus.dataset.wuPick?'wuPick':'wuSingle',id=focus.dataset[key];
+    const scroll=rows.scrollTop;
+    update(rows,shown.map(({n,why})=>{
+      const picked=selected.has(n.id),last=latest.get(n.id);
+      return `<article class="wuRow" data-worker="${esc(n.id)}">
+        <label><input type="checkbox" data-wu-pick="${esc(n.id)}" ${picked?'checked':''}
+          ${!picked&&(why||offline||selected.size>=50)?'disabled':''}>
+          <span><b>${esc(n.name||n.id)}</b><small>${esc((n.name?n.id+' · ':'')+(n.workerVersion||'版本未上报'))}</small></span></label>
+        <div><span class="${why?'':'wuAvailable'}">${esc(why||(n.active||n.delivery?.pending?'可升级 · 轮到时先排空':'可升级'))}</span>
+          ${last?`<small>最近升级 · ${esc(last.args?.version)} · ${esc(commandStates[last.status])}</small>`:''}</div>
+        <div class="mgControls"><a href="#nodes/${esc(n.id)}/commands">记录</a>
+          <button type="button" data-wu-single="${esc(n.id)}" aria-label="升级 Worker · ${esc(display(n))}"
+            ${why||offline||checking?'disabled':''}>升级</button></div></article>`;
+    }).join('')||'<p>没有匹配的设备。</p>');
+    rows.scrollTop=scroll;
+    if(id&&!focus.isConnected)[...rows.querySelectorAll('input,button')].find(el=>el.dataset[key]===id)?.focus({preventScroll:true});
+  }
+
+  async function load(check){
+    if(!current()||!operationOnline()||reading)return;
+    reading=true;
+    render();
+    try{
+      release=await request(check?'worker-releases/check':'worker-releases',check?{}:undefined);
+    }catch{
+      release={error:'读取升级包失败，请核对调度端连接后重新检查。'};
+    }finally{
+      reading=false;
+      // The normal 3-second state refresh calls sync. Fetch locally cached
+      // metadata more often only during a manual or scheduled check.
+      nextRead=Date.now()+(release?.checking?1500:30000);
+      render();
+    }
+  }
+  function review(ids){
+    if(!current()||!operationOnline()||!ready()||release.checking||!ids.length||
+       ids.length>50||submitting||operationUnconfirmed())return;
+    const members=ids.map(findNode);
+    if(members.some(issue))return render();
+    const {version,sha256}=release;
+    const identity=nodes=>JSON.stringify(nodes.map(n=>[n.id,n.name,n.workerVersion,
+      n.machine?.fingerprint,pool.enrollmentRefs?.[n.id]]));
+    const signature=identity(members);
+    edit('确认升级 Worker',`<p>升级至 <strong>${esc(version)}</strong> · 共 ${ids.length} 台。仅更新 Worker，任务和结果排空后会重启 Worker 并核验新心跳。</p>
+      <ul class="upInventory" tabindex="0" aria-label="Worker 升级顺序">${members.map((n,i)=>
+        `<li><strong>${i+1}. ${esc(display(n))}</strong><span>${esc(n.workerVersion)}${!i&&ids.length>1?' · 首台验证':''}</span></li>`).join('')}</ul>
+      ${ids.length>1?'<p class="notice">先升级首台，核验成功后再继续，最多 3 台同时升级。失败、取消或超时会取消本批尚未下发的升级。</p>':''}
+      <details><summary>已验签的安装包 SHA-256</summary><code>${esc(sha256)}</code></details>`,
+      ids.length>1?'确认批量升级':'确认升级',async()=>{
+        if(!current()||!operationOnline()||!ready()||release.checking||release.version!==version||
+          release.sha256!==sha256)throw Error('连接或升级包发生变化，请关闭后重新检查。');
+        const now=ids.map(findNode);
+        if(now.some(issue)||signature!==identity(now))throw Error('设备、授权或当前版本发生变化，请关闭后重新选择。');
+        const result=await submitOperation({kind:'worker.update',nodes:ids,args:{version,sha256}});
+        if(result&&current()){
+          openOperationBatch(result.batchId);
+          return '已提交 '+ids.length+' 台 Worker 升级，请在批次中查看核验结果。';
+        }
+      });
+  }
+  query.oninput=()=>{rows.scrollTop=0;render()};
+  $('#wuRefresh').onclick=()=>void load(true);
+  $('#wuSelect').onclick=()=>{
+    for(const {n} of shown)if(selected.size<50&&!issue(n))selected.add(n.id);
+    render();
+  };
+  $('#wuClear').onclick=()=>{selected.clear();render()};
+  $('#wuSubmit').onclick=()=>review([...selected]);
+  rows.onchange=e=>{
+    const id=e.target.dataset.wuPick;
+    if(!id)return;
+    if(!e.target.checked)selected.delete(id);
+    else if(selected.size<50&&!issue(findNode(id)))selected.add(id);
+    render();
+  };
+  rows.onclick=e=>{
+    const id=e.target.closest('[data-wu-single]')?.dataset.wuSingle;
+    if(id)review([id]);
+  };
+  return function sync(){
+    if(current()&&operationOnline()&&!reading&&Date.now()>=nextRead)void load(false);
+    else render();
   };
 }

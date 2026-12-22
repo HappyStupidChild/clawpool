@@ -178,7 +178,11 @@ function operationRow(c){
 
 function operationDetail(c){
   const args=Object.entries(c.args||{}).map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(JSON.stringify(v))}</dd></div>`).join('');
-  const note={
+  const note=(c.kind==='worker.update'&&({
+    queued:'同批次首台核验通过后继续分批升级。轮到本机时先排空任务和待回传结果。',
+    running:'等待 Worker 重启并上报新版本。若设备掉线，请保留现场并核对登录服务。',
+    review:'未能确认重启结果。请核对实际运行版本及升级日志，完成核查后再恢复接单。'
+  })[c.status])||{
     pending:c.actor===pool.user.id?'本人发起的申请需由其他管理员批准。':'请在审批前确认设备和操作参数。',
     queued:'等待节点领取。设备完成在途任务后执行。',
     running:'等待设备上报结果。逾期未确认时，请先到设备核查。',
@@ -204,6 +208,9 @@ function operationDetail(c){
     </section>
     <section><h3>操作参数</h3>${args?`<dl>${args}</dl>`:'<small>无附加参数</small>'}</section>
     ${upgradePanel(c)}
+    ${c.kind==='worker.update'&&isAdmin()&&!pool.demo?`<section><h3>Worker 版本</h3>
+      <p>升级目标 · ${esc(c.args.version)}　最近心跳 · ${esc(findNode(c.node)?.workerVersion||'未上报')}</p>
+      <button type="button" class="simple" id="opWorkerUpdates" data-node="${esc(c.node)}">查看 Worker 版本与升级</button></section>`:''}
     <section><h3>执行消息</h3><p>${esc(c.message||'暂无执行消息')}</p></section>
     <section><h3>人工处理记录</h3>${decisions||'<small>暂无可查记录，早期操作可能未记录处理人。</small>'}</section>
     <div class="opFoot">${operationButton('Reload',icon('refresh')+'刷新')}
@@ -213,7 +220,7 @@ function operationDetail(c){
 }
 
 function operationsLayout(node){
-  const kinds={...commandNames,'agent.skills':operationName('agent.skills')};
+  const kinds={...operationLabels};
   for(const [k,v] of Object.entries(powerNames))if(k.startsWith('power.'))kinds[k]=v;
   return `<div class="opIntro"><small>待核查和临近到期的申请优先显示。结果不明时请先核查本机状态。</small>
     <div><a id="opBatches" href="#operationBatches${node?'/'+encodeURIComponent(node):''}">${icon('controls')}运维批次</a>${node?'':approvalNoticesEntry()}${operationButton('Lookup','查回执','simple')}${operationButton('Refresh',icon('refresh')+'刷新')}</div>
@@ -549,6 +556,7 @@ function renderOperations(node=''){
         const b=event.target.closest('button');
         if(!b||!live())return;
         if(b.id==='opClose')close();
+        else if(b.id==='opWorkerUpdates'){close();openWorkerUpdates([b.dataset.node]);}
         else if(b.id==='opProbe'&&operationOnline()&&!deciding){
           const n=findNode(b.dataset.node);
           if(n?.online&&!commandBusy(n,'probe')){close();commandEditor([n.id],'probe');}
@@ -607,6 +615,8 @@ function renderOperations(node=''){
         return errorDetail('状态已变化或当前期限已过，没有提交处理决定。',id);
       const lines=[operationCaptions[verb],c.node+' · '+operationName(c.kind),'发起人 · '+c.actor,
         '操作号 · '+c.id,c.deadlineAt?'期限 · '+date(c.deadlineAt):'',JSON.stringify(c.args)];
+      if(c.kind==='worker.update'&&verb==='cancelCommand')
+        lines.push('此操作也会取消同批次尚未下发的 Worker 升级，已下发的升级将继续执行。');
       if(!confirm(lines.filter(Boolean).join('\n')))return;
       if(!live()||seq!==detailSeq||document.hidden)return;
       if(changed())return errorDetail('确认时期限已过，未提交处理决定。',id);

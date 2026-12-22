@@ -19,7 +19,7 @@ function quickFeatures(){
     add('mgStorage','management','存储配额','调整每个账号的资料和产出文件容量','file','知识库 额度 个人空间 容量');
     add('mgServices','management','服务体检','检查容器、自启和必需服务范围','events','Docker Redis Temporal 监控 服务管理');
     add('mgBackups','management','调度端备份','创建加密快照和验证备份','backupIcon','备份管理 数据库 校验');
-    add('mgVersions','management','版本与升级','核对各台 Mac 授权的 OpenClaw 版本','updateIcon','更新 WORKER_UPGRADES 授权');
+    add('mgVersions','management','版本与升级','检测和批量升级 Worker，核对 OpenClaw 升级授权','updateIcon','远程更新 WORKER_UPGRADES 授权');
     add('mgNotices','management','通知设置','配置关注、离线、审批与到期提醒','bell','通知管理 手机推送');
     screen('certificates','查看 Caddy 证书链、续签记录和异常告警','certShield','TLS HTTPS 叶证书 根证书 到期 9443');
     screen('coverage','移出影响评估，检查员工与应用授权','flow','备用 授权覆盖 停机 影响 岗位 暂停接单 维护检查');

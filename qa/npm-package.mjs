@@ -74,7 +74,7 @@ async function verifyController(){
   assert.throws(()=>run(process.execPath,['ops/init.mjs',url],controller));
   assert(parseEnv(readFileSync(config,'utf8')).ADMIN_TOKEN===token);
   const child=spawn(process.execPath,['--env-file=ops/server.env','server.mjs'],{
-    cwd:controller,env:{...env,HOST:host,PORT:port},stdio:['ignore','pipe','inherit']
+    cwd:controller,env:{...env,HOST:host,PORT:port,CLAWPOOL_WORKER_RELEASE_OFFLINE:'1'},stdio:['ignore','pipe','inherit']
   });
   const stopped=once(child,'close');
   let ready=false;

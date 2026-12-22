@@ -58,6 +58,7 @@ async function start(){
   try {
     for(const entry of plan) dedicated.push(entry.create(server));
     stopSnapshots=startSnapshots(pool);
+    if(process.env.CLAWPOOL_WORKER_RELEASE_OFFLINE!=='1')pool.workerReleases.start();
     await listen(server,+PORT,HOST==='localhost'?'127.0.0.1':HOST);
     for(const [i,{host,port}] of plan.entries()) await listen(dedicated[i],port,host);
   } catch(e){

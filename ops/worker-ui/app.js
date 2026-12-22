@@ -13,6 +13,8 @@ const stateNames = {
   mismatch:'需核对启动项', running:'运行中', installed:'已安装 · 未运行'
 };
 const actions = {
+  allowUpdates:['允许远程升级','允许本调度端管理员在空闲时安装通过项目发布签名验证的新版 Worker 并重启服务。仅对本节点生效，不改变 OpenClaw 授权。'],
+  denyUpdates:['关闭远程升级','将不再接收新的 Worker 升级。请先核对没有升级正在进行。当前运行版本将保留。'],
   install:['安装登录自启','将为当前 macOS 用户安装并启动 Worker。请先退出前台 Worker，避免重复运行。'],
   repair:['修复并重载','将重新启用并加载此节点的登录服务，读取已保存的配置。请先在调度端暂停接单，等待运行中的任务和结果补传完成。'],
   uninstall:['停用自启','将停止后台 Worker 并移除登录启动项，保留本机配置和登记。请先在调度端暂停接单，等待任务和结果补传完成。'],
@@ -140,6 +142,12 @@ function showHealth(data) {
   const registered = !!data.config;
   $('serviceActions').hidden = !registered;
   showUpgradeAccess(data.config);
+  const opt=data.remoteUpdate;
+  $('workerPermission').hidden=!registered||!opt;
+  $('allowUpdates').hidden=!opt?.available||opt.enabled||!data.config?.outbox;
+  $('denyUpdates').hidden=!opt?.enabled;
+  set('workerPermissionHint',opt?.reason||(opt?.enabled?'已授权。请保持登录自启和加密结果补传开启。':
+    !data.config?.outbox?'请先开启结果补传。':'未授权。允许后可由调度端升级本机 Worker，需要登录自启。'));
   $('install').hidden = data.startup.worker!=='missing';
   $('repair').hidden = $('uninstall').hidden = !['ready','stopped','disabled','mismatch'].includes(data.startup.worker);
   $('gateway').hidden = data.startup.gateway!=='missing';
@@ -745,7 +753,7 @@ $('serviceForm').onsubmit = e=>{
     return;
   }
   dialog.close();
-  run('正在更新本机登录服务…',async()=>{
+  run(plan.action.endsWith('Updates')?'正在保存本机授权…':'正在更新本机登录服务…',async()=>{
     const result = await api('service',{...plan,confirm});
     return afterWrite(plan.id,result.message);
   });
