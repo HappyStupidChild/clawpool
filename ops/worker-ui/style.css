@@ -154,6 +154,22 @@ dd { text-align: right; font-weight: 550; }
 #services { align-items: center; }
 dialog { width: min(420px, 94%); padding: 23px; color: var(--ink); border: 0; border-radius: 16px; box-shadow: 0 20px 70px #17365d40; }
 dialog::backdrop { background: #09203966; }
+#delegationActions { margin-top:13px; }
+#delegationEnabled,#delegationPreview { color:var(--teal); }
+#delegationDialog { width:min(560px,94%); max-height:92dvh; overflow:auto; }
+#delegationTarget { color:var(--ink); }
+#delegationOptions { display:grid; gap:8px; margin:14px 0; }
+#delegationOptions .tick { align-items:flex-start; width:100%; margin:0; padding:11px 13px; border:1px solid var(--line); border-radius:10px; }
+#delegationOptions .tick:has(:checked) { border-color:#8dcab9; background:#f1faf7; }
+#delegationOptions input { margin-top:2px; }
+#delegationOptions small { display:block; margin-top:2px; color:var(--muted); font-weight:400; font-size:12px; }
+#delegationError,#delegationPreview[data-warning] { color:#9a3530; }
+#delegationClear { margin-right:auto; }
+#delegationDialog .actions { flex-wrap:wrap; }
+@media(max-width:570px){
+  #delegationDialog { padding:16px; }
+  #delegationClear { width:100%; }
+}
 #policyDialog { width:min(610px,94%); max-height:92dvh; overflow:auto; }
 #policyDialog .scopeHelp { margin:3px 0 0 26px; }
 #policyDialog h3 { margin-top:20px; }

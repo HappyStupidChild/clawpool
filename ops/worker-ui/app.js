@@ -141,7 +141,8 @@ function showHealth(data) {
   }
   const registered = !!data.config;
   $('serviceActions').hidden = !registered;
-  showUpgradeAccess(data.config);
+  showDelegation(data);
+  showUpgradeAccess(data.config,data.delegation?.grants.upgrades);
   showPolicy(data);
   const opt=data.remoteUpdate;
   $('workerPermission').hidden=!registered||!opt;
@@ -651,6 +652,98 @@ $('probe').onclick = ()=>run('正在验证已登记的 Worker 入口…',async()
   $('probeResult').scrollIntoView({block:'nearest'});
 });
 
+const delegationOptions={
+  create:['创建新智能体','允许创建全新 ID 并加入本机手动名单，现有调度策略继续生效。'],
+  agents:['追加接单成员','允许把本机已有的智能体加入手动名单。名单也会影响受限管理的操作范围。'],
+  slots:['提高并发授权上限','允许调度端提高本机可调上限，最多 64 个任务。请根据实际负载调整。'],
+  models:['切换本机模型','允许选用本机已配置的模型。服务商地址和密钥管理仍需单独授权。'],
+  skills:['管理已安装技能','允许调整本机已安装技能的开关和智能体技能范围。'],
+  upgrades:['升级 OpenClaw 稳定版','允许升级到本机检测出的官方稳定版。Worker 自身的远程升级需要单独授权。']
+};
+const delegationDialog=$('delegationDialog'),delegationKeys=Object.keys(delegationOptions);
+let editingDelegation;
+function showDelegation({config,delegation}){
+  $('delegationCard').hidden=!config;
+  $('delegationActions').hidden=!config?.managed||!delegation;
+  const selected=delegationKeys.filter(k=>delegation?.grants[k]);
+  badge('delegationBadge',!config?.managed?'只读探测':!delegation?'需检查':selected.length?selected.length+' / 6 项':'未授权',
+    !config?.managed?'':!delegation?'warn':selected.length?'ok':'');
+  set('delegationHint',!config?.managed?'如需由调度端直接发起操作，请先在「配置执行机.command」开启受限管理。':
+    !delegation?'请核对本机执行机包和授权文件权限，重新检测后再编辑。':
+    '每项只需授权一次。仅对本次登记生效，可随时撤销。');
+  set('delegationEnabled',selected.map(k=>delegationOptions[k][0]).join('、'));
+}
+function previewDelegation(){
+  const grants=Object.fromEntries(delegationKeys.map(k=>[k,$('delegation-'+k).checked]));
+  const before=editingDelegation.delegation.grants;
+  const add=delegationKeys.filter(k=>grants[k]&&!before[k]);
+  const remove=delegationKeys.filter(k=>!grants[k]&&before[k]);
+  const same=!add.length&&!remove.length,empty=!Object.values(grants).some(Boolean);
+  set('delegationPreview',same?'托管范围未变化。':empty?'将撤销本次登记的全部托管权限。':
+    '将新增 '+add.length+' 项，撤销 '+remove.length+' 项。');
+  $('delegationPreview').toggleAttribute('data-warning',!same&&empty);
+  $('delegationClear').disabled=empty;
+  $('delegationApply').disabled=same;
+  $('delegationApply').className=!same&&empty?'danger':'primary';
+  $('delegationApply').textContent=!same&&empty?'撤销全部托管':'保存托管范围';
+  return same?null:grants;
+}
+$('delegationEdit').onclick=()=>{
+  if(!status?.config?.managed||!status.delegation||busy||closed)return;
+  if(changed()||conflict)return feedback('请先保存本机配置或还原修改，再编辑托管范围。',true);
+  editingDelegation=status;
+  const {id,url}=status.config;
+  set('delegationTarget','本机 '+id+' · '+url);
+  set('delegationConfirmLabel','请输入节点 ID「'+id+'」确认更改');
+  set('delegationError','');
+  $('delegationConfirm').value='';
+  $('delegationOptions').replaceChildren(...delegationKeys.map(key=>{
+    const [name,note]=delegationOptions[key];
+    const label=document.createElement('label'),box=document.createElement('input');
+    label.className='tick';
+    box.type='checkbox';
+    box.id='delegation-'+key;
+    box.checked=status.delegation.grants[key];
+    const text=document.createElement('span'),help=document.createElement('small');
+    help.textContent=note;
+    text.append(name,help);
+    label.append(box,text);
+    return label;
+  }));
+  previewDelegation();
+  delegationDialog.showModal();
+  delegationDialog.scrollTop=0;
+};
+$('delegationForm').oninput=()=>{set('delegationError','');previewDelegation()};
+$('delegationClear').onclick=()=>{
+  for(const key of delegationKeys)$('delegation-'+key).checked=false;
+  previewDelegation();
+};
+$('delegationCancel').onclick=()=>delegationDialog.close();
+delegationDialog.onclose=()=>{
+  editingDelegation=null;
+  $('delegationOptions').replaceChildren();
+  $('delegationConfirm').value='';
+};
+$('delegationForm').onsubmit=e=>{
+  e.preventDefault();
+  if(!editingDelegation||editingDelegation!==status||busy||closed)return;
+  const grants=previewDelegation();
+  if(!grants)return;
+  const {id,revision}=editingDelegation.config,delegationRevision=editingDelegation.delegation.revision;
+  const confirm=$('delegationConfirm').value.trim();
+  if(confirm!==id){
+    set('delegationError','输入与当前节点 ID 不一致，请重新核对。');
+    $('delegationConfirm').focus();
+    return;
+  }
+  delegationDialog.close();
+  run('正在保存调度端托管范围…',async()=>{
+    const result=await api('delegation',{id,revision,delegationRevision,confirm,grants});
+    return afterWrite(id,result.message);
+  });
+};
+
 // Keep the redacted service inventory separate from the authorization list.
 // Neither collecting nor editing a permission ever needs a provider key.
 const policyDialog=$('policyDialog');
@@ -810,17 +903,17 @@ $('policyForm').onsubmit=e=>{
 // restarts the Worker, contacts a registry or triggers the upgrade itself.
 const upgradeDialog=$('upgradeDialog');
 let upgradingProfile;
-function showUpgradeAccess(config){
+function showUpgradeAccess(config,stable){
   $('upgradeCard').hidden=!config;
   $('upgradeList').replaceChildren();
   if(!config)return;
   const {managed,upgradeVersions:list}=config;
   $('upgradeActions').hidden=!managed;
-  badge('upgradeState',!managed?'只读探测':!list?'需检查':list.length?list.length+' 个':'未授权',
-    list?.length?'ok':managed?'warn':'');
+  badge('upgradeState',!managed?'只读探测':!list?'需检查':list.length?list.length+' 个固定版':stable?'稳定版托管':'未授权',
+    list?.length||stable?'ok':managed?'warn':'');
   set('upgradeHint',!managed?'请先在本机「配置执行机.command」核对受限管理权限，启用后重新检测。':
-    !list?'原版本清单格式有误，当前不允许升级。请重新填写完整清单。':
-    '显示本机配置中保存的版本。运行中的 Worker 需重载后才会使用新清单。请在调度端核对实际授权。');
+    !list?'固定版本清单格式有误，请重新填写完整清单。':
+    (stable?'另已授权升级到本机探测的官方稳定版。':'')+'以下固定版本清单需重载 Worker 后生效。请在调度端核对实际授权。');
   for(const version of list||[]){
     const value=document.createElement('span');
     value.textContent=version;
@@ -835,12 +928,12 @@ function previewUpgradeAccess(){
     new Set(list).size===list.length;
   const same=JSON.stringify(before)===JSON.stringify(list);
   set('upgradePreview',!valid?'请逐项核对固定版本的格式、重复项和数量。':
-    same?'当前授权未变更。':!list.length?'保存后将撤销本机全部升级授权。':
+    same?'当前授权未变更。':!list.length?'保存后将撤销全部固定版本授权。':
     !before?'将替换原无效清单，保存 '+list.length+' 个版本。':
     '将保存 '+list.length+' 个版本，新增 '+list.filter(v=>!before.includes(v)).length+' 个，移除 '+before.filter(v=>!list.includes(v)).length+' 个。');
   $('upgradePreview').toggleAttribute('data-warning',!valid||!list.length);
   $('upgradeApply').disabled=!valid||same;
-  $('upgradeApply').textContent=list.length?'保存升级授权':'撤销全部升级授权';
+  $('upgradeApply').textContent=list.length?'保存升级授权':'撤销固定版本授权';
   $('upgradeApply').className=list.length?'primary':'danger';
   return valid&&!same?list:null;
 }

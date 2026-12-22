@@ -106,6 +106,16 @@ async function policyView(id){
       reason:Object.values(labels).includes(view.reason)?view.reason:''};
   }catch{return null}
 }
+// Older standalone packages may not have the delegation module yet.
+// Keep other local settings usable even if a scope file needs repair.
+async function delegationView(id){
+  try{
+    const {readDelegation}=await import('../lib/worker-delegation.mjs');
+    const {revision,grants}=readDelegation(dir,id);
+    const {create,agents,slots,models,skills,upgrades}=grants;
+    return {revision,grants:{create,agents,slots,models,skills,upgrades}};
+  }catch{return null}
+}
 function manager(clock){
   let pending;
   const revisionKey=random();
@@ -157,7 +167,8 @@ function manager(clock){
         catch{remoteUpdate={available:false,enabled:false,reason:'请检查本机升级授权文件和目录权限。'};}
       }
       const policy=config?.managed?await policyView(config.id):null;
-      return {version:releaseVersion,remoteUpdate,policy,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
+      const delegation=config?.managed?await delegationView(config.id):null;
+      return {version:releaseVersion,remoteUpdate,policy,delegation,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='check'){
@@ -210,6 +221,17 @@ function manager(clock){
       saveConfig(dir,config.id,current,{AGENTS:agents.join(','),TAGS:tags.join(','),SLOTS:String(slots),
         WORKER_FOLLOW_AGENTS:options.followAgents?'1':'0',WORKER_SLOT_CEILING:String(options.slotCeiling??'')});
       return {message:'已保存到本机。请在下一轮探测和心跳后核对调度端的生效范围。旧版 Worker 请先排空任务再升级并重载。'};
+    }
+    if(action==='delegation'){
+      fields(body,['id','revision','delegationRevision','grants','confirm']);
+      const {saveDelegation}=await import('../lib/worker-delegation.mjs');
+      const {config}=profile(body.id);
+      ensure(config.managed,'请先在「配置执行机.command」开启受限管理，再重新检测。');
+      ensure(body.confirm===config.id,'请手动输入当前节点 ID 确认托管范围。');
+      ensure(body.revision===config.revision,'本机配置已变化，请重新检测。');
+      const {grants}=saveDelegation(dir,config.id,body.delegationRevision,body.grants);
+      return {message:(Object.values(grants).some(Boolean)?'已保存调度端托管范围。':'已撤销调度端托管。')+
+        '请在调度端核对最新心跳。已完成的配置变更会保留。'};
     }
     if(action==='policy'){
       fields(body,['id','revision','policyRevision','permissions','confirm']);
@@ -311,7 +333,7 @@ export async function startPanel({clock=Date.now,idleMs=1800000}={}){
         const [file,type]=assets.get(req.url);
         return send(200,readFileSync(join(dir,'worker-ui',file)),type);
       }
-      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|upgrades|policy|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
+      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|upgrades|policy|delegation|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
       if(req.headers.origin!==origin||req.headers.authorization!=='Bearer '+key||
          !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||
          (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();

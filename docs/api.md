@@ -527,6 +527,24 @@ JS
 
 使用控制端或手机管理入口。仅管理员与运维员有权查看，应用和执行机不提供这些路由。所有路径均拒绝 URL 查询参数。以下示例在获准维护的设备上使用。只需查看时，请直接查询历史。操作手册见[运维流程](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#运维流程)。
 
+### 托管操作
+
+正式设备由本机按项授权。管理员和运维员可在 `GET /api/state` 查看 `nodes[].machine.delegation`，包含 `create,agents,slots,models,skills,upgrades` 六个开关、`allowedAgents,allowedModels,availableModels,allowedSkills,removable` 名单。旧版或未启用受限管理时可能无此字段。控制端没有开启本机托管权限的接口。
+
+`POST /api/commands` 保持原回执、审批和批次约定。每批最多 50 台。选定的设备必须分别满足授权。下面两种请求应独立提交，使用各自的唯一 `requestId`。
+
+```json
+{"nodes":["mini-00","mini-01"],"kind":"agent.add","args":{"agent":"editor"},"requestId":"create-editor-001"}
+```
+
+`agent.add` 可选 `model`。若目标创建 ID 未预留，需本机授权 `create`。创建后核对清单，并将该 ID 追加至本机授权。出现未确认状态请先核对实际清单，切勿直接重试。
+
+```json
+{"nodes":["mini-00","mini-01"],"kind":"dispatch.extend","args":{"agents":["qc"],"slots":6},"requestId":"extend-qc-001"}
+```
+
+`dispatch.extend` 仅限正式环境管理员。`agents` 是已探测但尚未加入本机明确授权名单的成员 ID，`slots` 是新的本机并发授权上限。只提高并发时用 `agents:[]`，只追加成员时用 `slots:null`。至少有一项实际新增。接口不接受任意环境变量，也不改写单机或分组策略。详见[托管范围与撤回](worker-management.md#调度端托管)。
+
 ### 提交与查回
 
 发起前生成并保存唯一的 `requestId`。示例 `POST /api/commands` 会让两台设备排空在途任务并刷新信息。

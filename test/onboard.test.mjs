@@ -43,7 +43,7 @@ function workspace(t) {
   const write=(name,data,mode=0o600)=>writeFileSync(path(name),data,{mode});
   const read=name=>readFileSync(path(name),'utf8');
   for(const name of ['bin','lib','ops'])mkdirSync(path(name),{mode:0o700});
-  for(const name of [command,'lib/machine.mjs','lib/worker-network.mjs','ops/worker-preflight.mjs','ops/login-agent.mjs','lib/startup.mjs','lib/protocol.mjs','ops/onboard.mjs','ops/enroll.mjs'])
+  for(const name of [command,'lib/machine.mjs','lib/managed-operations.mjs','lib/worker-network.mjs','ops/worker-preflight.mjs','ops/login-agent.mjs','lib/startup.mjs','lib/protocol.mjs','ops/onboard.mjs','ops/enroll.mjs'])
     copyFileSync(join(import.meta.dirname,'..',name),path(name));
   symlinkSync(process.execPath,path('bin/node'));
   write('bin/openclaw',fake,0o700);

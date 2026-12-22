@@ -141,6 +141,7 @@ export function applyBootstrap(folder,id,bundle,reload,verify=verifyWorkerBundle
   check(needsInstall,'本机程序已经是该版本。');
   if(installed||stat(join(dir,'worker-panel.mjs'))){
     for(const file of ['ops/worker-panel.mjs','ops/worker-ui/index.html','ops/worker-ui/app.js','ops/worker-ui/style.css',
+      'lib/managed-operations.mjs','lib/worker-management.mjs','lib/worker-delegation.mjs',
       'lib/device-policy.mjs','lib/device-settings.mjs','lib/device-apply.mjs','lib/claw-config.mjs','lib/mac-settings.mjs'])
       check(entries.get(file)?.length,'更新包缺少控制台或配置管理组件。');
   }

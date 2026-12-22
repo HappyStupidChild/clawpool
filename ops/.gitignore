@@ -4,6 +4,7 @@
 /.worker-notices/
 /.worker-updates/
 /.device-policy/
+/.worker-delegation/
 *.crt
 *.key
 *.pem

@@ -299,6 +299,15 @@ button.danger:hover { background:#fff4f5; }
   padding:11px 14px; border-radius:10px; background:#fff6e8; color:#814508;
   font-size:13px; line-height:1.6; overflow-wrap:anywhere;
 }
+.dgSummary { background:#f6f9ff; border-radius:10px; padding:12px 14px; margin:14px 0; overflow-wrap:anywhere; }
+.dgSummary .tools { margin:8px 0; gap:8px; }
+.dgSummary p { margin:6px 0 0; font-size:13px; line-height:1.6; }
+.dgPicks { min-inline-size:0; }
+#dgReview:empty,#roExtend:empty { display:none; }
+#dgReview>p { margin-top:10px; font-size:13px; line-height:1.6; }
+#dgReview .upInventory li>* { min-width:0; overflow-wrap:anywhere; }
+#roExtend { margin:5px 14px 0; text-align:right; }
+#roExtend .simple,.dispatchPending .simple { padding:0; min-height:40px; }
 .dispatchPending strong { margin-right:10px; }
 .dispatchPending p, #fields .dispatchPending { color:#814508; }
 .dispatchPending p { margin-top:3px; }

@@ -4,6 +4,7 @@ import {appendFileSync} from 'node:fs';
 import {launchPhone} from './phone-browser.mjs';
 import {workerFixture} from './worker-fixture.mjs';
 import {writeDispatchNotice} from '../lib/dispatch-settings.mjs';
+import {loadDelegation} from '../lib/worker-delegation.mjs';
 
 const {panel,config,code,home,file,read,close}=await workerFixture();
 let browser;
@@ -84,6 +85,7 @@ try{
   assert.equal(await p.isChecked('#agents input[value=qc]'),false);
   assert.ok(await p.isVisible('#upgradeCard'));
   assert.ok(await p.isHidden('#upgradeEdit'));
+  assert.ok(await p.isHidden('#delegationEdit'));
   const token=read().WORKER_TOKEN;
   writeDispatchNotice(join(home,'ops'),config.id,{slots:6,agents:['qc']});
   await p.tap('#refresh');
@@ -160,6 +162,30 @@ try{
   await p.tap('#upgradeEdit');await p.fill('#upgradeVersions','');
   assert.match(await p.innerText('#upgradeApply'),/撤销/);
   await p.tap('#upgradeCancel');
+  assert.equal(read().WORKER_UPGRADES,'2026.12.17,2026.12.17-1');
+  // Real local permission storage and panel. No actual Mac or fleet changes.
+  const delegated=()=>loadDelegation(join(home,'ops'),config.id);
+  await p.setViewportSize({width:320,height:710});
+  await p.tap('#delegationEdit');
+  assert.equal(await p.locator('#delegationOptions input:checked').count(),0);
+  assert.ok(await p.isDisabled('#delegationApply'));
+  for(const k of ['create','agents','slots'])await p.tap('#delegation-'+k);
+  assert.ok(await p.evaluate(()=>{const d=document.getElementById('delegationDialog');return d.scrollWidth<=d.clientWidth+1;}));
+  await p.fill('#delegationConfirm','other');
+  await p.tap('#delegationApply');
+  await p.waitForSelector('#delegationError');
+  assert.ok(!Object.values(delegated()).some(Boolean));
+  await p.fill('#delegationConfirm',config.id);
+  await p.tap('#delegationApply');await ready();
+  assert.deepEqual(delegated(),{create:true,agents:true,slots:true,models:false,skills:false,upgrades:false});
+  await p.tap('#delegationEdit');
+  assert.equal(await p.locator('#delegationOptions input:checked').count(),3);
+  await p.tap('#delegationClear');
+  await p.fill('#delegationConfirm',config.id);
+  assert.match(await p.innerText('#delegationApply'),/撤销全部托管/);
+  await p.tap('#delegationApply');await ready();
+  assert.ok(!Object.values(delegated()).some(Boolean));
+  assert.ok(read().WORKER_TOKEN===token);
   assert.equal(read().WORKER_UPGRADES,'2026.12.17,2026.12.17-1');
   const html=await p.content();
   assert.ok(!html.includes(token)&&!html.includes(code)&&!html.includes('private-path'));

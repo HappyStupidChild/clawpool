@@ -13,7 +13,7 @@ const commandNames = {
   'skill.disable':'停用技能', backup:'备份主配置', restore:'恢复主配置', upgrade:'升级 OpenClaw'
 };
 // Dedicated editors validate these actions. Keep them out of the generic command picker.
-const operationLabels = {...commandNames,'agent.skills':'设置智能体技能','worker.update':'升级 Worker','config.apply':'更新设备配置'};
+const operationLabels = {...commandNames,'dispatch.extend':'扩展接单授权','agent.skills':'设置智能体技能','worker.update':'升级 Worker','config.apply':'更新设备配置'};
 const operationName = kind => powerNames[kind] || operationLabels[kind] || kind;
 const deviceTabs = {summary:'运行状态', enrollment:'接入配置', agents:'智能体与技能', power:'电源与安全', backups:'配置备份', commands:'运维记录', jobs:'执行任务'};
 const button = (verb,id,label,style='') =>
@@ -450,7 +450,8 @@ function deviceOverview(n,m) {
           ${showEnrollment()?'<a href="#certificates">'+icon('certShield')+'核对入口证书</a>':''}</div>`:''}
       ${isAdmin()&&!pool.demo?`<div class="tools">${button('workerUpdates',n.id,icon('updateIcon')+'Worker 版本与升级')}</div>`:''}
       ${showEnrollment()?`<a class="neSummary" href="#nodes/${esc(n.id)}/enrollment">核对接入配置与调度限制 ›</a>`:''}
-      ${canOperate() ? '<p>设备本机设置 WORKER_MANAGED=1 才能执行 OpenClaw 写操作。可用模型、技能、升级版本和允许解绑的智能体分别由 WORKER_MODELS、WORKER_SKILLS、WORKER_UPGRADES 和 WORKER_REMOVABLE 控制。</p>' : ''}
+      ${delegationOverview(n)}
+      ${canOperate()&&!m.delegation ? '<p>设备本机设置 WORKER_MANAGED=1 才能执行 OpenClaw 写操作。可用模型、技能、升级版本和允许解绑的智能体分别由 WORKER_MODELS、WORKER_SKILLS、WORKER_UPGRADES 和 WORKER_REMOVABLE 控制。</p>' : ''}
       ${isAdmin() && !pool.demo && n.dynamic && !n.active && (!n.online || n.paused) ?
         action('revoke',n.id,'注销设备') : ''}
     </section>${deliveryView(n)}${nodeUsage(n.usage)}</div></div>`;
@@ -712,6 +713,7 @@ function deviceEnrollment(n){
           '文件交接':n.machine?.acceptsAttachments?'支持附件和产出文件':pool.demo?'演示环境仅文本':'仅文本，需更新并重载 Worker','公布入口':pool.workerUrl||'未公布',
           '仅探测到':agents(discovered),'待本机放行':agents(pendingMembers(n)),
           '新增智能体':n.machine?.followAgents===true?'自动跟随 OpenClaw，仅授权派单':n.machine?.followAgents===false?'手动选择':'未上报'})}
+        ${delegationOverview(n)}
         <p>${esc(transportNote(n))}</p>
         <a class="neSummary" href="#certificates">${icon('certShield')}核对入口证书与设备范围</a>
         <p>「仅探测到」指 OpenClaw 有记录但本机未上报为接单成员的智能体。公布入口是调度端当前的地址，签发记录未保存原地址和证书。</p>
@@ -732,8 +734,29 @@ function deviceBackups(n,m) {
 }
 
 
+
+const delegationNames={create:'创建智能体',agents:'追加成员授权',slots:'提高并发授权',
+  models:'选择本机模型',skills:'已安装技能',upgrades:'官方稳定版升级'};
+const managementHow='在目标 Mac 打开「执行机控制台.command」，进入「调度端托管 → 编辑托管范围」，仅开启需要的项目。';
+const canExtend=()=>isAdmin()&&!pool.demo;
+const extendTool=(n,label,preset='')=>canExtend()&&!n.setupPending?toolsFor(n,'dispatch.extend',label,preset):'';
+function delegationOverview(n){
+  if(!canExtend())return '';
+  const delegation=n.machine?.delegation;
+  const granted=Object.entries(delegationNames).filter(([k])=>delegation?.[k]).map(([,v])=>v);
+  const managed=n.machine?.managed;
+  const status=!managed?'本机尚未启用受控管理。':!delegation?'尚未收到托管范围，请核对 Worker 版本及最新心跳。':
+    !granted.length?'未开启托管，沿用本机固定授权。':'已托管 · '+granted.join('、');
+  return `<div class="dgSummary"><strong>调度端托管</strong>
+    <p>${esc(status)}</p>
+    ${delegation?`<p>本机明确授权 ${delegation.allowedAgents.length} 个成员 · 并发上限 ${dispatchCeiling(n)}</p>`:''}
+    <div class="tools">${toolsFor(n,'agent.add','添加智能体')}${extendTool(n,'扩展接单授权')}</div>
+    <p>${managementHow} 可随时在本机关闭。</p></div>`;
+}
+
 const dispatchCeiling=n=>n.slotCeiling??n.localSlots??n.slots;
-const workerGrantHint=n=>(n.slotCeiling==null?'旧版 Worker 请先排空任务，升级至 RC62 或更高版本并重载。':'')+
+const workerGrantHint=n=>canExtend()&&(n.machine?.delegation?.agents||n.machine?.delegation?.slots)?
+  '已托管的项目可在调度端通过「扩展接单授权」放行。未托管的项目仍需在执行机控制台确认。':(n.slotCeiling==null?'旧版 Worker 请先排空任务，升级至 RC62 或更高版本并重载。':'')+
   '心跳同步后，在执行机打开「执行机控制台.command」核对并保存。RC62 起通过本机配置启动的 Worker 可自动加载接单授权，无需重启。下一轮探测和心跳后核对生效范围。';
 function pendingMembers(n,ids=n.allowedAgents){
   const active=new Set(n.reportedAgents),known=new Set(n.machine?.agents?.map(a=>a.id));
@@ -746,7 +769,8 @@ function dispatchPending(n){
   if(members.length)pending.push(nodeAgentList(n,members.slice(0,2))+(members.length>2?' 等 '+members.length+' 个智能体':''));
   if(!pending.length)return '';
   return `<div class="dispatchPending"><strong>待本机放行</strong><span>${esc(pending.join(' · '))}</span>
-    <p>${esc(workerGrantHint(n))}</p></div>`;
+    <p>${esc(workerGrantHint(n))}</p>
+    ${extendTool(n,'扩展接单授权',':pending:')}</div>`;
 }
 
 function capacityEditor(n) {
@@ -1003,6 +1027,7 @@ function clawUpgradeReview(nodes){
       !m.managed?'仅探测，请先在本机启用受控管理。':
       !Array.isArray(m.upgradeVersions)?'未上报升级授权，请更新并重载 Worker。':
       !clawUpgradeTag(m.version)?'无法确认当前版本，请刷新设备信息。':
+      !m.upgradeVersions.length&&m.delegation?.upgrades?'已托管官方稳定版升级，请核验版本后重试。':
       !m.upgradeVersions.length?'本机尚未配置有效的 WORKER_UPGRADES。':
       !versions.length?'本机授权清单中没有更高版本。':
       m.power?.pendingPower?'已有电源计划，请先核对关机或重启安排。':'';
@@ -1036,7 +1061,7 @@ function clawUpgradeFields({items,common}){
         button('close','','返回升级授权','simple'):'<a href="#management/versions">如何配置升级授权 '+icon('next')+'</a>'):''}
     </div>
     ${disabled?'':`<p class="notice">${clawUpgradeNotice}</p>`}
-    ${disabled||!isAdmin()?`<p>在目标 Mac 通过「配置执行机.command」维护 WORKER_UPGRADES 并重载 Worker。${!isAdmin()?'授权调整请联系设备管理员。':''}</p>`:''}`;
+    ${disabled||!isAdmin()?`<p>可在执行机控制台托管官方稳定版升级，或通过「配置执行机.command」维护 WORKER_UPGRADES 并重载 Worker。${!isAdmin()?'授权调整请联系设备管理员。':''}</p>`:''}`;
 }
 
 function commandBusy(n,kind){
@@ -1044,6 +1069,111 @@ function commandBusy(n,kind){
   if(n.openCommand&&!active.some(c=>c.id===n.openCommand.id))return true;
   return active.some(c=>kind!=='probe'||c.kind!=='upgrade'||c.status!=='review');
 }
+
+// For a batch, one visible choice must work on every selected Mac. The Worker
+// independently checks its local delegation and the fresh OpenClaw inventory.
+const commonItems=(nodes,read)=>{
+  if(!nodes.length)return [];
+  const [first,...rest]=nodes.map(n=>new Set(read(n)));
+  return [...first].filter(value=>rest.every(set=>set.has(value)));
+};
+const grantedModels=d=>[...d.allowedModels,...(d.models?d.availableModels:[])];
+const grantedMembers=n=>{
+  const d=n.machine?.delegation;
+  if(!d?.agents||d.allowedAgents.length>=256)return [];
+  const existing=new Set(d.allowedAgents);
+  return n.machine.agents.map(a=>a.id).filter(id=>!existing.has(id));
+};
+const managementReadiness=n=>!n.online?'设备离线':n.setupPending?'请先完成接入设置':
+  !n.machine?.checkedAt||Math.abs(n.machine.checkedAt-pool.now)>=90000?'本机清单已过期，请刷新设备信息':'';
+const extensionIssue=n=>managementReadiness(n)?managementReadiness(n):
+  !n.machine?.managed?'需先启用受控管理':!n.machine.delegation?'尚未上报托管权限，请检查 Worker 版本':
+  !n.machine.delegation.agents&&!n.machine.delegation.slots?'未托管成员或并发授权':'';
+function delegatedFields(nodes,preset){
+  if(!canExtend()||!nodes.length||nodes.length>50)return '';
+  const agents=commonItems(nodes,grantedMembers);
+  const ceiling=Math.max(...nodes.map(dispatchCeiling));
+  const raise=ceiling<64&&nodes.every(n=>n.machine?.delegation?.slots&&Number.isInteger(n.slotCeiling));
+  const suggestion=preset===':pending:'&&nodes.length===1;
+  const suggested=suggestion?pendingMembers(nodes[0]):[preset];
+  const roster=agents.map(id=>{
+    const caption=nodeAgentText(nodes[0],id);
+    const text=nodes.every(n=>nodeAgentText(n,id)===caption)?caption:id+'（各机名称不同）';
+    return `<label class="tick"><input type="checkbox" name="members" value="${esc(id)}" ${suggested.includes(id)?'checked':''}>${esc(text)}</label>`;
+  }).join('');
+  return `<p>只追加勾选的本机授权。已有的授权保留，实际接单仍受设备名单、分组及集群策略限制。</p>
+    ${roster?`<fieldset class="picks dgPicks"><legend>可追加的智能体 · ${agents.length}</legend>${roster}</fieldset>`:
+      '<p>未找到全部设备都能追加的智能体。请核对本机清单、授权或分批处理。</p>'}
+    ${raise?`<label>本机并发授权上限<select name="slots">
+      ${option('','保持现有授权')}${Array.from({length:64-ceiling},(_,i)=>option(ceiling+i+1,ceiling+i+1+' 个任务')).join('')}
+      </select></label><p>提高上限不改变本机默认并发。已保存的调度目标可能在下次心跳后生效。</p>`:
+      '<p>所选设备无法共同提高并发授权上限。</p>'}`;
+}
+const delegatedKinds=new Set(['agent.add','dispatch.extend','agent.remove','model.set','skill.enable','skill.disable']);
+function managedArgs(kind,data){
+  if(kind==='dispatch.extend')return {agents:data.getAll('members'),slots:data.get('slots')?Number(data.get('slots')):null};
+  const args={};
+  for(const key of ['model','agent','version','backup','skill']){
+    const value=data.get(key)?.trim();
+    if(value)args[key]=value;
+  }
+  return args;
+}
+function delegationSignature(nodes){
+  return JSON.stringify(nodes.map(n=>[n.id,n.name,pool.enrollmentRefs?.[n.id],n.machine?.fingerprint,n.workerVersion,
+    n.machine?.managed,n.machine?.delegation,dispatchCeiling(n),n.machine?.agents.map(a=>[a.id,a.name]),n.cap,n.allowedAgents]));
+}
+function delegationCheck(n,kind,args){
+  const m=n.machine,d=m?.delegation;
+  const {agent,model,skill,agents,slots}=args;
+  if(kind==='dispatch.extend'){
+    const issue=extensionIssue(n);
+    if(issue)return issue;
+    if(!agents.length&&slots===null)return '请勾选智能体或选择更高的并发授权上限';
+    if(slots!==null&&(!d.slots||!Number.isInteger(slots)||slots<=dispatchCeiling(n)||slots>64))return '请核对并发授权上限';
+    if(agents.length+d.allowedAgents.length>256)return '本机明确授权的成员合计不能超过 256 个';
+    const candidates=new Set(grantedMembers(n));
+    if(agents.some(id=>!candidates.has(id)))return '可追加的成员已变化，请重新选择';
+    return '';
+  }
+  if(kind==='agent.add'){
+    if(d&&managementReadiness(n))return managementReadiness(n);
+    if(!agent)return '请填写新智能体 ID';
+    if(!/^[a-z][a-z0-9_-]{0,63}$/.test(agent)||['main','default','constructor','prototype'].includes(agent))return '请输入非保留 ID，以小写字母开头，仅含小写字母、数字、短横线或下划线';
+    if(m?.agents.some(a=>a.id.toLowerCase()===agent))return '此 ID 已存在，请换用新 ID 或为已有成员扩展授权';
+    if(m?.inventoryOverflow||m?.agents.length>=(n.mock?256:512))return '本机智能体已达上限';
+    if(d&&!d.allowedAgents.includes(agent)){
+      if(!d.create)return '尚未托管创建，且该 ID 未获本机固定授权';
+      if(d.allowedAgents.length>=256)return '本机明确授权的成员已达 256 个';
+    }
+  }
+  if(!d)return '';
+  if(model&&!grantedModels(d).includes(model))return '该模型超出本机授权范围';
+  if(agent&&kind!=='agent.add'&&!d.allowedAgents.includes(agent))return '该成员仅在发现清单内，请先扩展接单授权';
+  if(kind==='agent.remove'&&agent&&!d.removable.includes(agent))return '该成员未获本机解绑授权';
+  if(skill&&!d.skills&&!d.allowedSkills.includes(skill))return '该技能未获本机授权';
+  return '';
+}
+function delegationFeedback(nodes,kind,args){
+  const items=nodes.map(n=>{
+    const d=n.machine?.delegation;
+    const issue=kind==='agent.add'&&!args.agent?'':delegationCheck(n,kind,args);
+    let label='';
+    if(kind==='dispatch.extend')label='可追加 '+grantedMembers(n).length+' 个成员 · 上限 '+dispatchCeiling(n)+(d?.slots?'（可提高）':'');
+    if(kind==='agent.add')label=d?.allowedAgents.includes(args.agent)?'使用本机固定授权':
+      d?.create?'已托管创建 · 核验后自动追加成员授权':d?'仅允许已授权的 ID':'旧版授权由本机执行时核验';
+    return {n,issue,label};
+  });
+  const blocked=items.some(x=>x.issue);
+  const show=blocked||kind==='agent.add'||kind==='dispatch.extend';
+  const rows=show?items.map(({n,issue,label})=>`<li><strong>${esc(n.name?n.name+' · '+n.id:n.id)}</strong>
+      <span>${esc(label)}</span>${issue?`<p class="upIssue">${esc(issue)}</p>`:''}</li>`).join(''):'';
+  const host=$('#dgReview');
+  host.innerHTML=`${rows?`<ul class="upInventory" aria-label="目标授权核对">${rows}</ul>`:''}
+    ${show&&!pool.demo?`<p>${managementHow}</p>`:''}`;
+  return blocked||kind==='agent.add'&&!args.agent;
+}
+
 function commandFields(kind,nodes,preset) {
   const upgrade=kind==='upgrade'?clawUpgradeReview(nodes):null;
   const same = key => {
@@ -1056,9 +1186,18 @@ function commandFields(kind,nodes,preset) {
   };
   const pick = (name,title,values,emptyLabel) => `<label>${title}<select name="${name}" ${emptyLabel?'':'required'}>
     ${emptyLabel?option('',emptyLabel):option('','请选择')}${name==='agent'?values.map(agentOptions).join(''):selectItems(values)}</select></label>`;
-  const model = required=>`<label>模型 ID${required?'':'（可选）'}<input name="model" placeholder="供应商/模型名称" maxlength="192" ${required?'required':''}></label>`;
+  const model=required=>{
+    const known=nodes.filter(n=>n.machine?.delegation);
+    const common=commonItems(known,n=>grantedModels(n.machine.delegation));
+    return `<label>模型 ID${required?'':'（可选）'}<input name="model" placeholder="供应商/模型名称"
+      maxlength="192" ${required?'required':''} ${common.length?'list="dgModels"':''} autocomplete="off"></label>
+      ${common.length?`<datalist id="dgModels">${selectItems(common)}</datalist>`:''}
+      ${known.length?`<p>${common.length?'已按上报的授权范围筛选模型建议。':'未发现共同授权的模型。'}${required?'':'留空使用各机默认模型。'}</p>`:''}`;
+  };
   const fields = {
-    'agent.add':()=>`<label>新智能体 ID<input name="agent" required maxlength="64"></label>${model(false)}<p>创建前请先将新 ID 加入目标设备的 AGENTS 授权列表。</p>`,
+    'agent.add':()=>`<label>新智能体 ID<input name="agent" required maxlength="64" placeholder="如 research" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+      <p>已托管创建的设备会在创建并核验后自动追加本机成员授权。若设备采用指定名单，还需在「设备设置」选择新成员。多台设备可使用同一个 ID。</p>${model(false)}`,
+    'dispatch.extend':()=>delegatedFields(nodes,preset),
     'model.set':()=>pick('agent','设置范围',same('agents'),'默认模型')+model(true),
     'agent.remove':()=>pick('agent','要解绑的智能体',same('agents').filter(a=>!['main','default'].includes(a)))+'<p>解绑会移除配置，保留本机文件。</p>',
     'skill.enable':()=>pick('skill','启用技能',same('skills').filter(name=>!name.includes('.'))),
@@ -1070,18 +1209,34 @@ function commandFields(kind,nodes,preset) {
     'gateway.stop':()=>'<p>停止网关会影响此设备的 OpenClaw 服务。</p>'
   };
   const blocked = nodes.filter(n=>!n.machine || kind!=='probe' && !n.machine.managed);
+  const review=delegatedKinds.has(kind)&&nodes.length&&nodes.length<=50;
   const approval = !isAdmin() && kind!=='probe';
   const conflict = nodes.filter(n=>commandBusy(n,kind));
+  const onlineRequired=kind==='dispatch.extend'||kind==='agent.add'&&nodes.some(n=>n.machine?.delegation);
   const alert = !nodes.length || nodes.length>50 ? '请选择 1 至 50 台设备' :
     blocked.length && !upgrade ? '尚未上报或未开启受控管理：'+blocked.map(n=>n.id).join('、') :
     conflict.length ? '已有待处理运维操作：'+conflict.map(n=>n.id).join('、') : '';
-  $('#arguments').innerHTML = (fields[kind]?.() || '') + (alert ? `<p class="notice">${esc(alert)}</p>` :
-    `<p>${approval?'需要管理员批准。':''}设备完成在途任务后执行。${nodes.some(n=>!n.online)?'离线设备需在请求过期前重新上线。':''}</p>`);
+  $('#arguments').innerHTML = (fields[kind]?.() || '') + (review?'<div id="dgReview" aria-live="polite"></div>':'') + (alert ? `<p class="notice">${esc(alert)}</p>` :
+    `<p>${approval?'需要管理员批准。':''}设备完成在途任务后执行。${!onlineRequired&&nodes.some(n=>!n.online)?'离线设备需在请求过期前重新上线。':''}</p>`);
   $('#save').textContent = approval?'申请审批':'提交操作';
   $('#save').disabled = !!alert || !!(upgrade&&!upgrade.common.length);
-  if (preset && !upgrade) {
+  if(kind==='dispatch.extend'){
+    const field=editForm.elements.slots;
+    if(field&&preset===':pending:'&&nodes.length===1&&nodes[0].cap>dispatchCeiling(nodes[0]))field.value=String(nodes[0].cap);
+  }else if (preset && !upgrade) {
     const target = $('#arguments select');
     if (target && [...target.options].some(o=>o.value===preset)) target.value=preset;
+  }
+  const host=$('#arguments');
+  host.oninput=host.onchange=null;
+  if(review){
+    const inspect=()=>{
+      if(submitting)return;
+      const blocked=delegationFeedback(nodes,kind,managedArgs(kind,new FormData(editForm)));
+      $('#save').disabled=!!alert||blocked;
+    };
+    host.oninput=host.onchange=inspect;
+    inspect();
   }
   return upgrade;
 }
@@ -1092,15 +1247,24 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
     `<fieldset class="picks"><legend>目标设备（最多 50 台）</legend>${pool.nodes.map(n=>
       `<label class="tick"><input type="checkbox" name="nodes" value="${esc(n.id)}">${esc(n.id)} · ${esc(nodeStates[nodeStatus(n)])}</label>`).join('')}</fieldset>`;
   const ids = ()=>initialIds.length ? [...initialIds] : new FormData(editForm).getAll('nodes');
-  let upgrade;
+  let upgrade,signature;
+  const choices=canExtend()?{...commandNames,'dispatch.extend':'扩展接单授权'}:commandNames;
   edit('发起运维',`${targetSelector}
-    <label>操作<select name="kind">${options(commandNames)}</select></label>
+    <label>操作<select name="kind">${options(choices)}</select></label>
     <div id="arguments"></div>`,'提交操作',async d=>{
       const nodes = ids(), kind = d.get('kind');
-      const args = {};
-      for (const key of ['model','agent','version','backup','skill']) {
-        const value = d.get(key)?.trim();
-        if (value) args[key] = value;
+      if(!Object.hasOwn(choices,kind)||!nodes.length||nodes.length>50||kind==='dispatch.extend'&&!canExtend())
+        throw Error('请核对操作权限和所选设备。');
+      const args=managedArgs(kind,d);
+      if(delegatedKinds.has(kind)){
+        const current=nodes.map(findNode).filter(Boolean);
+        if(current.length!==nodes.length||signature!==delegationSignature(current)||
+           current.some(n=>!n.machine?.managed||commandBusy(n,kind)))
+          throw Error('设备、授权或清单已变化，请关闭并重新核对。');
+        for(const n of current){
+          const issue=delegationCheck(n,kind,args);
+          if(issue)throw Error(n.id+' · '+issue);
+        }
       }
       if(kind==='upgrade'){
         const current=nodes.map(findNode).filter(Boolean);
@@ -1108,8 +1272,9 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
         if(current.length!==nodes.length||review.signature!==upgrade?.signature||!review.common.includes(args.version))
           throw Error('设备、版本或授权已变化，请重读最近心跳后重新选择目标版本。');
       }
-      const title=kind==='upgrade'?commandNames[kind]+' 至 '+args.version:commandNames[kind];
-      if ((nodes.length>1 || ['restore','gateway.stop','gateway.restart','agent.remove','upgrade'].includes(kind)) &&
+      const title=choices[kind]+(kind==='upgrade'?' 至 '+args.version:kind==='agent.add'?' '+args.agent:
+        kind==='dispatch.extend'?' · '+[args.agents.length&&'追加 '+args.agents.length+' 个成员',args.slots&&'本机上限 '+args.slots].filter(Boolean).join(' · '):'');
+      if ((nodes.length>1 || ['restore','gateway.stop','gateway.restart','agent.remove','upgrade','dispatch.extend'].includes(kind)) &&
           !confirm(`确认向 ${nodes.length} 台设备提交「${title}」？\n${nodes.join('、')}${kind==='upgrade'?'\n'+clawUpgradeNotice:''}`)) return false;
       const result = await submitOperation({nodes,kind,args});
       if (!result) return;
@@ -1123,6 +1288,7 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
   const setup = preset=>{
     const selected=ids(),current=selected.map(findNode).filter(Boolean);
     $('#editError').textContent='';
+    signature=delegatedKinds.has(select.value)?delegationSignature(current):null;
     upgrade=commandFields(select.value,current,preset);
     if(!upgrade)return;
     $('#upRefresh').onclick=()=>{if(!submitting)setup('')};

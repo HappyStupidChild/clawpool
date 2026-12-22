@@ -95,6 +95,7 @@ const memberRoster=(()=>{
           <section class="panel agentRoster">
             <div class="sectionHead"><h2>本机智能体</h2><span id="roAdd"></span></div>
             <div id="roSummary"></div>
+            <div id="roExtend"></div>
             <div id="roFields">
               <label>${icon('searchIcon')}<input id="roSearch" type="search" aria-label="搜索本机智能体名称、ID、岗位、模型或技能"
                 placeholder="搜 ID、岗位、模型或技能" maxlength="192" autocomplete="off" autocorrect="off"
@@ -197,6 +198,7 @@ const memberRoster=(()=>{
     update($('#roHead'),head);
     const add=toolsFor(n,'agent.add','添加智能体'),limit=n.mock?256:512;
     const atLimit=n.machine?.inventoryOverflow||n.machine?.agents?.length>=limit;
+    update($('#roExtend'),extendTool(n,'扩展接单授权'));
     update($('#roAdd'),add&&atLimit?'<small>已达 '+limit+' 名成员的发现上限，无法继续添加</small>':add);
     const connected=$('#warning').hidden,usable=connected&&nodeStatus(n)==='online';
     const trials=new Map();

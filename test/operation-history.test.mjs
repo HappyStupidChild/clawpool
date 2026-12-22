@@ -610,3 +610,60 @@ test('incomplete or mismatched ordered receipts cannot confirm a submission or t
   assert.equal(pool.sql('SELECT count(*) n FROM operation_batches').get().n,1);
   assert.equal(pool.sql('SELECT count(*) n FROM operations').get().n,3);
 });
+
+const delegatedMachine=(overrides={})=>({
+  agents:[{id:'writer'},{id:'qc'}],slotCeiling:2,
+  delegation:{create:false,agents:false,slots:false,models:false,skills:false,upgrades:false,
+    allowedAgents:['writer'],allowedModels:[],availableModels:['local/m'],allowedSkills:[],removable:[],...overrides}
+});
+
+test('dispatch extension requires local delegation on every target and confirms the current heartbeat',async t=>{
+  const {api,beat,admin,member,submit,detail,workers}=await fixture(t,['a','b']);
+  const open=delegatedMachine({agents:true,slots:true});
+  await beat('a',null,200,open);await beat('b',null,200,delegatedMachine());
+  const request={nodes:['a','b'],kind:'dispatch.extend',args:{agents:['qc'],slots:4}};
+  await submit(request,await member(),403);
+  await submit(request,admin,409);
+  assert.equal((await api('state')).commands.length,0);
+  const viewer=await member('viewer');
+  assert((await api('state',undefined,viewer)).nodes.every(n=>!n.machine?.delegation));
+  for(const args of [{agents:[],slots:null},{agents:['qc','qc'],slots:3},{agents:['qc'],slots:65},
+    {agents:['qc'],slots:3,AGENTS:'untrusted'}])await submit({...request,args},admin,400);
+  for(const args of [{agents:['unlisted'],slots:null},{agents:['writer'],slots:null},{agents:[],slots:2}])
+    await submit({...request,args},admin,409);
+  await beat('b',null,200,open);
+  const {ids:[a,b]}=await submit(request);
+  assert.equal((await beat('a',null,200,open)).command.id,a);
+  // Revoking after a batch was created stops this target before dispatch.
+  assert.equal((await beat('b',null,200,delegatedMachine())).command,undefined);
+  assert.equal((await detail(b)).status,'cancelled');
+  const actual=delegatedMachine({agents:true,slots:true,allowedAgents:['writer','qc']});
+  actual.slotCeiling=4;
+  await api('worker/heartbeat',{id:'a',instance:'private-instance-a',agents:['writer','qc'],cpu:10,memory:12,
+    mock:false,slots:2,running:[],tags:[],receipt:{id:a,ok:true,message:'confirmed'},
+    machine:{...actual,managed:true,gateway:true,ready:true,skills:[],checkedAt:start,
+      fingerprint:createHash('sha256').update('a').digest('hex')}},workers.a);
+  assert.equal((await detail(a)).status,'done');
+  const node=(await api('state')).nodes.find(n=>n.id==='a');
+  assert.equal(node.slotCeiling,4);
+  assert.equal(node.slots,2);
+  assert.deepEqual(node.reportedAgents,['writer','qc']);
+});
+
+test('delegated agent creation checks ID, models, membership and heartbeat evidence',async t=>{
+  const {beat,admin,submit,detail}=await fixture(t,['a']);
+  const request={nodes:['a'],kind:'agent.add',args:{agent:'newagent'}};
+  await beat('a',null,200,delegatedMachine());
+  await submit(request,admin,409);
+  const open=delegatedMachine({create:true});
+  await beat('a',null,200,open);
+  for(const agent of ['main','default','writer','qc','Bad'])await submit({...request,args:{agent}},admin,409);
+  const withModel={...request,args:{agent:'newagent',model:'local/m'}};
+  await submit(withModel,admin,409);
+  const managed=delegatedMachine({create:true,models:true});
+  await beat('a',null,200,managed);
+  const {ids:[id]}=await submit(withModel);
+  assert.equal((await beat('a',null,200,managed)).command.id,id);
+  await beat('a',{id,ok:true,message:'not actually present'},200,managed);
+  assert.equal((await detail(id)).status,'review');
+});

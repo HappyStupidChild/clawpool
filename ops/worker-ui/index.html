@@ -176,6 +176,17 @@
           <dl id="detection"></dl>
           <ul id="issues" hidden></ul>
         </section>
+        <section class="card" id="delegationCard" aria-labelledby="delegationTitle" hidden>
+          <div class="line">
+            <h2 id="delegationTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>调度端托管</h2>
+            <span id="delegationBadge" class="badge"></span>
+          </div>
+          <p id="delegationHint"></p>
+          <p id="delegationEnabled" hidden></p>
+          <div id="delegationActions" class="actions" hidden>
+            <button id="delegationEdit" type="button" aria-haspopup="dialog">编辑托管范围</button>
+          </div>
+        </section>
         <section class="card" id="policyCard" aria-labelledby="policyTitle" hidden>
           <div class="line">
             <h2 id="policyTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>设备配置授权</h2>
@@ -237,6 +248,23 @@
     </div>
     <footer>仅限本机使用。空闲 30 分钟后面板服务自动退出，关闭面板不会停止 Worker。</footer>
   </main>
+  <dialog id="delegationDialog" aria-labelledby="delegationHeading">
+    <form id="delegationForm" method="dialog" autocomplete="off">
+      <h2 id="delegationHeading">编辑托管范围</h2>
+      <p id="delegationTarget"></p>
+      <p>授权后，调度端管理员可以直接发起所选操作。撤销后保留已完成的变更和其他独立授权。</p>
+      <div id="delegationOptions"></div>
+      <p id="delegationPreview" role="status"></p>
+      <label id="delegationConfirmLabel" for="delegationConfirm"></label>
+      <input id="delegationConfirm" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p id="delegationError" role="alert" hidden></p>
+      <div class="actions">
+        <button id="delegationClear" class="plain" type="button">取消全部勾选</button>
+        <button id="delegationCancel" type="button">取消</button>
+        <button id="delegationApply" class="primary" type="submit" disabled>保存托管范围</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="policyDialog" aria-labelledby="policyHeading">
     <form id="policyForm" method="dialog" autocomplete="off">
       <h2 id="policyHeading">设备配置授权</h2>
@@ -267,7 +295,7 @@
       <label for="upgradeVersions">允许升级到的固定版本</label>
       <textarea id="upgradeVersions" rows="4" placeholder="例如 2026.12.17" maxlength="4096"
         aria-describedby="upgradeRules" autocapitalize="off" spellcheck="false"></textarea>
-      <p id="upgradeRules">每行一个或用逗号分隔，最多 128 个。只填写已核实的版本号，不支持 latest。留空将撤销全部升级授权。</p>
+      <p id="upgradeRules">每行一个或用逗号分隔，最多 128 个。只填写已核实的版本号，不支持 latest。留空可撤销固定版本授权。稳定版升级托管需单独关闭。</p>
       <p id="upgradePreview" role="status"></p>
       <p>只修改本机授权清单，不会下载或升级 OpenClaw。保存后需暂停接单，排空任务和补传，再重载 Worker 才会生效。</p>
       <label for="upgradeConfirm" id="upgradeConfirmLabel"></label>

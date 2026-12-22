@@ -24,7 +24,7 @@ export async function workerFixture(options={}){
   }
   try{
     for(const path of ['ops','lib','bin'])mkdirSync(join(home,path),{mode:0o700});
-    for(const name of ['ops/worker-panel','ops/worker-permission','ops/worker-preflight','ops/login-agent','lib/worker-network','lib/dispatch-settings','ops/worker-settings','ops/onboard','ops/enroll','lib/machine','lib/protocol','lib/startup']){
+    for(const name of ['ops/worker-panel','ops/worker-permission','ops/worker-preflight','ops/login-agent','lib/worker-network','lib/dispatch-settings','ops/worker-settings','ops/onboard','ops/enroll','lib/machine','lib/managed-operations','lib/worker-delegation','lib/worker-management','lib/protocol','lib/startup']){
       copyFileSync(join(root,name+'.mjs'),join(home,name+'.mjs'));
     }
     cpSync(join(root,'ops/worker-ui'),join(home,'ops/worker-ui'),{recursive:true});

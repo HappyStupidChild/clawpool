@@ -9,15 +9,15 @@
 旧程序只能升级 OpenClaw，无法处理 Worker 自更新。先更新调度端，然后每台旧 Mac 只需完成一次引导。
 
 1. 在调度端暂停目标设备接单。等待运行任务、运维操作和补传全部结束，保留原 Worker 登录服务运行。
-2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.66/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.66)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
+2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.67/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.67)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
 3. 用原来运行 OpenClaw 的普通用户双击新包里的 `启用远程升级.command`。工具从 `local.clawpool.worker` 登录项识别原目录、节点和版本。核对后输入本机节点 ID，例如 `mini-01`。它使用随包提供的已签名程序，在原位置更新代码并请求登录服务重启。发生写入或请求重载错误时会尝试恢复旧文件。保留原登记、证书、密钥和补传目录。
 4. 等待管理页显示新版本、远程升级已授权或与目标版本一致。检查心跳、Gateway 与任务状态后恢复接单。引导结束时的终端提示只代表已请求重载。若没有新心跳，先从原目录检查登录项、日志和本地网络权限。
 
 标准 `ClawPool-Worker.zip` 里也有同一个引导工具。它会从同目录或上一级读取同版 `ClawPool-Worker.update.json`，找不到才访问官方发布页。首次启用包已内置该文件。禁止复制其他设备的 `ops/*.env`。没有标准登录项的旧设备需先从原目录[安装登录自启](worker-quickstart.md)，或按原部署方式升级。
 
-## 更新 rc.64 的本地面板
+## 更新本地面板
 
-已通过远程升级更新后台 Worker 的设备可直接上报配置。首次调整新增的[设备配置授权](device-config.md)时，若原本机面板仍为 rc.64，请关闭旧面板，暂停并排空工作，下载上方的新版首次启用包并单独解压。用原登录账号运行「启用远程升级.command」并核对节点 ID。工具会保留原远程升级开关及登记，更新本机程序并请求重载，不会自动授予配置写权限。核对心跳后从原目录打开「执行机控制台.command」选择需要的授权。
+已通过远程升级更新后台 Worker 的设备可直接上报配置。若旧版面板缺少[设备配置授权](device-config.md)或 rc.67 新增的[调度端托管](worker-management.md#调度端托管)，请关闭旧面板，暂停并排空工作，下载上方的新版首次启用包并单独解压。用原登录账号运行「启用远程升级.command」并核对节点 ID。工具会保留原远程升级开关及登记，更新本机程序并请求重载，不会自动授予配置写权限。核对心跳后从原目录打开「执行机控制台.command」选择需要的授权。仅部署程序时保留所有新权限关闭。
 
 ## 新装设备与取消授权
 
@@ -31,7 +31,7 @@
 
 1. 在调度端暂停该机接单，等待任务、运维和结果补传排空。下载已校验的标准 Worker ZIP，独立解压至 `~/Library/Application Support/ClawPool/节点ID/` 等位置，避开 Git、npm、桌面、文稿和下载目录。
 2. 保留本机自己的 `ops/节点ID.env` 和必要的内部 CA 公共根证书，使用原账号运行新目录的 `node ops/worker-service.mjs check 节点ID`。此时原登录项仍指向旧目录，先确认前台与临时登录服务握手均正常。
-3. 从原目录停用该节点的 Worker 登录项并确认进程退出。迁移已有的 `ops/.device-policy/节点ID.json` 和 `.local/config-backups/节点ID/`。若启用补传，配套迁移 `ops/worker-results.key` 与 `data/worker-results/`，不可拆开或复用到别的机器。保留原有私有权限，勿复制调度端环境、其他节点或旧运行槽。
+3. 从原目录停用该节点的 Worker 登录项并确认进程退出。迁移已有的 `ops/.worker-delegation/节点ID.json`、`ops/.device-policy/节点ID.json` 和 `.local/config-backups/节点ID/`。若启用补传，配套迁移 `ops/worker-results.key` 与 `data/worker-results/`，不可拆开或复用到别的机器。保留原有私有权限，勿复制调度端环境、其他节点或旧运行槽。
 4. 在新目录打开「执行机控制台.command」，安装登录自启，启用「允许远程升级」。核对节点版本、心跳、补传和 Gateway，再恢复接单。原目录的节点配置归档保留以便回退，禁止两个实例同时运行。回退前先暂停并排空新实例，保留迁移后最新的数据和配置。
 
 后续请从独立目录启动本机控制台。远程升级后以管理中心显示的心跳版本为准，初始安装目录保留启动程序和本地面板。

@@ -116,9 +116,12 @@ function agentGrantHelp(n,a){
   if(!showEnrollment()||!$('#warning').hidden)return '';
   const {local,listed,restrictions}=a.scope;
   const join=!listed&&(!local||listed===false);
-  if(!join&&local&&!restrictions.length)return '';
+  if(!join&&local&&!restrictions.length&&(!n.machine?.delegation?.agents||n.machine.delegation.allowedAgents.includes(a.id)))return '';
   const notes=[];
-  if(!local)notes.push(listed?'已加入设备名单，待本机放行。':'保存接单名单后，还需在执行机放行。');
+  const delegated=n.machine?.delegation?.agents&&!n.machine.delegation.allowedAgents.includes(a.id);
+  if(local&&delegated)notes.push('当前成员通过自动跟随接单。需要单独管理时，可追加本机授权。');
+  if(!local&&delegated)notes.push(listed?'已加入设备名单，可在此追加本机授权。':'可在此追加本机授权。若设备已限制接单名单，请另行加入名单。');
+  else if(!local)notes.push(listed?'已加入设备名单，待本机放行。':'保存接单名单后，还需在执行机放行。');
   else if(join)notes.push('本机已授权，请将该成员加入设备接单名单。');
   if(restrictions.length)notes.push('仍受'+restrictions.join('和')+'限制，设备设置无法解除。');
   if(a.paused)notes.push('成员已暂停，需另行恢复派单。');
@@ -126,6 +129,7 @@ function agentGrantHelp(n,a){
     <p>${esc(notes.join(''))}</p>
     ${!local&&listed?`<p>${esc(workerGrantHint(n))}</p>`:''}
     <div class="tools">
+      ${delegated?extendTool(n,'追加成员授权',a.id):''}
       ${join?button('joinDispatch',a.id,'加入接单范围','primary'):''}
       ${restrictions.length?button('policy','','集群与分组策略'):''}
       <a href="#nodes/${esc(n.id)}/enrollment">核对接入配置 ›</a>

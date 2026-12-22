@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {createMachine} from '../lib/machine.mjs';
+import {readDelegation,saveDelegation} from '../lib/worker-delegation.mjs';
+import {cleanDelegation,managementIssue} from '../lib/managed-operations.mjs';
+
+function fixture(t){
+  const parent=resolve('.local/tmp');
+  mkdirSync(parent,{recursive:true});
+  const directory=mkdtempSync(join(parent,'managed-settings-'));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  const dir=join(directory,'ops'),file=join(directory,'config.json'),id='test';
+  mkdirSync(dir,{mode:0o700});
+  writeFileSync(file,'{}',{mode:0o600});
+  const env={WORKER_ID:id,POOL_URL:'http://127.0.0.1:4310',WORKER_TOKEN:randomBytes(32).toString('hex'),
+    WORKER_MANAGED:'1',AGENTS:'main',SLOTS:'2',WORKER_UPGRADES:'2026.12.19'};
+  writeFileSync(join(dir,id+'.env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+  function grant(patch){
+    const {revision,grants}=readDelegation(dir,id);
+    saveDelegation(dir,id,revision,{...grants,...patch});
+  }
+  const writes=[],state={latest:'2026.12.20',channel:'stable',stable:'2026.12.17',model:'local/start'};
+  const runFile=async(exe,args)=>{
+    const [cmd,verb]=args;
+    const out=value=>({stdout:JSON.stringify(value)});
+    if(cmd==='--version')return {stdout:'OpenClaw '+state.stable};
+    if(cmd==='agents')return out([{id:'main',isDefault:true,model:'local/alternate'}]);
+    if(cmd==='health')return out({ok:true});
+    if(cmd==='skills')return out({agentId:'main',skills:[{name:'search',enabled:true,eligible:true,blockedByAgentFilter:false}]});
+    if(cmd==='models'&&verb==='status')return out({defaultModel:state.model});
+    if(cmd==='config'&&verb==='file')return out({path:file});
+    if(cmd==='config'&&verb==='get')return out(state.model);
+    if(cmd==='update'&&verb==='status')return out({channel:{channel:state.channel},update:{registry:{latestVersion:state.latest}},
+      releaseStatus:{split:false,cli:{version:state.stable},gateway:{kind:'responding',version:state.stable}}});
+    writes.push(args);
+    if(cmd==='models'&&verb==='set')state.model=args[2];
+    return out({});
+  };
+  const machine=createMachine({id,directory,delegateDispatch:true,agents:['main'],env:{...env,HOME:directory},
+    identify:async()=>({fingerprint:'a'.repeat(64)}),runFile});
+  const submit=async(kind,args)=>machine.command({id:'check',kind,args});
+  return {machine,grant,submit,state,writes,env};
+}
+
+test('delegation only adds models on this Mac and installed skills while granted',async t=>{
+  const {machine,grant,submit,writes,env}=fixture(t);
+  assert.equal((await submit('skill.disable',{skill:'search'})).ok,false);
+  assert.equal((await submit('model.set',{model:'local/alternate'})).ok,false);
+  assert.equal(writes.length,0);
+  grant({models:true,skills:true});
+  const {delegation:d}=await machine.refresh();
+  assert(d.availableModels.includes('local/alternate'));
+  assert.equal(JSON.stringify(d).includes(env.WORKER_TOKEN),false);
+  assert.equal(cleanDelegation({...d,other:'private'}).other,undefined);
+  assert(!cleanDelegation({...d,allowedAgents:['bad id']}));
+  assert.equal((await submit('model.set',{model:'local/not-installed'})).ok,false);
+  assert.equal((await submit('skill.enable',{skill:'not-installed'})).ok,false);
+  assert.equal((await submit('model.set',{model:'local/alternate'})).ok,true);
+  assert.equal((await submit('skill.disable',{skill:'search'})).ok,true);
+  assert.equal(writes.length,2);
+  grant({skills:false,models:false});
+  assert.equal((await submit('skill.disable',{skill:'search'})).ok,false);
+  assert.equal(writes.length,2);
+  assert(managementIssue({delegation:d},'agent.remove',{agent:'main'}));
+});
+
+test('only the observed newer stable OpenClaw version supplements fixed permissions, checked again at execution',async t=>{
+  const {machine,grant,submit,state,writes}=fixture(t);
+  const versions=async()=>(await machine.refresh(undefined,{checkUpgrade:true})).upgradeVersions;
+  assert.deepEqual(await versions(),['2026.12.19']);
+  grant({upgrades:true});
+  assert.deepEqual(await versions(),['2026.12.20','2026.12.19']);
+  state.latest='2026.12.21';
+  assert.equal((await submit('upgrade',{version:'2026.12.20'})).ok,false);
+  assert.equal(writes.length,0);
+  state.channel='beta';
+  assert.deepEqual(await versions(),['2026.12.19']);
+  state.channel='stable';state.latest='2026.12.22-beta.1';
+  assert.deepEqual(await versions(),['2026.12.19']);
+  grant({upgrades:false});
+  state.latest='2026.12.22';
+  assert.deepEqual(await versions(),['2026.12.19']);
+});

@@ -53,6 +53,7 @@ function workerConsoleGuide(n){
     <div><h3>从终端打开</h3><p>进入同一安装目录，在终端执行下面的命令。</p>
       <pre><code>zsh ./执行机控制台.command</code></pre></div>
     <p>浏览器会自动打开仅本机可用的临时页面，可检测 OpenClaw、调整接单设置和管理登录自启。请保留终端窗口，不要转发或收藏临时网址。</p>
+    ${isAdmin()?'<div><h3>一次授权，集中管理</h3><p>打开「调度端托管 → 编辑托管范围」，按需启用创建智能体、追加成员、提高并发、模型、技能或官方稳定版升级。后台将按各机上报的权限提供单台和批量操作。</p></div>':''}
     <p>空闲 30 分钟后页面会失效，重新双击文件即可。关闭控制台不影响已启动的 Worker。</p>`);
 }
 
@@ -146,6 +147,7 @@ function renderManagedVersions(panel){
       <div><span>OpenClaw · ${esc(m?.version||'未知')}</span>
         <small class="${mismatch?'mgAttention':''}">Worker · ${esc(n.workerVersion||'未上报')}${mismatch?'（与调度端不同）':''}</small>${releaseSummary(n)}</div>
       <div><span>${esc(issue||'可升级到 '+versions.join('、'))}</span>
+        ${m?.delegation?.upgrades?'<small>已托管官方稳定版升级</small>':''}
         ${granted?.length?`<small>已授权 · ${esc(granted.join('、'))}</small>`:''}</div>
       <div class="mgControls"><a href="#nodes/${esc(n.id)}/commands">记录</a>
         <button type="button" data-probe-version="${esc(n.id)}" ${offline||!n.online||!m||commandBusy(n,'probe')||n.delivery?.blocked?'disabled':''}>核验版本</button>
@@ -153,8 +155,8 @@ function renderManagedVersions(panel){
     </article>`;
   }
   update(panel.querySelector('#mgClawVersions'),`<section class="mgHelp panel"><div><h2>OpenClaw 升级授权</h2>
-    <p>在目标 Mac 双击「执行机控制台.command」，进入「OpenClaw 升级授权」编辑固定版本。首次启用受控管理请用「配置执行机.command」选择「启用或调整管理授权」。</p>
-    <p>排空任务和待补传结果后重载 Worker。设备将重新上报 <code>WORKER_UPGRADES</code>。旧版未上报名单时，请先更新执行机程序。版本列表只表示本机许可，不代表软件包当前可下载。</p></div>
+    <p>在目标 Mac 双击「执行机控制台.command」，进入「调度端托管 → 编辑托管范围」开启官方稳定版升级，也可在「OpenClaw 升级授权」中编辑固定版本。首次启用受控管理请用「配置执行机.command」选择「启用或调整管理授权」。</p>
+    <p>采用固定版本授权时，排空任务和待补传结果后重载 Worker。设备将重新上报 <code>WORKER_UPGRADES</code>。旧版未上报名单时，请先更新执行机程序。版本列表只表示本机许可，不代表软件包当前可下载。</p></div>
     <a href="https://github.com/openclaw/openclaw/releases" target="_blank" rel="noopener noreferrer">官方版本记录 ↗</a></section>
     <section class="mgVersions panel"><div class="mgHead"><h2>设备版本 · ${pool.nodes.length}</h2>
       <a href="#nodes">批量选择设备 ${icon('next')}</a></div>
@@ -231,9 +233,9 @@ function workerReleaseControls(host){
     <div class="wuSource" role="status"></div>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.66/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.67/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
-      <p>如果本机控制台仍为 rc.64，即使后台 Worker 已升级，也需按以上步骤从新版首次启用包运行一次「启用远程升级.command」，再重新打开执行机控制台，才能编辑设备配置授权。</p>
+      <p>若旧版本机控制台缺少「设备配置授权」或「调度端托管」，请按以上步骤更新本机面板。已有升级开关保持原值，新增托管权限默认关闭。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>
     </details>
     <div class="wuTools">
