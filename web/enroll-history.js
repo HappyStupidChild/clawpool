@@ -112,6 +112,10 @@ function openEnrollmentHistory(initialNode=''){
     extraTags:'额外标签',restricted:'受策略限制的智能体'};
   function row(item,expected){
     const messages=[];
+    if(item.adjustedSlots!=null){
+      expected={slots:item.adjustedSlots};
+      messages.push('已按本机更新后的预期核对');
+    }
     if(hints[item.state])messages.push(hints[item.state]);
     if(reasons[item.reason])messages.push(reasons[item.reason]);
     if(item.lastSeen){
@@ -123,7 +127,7 @@ function openEnrollmentHistory(initialNode=''){
       <div class="ehSpread"><strong>${esc(item.name?item.name+' · '+item.id:item.id)}</strong><span class="ehBadge">${labels[item.state]}</span></div>
       ${messages.map(m=>`<p>${esc(m)}</p>`).join('')}
       ${item.lastSeen?`<div class="ehSpread ehLast"><small>${esc(date(item.lastSeen))} 心跳 · 生效并发 ${item.effectiveSlots}</small>
-        <a href="#nodes/${esc(item.id)}${item.reason==='setup'?'/enrollment':''}">${item.reason==='setup'?'勾选接单设置':'设备详情'} ${icon('next')}</a></div>`:''}</article>`;
+        <a href="#nodes/${esc(item.id)}${item.reason==='setup'||item.mismatch||item.adjustedSlots!=null?'/enrollment':''}">${item.reason==='setup'?'勾选接单设置':item.mismatch?'核对接入差异':item.adjustedSlots!=null?'查看接入预期':'设备详情'} ${icon('next')}</a></div>`:''}</article>`;
   }
   // Every batch fixes a roster and a generation per device. A renewed
   // registration makes that ID inactive in the previous batch.
@@ -140,11 +144,14 @@ function openEnrollmentHistory(initialNode=''){
       if(!validID(item?.id)||ids.has(item.id.toLowerCase())||typeof item.state!=='string'||!Object.hasOwn(labels,item.state))return false;
       ids.add(item.id.toLowerCase());
       counts[item.state]++;
+      if(item.expectationRevision!=null&&(!Number.isSafeInteger(item.expectationRevision)||item.expectationRevision<1))return false;
+      if(item.adjustedSlots!=null&&(!item.expectationRevision||!slots(item.adjustedSlots)))return false;
       if(!['ready','review','offline'].includes(item.state))continue;
+      const wanted=item.adjustedSlots??expected?.slots;
       if(!time(item.lastSeen)||!slots(item.localSlots)||!slots(item.effectiveSlots)||
         !Object.keys(fields).every(k=>strings(item[k])))return false;
       if(item.state==='ready'&&(item.reason!==null||item.mismatch!==false||item.lastSeen>data.now||
-        expected&&expected.slots!==item.localSlots||Object.keys(fields).some(k=>item[k].length)))return false;
+        wanted!=null&&wanted!==item.localSlots||Object.keys(fields).some(k=>item[k].length)))return false;
     }
     return (!term||ids.has(term.toLowerCase()))&&data.items[0].id===header.firstNode&&
       Object.keys(labels).every(k=>counts[k]===data.counts?.[k]);
@@ -169,7 +176,7 @@ function openEnrollmentHistory(initialNode=''){
     }
     if(!active(t))return;
     if(!validDetail(header,data)||data.now<original.now||
-       !data.items.every((item,i)=>item.id===original.items[i].id)||
+       !data.items.every((item,i)=>item.id===original.items[i].id&&item.expectationRevision===original.items[i].expectationRevision)||
        JSON.stringify(data.expected)!==JSON.stringify(original.expected))
       return stop('无法核对原批次，请刷新进度后再试。');
     const current=ready(matching(data));
@@ -190,7 +197,7 @@ function openEnrollmentHistory(initialNode=''){
         `<details id="ehExpected"><summary>核对签发时的配置 · ${expected.agents.length} 个智能体 · 并发 ${expected.slots}</summary>
         <p>智能体　${esc(expected.agents.join('、'))}</p><p>标签　${esc(expected.tags.join('、')||'无')}</p>
         <p>以 Worker 当前上报为准。检查本机并发时不计入调度器的额外限额。该记录不会修改设备配置或授权。</p></details>`:
-        '<p class="ehHint">签发时未附设备配置。这里只核对接入和就绪状态。</p>';
+        '<p class="ehHint">签发时未附设备配置。已设置本机预期的设备会按当前预期核对。</p>';
       const options=[option('','全部状态 · '+items.length),...Object.keys(labels).map(k=>option(k,labels[k]+' · '+counts[k]))].join('');
       view('接入批次 #'+data.seq,`<div class="ehHero">
         <div class="ehSpread"><strong>已就绪　${counts.ready} / ${items.length} 台</strong><span>需核对　${counts.review}</span></div>

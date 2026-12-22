@@ -9,7 +9,7 @@
 旧程序只能升级 OpenClaw，无法处理 Worker 自更新。先更新调度端，然后每台旧 Mac 只需完成一次引导。
 
 1. 在调度端暂停目标设备接单。等待运行任务、运维操作和补传全部结束，保留原 Worker 登录服务运行。
-2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.65/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.65)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
+2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.66/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.66)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
 3. 用原来运行 OpenClaw 的普通用户双击新包里的 `启用远程升级.command`。工具从 `local.clawpool.worker` 登录项识别原目录、节点和版本。核对后输入本机节点 ID，例如 `mini-01`。它使用随包提供的已签名程序，在原位置更新代码并请求登录服务重启。发生写入或请求重载错误时会尝试恢复旧文件。保留原登记、证书、密钥和补传目录。
 4. 等待管理页显示新版本、远程升级已授权或与目标版本一致。检查心跳、Gateway 与任务状态后恢复接单。引导结束时的终端提示只代表已请求重载。若没有新心跳，先从原目录检查登录项、日志和本地网络权限。
 
@@ -24,6 +24,17 @@
 新设备直接使用签名包对应的标准 Worker ZIP。将独立安装目录放在 Git 工作树、`node_modules` 和桌面、下载、文稿文件夹之外。完成登记后，在原安装目录打开 `执行机控制台.command`，安装登录自启，保留加密结果补传。在「登录与恢复 → Worker 远程升级」选择「允许远程升级」，输入本机节点 ID。也可在装好登录服务后双击 `启用远程升级.command`。授权只针对本节点，默认关闭。
 
 以后可在执行机控制台选择「关闭远程升级」。应先等正在执行的升级结束。撤销不回退已生效的版本。使用 Git 源码、npm 或整套控制端目录运行的 Worker 仍由原部署工具更新，以免覆盖开发文件。需要接入统一升级时，请迁移到独立 Worker 包并确保同一节点只有一个运行实例。
+
+## 从源码或 npm 迁移到独立 Worker
+
+同一台 Mac 可保留源码、Docker 调度端和独立的 Worker。控制端只升级独立 Worker 的后台程序。迁移前核对运行账号、节点 ID 与原登录项，给配置及回传数据做私有备份。
+
+1. 在调度端暂停该机接单，等待任务、运维和结果补传排空。下载已校验的标准 Worker ZIP，独立解压至 `~/Library/Application Support/ClawPool/节点ID/` 等位置，避开 Git、npm、桌面、文稿和下载目录。
+2. 保留本机自己的 `ops/节点ID.env` 和必要的内部 CA 公共根证书，使用原账号运行新目录的 `node ops/worker-service.mjs check 节点ID`。此时原登录项仍指向旧目录，先确认前台与临时登录服务握手均正常。
+3. 从原目录停用该节点的 Worker 登录项并确认进程退出。迁移已有的 `ops/.device-policy/节点ID.json` 和 `.local/config-backups/节点ID/`。若启用补传，配套迁移 `ops/worker-results.key` 与 `data/worker-results/`，不可拆开或复用到别的机器。保留原有私有权限，勿复制调度端环境、其他节点或旧运行槽。
+4. 在新目录打开「执行机控制台.command」，安装登录自启，启用「允许远程升级」。核对节点版本、心跳、补传和 Gateway，再恢复接单。原目录的节点配置归档保留以便回退，禁止两个实例同时运行。回退前先暂停并排空新实例，保留迁移后最新的数据和配置。
+
+后续请从独立目录启动本机控制台。远程升级后以管理中心显示的心跳版本为准，初始安装目录保留启动程序和本地面板。
 
 ## 管理员日常操作
 

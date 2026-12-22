@@ -457,7 +457,7 @@ function deviceOverview(n,m) {
 }
 
 
-// The batch receipt is immutable. Fetch it once per node and redeemed generation,
+// Cache the original receipt together with this registration’s current revision,
 // then compare it with each fresh heartbeat and the server's effective policy.
 let enrollmentView=null;
 async function loadIssuedSettings(view){
@@ -468,10 +468,12 @@ async function loadIssuedSettings(view){
     const data=await request(endpoint('nodes',id,'enrollment'));
     if(!current())return;
     const list=v=>Array.isArray(v)&&v.length<=256&&v.every(x=>typeof x==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(x));
-    const e=data?.expected;
+    const e=data?.expected,adjustment=data?.adjustment;
+    const valid=v=>v===null||list(v?.agents)&&v.agents.length&&list(v.tags)&&Number.isInteger(v.slots)&&v.slots>=1&&v.slots<=64;
     if(data?.id!==id||data.generation!==generation||!Number.isSafeInteger(data.seq)||data.seq<1||
       !Number.isSafeInteger(data.createdAt)||data.createdAt<1||typeof data.actor!=='string'||
-      (e!==null&&(!list(e?.agents)||!e.agents.length||!list(e.tags)||!Number.isInteger(e.slots)||e.slots<1||e.slots>64)))
+      !valid(e)||(adjustment?.revision??0)!==view.revision||
+      (adjustment&&(!valid(adjustment.expected)||typeof adjustment.actor!=='string'||!Number.isSafeInteger(adjustment.at))))
       throw Error('无法确认签发记录');
     view.receipt=data;
   }catch(error){
@@ -574,26 +576,81 @@ function commissionEditor(n){
   update();
 }
 
+const expectationKeys=['agents','tags','slots'];
+const expectationNames={agents:'智能体',tags:'标签',slots:'默认并发'};
+const enrollmentReport=n=>({agents:n.reportedAgents,tags:n.tags,slots:n.localSlots});
+const expectationChanges=(expected,actual)=>expectationKeys.filter(k=>!expected||(k==='slots'?
+  expected.slots!==actual.slots:expected[k].length!==actual[k].length||expected[k].some(x=>!actual[k].includes(x))));
+const enrollmentRevision=id=>Object.hasOwn(pool.enrollmentRevisions??{},id)?pool.enrollmentRevisions[id]:0;
+function expectationEditor(n,reset){
+  const {id}=n,view=enrollmentView,record=view?.receipt;
+  const valid=()=>pool&&showEnrollment()&&deviceTab==='enrollment'&&deviceId===id&&operationOnline()&&
+    view===enrollmentView&&record?.id===id&&record.generation===pool.enrollmentRefs?.[id]&&
+    view.revision===enrollmentRevision(id)&&findNode(id)?.online&&!findNode(id).setupPending;
+  if(!record||!valid())return toast('请等待当前登记和新心跳核对完成。');
+  const reported=enrollmentReport(n),prior=record.adjustment?.expected??record.expected;
+  const changes=expectationChanges(prior,reported);
+  if(reset?!record.adjustment?.expected:!changes.length)return toast('预期已变化，请刷新后重试。');
+  const fields=reset?expectationChanges(record.expected,prior):changes;
+  const target=reset?record.expected:reported;
+  const show=(value,key)=>!value?'未设置':key==='slots'?value.slots+' 个任务':
+    (key==='agents'?nodeAgentList(n,value.agents):value.tags.join('、'))||'无';
+  const title=reset?'恢复签发预期':prior?'更新预期':'设置核对预期';
+  const details=fields.map(k=>{
+    const label=expectationNames[k];
+    const heading=reset||!prior?`<strong>${label}</strong>`:
+      `<label class="tick"><input type="checkbox" name="fields" value="${k}" checked>${label}</label>`;
+    const delta=k!=='slots'&&prior&&target?[[k==='agents'?'新增智能体':'新增标签',target[k].filter(x=>!prior[k].includes(x))],
+      [k==='agents'?'移出智能体':'移出标签',prior[k].filter(x=>!target[k].includes(x))]]
+      .filter(([,ids])=>ids.length).map(([label,ids])=>`<small>${label} · ${esc(k==='agents'?nodeAgentList(n,ids):ids.join('、'))}</small>`).join(''):'';
+    return `<section class="neChoice">${heading}
+      ${infoRows({'当前预期':show(prior,k),[reset?'签发预期':'最近上报']:show(target,k)})}${delta}</section>`;
+  }).join('');
+  edit(title,`<div class="neConfirm"><b>${esc(n.name?n.name+' · '+id:id)}</b>
+    <p>${reset?'恢复这台设备签发时的核对标准。':prior?'勾选要采用的上报项，未勾选的差异会继续提醒。':'将本次上报的三项配置作为后续核对标准。'}</p>
+    ${details}<p>只更新本次登记的核对标准。原签发记录、接入凭据、Worker 配置和调度权限都保持不变。</p></div>`,
+    reset?'确认恢复':'确认更新',async data=>{
+      if(!valid()||expectationChanges(reported,enrollmentReport(findNode(id))).length)
+        throw Error('上报或登记已变化，请关闭后重新核对。');
+      const selected=reset?[]:prior?data.getAll('fields'):expectationKeys;
+      if(!reset&&!selected.length)throw Error('请勾选需要更新的项目。');
+      try{
+        await request(endpoint('nodes',id,'enrollment/expectation'),{generation:record.generation,revision:view.revision,
+          action:reset?'reset':'accept',fields:selected,reported});
+      }catch(e){
+        if(e.status===409&&view===enrollmentView){enrollmentView=null;await refresh(false);}
+        throw e;
+      }
+      if(view===enrollmentView)enrollmentView=null;
+      return reset?'已恢复签发预期':'已更新本机核对预期，接单权限保持不变';
+    });
+  if(!reset&&prior)$('#fields').oninput=()=>{$('#save').disabled=!$('#fields input[name=fields]:checked');};
+}
+
 function deviceEnrollment(n){
   if(!showEnrollment())return '';
   const id=n.id;
   const generation=Object.hasOwn(pool.enrollmentRefs??{},id)?pool.enrollmentRefs[id]:null;
-  if(generation&&(enrollmentView?.id!==id||enrollmentView.generation!==generation)){
-    enrollmentView={id,generation};
+  const revision=enrollmentRevision(id);
+  if(generation&&(enrollmentView?.id!==id||enrollmentView.generation!==generation||enrollmentView.revision!==revision)){
+    enrollmentView={id,generation,revision};
     void loadIssuedSettings(enrollmentView);
   }
-  const record=generation?enrollmentView?.receipt:null, expected=record?.expected;
+  const record=generation?enrollmentView?.receipt:null,adjusted=record?.adjustment?.expected;
+  const expected=adjusted??record?.expected;
   const unset=record?.discover?'连接后选择':!n.dynamic?'静态配置':!generation||enrollmentView.missing?'未留存':enrollmentView.failed?'读取失败':!record?'读取中…':'未填写';
-  const same=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
   const reported=n.reportedAgents, agents=ids=>nodeAgentList(n,ids)||'无';
   const restricted=n.setupPending?[]:reported.filter(x=>!n.agents.includes(x));
   const discovered=(n.machine?.agents??[]).map(a=>a.id).filter(x=>!reported.includes(x));
   const stale=!n.online||!$('#warning').hidden;
-  const changes=expected?[
-    !same(expected.agents,reported)&&'智能体', !same(expected.tags,n.tags)&&'标签',
-    expected.slots!==n.localSlots&&'并发上限'
-  ].filter(Boolean):[];
-  const msg=!expected?'':changes.length?changes.join('、')+'与签发预期不同':'三项上报与签发预期一致';
+  const changes=expected?expectationChanges(expected,enrollmentReport(n)):[];
+  const source=adjusted?'当前预期':'签发预期';
+  const msg=!expected?'':changes.length?changes.map(k=>expectationNames[k]).join('、')+'与'+source+'不同':'三项上报与'+source+'一致';
+  const canAlign=record&&!stale&&!n.setupPending&&reported.length&&!n.mock;
+  const original=adjusted?`<details class="neOriginal"><summary>查看原签发预期</summary>
+    ${record.expected?infoRows({'智能体 ID':record.expected.agents.join('、'),'能力标签':record.expected.tags.join('、')||'无','默认并发':record.expected.slots}):esc(unset)}
+    </details><p>${esc(record.adjustment.actor)} · ${esc(date(record.adjustment.at))} 更新</p>`:
+    '<p>原签发记录只读。更新预期仅影响这台设备的差异核对。</p>';
   const block=(title,fields,side='')=>`<section class="neStage"><h3>${title}</h3>${infoRows(fields)}${side}</section>`;
   const labelPolicy=rule=>rule?[
     rule.maxSlots!=null?'并发 ≤ '+rule.maxSlots:null,
@@ -614,13 +671,18 @@ function deviceEnrollment(n){
         ${button('nodeBatch',id,'接入批次')}</div>
       <p class="neHistory">${esc(history)}</p>
       ${stale?'<p class="notice">设备离线或同步中断，以下为上次收到的数据。</p>':''}
-      ${msg?`<p class="neCompare ${changes.length?'neDiff':''}">${esc(msg)}</p>`:''}
+      <div class="neResolve">
+        ${msg?`<p class="neCompare ${changes.length?'neDiff':''}">${esc(msg)}</p>`:''}
+        ${canAlign&&(changes.length||!expected)?button('enrollmentAlign',id,expected?'更新预期':'设置核对预期','primary'):''}
+        ${canAlign&&adjusted?button('enrollmentReset',id,'恢复签发预期'):''}
+      </div>
+      ${changes.length?'<p class="neHelp">若上报符合实际，更新预期即可。若有误，请先核对执行机授权。更新预期不会改变接单范围。</p>':''}
       <div class="neStages">
-        ${block('签发预期',{
+        ${block(source,{
           '智能体 ID':expected?.agents.join('、')??unset,
           '能力标签':expected?expected.tags.join('、')||'无':unset,
           '并发上限':expected?.slots??unset
-        },'<p>签发记录只读。修改设备配置后仍可对照。</p>')}
+        },original)}
         ${block('最近心跳',{
           '上报智能体':agents(reported),'能力标签':n.tags.join('、')||'无','本机默认并发':n.localSlots,'本机授权上限':dispatchCeiling(n)
         },`<p>${esc(date(n.lastSeen))}</p>`)}
@@ -1204,6 +1266,8 @@ async function handleWorkspaceAction(control) {
     case 'batchResume': return processBatch('resume');
     case 'workerUpdates': return openWorkerUpdates(id?[id]:[...batch]);
     case 'batchCommand': return commandEditor([...batch]);
+    case 'enrollmentAlign': case 'enrollmentReset':
+      return showEnrollment()&&node&&expectationEditor(node,verb==='enrollmentReset');
     case 'enrollmentRetry':
       if(deviceId===id&&deviceTab==='enrollment'&&showEnrollment()){enrollmentView=null;render()}
       return;

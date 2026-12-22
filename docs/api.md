@@ -411,6 +411,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | GET /api/invitations/batches | 管理员 | 按批次分页或精确匹配节点 ID |
 | GET /api/invitations/batches/:id | 管理员 | 核对接入状态、上报配置和调度策略 |
 | GET /api/nodes/:id/enrollment | 管理员 | [核对当前登记的签发配置](#核对当前登记的签发配置) |
+| POST /api/nodes/:id/enrollment/expectation | 管理员 | [采用最新上报或恢复签发预期](#更新接入预期) |
 | POST /api/worker/hello | 无 | 使用空对象确认执行机入口，不传设备资料和令牌 |
 | POST /api/enroll | 一次性接入码 | 提交 id 和 code 兑换节点令牌 |
 | POST /api/nodes/:id/withdraw | 管理员 | 只撤销已登记且从未发来心跳的动态设备，须提交当前登记标识和节点 ID |
@@ -1628,6 +1629,20 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 `expected` 只包含签发时填写的 `agents,tags,slots`，当时未填写时返回 `null`。静态节点、未兑换、已撤销或无法关联批次的登记返回 404。需要查询旧批次时使用 `GET /api/invitations/batches?node=<节点ID>`。接口不返回接入码、令牌、地址或证书。
 
 用 `state.nodes[]` 里的 `reportedAgents,tags,localSlots` 核对最近心跳，用 `agents,slots` 查看控制端限制后的范围。另见[设备并发和接单授权](#设备并发和接单授权)中的 `slotCeiling` 和 `cap`。显示名称取自本机最近上报的 `machine.agents[].name`，保存策略只提交智能体 ID。编辑设备设置、并发或分组策略不会改写原始签发记录。
+
+### 更新接入预期
+
+`GET /api/nodes/:id/enrollment` 中的 `expected` 始终是原记录。已调整过的登记另带 `adjustment`，包含 `revision,actor,at,expected`。当前核对标准取 `adjustment.expected ?? expected`。管理员可在 `state.enrollmentRevisions[id]` 查看最新修订号，未调整时使用 0。
+
+正式环境管理员向 `POST /api/nodes/:id/enrollment/expectation` 提交以下结构。用真实登记标识替换示例值，`reported` 必须与该节点最新心跳中的 `reportedAgents,tags,localSlots` 一致。
+
+```json
+{"generation":"当前登记标识","revision":0,"action":"accept","fields":["agents"],"reported":{"agents":["main","qc"],"tags":[],"slots":2}}
+```
+
+- `accept` 只采纳选中的差异项，`fields` 可选 `agents,tags,slots`，每项最多一次。原来无预期时需同时确认三项。`reset` 配合 `fields:[]` 恢复原签发预期，仍需传最新上报和修订号。
+- 成功返回 `{ok:true,revision}`。恢复后修订号仍递增，`adjustment.expected` 为 `null`。过期修订号、上报变化、离线或未完成开通时返回 409。请求不改写原始签发、接入凭据、派单权限或其他节点。
+- 接入批次的 `items[].expectationRevision` 表示已调整过。使用更新后预期时，`adjustedSlots` 为相应的预期并发，`mismatch`、差异清单和就绪状态按本机当前预期计算。批次顶部的 `expected` 保留原值。
 
 ### 清理过期接入码
 

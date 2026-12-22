@@ -114,6 +114,54 @@ try{
   await save('nodes/mini/capacity');assert.equal(current().slots,4);
   await act('policy');await p.fill('#editor [name=limit]','3');
   await save('policies');assert.equal(current().slots,3);
+  assert.equal(reads,1);
+
+  // The Mac now offers a different roster. Its local default (6), node cap (4)
+  // and effective limit (3) deliberately differ to catch a policy copied by mistake.
+  const report={agents:['main','extra'],slots:6,tags:['reports']};
+  const heartbeat=async extra=>{
+    now+=1000;
+    await beat(id,token,{...report,...extra});
+    await p.evaluate(()=>refresh(false));
+  };
+  const alignPath='nodes/mini/enrollment/expectation';
+  const fields='#editor input[name=fields]';
+  const selectedFields=()=>p.locator(fields+':checked').evaluateAll(inputs=>inputs.map(i=>i.value).sort());
+  await heartbeat();
+  await act('enrollmentAlign');
+  assert.deepEqual(await selectedFields(),['agents','slots','tags']);
+  assert.ok(await fits(),'select changes at 320px');
+  await p.tap(fields+'[value=agents]');
+  await save(alignPath);
+  await p.waitForFunction(()=>{
+    const warning=document.querySelector('.neCompare.neDiff')?.textContent;
+    return warning?.includes('智能体')&&!/标签|并发/.test(warning);
+  });
+
+  await act('enrollmentAlign');
+  assert.deepEqual(await selectedFields(),['agents']);
+  assert.ok(await fits(),'compare rosters at 320px');
+  await save(alignPath);
+  const aligned=()=>p.waitForSelector('.neCompare:not(.neDiff):has-text("与当前预期一致")');
+  await aligned();
+  assert.ok(await fits(),'confirmed settings at 320px');
+  const original=await fetch(receipt,{headers:{authorization:'Bearer '+admin}});
+  assert.equal(original.status,200);
+  assert.deepEqual((await original.json()).expected,expected);
+  assert.deepEqual(current().reportedAgents,report.agents);
+  assert.deepEqual(current().allowedAgents,['future','main']);
+  assert.deepEqual(current().agents,['main']);
+  assert.equal(current().localSlots,6);assert.equal(current().cap,4);assert.equal(current().slots,3);
+
+  // A reorder is harmless, a membership change must reopen the warning.
+  await heartbeat({agents:['extra','main']});await aligned();
+  await heartbeat({agents:['main']});
+  assert.match(await p.innerText('.neCompare.neDiff'),/智能体/);
+  await act('enrollmentReset');
+  assert.ok(await fits(),'reset at 320px');
+  await save(alignPath);
+  await p.waitForSelector('.neCompare.neDiff:has-text("标签")');
+  const readsAfterReset=reads;
   await beat(id,token);await p.evaluate(()=>refresh(false));
   assert.equal((await stages())[0],issued);assert.match((await stages())[2],/生效上限\s*3/);
   assert.match(await panel(),/三项上报与签发预期一致/);
@@ -121,17 +169,17 @@ try{
   await controllerOffline(p,false);await p.waitForSelector('#warning',{state:'hidden'});
   assert.doesNotMatch(await panel(),/同步中断/);
   now+=30000;await p.evaluate(()=>refresh(false));assert.match(await panel(),/设备离线/);
-  assert.equal(reads,1);
+  assert.equal(reads,readsAfterReset);
   await act('nodeBatch');await p.waitForSelector('#enrollmentHistory[open]');await p.tap('#ehClose');
   await p.evaluate(()=>{location.hash='nodes/fixed/enrollment'});
   await p.waitForFunction(()=>document.querySelector('.neHistory')?.innerText.includes('静态登记'));
-  assert.equal(reads,1);
+  assert.equal(reads,readsAfterReset);
   stale=true;
   await p.evaluate(()=>{location.hash='nodes/mini/enrollment'});
   await p.waitForSelector('[data-action=enrollmentRetry]');
   assert.doesNotMatch((await stages())[0],/reports/);
   stale=false;await act('enrollmentRetry');await p.waitForSelector('.neCompare');
-  assert.equal((await stages())[0],issued);assert.equal(reads,3);
+  assert.equal((await stages())[0],issued);assert.equal(reads,readsAfterReset+2);
   await p.evaluate(()=>{location.hash='nodes/mini/agents/main'});
   await p.waitForSelector('.roProfile');
   assert.match(await p.innerText('.roProfile h2'),/总助（main）/);
@@ -166,8 +214,8 @@ try{
   await p.evaluate(()=>{location.hash='nodes/mini/enrollment'});
   await login(operator);await p.waitForSelector('.deviceTabs');
   assert.equal(await p.locator(tab).count(),0);assert.equal(await p.locator('#nodeEnrollment').count(),0);
-  assert.equal(reads,3);assert.deepEqual(errors,[]);
-  console.log('PASS real enrollment, policy writes by ID, signed vs reported settings, mobile, stale generation and role checks');
+  assert.equal(reads,readsAfterReset+2);assert.deepEqual(errors,[]);
+  console.log('PASS real enrollment, policy writes by ID, partial and full expectation updates, drift, reset, mobile, stale generation and role checks');
 }finally{
   await browser?.close();
   if(server.listening)await new Promise(resolve=>server.close(resolve));
