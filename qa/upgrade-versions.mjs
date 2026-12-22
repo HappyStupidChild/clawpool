@@ -21,10 +21,10 @@ const {server,pool,fleet}=createPoolServer({admin,workers,file:':memory:',clock:
   accountingEnv:{},recoveryEnv:{}});
 const operator=pool.access.issue({id:'shift',role:'operator'},master).token;
 const all=['2026.9.15','2026.9.28','2026.10.3-2','2026.10.3-10','2026.10.4'];
-function beat(id,version,upgradeVersions,managed=true){
+function beat(id,version,upgradeVersions,managed=true,upgradeCheck){
   fleet.heartbeat({id,instance:'fixture',mock:false,cpu:10,memory:15,slots:2,tags:[],agents:['main'],
     workerVersion:releaseVersion,running:[],machine:{fingerprint:String(ids.indexOf(id)+1).repeat(64),
-      hostname:'Mac',checkedAt:now,ready:true,gateway:true,managed,version,upgradeVersions,agents:[{id:'main'}],skills:[]}});
+      hostname:'Mac',checkedAt:now,ready:true,gateway:true,managed,version,upgradeVersions,upgradeCheck,agents:[{id:'main'}],skills:[]}});
 }
 let browser;
 try{
@@ -32,7 +32,12 @@ try{
   beat('mac-b','2026.10.3-1',['2026.10.3-1','2026.10.3-10','2026.10.3-2','2026.11.4']);
   beat('old','2026.9.15',undefined);
   beat('empty','2026.9.15',[]);
-  beat('equal','2026.10.4',all);
+  pool.sql(`INSERT INTO operations(id,node,kind,args,status,message,actor,createdAt,updatedAt,instance)
+    VALUES('recheck-user','equal','upgrade',?,'failed','更新结果与指定版本不一致，请在本机核查','admin',?,?,'older')`)
+    .run(JSON.stringify({version:'2026.10.4'}),now-200000,now-150000);
+  beat('equal','2026.10.4',all,true,{cliVersion:'2026.10.4',gatewayVersion:'2026.10.4',latestVersion:'2026.10.4',
+    checkedAt:now,healthy:true,pending:false,split:false,
+    lastRun:{before:'2026.10.3',after:'2026.10.4',createdAtMs:now-190000,finishedAtMs:now-8000}});
   beat('other','2026.10.4',['2027.1.2']);
   beat('readonly','2026.9.15',all,false);
   beat('unknown','',all);
@@ -95,6 +100,13 @@ try{
   // Commands page. Recheck the common choices after every target change.
   await p.goto(base+'/#commands');
   await login(admin);
+  await p.tap('.opRow[data-id=recheck-user] [data-action=inspect]');
+  await wait('#opProbe');
+  assert.match(await p.innerText('.opUpgrade'),/已核验成功.*实际完成.*原回执.*更新结果与指定版本不一致/s);
+  await p.tap('#opProbe');
+  assert.equal(await p.inputValue(kind),'probe');
+  assert.equal(writes.length,0);
+  await close();
   await p.tap('#contextAction');
   await p.selectOption(kind,'upgrade');
   await check([],/先选择目标设备/);
@@ -128,6 +140,10 @@ try{
   await wait('#managementPanel [data-upgrade-node="mac-a"]');
   assert.ok(await p.isDisabled('[data-upgrade-node="old"]'));
   assert.ok(await p.isDisabled('[data-upgrade-node="equal"]'));
+  assert.match(await p.innerText('.mgVersions'),/软件源最新 · 2026.10.4（已安装）/);
+  await p.tap('[data-probe-version="equal"]');
+  assert.equal(await p.inputValue(kind),'probe');
+  await close();
   await p.tap('[data-upgrade-node="mac-b"]');
   await check(['2026.10.3-10']);
   await p.tap('#arguments [data-action="close"]');

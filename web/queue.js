@@ -159,7 +159,7 @@ function queueNode(n,first,now){
     <summary>
       <svg class="qaMac" aria-hidden="true"><use href="#mini"/></svg>
       <span><strong>${esc(n.name||n.id)}</strong>${n.name&&n.name!==n.id?`<small>${esc(n.id)}</small>`:''}</span>
-      <span class="qaVerdict">${esc(n.candidate?'候选 '+n.candidate:n.reason)}</span>
+      <span class="qaVerdict">${esc(n.candidate?(n.preferred?'优先 · ':'')+'候选 '+n.candidate:n.reason)}</span>
       ${queueBadge(n.availability)}${icon('next')}
     </summary>
     <div class="qaContents">

@@ -2,9 +2,15 @@
 
 // Keep the chooser and the query on the same fields of the visible /state snapshot.
 const nodeFilter = (() => {
+  function transport(n){
+    const m=n.machine;
+    const label=({'worker-lan':'私网 HTTPS · 9443',loopback:'本机回环 HTTP',
+      'loopback-tls':'本机回环 HTTPS','private-tls':'私网 HTTPS',https:'HTTPS'})[m?.transport];
+    return label?label+(m.transportInferred?'（推断）':''):'待确认';
+  }
   const fields = {
     department:n=>n.department, group:n=>n.group, tag:n=>n.tags, agent:n=>n.agents,
-    claw:n=>n.machine?.version, worker:n=>n.workerVersion
+    claw:n=>n.machine?.version, worker:n=>n.workerVersion, transport
   };
   const keys = Object.keys(fields);
   function entries(n,key) {
@@ -41,8 +47,8 @@ const nodeFilter = (() => {
   const signals = {
     free:n=>free(n)>0,
     busy:n=>available(n) && n.freeSlots===0,
-    pressure:n=>n.online && (n.cpu>=92 || n.memory>=88),
-    disk:n=>n.online && Number.isFinite(n.machine?.diskFreeGB) && n.machine.diskFreeGB>=0 && n.machine.diskFreeGB<10,
+    pressure:n=>n.online && (n.pressure??(n.cpu>=92 || n.memory>=88)),
+    disk:n=>n.online && (n.lowDisk??(Number.isFinite(n.machine?.diskFreeGB) && n.machine.diskFreeGB>=0 && n.machine.diskFreeGB<10)),
     different:(n,version)=>version && n.workerVersion && n.workerVersion!==version,
     unreported:n=>!n.workerVersion,
     delivery:n=>n.delivery?.blocked || n.delivery?.fault || n.delivery?.pending>0
@@ -80,5 +86,5 @@ const nodeFilter = (() => {
     }
     return true;
   }
-  return {values,query,free,select,status,capacity};
+  return {values,query,free,select,status,capacity,transport};
 })();

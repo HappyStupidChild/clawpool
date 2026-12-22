@@ -533,3 +533,52 @@ test('disaster recovery resets outage subscriptions and episode history',async t
   assert.deepEqual(restored.rows(),[]);
   assert.deepEqual(restored.sent,[]);
 });
+
+test('global outage settings require an admin, retain open incidents and survive restart',async t=>{
+  const file=join(directory(t),'outage.db');
+  const {server,admin,beat,issue,configure,tick,advance,rows,sent,p,close}=fixture(t,{file});
+  const operator=issue('operator').token;
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  async function policy(auth,body,expected=200){
+    const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/outage-policy',{
+      method:body?'POST':'GET',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(5000)});
+    const text=await response.text();
+    assert.equal(response.status,expected,text);
+    return JSON.parse(text);
+  }
+  const first={minutes:1,revision:0};
+  await policy(operator,undefined,403);
+  await policy(operator,first,403);
+  assert.deepEqual(await policy(admin),{minutes:2,revision:0});
+  for(const minutes of [0,61,1.5,'5',null])await policy(admin,{...first,minutes},400);
+  await policy(admin,{...first,extra:true},400);
+  await policy(admin,{minutes:1},400);
+  assert.deepEqual(await policy(admin,first),{minutes:1,revision:1});
+  await policy(admin,{minutes:3,revision:0},409);
+  configure(true);
+  beat();
+  advance(minute-1);
+  await tick();
+  assert.deepEqual(rows(),[]);
+  advance(1);
+  await tick();
+  const ongoing=rows();
+  assert.equal(ongoing[0].detectedAt,start+minute);
+  assert.deepEqual(sent,[['admin','outage']]);
+  assert.deepEqual(await policy(admin,{minutes:60,revision:1}),{minutes:60,revision:2});
+  assert.deepEqual(rows(),ongoing);
+  beat('spare');
+  advance(2*minute);
+  await tick();
+  assert.deepEqual(rows(),ongoing);
+  assert.equal(sent.length,1);
+  assert.equal(p.sql("SELECT count(*) n FROM audits WHERE action='调整离线告警阈值' AND actor='admin'").get().n,2);
+  await close();
+  const again=fixture(t,{file,time:start+3*minute});
+  assert.deepEqual({...again.alerts.policy()},{minutes:60,revision:2});
+  assert.deepEqual(again.rows(),ongoing);
+  again.beat();
+  assert.equal(again.rows()[0].recoveredAt,start+3*minute);
+});

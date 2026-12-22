@@ -176,6 +176,17 @@
           <dl id="detection"></dl>
           <ul id="issues" hidden></ul>
         </section>
+        <section class="card" id="upgradeCard" aria-labelledby="upgradeTitle" hidden>
+          <div class="line">
+            <h2 id="upgradeTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>OpenClaw 升级授权</h2>
+            <span class="badge" id="upgradeState"></span>
+          </div>
+          <p id="upgradeHint"></p>
+          <div id="upgradeList" aria-label="本机授权的固定版本"></div>
+          <div class="actions" id="upgradeActions">
+            <button type="button" id="upgradeEdit" aria-haspopup="dialog">编辑固定版本</button>
+          </div>
+        </section>
         <section class="card" aria-labelledby="servicesTitle">
           <h2 id="servicesTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>登录与恢复</h2>
           <dl id="services">
@@ -200,13 +211,32 @@
             <summary>服务与授权说明</summary>
             <p>每个 macOS 用户只需一个 Worker，登录后启动。重启后仍需解锁并登录。</p>
             <p>RustDesk 的远控权限需在客户端和 macOS 中单独确认。</p>
-            <p>更改调度端、管理权限、电源操作或结果补传，请打开本机「配置执行机.command」。</p>
+            <p>启停受限管理、更改调度端、电源权限或结果补传，请打开本机「配置执行机.command」。已启用受限管理时，可在「OpenClaw 升级授权」单独编辑允许升级的版本。</p>
           </details>
         </section>
       </aside>
     </div>
     <footer>仅限本机使用。空闲 30 分钟后面板服务自动退出，关闭面板不会停止 Worker。</footer>
   </main>
+  <dialog id="upgradeDialog" aria-labelledby="upgradeDialogTitle">
+    <form id="upgradeForm" method="dialog" autocomplete="off">
+      <h2 id="upgradeDialogTitle">编辑 OpenClaw 升级授权</h2>
+      <p id="upgradeTarget"></p>
+      <label for="upgradeVersions">允许升级到的固定版本</label>
+      <textarea id="upgradeVersions" rows="4" placeholder="例如 2026.12.17" maxlength="4096"
+        aria-describedby="upgradeRules" autocapitalize="off" spellcheck="false"></textarea>
+      <p id="upgradeRules">每行一个或用逗号分隔，最多 128 个。只填写已核实的版本号，不支持 latest。留空将撤销全部升级授权。</p>
+      <p id="upgradePreview" role="status"></p>
+      <p>只修改本机授权清单，不会下载或升级 OpenClaw。保存后需暂停接单，排空任务和补传，再重载 Worker 才会生效。</p>
+      <label for="upgradeConfirm" id="upgradeConfirmLabel"></label>
+      <input id="upgradeConfirm" required autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="64">
+      <p id="upgradeError" role="alert" hidden></p>
+      <div class="actions">
+        <button id="upgradeApply" class="primary" type="submit">保存升级授权</button>
+        <button id="upgradeCancel" type="button">取消</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="serviceDialog" aria-labelledby="serviceTitle">
     <form id="serviceForm" method="dialog" autocomplete="off">
       <h2 id="serviceTitle"></h2>

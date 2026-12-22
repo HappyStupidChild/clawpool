@@ -129,6 +129,39 @@ try{
   await tap('#login [type=submit]');
   await wait('#wfList');
 
+  await create('个人流程模板');
+  await open(inputs(3));
+  await tap(source(3,1));
+  await open('#wfShared');
+  await p.fill('#wfContext','仅用于运行的背景');
+  await tap('#wfSaveTemplate');
+  await wait('#editError');
+  assert.deepEqual(await api('workflow-templates'),[]);
+  await p.fill('#wfContext','');
+  await tap('#wfSaveTemplate');
+  await wait('.wfTemplateSave small:has-text("已保存第 1 版")');
+  await p.keyboard.press('Escape');
+  await hidden('#editor');
+  await tap('#wfTemplatesToggle');
+  await tap('[data-wft-open]');
+  await wait('#wfEditor');
+  assert.ok(await p.isChecked(source(3,1)));
+  assert.ok(await p.isChecked(source(3,2)));
+  assert.equal(await p.inputValue(field(2,'pin')),'mac-b');
+  await p.fill('#wfEditor [name=name]','编辑后的模板');
+  await tap('#wfSaveTemplate');
+  await wait('.wfTemplateSave small:has-text("已保存第 2 版")');
+  await p.keyboard.press('Escape');
+  await hidden('#editor');
+  await wait('.wfTemplateItem:has-text("编辑后的模板")');
+  p.once('dialog',d=>d.accept());
+  await tap('[data-wft-delete]');
+  await hidden('.wfTemplateItem');
+  await tap('#wfTemplatesToggle');
+  assert.deepEqual(await api('workflow-templates'),[]);
+  assert.equal(writes.length,0);
+  console.log('PASS personal template save, edit, explicit source exclusion, step references, delete and no dispatch');
+
   // A manual choice follows the same step even when steps swap places.
   await create('排序与移除');
   await open(inputs(3));

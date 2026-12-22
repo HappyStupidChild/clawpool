@@ -197,7 +197,20 @@ try{
   await tap('#composer .dialogHead [data-action=close]');await hidden('#composer');await ready();
   console.log('PASS lost reply resolves through the original receipt, two Workers pass real text and binary data, restricted detail and clean copy');
 
-  await p.reload();await wait(row(id));await tap(row(id));await wait('#rsHandoff');
+  await p.reload();await wait(row(id));
+  await tap('#rsFiles');await wait('#afList [data-send-file]');
+  assert.match(await p.innerText('#afUsage'),/共 1 份/);
+  assert.match(await p.innerText('#afList'),/复核交付/);
+  assert.ok(!(await p.innerText('#afList')).includes('复核已完成'));
+  await fit();
+  await p.fill('#artifactPage [name=q]','未命中');
+  await tap('#artifactPage [type=submit]');await wait('#afStatus:text("没有符合条件")');
+  await p.fill('#artifactPage [name=q]','复核');
+  await p.selectOption('#artifactPage select','size');
+  await tap('#artifactPage [type=submit]');await wait('#afList [data-send-file]');
+  await tap('#afList [data-send-file]');await wait(remove(id));
+  await tap('#composer .dialogHead [data-action=close]');await tap('#draftDiscard');await hidden('#composer');await ready();
+  await tap('#artifactPage a[href="#results"]');await wait(row(id));await tap(row(id));await wait('#rsHandoff');
   assert.match(await p.innerText('#rsBody .artifactPanel'),/复核交付/);
   await tap('#rsHandoff');await wait(remove(id));
   assert.ok((await p.innerText(remove(id))).includes(publish));

@@ -5,7 +5,7 @@
 | 接口 | 凭据 | 可访问位置 |
 | --- | --- | --- |
 | `/api/v1/…` 与 `/mcp` | 每个应用单独签发的 `cp_` 令牌 | 独立应用 HTTPS 入口或同机回环 |
-| `/api/services`、`/api/snapshots` 及其子路径 | 正式环境管理员 | 本机管理端或受管手机入口 |
+| `/api/resource-policy`、`/api/services`、`/api/snapshots` 及其子路径 | 正式环境管理员 | 本机管理端或受管手机入口 |
 | `GET /api/local-diagnostics` | 仅管理员，只读 | 本机管理端或受管手机入口 |
 | `/api/apps`、`/api/jobs` 等管理接口 | 管理员或有相应权限的个人令牌 | 本机管理端或受管手机入口 |
 | `/api/integration/jobs` | 单独配置的集成令牌 | 传统 Paperclip 等集成使用的服务端入口 |
@@ -32,6 +32,35 @@
 仅在 `certificateControlAvailable` 为真、报告有效且入口处于支持的模式时，管理员可以向 `POST /api/certificate-actions` 发送 `{"action":"renew","checkedAt":1797900000000}`。使用该报告的毫秒时间戳，操作可选 `pause`（暂停 1 小时）、`enable`（恢复自动）和 `renew`（立即续签并恢复自动）。HTTP 202 代表已排队。等待 `certificateAction.status` 变为 `succeeded`、`failed` 或 `expired` 并核对最新报告。409 表示状态变化、请求冲突或前提不满足，429 表示操作过于频繁。仅容器内本地代理可以通过回环领取和回传结果。
 
 新版节点的 `machine.startup` 包含 `worker`、`gateway` 和 `remote`。前两项取值为 `ready`、`missing`、`disabled`、`stopped`、`mismatch` 或 `unknown`，远控客户端取值为 `running`、`installed`、`missing` 或 `unknown`。应同时核对节点心跳。离线设备只保留上次状态，客户端运行中不代表远控已获授权。
+
+### 调度策略与存储配额
+
+[管理中心的两页设置](operations.md#调整调度策略)由正式环境管理员维护。`GET /api/resource-policy` 返回 `dispatch` 和 `storage` 两个对象，各有独立的 `revision`、当前值 `values`、默认值 `defaults`、各字段上下限 `ranges`、最近操作人 `actor`、更新时间 `updatedAt`、采样时间 `now` 和影响估算 `impact`。初始修订号为 0，尚未保存时操作人和更新时间为空。
+
+先向 `POST /api/resource-policy/preview` 发送一个分类的完整设置。检查响应中的 `impact` 后，将同一请求体发给 `POST /api/resource-policy` 保存。两者均返回相应分类对象，预览时 `values` 仍为已保存值，`impact` 使用提交的新值。预览不写库、不占用执行位置。恢复默认设置也需要提交当前 `revision` 并将 `values` 设为该分类的 `defaults`。
+
+```json
+{
+  "section":"dispatch",
+  "revision":0,
+  "values":{
+    "cpu":90,"memory":85,"retain":50,"diskGB":20,
+    "slotWeight":60,"cpuWeight":25,"memoryWeight":15,"preferenceMs":4500
+  }
+}
+```
+
+- `cpu` 和 `memory` 均为 1 至 100 的整数百分比，默认 92 和 88。任一达到阈值即视为资源紧张。允许自动降载的设备保留 `retain` 比例的并发，范围 1 至 99，默认 50，向下取整且至少为 1。`diskGB` 为 1 至 1024，默认 10，低于此值时提示磁盘空间不足。
+- `slotWeight`、`cpuWeight`、`memoryWeight` 各为 0 至 100 的整数，合计必须为 100，默认依次为 60、20、20。使用当前并发占用率、CPU 和内存百分比计算加权负载分。`preferenceMs` 允许 0 至 20,000 毫秒，默认 4,500。填 0 关闭低负载及重派时优先换机的偏好。预检与派单保持一致，固定设备的限制仍会生效。
+- `impact` 包含在线数 `online`、启用自动降载数 `auto`、预计并发改变数 `changed`、资源紧张数 `pressure`、磁盘告警数 `disk` 和最多 30 台样本 `rows`。`current` 为当前并发上限，`next` 为预计上限，`score` 为预计负载分。
+
+```json
+{"section":"storage","revision":0,"values":{"documentsMiB":1024,"artifactsMiB":512}}
+```
+
+- `documentsMiB` 为上传资料配额，`artifactsMiB` 为产出文件配额，两者各为 1 至 10,240 的整数，默认均为 512。按账号分别计量。下调不删除文件，也不影响已预留产出空间。后续上传超限返回 413，新增产出或手动重试无法预留空间时返回 422。
+- 此分类的 `impact` 包括有占用的账号数 `accounts`、已用资料 `documents`、已用产出 `artifacts`、已预留空间 `reserved`、资料已满账号数 `documentFull`、不足以预留下一份产出的账号数 `artifactFull` 和使用比例最高的 30 个账号的 `rows`。所有用量均为字节，不返回文件内容或名称。
+- 两类 POST 请求只接受上述字段，最大 1,024 字节。参数无效或保存值未改变返回 400，非管理员或演示环境返回 403，修订号冲突返回 409。收到冲突或未能确认写入结果时重新读取设置，不要直接重发。成功保存后修订号加一，并记入审计。
 
 ## 外部应用接口
 
@@ -546,7 +575,7 @@ JS
 
 返回 `{now,page,pageSize,total,counts,items}`。`total` 包含状态筛选，`counts` 在相同搜索范围内统计全部八种状态。先列待核查、待审批、待执行、执行中，各组优先列最早需要处理的记录。已结束的操作按创建时间倒序。分页反映当前数据，状态变化可能导致记录换页。
 
-`items` 中每项含 `id,node,kind,args,actor,status,createdAt,updatedAt,message,batchId,deadlineAt`。时间为 Unix 毫秒。待审批和待执行各有 30 分钟，电源待执行期限为 30 秒。执行中 15 分钟未收回执则转待核查，其余状态的 `deadlineAt` 为 `null`。状态由控制端定期刷新，过期申请在下一次刷新前也不能批准。
+`items` 中每项含 `id,node,kind,args,actor,status,createdAt,updatedAt,message,batchId,deadlineAt`。时间为 Unix 毫秒。待审批和待执行各有 30 分钟，电源待执行期限为 30 秒。执行中的 OpenClaw 升级等待回执 30 分钟，其余操作等待 15 分钟。超时转待核查，其余状态的 `deadlineAt` 为 `null`。状态由控制端定期刷新，过期申请在下一次刷新前也不能批准。
 
 `GET /api/commands/{id}` 返回单项上述字段、服务器时间 `now` 和按处理顺序排列的 `decisions`。每条为 `{actor,verb,at}`。仅记录新版实际发生的批准、拒绝、撤销、人工核查，不从终态推断早期操作人。`GET /api/state` 保留最多 500 条 `commands` 摘要，管理角色还可读取全量 `commandCounts` 与节点 `openCommand`（`{id,status}` 或 `null`）。
 
@@ -555,6 +584,12 @@ JS
 先读详情，再向 `POST /api/commands/{id}/{verb}` 发送 `{"expectedStatus":"pending"}`，值取自确认时的状态。`approve` 和 `reject` 需要管理员处理待审批申请，禁止批准自己的申请。`cancel` 允许管理员或本人撤回待批、待执行记录。`resolve` 仅限管理员核实待核查结果后结案，记录转为失败，设备仍须人工恢复接单。
 
 成功返回 `{"ok":true}`。过期、状态变化或已经处理返回 409。旧客户端可发送 `{}`，此时只检查动作当前是否可用。网络中断时重读详情和 `decisions`，不要自动重复操作。
+
+### 核验 OpenClaw 版本
+
+- 对目标设备提交 `POST /api/commands` 和 `{"kind":"probe","nodes":["mini-00"]}`，由 Worker 读取设备信息与更新状态。升级待核查期间可单独提交这项只读操作，其他写操作仍需等待。请通过回执或操作号跟进，避免重复提交。
+- 管理员与运维员从 `GET /api/state` 的 `nodes[].machine.upgradeCheck` 读取最近一次核验。包含 `cliVersion、gatewayVersion、split、pending、healthy、checkedAt`，可能另有 `latestVersion` 和 `lastRun:{before,after,createdAtMs,finishedAtMs}`。时间为 Unix 毫秒，未核验时可省略整个对象。只有明确成功、状态一致的版本变更会作为最近成功记录上报。
+- 升级收到 `ok:false,uncertain:true` 时先进入 `review`。后续自动核验通过后，`GET /api/commands/{id}` 可返回 `upgradeEvidence`，含升级前后版本、开始及完成时间、核验时间和 `originalStatus、originalMessage、originalAt`。历史、批次与筛选使用复核后状态。核验不会自动恢复接单。[核验条件](openclaw-upgrades.md#延迟升级与历史回执)
 
 ## 多步工作流
 
@@ -579,6 +614,12 @@ JS
 - 首次启动返回 201 与 `{"id":"流程ID"}`。同一身份复用同一请求号和相同内容时返回 200 与 `{"id":"原流程ID","duplicate":true}`，不会重复派发或增加一条启动审计。内容冲突返回 409。工作流完成或取消后复用原请求号也不会重新执行。
 - 响应丢失时，调用 `POST /api/workflows/receipt`，仅发送 `{"requestId":"report-2027-04-16"}`。200 返回 `{"id":"流程ID"}`。404 表示当前身份此刻没有匹配记录，请核对账号并稍后重查。网络超时后请勿换号重投。此接口只查询当前身份。
 - 旧调用完全省略 `shared` 和所有步骤的 `handoff` 时，仍只附加紧邻上一步的文字，合并到 16,000 个 UTF-16 码元后截断并标注。新调用建议至少传 `"shared":{}` 启用下述完整交接规则。
+
+### 个人流程模板
+
+`GET /api/workflow-templates` 返回本人的模板摘要数组，包含 `id、name、revision、updatedAt、total`。`GET /api/workflow-templates/{id}` 另含 `steps`。两个接口仅限管理员和运维员。每人最多 50 个，名称不重复。
+
+`POST /api/workflow-templates` 发送 `{"name":"复核","steps":[{"agent":"main","prompt":"整理要点"},{"agent":"review","prompt":"核对要点","handoff":{"steps":[1]}}]}` 创建并返回 201。按编号更新时 POST 到详情地址，提交名称、全部步骤和原 `revision`。删除时向 `POST /api/workflow-templates/{id}/delete` 提交 `{"revision":1}`。修订号冲突返回 409。步骤交接仅允许 `steps、includeShared、publish`，拒绝存储历史结果、资料引用和共享背景。模板操作不会提交工作流。
 
 ### 上下文与资料交接
 
@@ -615,10 +656,14 @@ JS
 
 - `includeShared` 默认开启。`steps` 使用从 1 开始的前序步骤编号，只能指向已经排在当前步骤前面的不同步骤。缺省取紧邻上一步，`[]` 不传递任何前序输出。`jobs` 与 `files` 可在步骤里单独添加，和共享来源按编号合并去重。不会传递前序指令、账号、登录会话或任意本机路径。
 - 每步合并后最多引用 6 个历史结果和 6 份资料，另可选择流程内前序结果。`context` 上限 4,000 个 UTF-16 码元。知识资料及 UTF-8 的 txt、md、csv、json 按全文传递，同一资料不可同时选作普通任务的 `knowledge` 节选。所有附加文本含标记合计上限 128,000 个 UTF-16 码元，独立于原指令限制。请同时考虑实际模型窗口。其余原始文件及前序产出按附件传递，共计最多 6 份、5 MiB。
-- `publish` 只填写一个文件名，最多 100 个 UTF-16 码元，支持 pdf、docx、xlsx、pptx、png、jpg、jpeg、txt、md、csv、json。Worker 只接受指定位置新生成的 1 字节至 1 MiB 的独立常规文件和完整的文字结果。每位发起人有 512 MiB 的产出文件额度，排队或执行中的每份产出预留 1 MiB。默认请保持不自动重放，只有确定重复执行安全时才声明 `safeToReplay`。
+- `publish` 只填写一个文件名，最多 100 个 UTF-16 码元，支持 pdf、docx、xlsx、pptx、png、jpg、jpeg、txt、md、csv、json。Worker 只接受指定位置新生成的 1 字节至 1 MiB 的独立常规文件和完整的文字结果。每位发起人的[产出文件额度](#调度策略与存储配额)默认 512 MiB，排队或执行中的每份产出预留 1 MiB。默认请保持不自动重放，只有确定重复执行安全时才声明 `safeToReplay`。
 - 在启动、步骤推进及领取时按需核对来源和权限。格式错误或非法引用返回 400，变更已接收请求的交接计划返回 409，不可用的结果、累计文本超限或无合适的文件 Worker 等情况返回 422。后续步骤才发现资料失效或输出超限时流程停止。`GET /api/workflows/{id}` 可返回 `handoffError`，发起人还可查看 `steps[].handoff` 清单。`GET /api/jobs/{id}` 向发起人返回交接摘要，资料仍有效时在指令后展示附加文字。
 - `GET /api/jobs/{id}/result` 中 `canHandoff:true` 表示当前账号可转交，`artifact` 返回可用产出文件元数据。发起人用 `GET /api/jobs/{id}/artifact` 取 `{name,size,data}`，`data` 为 Base64。`POST /api/jobs/{id}/artifact/delete` 发送 `{"confirmId":"任务ID"}` 移除产出，保留文字，随后标记 `artifactRemoved:true`。已撤回附件的结果无法再次转交。删除引用的资料或产出会阻止未领取的任务和后续重试，已经送达的副本无法撤回。下载和删除均有审计。
 - 正式 Worker 需同时在 `heartbeat` 和 `claim` 声明 `acceptsAttachments:true` 才能领取含附件或产出要求的任务。`claim` 可返回 `job.attachments[]` 中的 `id、name、data` 及 `job.publish`。成功时通过 `finish` 的 `artifact:{name,data}` 交付指定文件，文件数据使用 Base64。相同回执重复提交只处理一次，迟到回执仅保留文字证据。详见[执行机检查](worker-quickstart.md#核对跨设备文件交接)。
+
+### 个人产出文件清单
+
+`POST /api/handoff/files` 用当前账号查询本人有权下载的产出，仅返回元数据。请求示例 `{"q":"核对","order":"size","page":1}`。按文件名、目标智能体或任务编号检索，默认 `recent` 按完成时间倒序，`size` 优先展示大文件。响应含 `items、total、page、pages、usage`，每页 20 行。`usage` 含 `count、used、reserved、limit`，容量与在途预留以字节计。归档文件可以下载和移除，只有 `canHandoff:true` 的结果可转交。下载和删除使用上节接口。
 
 ### 查询和取消
 
@@ -1170,6 +1215,7 @@ JS
 
 - `summary` 含 `total,ready,busy,unavailable,freeSlots`。最后一项是这条任务按当前条件可使用的空闲位置，多个任务可能共享同一批位置。不能把所有任务的空位相加当成集群并发。
 - `options` 列出任务原有授权和指定范围内的设备、状态、原因、建议、占用与上限、可用位置、候选智能体和匹配的 `agents`。每个智能体可查看 `active,limit,freeSlots,availability,reason,action`。尚未登记的指定设备只显示标识和状态，不推测硬件信息。授权失效或到期的任务没有候选。
+- 单项诊断与 `GET /api/jobs/:id/diagnostics` 会在当前[调度策略](#调度策略与存储配额)的优先窗口内，为符合优先条件的非固定设备添加 `preferred:true`。窗口结束后所有合格设备都可以领取。设备排序不随负载分变化。
 - 单项诊断的每台设备另含 `occupants`，仅列该设备正在执行的 `{agent,startedAt,desktop}`。独占桌面者优先，`agent` 为实际领取者，旧记录缺失的智能体或开始时间为 `null`。即使占用者不属于所查目标岗位，也计入同机占用。不会返回占用任务的指令、结果或提交人。
 - 一个任务只计入一个主要原因。可用设备优先，其次是资源繁忙的设备。都不可用时，选择最接近满足条件的一项建议，详见每台设备的判断。`candidate` 只代表该机的当前候选，无派单承诺。复查时重新读取心跳、策略和占用。
 - 参数有误返回 400，超出查询体积限制返回 413。无权限的管理角色返回 403。应用与执行机入口不提供后台诊断。操作步骤见[排队诊断](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#排队诊断)。
@@ -1296,7 +1342,8 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 仅管理员和运维员可在管理控制台和手机 HTTPS 入口查看。`GET /api/state` 的 `workerOutages` 按记录序号倒序列出每台已登记设备最近一次可见中断。没有可见中断的设备不在数组中。时间均为 Unix 毫秒。
 
-- 控制端约每 2 秒巡检一次。超过 20 秒未收到有效心跳，设备即显示离线。距上次接受的心跳满 120 秒，巡检才记录中断。控制端启动满 120 秒才新增记录，重启保留已有中断。
+- 控制端约每 2 秒巡检一次。超过 20 秒未收到有效心跳，设备即显示离线。从上次有效心跳和控制端启动分别算起，两者都达到当前告警阈值才新增中断记录，已有中断保留。
+- 正式环境管理员调用 `GET /api/outage-policy` 读取 `{minutes,revision}`，初始值为 2 分钟、修订号 0。`POST /api/outage-policy` 提交相同结构，使用最新修订号和 1 至 60 的整数分钟数。冲突返回 409，修改会记入审计。管理员和运维员可在 `GET /api/state` 的 `outagePolicy` 中读取当前值。此设置不改变派单资格或个人推送开关。
 - 未报到、心跳时间在未来、暂停接单或有 `queued`、`running`、`review` 运维的设备不新增记录。暂停或运维期间暂时隐藏持续中的中断，只有再次接受心跳才记为恢复。恢复记录满 24 小时移出，未恢复的中断不受此时限影响。
 - 每项含 `{id,lastSeen,detectedAt,recoveredAt,occurrences}`。`lastSeen` 为中断前最后一次有效心跳，`detectedAt` 为巡检发现时间，`recoveredAt` 为恢复心跳时间，未恢复时为 null。`occurrences` 统计该设备所有可见中断，至少两次计入「反复中断」。最近心跳请看 `nodes[].lastSeen`。心跳间隔无法证明 Mac 实际停机时长。
 

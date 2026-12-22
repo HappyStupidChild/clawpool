@@ -49,7 +49,8 @@ async function tick(){
 }
 async function client(touch,instance=controller){
   const base='http://127.0.0.1:'+instance.server.address().port;
-  const p=await browser.newPage({viewport:touch?small:{width:1366,height:900},hasTouch:touch,
+  const useTouch=touch||process.argv.includes('--webkit');
+  const p=await browser.newPage({viewport:touch?small:{width:1366,height:900},hasTouch:useTouch,
     isMobile:touch,timezoneId:'Asia/Shanghai',serviceWorkers:'block'});
   p.setDefaultTimeout(10000);
   const writes=[];
@@ -64,7 +65,7 @@ async function client(touch,instance=controller){
   await p.route('**/*',async r=>{
     const req=r.request(),url=new URL(req.url()),method=req.method();
     if(url.origin!==base||secrets.some(v=>url.href.includes(v))||
-      (method!=='GET'&&!(method==='POST'&&url.pathname===endpoint))){
+      (method!=='GET'&&!(method==='POST'&&(url.pathname===endpoint||url.pathname==='/api/outage-policy')))){
       issues.push('Unexpected request');return r.abort();
     }
     if(url.pathname===endpoint){
@@ -82,7 +83,7 @@ async function client(touch,instance=controller){
     }
     return r.continue();
   });
-  const click=s=>p.locator(s)[touch?'tap':'click']();
+  const click=s=>p.locator(s)[useTouch?'tap':'click']();
   const wait=s=>p.locator(s).waitFor({state:'visible'});
   const hide=s=>p.locator(s).waitFor({state:'hidden'});
   const login=async token=>{
@@ -219,6 +220,18 @@ async function exercise(){
     await click('#quickOpen');await p.fill('#quickQ','离线提醒');await hide(quick);await click('#quickClose');
   }
   assert.equal(mobile.reads,previous);
+  await desk.p.evaluate(()=>location.hash='management/notifications');
+  await desk.click('#outagePolicyEdit');
+  await desk.p.fill('#editor input[name=minutes]','4');
+  await desk.click('#save');await desk.hide('#editor');
+  await desk.p.waitForFunction(()=>document.querySelector('.mgHelp h2')?.textContent.includes('4 分钟'));
+  assert.equal(outageNotices.policy().minutes,4);
+  await desk.p.evaluate(route=>location.hash=route,review);await desk.wait(entry);
+  await desk.open();await desk.ready(true);
+  assert.match(await desk.p.locator(dialog).textContent(),/连续 4 分钟/);
+  await desk.close();
+  assert.equal(outageNotices.snapshot().length,2);
+  console.log('PASS admin threshold updates the reminder guide without dropping current incidents');
   for(const c of [mobile,desk]){
     const stored=await c.p.evaluate(()=>JSON.stringify([localStorage,sessionStorage,location.href,history.state]));
     for(const body of c.writes){

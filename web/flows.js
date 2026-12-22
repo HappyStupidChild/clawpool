@@ -82,8 +82,9 @@ function renderFlows(){
     <div class="wfIntro">
       <p>步骤按顺序执行，默认接收上一步的结果。可指定共享资料和前序结果，在步骤轨迹核对交接。</p>
       <div>${pool.demo?flowBtn('Demo',icon('play')+'体验示例','simple'):''}
-        ${flowBtn('Lookup','凭请求号查回','simple')}${flowBtn('Refresh',icon('refresh')+'刷新列表','simple')}</div>
+        ${flowBtn('TemplatesToggle','我的模板')}${flowBtn('Lookup','凭请求号查回','simple')}${flowBtn('Refresh',icon('refresh')+'刷新列表','simple')}</div>
     </div>
+    <section id="wfTemplates" class="panel" hidden></section>
     <form id="wfFind" class="panel" autocomplete="off" hidden>
       <label>启动请求号<input id="wfRequest" required autocapitalize="off" spellcheck="false" placeholder="仅查询当前账号发起的工作流"></label>
       <button class="primary" id="wfLookupCheck" type="submit">查询回执</button>
@@ -317,12 +318,57 @@ function renderFlows(){
     }
     if(!pending())check(id,false);
   };
-  function create(example=false){
+  const templatePath='workflow-templates',library=$('#wfTemplates');
+  let catalogTicket=0;
+  async function loadTemplates(){
+    const ticket=++catalogTicket;
+    library.hidden=false;
+    library.textContent='正在读取个人流程模板…';
+    try{
+      const items=await request(templatePath);
+      if(!live()||ticket!==catalogTicket)return;
+      library.innerHTML=`<div class="wfCaption"><strong>我的流程模板 · ${items.length} / 50</strong>
+        ${flowBtn('ReloadTemplates','刷新','simple')}</div>
+        <p>从新建工作流的步骤设置区保存模板。打开后可修改并更新模板，只有点击「启动工作流」才会派单。</p>
+        ${items.map((row,i)=>`<div class="wfTemplateItem">
+          <div><strong>${esc(row.name)}</strong><br><small>${row.total} 步 · 第 ${row.revision} 版 · ${esc(date(row.updatedAt))}</small></div>
+          <div><button type="button" data-wft-open="${i}">打开编辑</button>
+          <button type="button" class="simple" data-wft-delete="${i}">删除</button></div></div>`).join('')}
+        <p role="alert" class="error"></p>`;
+      $('#wfReloadTemplates').onclick=loadTemplates;
+      library.onclick=async e=>{
+        const b=e.target.closest('[data-wft-open],[data-wft-delete]');
+        if(!b||ticket!==catalogTicket||!live()||editor.open)return;
+        const deleting=b.dataset.wftDelete!==undefined,row=items[Number(b.dataset.wftOpen??b.dataset.wftDelete)];
+        if(deleting&&!confirm('删除个人流程模板「'+row.name+'」？已启动的流程不受影响。'))return;
+        if(!deleting&&(pending()||checking||sending))return toast('请先核对上次启动请求。');
+        b.disabled=true;
+        const path=templatePath+'/'+row.id;
+        try{
+          if(deleting){
+            await request(path+'/delete',{revision:row.revision});
+            if(live()&&ticket===catalogTicket)await loadTemplates();
+          }else{
+            const template=await request(path);
+            if(live()&&ticket===catalogTicket&&!library.hidden)create(false,template);
+          }
+        }catch(err){if(live()&&ticket===catalogTicket)library.querySelector('[role=alert]').textContent=err.message;}
+        finally{b.disabled=false;}
+      };
+    }catch(err){if(live()&&ticket===catalogTicket)library.textContent=err.message+'，请收起后重新打开。';}
+  }
+  $('#wfTemplatesToggle').onclick=()=>{
+    if(library.hidden)loadTemplates();
+    else {library.hidden=true;++catalogTicket;library.replaceChildren();}
+    $('#wfTemplatesToggle').setAttribute('aria-expanded',String(!library.hidden));
+  };
+
+  function create(example=false,template=null){
     if(!visible()||editor.open||submitting||checking||sending||pending())return;
     if(example&&!pool.demo)return;
     const roles=new Set();
     for(const n of pool.nodes)for(const a of n.machine?.agents||[])for(const id of a.policy?.roles||[])if(roles.size<200)roles.add(id);
-    edit(example?'体验示例 · 工作流画布':'新建工作流',`<div id="wfEditor">
+    edit(example?'体验示例 · 工作流画布':template?'编辑流程模板':'新建工作流',`<div id="wfEditor">
       ${example?'<p class="wfDemoHint">演示草稿 · 可逐步预检。点击启动工作流后才会模拟执行。</p>':''}
       <label>流程名称<input name="name" required maxlength="64"></label>
       <p>设置 2 至 12 步，每步最多 2,000 字。连线表示执行顺序，各步接收的内容由「交接与产出」决定。请核对接收设备和智能体的资料权限。</p>
@@ -332,6 +378,19 @@ function renderFlows(){
     addStep();
     addStep();
     const draft=$('#wfEditor');
+    if(template){
+      draft.querySelector('[name=name]').value=template.name;
+      for(const [i,step] of template.steps.entries()){
+        if(i>=2)addStep();
+        const row=$('#steps').children[i],field=name=>row.querySelector('[name='+name+']');
+        field('route').value=step.byRole?'role':'agent';
+        field('route').dispatchEvent(new Event('change'));
+        if(step.pin&&!pool.nodes.some(n=>n.id===step.pin))
+          field('pin').add(new Option(step.pin+' · 尚未上报',step.pin));
+        for(const name of ['agent','tag','pin','skill','prompt'])field(name).value=step[name]||'';
+        field('desktop').checked=!!step.desktop;
+      }
+    }
     if(example){
       draft.querySelector('[name=name]').value='示例 · 从调研摘要到周报';
       const samples=[
@@ -350,12 +409,66 @@ function renderFlows(){
       }
     }
     const handoff=installFlowCanvas(draft);
-    async function submit(data){
-      if(!visible()||!draft.isConnected||sending||pending())return;
-      const name=data.get('name').trim();
+    if(template){
+      handoff.sync();
+      const rows=[...$('#steps').children];
+      for(const [i,step] of template.steps.entries()){
+        const item=handoff.get(rows[i]);
+        item.manual=new Set(step.handoff.steps.map(n=>handoff.get(rows[n-1]).ref));
+        item.include.checked=step.handoff.includeShared;
+        item.output.value=step.handoff.publish||'';
+      }
+      handoff.sync();
+    }
+    if(!example){
+      const box=document.createElement('div');
+      box.className='wfTemplateSave';
+      box.innerHTML=`${flowBtn('SaveTemplate',template?'更新模板':'保存为模板')}
+        <small role="status">仅自己可用。保存指令、派单条件、前序选择和产出文件名。请勿填写机密信息。</small>`;
+      $('#fcInspector').prepend(box);
+      const save=box.querySelector('button'),note=box.querySelector('small');
+      save.onclick=async()=>{
+        if(!live()||sending||submitting||!editor.open||save.disabled)return;
+        try{
+          const {shared,name,steps}=readDraft();
+          if(shared||steps.some(step=>step.handoff.jobs.length||step.handoff.files.length))
+            throw Error('模板不能保存共享背景、历史结果或资料。请移除这些来源，再保存模板。');
+          for(const step of steps){
+            delete step.handoff.jobs;
+            delete step.handoff.files;
+          }
+          save.disabled=true;
+          $('#save').disabled=true;
+          $('#editError').textContent='';
+          note.textContent='保存中…';
+          const result=await request(templatePath+(template?'/'+template.id:''),
+            {name,steps,...(template?{revision:template.revision}:{})});
+          if(!live())return;
+          if(!library.hidden)loadTemplates();
+          template=result;
+          save.textContent='更新模板';
+          note.textContent='已保存第 '+result.revision+' 版，尚未启动。';
+        }catch(err){
+          if(live()&&draft.isConnected){
+            $('#editError').textContent=err.message;
+            note.textContent='保存未确认，请核对「我的模板」。';
+          }
+        }finally{
+          save.disabled=false;
+          if(live()&&draft.isConnected)$('#save').disabled=false;
+        }
+      };
+    }
+    function readDraft(){
+      const name=draft.querySelector('[name=name]').value.trim();
       const {shared,handoffs}=handoff.read();
       const steps=[...$('#steps').children].map((row,i)=>({...flowStepRoute(row),prompt:row.querySelector('[name=prompt]').value.trim(),handoff:handoffs[i]}));
       if(!name||steps.some(s=>!s.agent||!s.prompt))throw Error('请填写流程名称、每一步的目标和指令。');
+      return {name,steps,shared};
+    }
+    async function submit(){
+      if(!visible()||!draft.isConnected||sending||pending()||$('#wfSaveTemplate')?.disabled)return false;
+      const {shared,name,steps}=readDraft();
       const requestId=crypto.randomUUID();
       sessionStorage.setItem(storage,requestId);
       receipt='';

@@ -5,12 +5,12 @@
 const nodeList=(()=>{
   const size=12;
   const get=id=>$('#nf'+id);
-  const fieldNames={department:'部门',group:'资源分组',tag:'标签',agent:'智能体 ID',claw:'OpenClaw 版本',worker:'Worker 版本'};
-  const signals={free:'有空闲并发',busy:'已无空闲并发',pressure:'资源紧张',disk:'磁盘不足 10 GB'};
+  const fieldNames={department:'部门',group:'资源分组',tag:'标签',agent:'智能体 ID',claw:'OpenClaw 版本',worker:'Worker 版本',transport:'接入方式'};
+  const signals={free:'有空闲并发',busy:'已无空闲并发',pressure:'资源紧张',disk:'磁盘空间不足'};
   const extra={different:'Worker 版本与控制端不同',unreported:'未上报 Worker 版本',delivery:'回传积压或异常'};
   const ordering={cpu:'CPU 从高到低',memory:'内存从高到低',free:'空闲并发从多到少',active:'执行中从多到少'};
   const fieldId=key=>key[0].toUpperCase()+key.slice(1);
-  const fields=()=>Object.keys(fieldNames).filter(key=>key!=='worker'||canOperate());
+  const fields=()=>Object.keys(fieldNames).filter(key=>key==='transport'?!pool.demo:key!=='worker'||canOperate());
   let query={},index=1,expanded=false,shown=[],all=[],reviewPage=null;
   let diagnostics;
   function reset(){
@@ -56,7 +56,7 @@ const nodeList=(()=>{
           ${fields().map(field).join('')}
           <label>当前状况<select id="nfSignal">${option('','不限')+options(canOperate()?{...signals,...extra}:signals)}</select></label>
           <label>排列顺序<select id="nfSort">${option('','按设备 ID')+options(ordering)}</select></label>
-          <p>资源紧张指在线设备 CPU 达到 92% 或内存达到 88%。空闲并发按整台设备计算，实际派单还要核对岗位、技能与权限。</p>
+          <p><span id="nfLimits"></span>空闲并发按整台设备计算，实际派单还要核对岗位、技能与权限。${isAdmin()&&!pool.demo?'<a href="#management/dispatch">调整阈值</a>':''}</p>
         </div>
         <div id="nfApplied" hidden></div>
       </div>
@@ -263,6 +263,8 @@ const nodeList=(()=>{
   }
   function render(){
     if(!get('List'))mount();
+    const {cpu=92,memory=88,diskGB=10}=pool.dispatchLimits||{};
+    get('Limits').textContent=`资源紧张指在线设备 CPU 达到 ${cpu}% 或内存达到 ${memory}%。磁盘不足指可用空间低于 ${diskGB} GB。`;
     if((query.q||'')!==$('#search').value||(query.status||'')!==$('#status').value)index=1;
     query.q=$('#search').value;query.status=$('#status').value;
     update(get('Tools'),nodeTools());
@@ -353,11 +355,11 @@ const nodeList=(()=>{
     const counts=canOperate()?agentDetection(n):null;
     return `<div class="nfVersion">
       <span>OpenClaw ${esc(v||'未上报')}</span>
-      ${pool.demo?'':`<span data-transport>接入 · ${esc(transportLabel(n))}</span>`}
+      ${pool.demo?'':`<span data-transport title="${esc(transportNote(n))}">${icon('plug')}接入 · ${esc(transportLabel(n))}</span>`}
       ${canOperate()?`<span class="${mismatch?'nfDifferent':''}">Worker ${esc(w||'未上报')}${mismatch?' · 版本不同':''}</span>`:''}
       ${counts?`<span data-detected>${n.online?'发现':'上次发现'} ${counts.total} 个智能体 · 可接单 ${counts.ready}</span>`:''}
       <span>空闲 ${nodeFilter.free(n)}</span>
-      ${n.online&&n.machine?.diskFreeGB!=null&&n.machine.diskFreeGB<10?`<span class="nfDifferent">磁盘可用 ${esc(n.machine.diskFreeGB)} GB</span>`:''}
+      ${n.online&&(n.lowDisk??(n.machine?.diskFreeGB!=null&&n.machine.diskFreeGB<10))?`<span class="nfDifferent">磁盘可用 ${esc(n.machine.diskFreeGB)} GB</span>`:''}
     </div>`;
   }
   return {reset,route,render,visible:()=>shown,sync,info};

@@ -88,7 +88,7 @@ function libQuery(prefix){
 function libUsage({used,limit,count}){
   return `<div><span>我的上传空间</span><small>${libNumber(count)} 份</small></div>
     <progress value="${used}" max="${limit}" aria-label="我的上传空间已用容量"></progress>
-    <div><strong>${formatSize(used)}</strong><small>共 ${formatSize(limit)}</small></div>`;
+    <div><strong>${formatSize(used)}</strong><small>共 ${formatSize(limit)} · ${used>limit?'超出 '+formatSize(used-limit):'剩余 '+formatSize(limit-used)}</small></div>`;
 }
 function libHighlight(text,q){
   const i=libLower(text).indexOf(libLower(q));

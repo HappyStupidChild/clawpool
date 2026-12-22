@@ -600,7 +600,7 @@ function appsPage(){
 }
 
 function syncAppNavigation(){
-  $('#contextAction').textContent=pool.nodes.length?'接入应用':'接入设备';
+  $('#contextAction').innerHTML=pool.nodes.length?icon('plug')+'接入应用':icon('server')+'接入设备';
   for(const link of document.querySelectorAll('#content a[data-app-view]')){
     link.onclick=event=>{
       if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;

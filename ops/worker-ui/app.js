@@ -139,6 +139,7 @@ function showHealth(data) {
   }
   const registered = !!data.config;
   $('serviceActions').hidden = !registered;
+  showUpgradeAccess(data.config);
   $('install').hidden = data.startup.worker!=='missing';
   $('repair').hidden = $('uninstall').hidden = !['ready','stopped','disabled','mismatch'].includes(data.startup.worker);
   $('gateway').hidden = data.startup.gateway!=='missing';
@@ -640,6 +641,82 @@ $('probe').onclick = ()=>run('正在验证已登记的 Worker 入口…',async()
   $('probeResult').hidden = false;
   $('probeResult').scrollIntoView({block:'nearest'});
 });
+
+// This local editor changes just the upgrade allowlist. It never enables management,
+// restarts the Worker, contacts a registry or triggers the upgrade itself.
+const upgradeDialog=$('upgradeDialog');
+let upgradingProfile;
+function showUpgradeAccess(config){
+  $('upgradeCard').hidden=!config;
+  $('upgradeList').replaceChildren();
+  if(!config)return;
+  const {managed,upgradeVersions:list}=config;
+  $('upgradeActions').hidden=!managed;
+  badge('upgradeState',!managed?'只读探测':!list?'需检查':list.length?list.length+' 个':'未授权',
+    list?.length?'ok':managed?'warn':'');
+  set('upgradeHint',!managed?'请先在本机「配置执行机.command」核对受限管理权限，启用后重新检测。':
+    !list?'原版本清单格式有误，当前不允许升级。请重新填写完整清单。':
+    '显示本机配置中保存的版本。运行中的 Worker 需重载后才会使用新清单。请在调度端核对实际授权。');
+  for(const version of list||[]){
+    const value=document.createElement('span');
+    value.textContent=version;
+    $('upgradeList').append(value);
+  }
+}
+function previewUpgradeAccess(){
+  const before=upgradingProfile?.upgradeVersions;
+  const raw=$('upgradeVersions').value.trim();
+  const list=raw?raw.split(/[,\s，]+/).filter(Boolean):[];
+  const valid=(!raw||list.length>0)&&list.length<=128&&list.every(v=>/^20\d\d\.\d{1,2}\.\d{1,2}(?:-\d{1,4})?$/.test(v))&&
+    new Set(list).size===list.length;
+  const same=JSON.stringify(before)===JSON.stringify(list);
+  set('upgradePreview',!valid?'请逐项核对固定版本的格式、重复项和数量。':
+    same?'当前授权未变更。':!list.length?'保存后将撤销本机全部升级授权。':
+    !before?'将替换原无效清单，保存 '+list.length+' 个版本。':
+    '将保存 '+list.length+' 个版本，新增 '+list.filter(v=>!before.includes(v)).length+' 个，移除 '+before.filter(v=>!list.includes(v)).length+' 个。');
+  $('upgradePreview').toggleAttribute('data-warning',!valid||!list.length);
+  $('upgradeApply').disabled=!valid||same;
+  $('upgradeApply').textContent=list.length?'保存升级授权':'撤销全部升级授权';
+  $('upgradeApply').className=list.length?'primary':'danger';
+  return valid&&!same?list:null;
+}
+$('upgradeEdit').onclick=()=>{
+  if(!status?.config?.managed||busy||closed)return;
+  if(changed()||conflict)return feedback('请先保存本机配置或还原修改，再编辑升级授权。',true);
+  upgradingProfile=status.config;
+  const {id,upgradeVersions}=upgradingProfile;
+  set('upgradeTarget','当前节点 '+id+' · 已检测版本 '+(status.openclaw.version||'未知'));
+  set('upgradeConfirmLabel','请输入节点 ID「'+id+'」确认更改');
+  $('upgradeConfirm').value='';
+  $('upgradeVersions').value=(upgradeVersions||[]).join('\n');
+  set('upgradeError','');
+  previewUpgradeAccess();
+  upgradeDialog.showModal();
+  $('upgradeVersions').focus();
+};
+$('upgradeVersions').oninput=()=>{set('upgradeError','');previewUpgradeAccess();};
+$('upgradeCancel').onclick=()=>upgradeDialog.close();
+upgradeDialog.onclose=()=>{
+  upgradingProfile=null;
+  $('upgradeVersions').value=$('upgradeConfirm').value='';
+};
+$('upgradeForm').onsubmit=e=>{
+  e.preventDefault();
+  const versions=previewUpgradeAccess(),config=upgradingProfile;
+  if(!versions||!config||status.config!==config||closed||busy)return;
+  const confirm=$('upgradeConfirm').value.trim();
+  if(config.id!==confirm){
+    set('upgradeError','输入与当前节点 ID 不一致，请重新核对。');
+    $('upgradeConfirm').focus();
+    return;
+  }
+  const {id,revision}=config;
+  upgradeDialog.close();
+  run('正在保存本机升级授权…',async()=>{
+    const result=await api('upgrades',{id,revision,versions,confirm});
+    return afterWrite(id,result.message);
+  });
+};
 
 const dialog = $('serviceDialog');
 for(const [verb,[label,hint]] of Object.entries(actions)) {

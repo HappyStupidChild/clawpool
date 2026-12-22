@@ -452,7 +452,7 @@ function outageRows(){
     // a valid identity. Avoid showing a reassuring zero on malformed data.
     if(typeof id!=='string'||!executionId(id)||!allowed.delete(id)||!n||
       !Number.isSafeInteger(lastSeen)||lastSeen<1||
-      !Number.isSafeInteger(detectedAt)||detectedAt-lastSeen<120000||detectedAt>now||
+      !Number.isSafeInteger(detectedAt)||detectedAt-lastSeen<60000||detectedAt>now||
       !Number.isSafeInteger(occurrences)||occurrences<1||
       !Number.isSafeInteger(n.lastSeen)||n.lastSeen>now||
       (active?n.online||n.lastSeen!==lastSeen||n.paused||n.maintenance:
@@ -496,7 +496,7 @@ function renderOutages(root){
       <section class="panel ouPanel">
         <div class="ouHeading"><h2>中断概览</h2>
           <details id="ouGuide"><summary>如何判定</summary>
-            <p>距最后一次有效心跳满 2 分钟才记中断。调度器启动后先等待 2 分钟。未报到、暂停接单或处于运维中的设备不会新增中断记录。</p>
+            <p>距最后一次有效心跳满 <span data-outage-minutes>${esc(pool.outagePolicy?.minutes??2)}</span> 分钟才记新中断。调度器启动后先等待相同时长。未报到、暂停接单或处于运维中的设备不会新增中断记录。</p>
             <p>暂停或运维时暂不显示持续离线的事件。只有再次收到有效心跳才算恢复。心跳间隔从中断前的最后一次心跳算起，时间按本机时区显示。</p>
             <p>每台设备显示最近一次中断。持续离线和近 24 小时恢复记录合计至少两次，计入反复中断。点数字按设备筛选，再点一次取消。请通过接单诊断确认可用并发。</p>
           </details>

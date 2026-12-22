@@ -189,3 +189,7 @@
   #opPage .opActions>div { gap:11px; }
   #opPage #opFilters select { font-size:14px; }
 }
+
+.opUpgrade small{display:block;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+.opUpgrade #opProbe{min-height:44px;margin-top:10px}
+.opUpgrade .mgAttention{color:#954900}

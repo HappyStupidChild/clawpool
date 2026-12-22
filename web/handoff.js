@@ -218,7 +218,7 @@ function artifactPanel(job){
     <div><strong>${esc(file.name)}</strong><p>产出文件 · ${file.size.toLocaleString('zh-CN')} 字节</p></div>
     <div><button type="button" data-artifact-download>下载文件</button>
       <button type="button" data-artifact-delete>移除文件</button></div>
-    <p role="status">请核实来源后再打开下载的文件。个人产出文件总容量为 512 MiB。</p>
+    <p role="status">请核实来源后再打开下载的文件。个人产出文件总容量为 ${pool?.storageLimits?.artifactsMiB??512} MiB。</p>
   </section>`;
 }
 
@@ -227,14 +227,15 @@ function artifactPanel(job){
 document.addEventListener('click',async event=>{
   const b=event.target.closest?.('[data-artifact-download],[data-artifact-delete]');
   const panel=b?.closest('.artifactPanel'),dialog=panel?.closest('dialog');
-  if(!dialog||b.disabled||!pool)return;
+  const listing=panel?.closest('#artifactPage');
+  if(!(dialog||listing)||b.disabled||!pool)return;
   const {job,name}=panel.dataset,size=Number(panel.dataset.size),owner=pool.user.id,token=activeToken;
-  const live=()=>panel.isConnected&&dialog.open&&!document.hidden&&$('#warning').hidden&&
+  const live=()=>panel.isConnected&&(dialog?.open||listing&&location.hash==='#results/files')&&!document.hidden&&$('#warning').hidden&&
     pool?.user?.id===owner&&role()!=='viewer'&&activeToken===token&&sessionStorage.getItem(tokenKey)===token;
   if(!live()||!executionId(job)||!validArtifactName(name)||!Number.isSafeInteger(size)||size<=0||size>1024*1024)return;
   const remove=b.hasAttribute('data-artifact-delete'),status=panel.querySelector('[role=status]');
   if(remove&&!confirm('永久移除「'+name+'」？\n任务 '+job+'\n已完成的文字结果保留，之后不能再交接此结果。引用它的待执行任务将停止，已领取的任务不受影响。此操作无法撤销。'))return;
-  const buttons=panel.querySelectorAll('button'),handoff=dialog.querySelector('#rsHandoff');
+  const buttons=panel.querySelectorAll('button'),handoff=dialog?.querySelector('#rsHandoff')??panel.closest('.artifactItem')?.querySelector('[data-send-file]');
   for(const item of buttons)item.disabled=true;
   if(remove&&handoff)handoff.disabled=true;
   status.textContent=remove?'正在移除文件…':'正在获取文件…';
@@ -246,6 +247,7 @@ document.addEventListener('click',async event=>{
       if(result?.ok!==true)throw Error();
       handoff?.remove();
       panel.outerHTML=artifactPanel({artifactRemoved:true});
+      if(listing)resultsSession?.refresh(true);
       return;
     }
     const data=await request(path);
@@ -273,3 +275,85 @@ document.addEventListener('click',async event=>{
     }
   }
 });
+
+function renderArtifactFiles(){
+  const host=$('#content'),root=document.createElement('section'),actor=pool.user.id,token=activeToken;
+  root.id='artifactPage';
+  root.innerHTML=`<div class="afLine"><a href="#results">‹ 返回结果中心</a>
+    ${isAdmin()&&!pool.demo?'<a href="#management/storage">调整存储配额</a>':''}</div>
+    <section class="panel"><div class="afLine"><h2>我的产出文件</h2>
+      <button type="button" id="afRefresh">${icon('refresh')}刷新</button></div>
+      <p id="afUsage"></p><progress id="afProgress" value="0" max="1" aria-label="产出文件占用"></progress>
+      <form autocomplete="off"><label>搜索文件<input name="q" type="search" placeholder="文件名、任务 ID 或智能体" maxlength="100"></label>
+        <label>排序<select name="order"><option value="recent">最近完成</option><option value="size">文件最大</option></select></label>
+        <button type="submit" class="primary">查询</button></form>
+      <p id="afStatus" role="status"></p>
+      <div id="afList"></div>
+      <div class="afLine" id="afPages" hidden><button id="afPrev">上一页</button><span></span><button id="afNext">下一页</button></div>
+    </section>`;
+  views.delete(host);
+  host.replaceChildren(root);
+  const get=id=>root.querySelector('#af'+id),form=root.querySelector('form'),pager=get('Pages');
+  let sequence=0,loading=false,criteria={q:'',page:1,order:'recent'},items=[],failed=false;
+  const session=resultsSession={
+    sync(){if(failed&&$('#warning').hidden&&!loading){failed=false;void load();}},
+    refresh(explicit){if(explicit&&!loading)return load();},
+    offline(){sequence++;loading=false;failed=true;get('Status').textContent='与调度端失去连接，请稍后刷新。';lock(true);},
+    dispose(){sequence++;root.remove();items=[];}
+  };
+  const live=()=>resultsSession===session&&root.isConnected&&page==='results'&&location.hash==='#results/files'&&
+    pool?.user?.id===actor&&role()!=='viewer'&&activeToken===token&&sessionStorage.getItem(tokenKey)===token;
+  function lock(value){
+    for(const b of get('List').querySelectorAll('button'))b.disabled=value;
+  }
+  const quantity=v=>v<1024?v+' B':v<1024**2?(v/1024).toFixed(1)+' KiB':+(v/1024**2).toFixed(2)+' MiB';
+  async function load(){
+    if(!live())return;
+    const ticket=++sequence;
+    loading=true;failed=false;
+    lock(true);
+    get('Status').textContent='正在读取文件清单…';
+    try{
+      const result=await request('handoff/files',criteria);
+      if(!live()||ticket!==sequence)return;
+      const {total,page:current,pages,usage}=result;
+      items=result.items;
+      criteria.page=current;
+      failed=false;
+      get('Usage').textContent='已用 '+quantity(usage.used)+' / '+quantity(usage.limit)+' · 预留 '+quantity(usage.reserved)+' · 共 '+usage.count+' 份';
+      get('Progress').max=usage.limit;
+      get('Progress').value=Math.min(usage.limit,usage.used+usage.reserved);
+      get('Status').textContent=(total?'找到 '+total+' 份文件。':criteria.q?'没有符合条件的文件。':'暂无产出文件。在新建任务或流程步骤中填写交付文件名。')+
+        (usage.limit<=usage.used+usage.reserved?' 当前额度已用完，请移除不再需要的产出或联系管理员。':'');
+      get('List').innerHTML=items.map(item=>`<article class="artifactItem">
+        <div class="afLine"><small>${item.workflow?'流程步骤':'普通任务'} · ${esc(item.agent)} · ${date(item.updatedAt)}</small>
+          ${item.canHandoff?`<button data-send-file="${esc(item.id)}">交给下一位</button>`:'<small>仅供归档</small>'}</div>
+        <small>任务 ID · ${esc(item.id)}</small>${artifactPanel(item)}
+        </article>`).join('');
+      pager.hidden=pages<2;
+      pager.querySelector('span').textContent=current+' / '+pages;
+      get('Prev').disabled=current===1;
+      get('Next').disabled=current===pages;
+    }catch(e){
+      if(!live()||ticket!==sequence)return;
+      get('Status').textContent=e.status?e.message:'文件清单未更新，请刷新。';
+    }finally{if(ticket===sequence)loading=false;}
+  }
+  form.onsubmit=e=>{
+    e.preventDefault();
+    criteria={q:form.elements.q.value.trim(),order:form.elements.order.value,page:1};
+    void load();
+  };
+  root.onclick=e=>{
+    const b=e.target.closest('button');
+    if(!live()||!b||b.disabled||loading||!$('#warning').hidden)return;
+    if(b.dataset.sendFile){
+      const selected=items.find(x=>x.id===b.dataset.sendFile&&x.canHandoff);
+      if(selected)compose('','',undefined,undefined,{jobs:[selected]});
+    }else if(['afNext','afPrev','afRefresh'].includes(b.id)){
+      criteria.page+=b.id==='afNext'?1:b.id==='afPrev'?-1:0;
+      void load();
+    }
+  };
+  void load();
+}

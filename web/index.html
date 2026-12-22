@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="/management.css">
   <link rel="stylesheet" href="/manage-backups.css">
   <link rel="stylesheet" href="/manage-services.css">
+  <link rel="stylesheet" href="/resource-policy.css">
   <script defer src="/qrcode.js"></script>
   <script defer src="/certificates.js"></script>
   <link rel="stylesheet" href="/receipts.css">
@@ -137,6 +138,7 @@
   <script defer src="/quick-items.js"></script>
   <script defer src="/quick.js"></script>
   <script defer src="/manage-services.js"></script>
+  <script defer src="/resource-policy.js"></script>
   <script defer src="/manage-backups.js"></script>
   <script defer src="/management.js"></script>
   <script defer src="/app.js"></script>
@@ -154,6 +156,11 @@
       <path d="M10 2h4l.6 2.5 1.9 1.1 2.5-.7 2 3.5-1.8 1.9v3.4l1.8 1.9-2 3.5-2.5-.7-1.9 1.1L14 22h-4l-.6-2.5-1.9-1.1-2.5.7-2-3.5 1.8-1.9v-3.4L3 8.4l2-3.5 2.5.7 1.9-1.1z"/>
       <circle cx="12" cy="12" r="3.5"/>
     </symbol>
+    <symbol id="backupIcon" viewBox="0 0 24 24"><path d="M4 10v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9M9 13h6"/><rect x="2" y="4" width="20" height="5" rx="1.5"/></symbol>
+    <symbol id="updateIcon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="orgIcon" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="6" rx="1.5"/><rect x="2" y="16" width="7" height="6" rx="1.5"/><rect x="15" y="16" width="7" height="6" rx="1.5"/><path d="M12 8v4M5.5 16v-4h13v4"/></symbol>
+    <symbol id="roleIcon" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2 13h20m-10 0v3"/></symbol>
+    <symbol id="workerIcon" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M12 17v4m-4 0h8M7 7l3 3-3 3m6 0h4"/></symbol>
     <symbol id="controls" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
     <symbol id="file" viewBox="0 0 24 24"><path d="M3 19V5a1 1 0 0 1 1-1h6l3 3h7a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zm0-9h18"/></symbol>
     <symbol id="plug" viewBox="0 0 24 24"><path d="m13 7 4-4m0 8 4-4M9 14l-3 3m3-11 9 9M2 22l4-4M11 8l-2 2a5 5 0 0 0 7 7l2-2"/></symbol>
@@ -255,9 +262,9 @@
         <div class="actions">
           <button type="button" id="reload" aria-label="立即刷新" title="立即刷新"><svg class="icon"><use href="#refresh"/></svg></button>
           <button type="button" id="addDevice"><svg class="icon"><use href="#server"/></svg>接入设备</button>
-          <button type="button" id="openAudit" class="primary" hidden>审计记录</button>
-          <button type="button" id="pricingOpen" hidden>模型单价</button>
-          <button type="button" id="openBudgets" hidden>部门预算</button>
+          <button type="button" id="openAudit" class="primary" hidden><svg class="icon" aria-hidden="true"><use href="#certShield"/></svg>审计记录</button>
+          <button type="button" id="pricingOpen" hidden><svg class="icon" aria-hidden="true"><use href="#controls"/></svg>模型单价</button>
+          <button type="button" id="openBudgets" hidden><svg class="icon" aria-hidden="true"><use href="#orgIcon"/></svg>部门预算</button>
           <button type="button" id="openLedger" class="primary" hidden><svg class="icon" aria-hidden="true"><use href="#usage"/></svg>用量月报</button>
           <button type="button" id="contextAction" class="primary" hidden></button>
           <button type="button" id="openSchedules" hidden><svg class="icon" aria-hidden="true"><use href="#clock"/></svg>定时派单<span id="scheduleCount" hidden></span></button>
@@ -627,7 +634,7 @@
     </div>
     <div class="onRule">
       <svg class="icon" aria-hidden="true"><use href="#events"/></svg>
-      <div><strong>连续 2 分钟未收到心跳</strong>
+      <div><strong>连续 <span data-outage-minutes>2</span> 分钟未收到心跳</strong>
         <p>未报到、已暂停或维护中的设备不触发新提醒。</p>
       </div>
     </div>
@@ -650,7 +657,7 @@
       <summary>如何接收和处理离线提醒？</summary>
       <p>用只读权限在手机 ntfy 应用中订阅自己的企业私有主题，允许系统通知。iOS 即时提醒还需企业配置上游推送。</p>
       <p>点「发送测试」，切到 ntfy 核对收件。回到 ClawPool 后重新打开「离线提醒」，勾选并保存。测试与离线提醒各自每 60 秒最多一次。</p>
-      <p>按调度器最后一次接收心跳的时间计算。调度器重启后也会等待 2 分钟再记录新的中断。关闭提醒无法撤回已开始的投递。</p>
+      <p>按调度器最后一次接收心跳的时间计算。调度器重启后也会等待 <span data-outage-minutes>2</span> 分钟再记录新的中断。关闭提醒无法撤回已开始的投递。</p>
       <p>提醒不含设备名、账号或链接。点「离线巡检」核对设备、电源、网络和 Worker。恢复心跳后，请继续检查 OpenClaw 能否接单。</p>
     </details>
     <p id="onStatus" class="ntfyStatus" role="status" aria-atomic="true" hidden></p>

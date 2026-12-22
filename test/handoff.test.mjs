@@ -156,6 +156,16 @@ test('only exact authorized output is committed with text; durable retries do no
   const path='jobs/'+id+'/artifact';
   assert.deepEqual(await api(path),{...doc,size:1});
   const staff=user('staff','operator');
+  for(const as of [staff,user('viewer','viewer')]){
+    const result=await api('handoff/files',{},as===staff?200:403,as);
+    if(as===staff)assert.equal(result.total,0);
+  }
+  const list=await api('handoff/files',{q:'报告',order:'size'});
+  assert.deepEqual(list.items.map(x=>x.artifact),[{name:doc.name,size:1}]);
+  assert.equal(list.usage.used,1);
+  assert.equal(list.usage.reserved,0);
+  assert.doesNotMatch(JSON.stringify(list),/YQ==|说明|起草指令/);
+  await api('handoff/files',{order:'name'},400);
   await api(path,undefined,404,staff);
   await api(path+'/delete',{confirmId:id},404,staff);
   await api(path+'/delete',{confirmId:'other'},400);
@@ -169,6 +179,7 @@ test('only exact authorized output is committed with text; durable retries do no
   assert.equal((await report()).duplicate,true);
   await api(path,undefined,404);
   assert.equal(job(id).output,'说明');
+  assert.equal((await api('handoff/files',{})).usage.used,0);
   await api('jobs',body,422);
   await finish('b',active,'失败',undefined,200,{ok:false});
   assert.equal(job(active.id).status,'failed');
@@ -224,6 +235,9 @@ test('retries reserve storage and archived workflow files remain removable but c
   quarantine(pool.db);
   assert.equal((await api('handoff/catalog',{kind:'jobs'})).total,0);
   const path='jobs/'+source.id+'/artifact';
+  const archived=await api('handoff/files',{});
+  assert.equal(archived.total,1);
+  assert.equal(archived.items[0].canHandoff,false);
   assert.equal((await api(path)).data,doc.data);
   await api(path+'/delete',{confirmId:source.id});
   await api(path,undefined,404);

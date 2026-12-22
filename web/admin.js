@@ -92,6 +92,7 @@ function canOpen(view) {
 }
 
 function configureSession() {
+  for(const el of document.querySelectorAll('[data-outage-minutes]'))el.textContent=pool.outagePolicy?.minutes??2;
   for (const link of document.querySelectorAll('nav a')) link.hidden = !canOpen(link.hash.slice(1));
   const badge=$('#cmBadge');
   badge.hidden=!certificateAlert()&&!(isAdmin()&&!pool.demo&&pool.tlsCertificates?.some(c=>c.status!=='ok'||c.nameMatches===false));
@@ -157,7 +158,7 @@ function setupRoute() {
   const quick = {files:['上传资料',uploadEditor],workflows:['新建工作流',workflowEditor],
     apps:['接入应用',appEditor],users:[pool.demo?'查看派单目标':'添加用户',()=>userEditor()],commands:['发起运维',()=>commandEditor([])]}[page];
   $('#contextAction').hidden = directoryTab || !quick || (page==='commands' && !canOperate());
-  $('#contextAction').textContent = quick?.[0] || '';
+  $('#contextAction').innerHTML = quick ? icon(({files:'updateIcon',users:'people',commands:'controls',apps:'plug'})[page]||'add')+esc(quick[0]) : '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
   $('#filters').hidden = ['overview','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','management','coverage','files'].includes(page) || !!deviceId;
@@ -330,8 +331,9 @@ function nodeManagement() {
       ${isAdmin()?button('settings',n.id,'设备设置'):''}
       ${isAdmin() && !pool.demo && n.remoteId ? button('connect',n.id,'远程桌面选项'):''}
       ${button('command',n.id,'发起运维','primary')}</div>` : '';
+  const tabIcons={summary:'events',enrollment:'plug',agents:'agentsIcon',power:'certShield',backups:'backupIcon',commands:'controls',jobs:'jobs'};
   const tabs = Object.entries(deviceTabs).filter(([key])=>deviceTabAllowed(key)).map(([id,label])=>
-    `<a href="#nodes/${encodeURIComponent(n.id)}/${id}" ${id===deviceTab?'aria-current="page"':''}>${label}</a>`).join('');
+    `<a href="#nodes/${encodeURIComponent(n.id)}/${id}" ${id===deviceTab?'aria-current="page"':''}>${icon(tabIcons[id])}${label}</a>`).join('');
   const body = {
     summary:()=>deviceOverview(n,m),enrollment:()=>deviceEnrollment(n),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
     commands:()=>'<div id="opSlot"></div>',
@@ -354,7 +356,7 @@ function nodeManagement() {
       <div><p>执行中 / 整机并发上限</p><b>${n.active} / ${n.slots}</b></div>
     </div>
     ${n.setupPending&&showEnrollment()?setupBanner(n):dispatchPending(n)}
-    <div class="deviceTabs">${tabs}</div>
+    <div class="deviceTabs" role="navigation" aria-label="设备管理">${tabs}</div>
   </section>
   ${outageEntry(n.id)}
   ${alertStrip(n.id)}
@@ -438,6 +440,9 @@ function deviceOverview(n,m) {
     </section>${startupView(n,m)}${remote}</div>
     <div><section class="panel inset">
       <div class="tools"><h2>设备信息</h2>${isAdmin() && validFingerprint(m.fingerprint) ? action('copyFingerprint',n.id,'复制指纹') : ''}</div>${settings}
+      ${!pool.demo&&canOperate()?`<p>${esc(transportNote(n))}</p>
+        <div class="tools">${button('workerConsole',n.id,icon('workerIcon')+'执行机控制台打开方式')}
+          ${showEnrollment()?'<a href="#certificates">'+icon('certShield')+'核对入口证书</a>':''}</div>`:''}
       ${showEnrollment()?`<a class="neSummary" href="#nodes/${esc(n.id)}/enrollment">核对接入配置与调度限制 ›</a>`:''}
       ${canOperate() ? '<p>设备本机设置 WORKER_MANAGED=1 才能执行写操作。可用模型、技能、升级版本和允许解绑的智能体分别由 WORKER_MODELS、WORKER_SKILLS、WORKER_UPGRADES 和 WORKER_REMOVABLE 控制。</p>' : ''}
       ${isAdmin() && !pool.demo && n.dynamic && !n.active && (!n.online || n.paused) ?
@@ -633,12 +638,14 @@ function deviceEnrollment(n){
         <p>本机授权、设备和分组策略、集群限制以及智能体暂停状态共同决定派单范围。修改仅影响后续派单。</p>
       </section>
       <section class="panel inset">
-        <h2>执行机本地设置</h2>
+        <div class="tools"><h2>执行机本地设置</h2>
+          ${button('workerConsole',id,icon('workerIcon')+'执行机控制台打开方式')}</div>
         ${infoRows({'Worker 版本':n.workerVersion||'未上报','接入方式':transportLabel(n),
           '文件交接':n.machine?.acceptsAttachments?'支持附件和产出文件':pool.demo?'演示环境仅文本':'仅文本，需更新并重载 Worker','公布入口':pool.workerUrl||'未公布',
           '仅探测到':agents(discovered),'待本机放行':agents(pendingMembers(n)),
           '新增智能体':n.machine?.followAgents===true?'自动跟随 OpenClaw，仅授权派单':n.machine?.followAgents===false?'手动选择':'未上报'})}
         <p>${esc(transportNote(n))}</p>
+        <a class="neSummary" href="#certificates">${icon('certShield')}核对入口证书与设备范围</a>
         <p>「仅探测到」指 OpenClaw 有记录但本机未上报为接单成员的智能体。公布入口是调度端当前的地址，签发记录未保存原地址和证书。</p>
         <p>可在「管理智能体」中选中成员，加入接单范围。自动跟随仍受指定名单和策略限制，不授予运维权限。</p>
         <p>${esc(workerGrantHint(n))}</p>
@@ -940,7 +947,7 @@ function clawUpgradeReview(nodes){
   ]));
   return {items,common,signature};
 }
-const clawUpgradeNotice='将更新 CLI。若 OpenClaw 要求重启才能激活已暂存版本，Worker 将在确认版本和本次更新任务匹配后重启 Gateway，期间网关会短暂中断。';
+const clawUpgradeNotice='升级与核验可能需要数分钟，回传期限为 30 分钟。请勿重复提交。将更新 CLI。若 OpenClaw 要求重启才能激活已暂存版本，Worker 将在确认版本和本次更新任务匹配后重启 Gateway，期间网关会短暂中断。';
 function clawUpgradeFields({items,common}){
   const disabled=!common.length;
   const hint=!items.length?'请先选择目标设备。':
@@ -964,6 +971,11 @@ function clawUpgradeFields({items,common}){
     ${disabled||!isAdmin()?`<p>在目标 Mac 通过「配置执行机.command」维护 WORKER_UPGRADES 并重载 Worker。${!isAdmin()?'授权调整请联系设备管理员。':''}</p>`:''}`;
 }
 
+function commandBusy(n,kind){
+  const active=pool.commands.filter(c=>c.node===n.id&&['pending','queued','running','review'].includes(c.status));
+  if(n.openCommand&&!active.some(c=>c.id===n.openCommand.id))return true;
+  return active.some(c=>kind!=='probe'||c.kind!=='upgrade'||c.status!=='review');
+}
 function commandFields(kind,nodes,preset) {
   const upgrade=kind==='upgrade'?clawUpgradeReview(nodes):null;
   const same = key => {
@@ -986,11 +998,12 @@ function commandFields(kind,nodes,preset) {
     'backup':()=>'<p>仅备份 OpenClaw 主配置，备份保存在目标设备。</p>',
     'restore':()=>pick('backup','本机备份',same('backups'))+'<p>将覆盖当前 OpenClaw 主配置。真实设备请先停止网关，确认保留了可用备份。</p>',
     'upgrade':()=>clawUpgradeFields(upgrade),
+    'probe':()=>'<p>读取设备、智能体和版本信息。新版 Worker 会核对 CLI、运行中的 Gateway 和更新结果。此操作不会安装软件或重启网关。</p>',
     'gateway.stop':()=>'<p>停止网关会影响此设备的 OpenClaw 服务。</p>'
   };
   const blocked = nodes.filter(n=>!n.machine || kind!=='probe' && !n.machine.managed);
   const approval = !isAdmin() && kind!=='probe';
-  const conflict = nodes.filter(n=>n.openCommand || pool.commands.some(c=>c.node===n.id && ['pending','queued','running','review'].includes(c.status)));
+  const conflict = nodes.filter(n=>commandBusy(n,kind));
   const alert = !nodes.length || nodes.length>50 ? '请选择 1 至 50 台设备' :
     blocked.length && !upgrade ? '尚未上报或未开启受控管理：'+blocked.map(n=>n.id).join('、') :
     conflict.length ? '已有待处理运维操作：'+conflict.map(n=>n.id).join('、') : '';
@@ -1097,7 +1110,7 @@ function uploadEditor() {
   edit('上传资料',`<label>资料类型<select name="kind">${option('file','共享文件')}${option('knowledge','知识资料')}</select></label>
     <label>所属部门<input name="department" list="orgDepartmentChoices" maxlength="64" value="${esc(pool.user?.department)}" ${role()==='employee'?'readonly':''}></label>${departmentChoices()}
     <label>选择文件<input type="file" name="document" required></label>
-    <p>共享文件最大 5 MiB。知识资料限 512 KiB 以内的 UTF-8 编码 txt、md、csv 或 json 文件。每位用户可保存 512 MiB 资料。</p>`,'上传',async d=>{
+    <p>共享文件最大 5 MiB。知识资料限 512 KiB 以内的 UTF-8 编码 txt、md、csv 或 json 文件。每位用户可保存 ${esc(pool.storageLimits?.documentsMiB??512)} MiB 资料。</p>`,'上传',async d=>{
       const file = d.get('document'), kind=d.get('kind');
       if (!file.size || file.size>5242880) throw Error('请选择大小在 1 字节至 5 MiB 之间的文件');
       if (kind==='knowledge') {
@@ -1152,6 +1165,7 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'workerConsole': return node&&workerConsoleGuide(node);
     case 'inactiveUsers': return openInactiveUsers();
     case 'targetGuides': return isAdmin() && openTargetGuides();
     case 'approvalNotices': return approvalNotices.open();

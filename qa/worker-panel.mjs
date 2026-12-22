@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
+import {appendFileSync} from 'node:fs';
 import {launchPhone} from './phone-browser.mjs';
 import {workerFixture} from './worker-fixture.mjs';
 import {writeDispatchNotice} from '../lib/dispatch-settings.mjs';
 
-const {panel,config,code,home,read,close}=await workerFixture();
+const {panel,config,code,home,file,read,close}=await workerFixture();
 let browser;
 try{
   browser=await launchPhone(home);
@@ -81,6 +82,8 @@ try{
   assert.equal(await p.isVisible('#registrationHint'),false);
   assert.equal(await p.inputValue('#code'),'');
   assert.equal(await p.isChecked('#agents input[value=qc]'),false);
+  assert.ok(await p.isVisible('#upgradeCard'));
+  assert.ok(await p.isHidden('#upgradeEdit'));
   const token=read().WORKER_TOKEN;
   writeDispatchNotice(join(home,'ops'),config.id,{slots:6,agents:['qc']});
   await p.tap('#refresh');
@@ -129,6 +132,35 @@ try{
     await p.tap('#install');
     await p.tap('#serviceCancel');
   }
+  appendFileSync(file,'WORKER_MANAGED=1\nWORKER_UPGRADES=2026.12.16\n');
+  await p.tap('#refresh');await ready();
+  assert.match(await p.innerText('#upgradeList'),/2026\.12\.16/);
+  await p.fill('#tags','local-change');
+  await p.tap('#upgradeEdit');
+  await p.waitForSelector('#error');
+  assert.ok(await p.isHidden('#upgradeDialog'));
+  await p.tap('#reset');
+  await p.tap('#upgradeEdit');
+  assert.equal(await p.inputValue('#upgradeVersions'),'2026.12.16');
+  await p.fill('#upgradeVersions','latest');
+  assert.ok(await p.isDisabled('#upgradeApply'));
+  await p.fill('#upgradeVersions','2026.12.17，2026.12.17-1');
+  await p.fill('#upgradeConfirm','other');
+  await p.tap('#upgradeApply');
+  await p.waitForSelector('#upgradeError');
+  assert.equal(read().WORKER_UPGRADES,'2026.12.16');
+  await p.fill('#upgradeConfirm',config.id);
+  assert.ok(await p.evaluate(()=>{const d=document.getElementById('upgradeDialog');return d.scrollWidth<=d.clientWidth+1;}));
+  await p.tap('#upgradeApply');await ready();
+  assert.equal(read().WORKER_UPGRADES,'2026.12.17,2026.12.17-1');
+  assert.equal(read().WORKER_MANAGED,'1');
+  assert.ok(read().WORKER_TOKEN===token);
+  assert.match(await p.innerText('#notice'),/重载 Worker/);
+  assert.match(await p.innerText('#upgradeList'),/2026\.12\.17-1/);
+  await p.tap('#upgradeEdit');await p.fill('#upgradeVersions','');
+  assert.match(await p.innerText('#upgradeApply'),/撤销/);
+  await p.tap('#upgradeCancel');
+  assert.equal(read().WORKER_UPGRADES,'2026.12.17,2026.12.17-1');
   const html=await p.content();
   assert.ok(!html.includes(token)&&!html.includes(code)&&!html.includes('private-path'));
   for(const width of [320,768,1220]){
@@ -142,7 +174,7 @@ try{
   await p.tap('#close');
   await p.waitForSelector('#workspace',{state:'hidden'});
   assert.equal(errors.length,0);
-  console.log('Worker 控制台接入、复查、编辑、握手与关闭通过。');
+  console.log('Worker 控制台接入、复查、编辑、升级授权、握手与关闭通过。');
 }finally{
   await browser?.close();
   await close();

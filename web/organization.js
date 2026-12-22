@@ -9,8 +9,9 @@ function organizationPage(){
   const members=()=>coverageEntry('Users')+targetGuidesEntry()+
     (pool.demo?'':`<button type="button" class="adLink" data-action="inactiveUsers" aria-haspopup="dialog">${icon('clock')}停用记录</button>`)+usersPage();
   if(pool.demo||!isAdmin()||!pool.organization)return members();
+  const glyph={users:'people',departments:'orgIcon',positions:'roleIcon'};
   const tabs=`<div class="mgTabs" id="orgTabs" role="navigation" aria-label="组织管理">${Object.entries(menu).map(([key,label])=>
-    `<a href="#users${key==='users'?'':'/'+key}"${active===key?' aria-current="page"':''}>${label}</a>`).join('')}</div>`;
+    `<a href="#users${key==='users'?'':'/'+key}"${active===key?' aria-current="page"':''}>${icon(glyph[key])}${label}</a>`).join('')}</div>`;
   return tabs+(active==='users'?members():organizationDirectory.list(active));
 }
 

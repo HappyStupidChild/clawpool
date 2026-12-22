@@ -1,0 +1,120 @@
+// Synthetic scheduler and accounts, isolated Playwright and no real operations.
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {createPoolServer} from '../lib/http.mjs';
+import {master} from '../lib/access.mjs';
+import {launchPhone,controllerOffline} from './phone-browser.mjs';
+
+const root=join(import.meta.dirname,'../.local/tmp');
+mkdirSync(root,{recursive:true,mode:0o700});
+const tmp=mkdtempSync(join(root,'policy-browser-'));
+process.env.TMPDIR=tmp;
+const key=()=>randomBytes(32).toString('base64url');
+const now=Date.now(),admin=key(),workers={alpha:key()};
+const {server,pool,fleet}=createPoolServer({admin,workers,file:':memory:',clock:()=>now,accountingEnv:{},recoveryEnv:{}});
+let browser;
+try{
+  fleet.heartbeat({id:'alpha',instance:'test',mock:false,cpu:70,memory:60,slots:10,tags:[],agents:['main'],
+    running:[],machine:{fingerprint:'a'.repeat(64),diskFreeGB:18,checkedAt:now,ready:true,gateway:true,
+      agents:[{id:'main'}],skills:[]}});
+  fleet.settings('alpha',{autoThrottle:true});
+  pool.access.upload(master,{name:'sample.txt',kind:'file',data:'YQ=='});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port;
+  browser=await launchPhone(tmp);
+  const p=await browser.newPage({viewport:{width:1320,height:980},serviceWorkers:'block',hasTouch:true});
+  const errors=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  p.setDefaultTimeout(6500);
+  const wait=selector=>p.waitForSelector(selector);
+  const tap=selector=>p.tap(selector);
+  const saved=()=>p.waitForFunction(()=>document.querySelector('#rpNote').textContent.includes('已保存'));
+  const widths=async()=>{
+    for(const width of [1320,768,390,320]){
+      await p.setViewportSize({width,height:840});
+      const clipped=await p.evaluate(()=>[document.documentElement,...document.querySelectorAll(
+        '.mgTabs,#rpPage,#rpFields,#rpPage label,.rpLine,.rpStats,.rpRow,#rpPage button')].filter(
+        e=>e.scrollWidth>e.clientWidth+2).map(e=>[e.id||e.className,e.scrollWidth,e.clientWidth]));
+      assert.deepEqual(clipped,[],width+'px '+JSON.stringify(clipped));
+    }
+  };
+  await p.goto(base+'/#management');
+  await p.fill('#login [name=token]',admin);
+  await tap('#login [type=submit]');
+  await tap('[data-manage="mgDispatch"]');
+  await wait('#rp-cpu');
+  assert.equal(await p.inputValue('#rp-cpu'),'92');
+  await p.fill('#rp-cpu','70');
+  await p.fill('#rp-retain','30');
+  await p.fill('#rp-diskGB','20');
+  await p.fill('#rp-cpuWeight','30');
+  assert.ok(await p.isDisabled('#rpPreview'));
+  assert.match(await p.innerText('#rpWeights'),/110%/);
+  await p.fill('#rp-slotWeight','50');
+  await p.fill('#rp-preferenceMs','7500');
+  await tap('#rpPreview');
+  await wait('#rpSave:enabled');
+  assert.match(await p.innerText('#rpRows'),/10 → 3/);
+  assert.equal(pool.nodes()[0].slots,10);
+  if(process.argv.includes('--screenshots'))await p.screenshot({path:join(root,'dispatch-policy.png'),fullPage:true,animations:'disabled'});
+  await widths();
+  await p.fill('#rp-retain','40');
+  assert.ok(await p.isDisabled('#rpSave'));
+  await tap('#rpPreview');
+  await tap('#rpSave:enabled');
+  await saved();
+  assert.equal(pool.nodes()[0].slots,4);
+  assert.equal(pool.resourcePolicy.read('dispatch').values.preferenceMs,7500);
+  await tap('#rpDefault');
+  assert.equal(await p.inputValue('#rp-cpu'),'92');
+  await tap('#rpUndo');
+  assert.equal(await p.inputValue('#rp-cpu'),'70');
+  await tap('#rpPage [data-action=policy]');
+  await wait('#editor[open]');
+  await p.keyboard.press('Escape');
+  await tap('.mgTabs a[href="#management/storage"]');
+  await wait('#rp-documentsMiB');
+  await p.fill('#rp-documentsMiB','256');
+  assert.equal(await p.inputValue('#rp-artifactsMiB'),'512');
+  await tap('#rpPreview');
+  await wait('#rpSave:enabled');
+  assert.match(await p.innerText('#rpRows'),/admin/);
+  if(process.argv.includes('--screenshots')){
+    await p.setViewportSize({width:390,height:860});
+    await p.screenshot({path:join(root,'storage-policy-mobile.png'),fullPage:true,animations:'disabled'});
+  }
+  await widths();
+  pool.resourcePolicy.change(master,{section:'storage',revision:0,values:{documentsMiB:128,artifactsMiB:32}},false);
+  await tap('#rpSave');
+  await wait('#rpNote.rpError');
+  assert.ok(await p.isDisabled('#rpSave'));
+  await tap('#rpRead');
+  await wait('#rpPreview:enabled');
+  assert.equal(await p.inputValue('#rp-documentsMiB'),'256');
+  assert.equal(await p.inputValue('#rp-artifactsMiB'),'32');
+  await tap('#rpPreview');
+  await wait('#rpSave:enabled');
+  await controllerOffline(p,true);
+  await wait('#rpSave:disabled');
+  await controllerOffline(p,false);
+  await p.waitForSelector('#warning',{state:'hidden'});
+  await tap('#rpSave:enabled');
+  await saved();
+  assert.equal(pool.resourcePolicy.read('storage').values.documentsMiB,256);
+  await p.evaluate(()=>{location.hash='nodes';});
+  await wait('#nfList');
+  assert.match(await p.textContent('#nfLimits'),/70%.*20 GB/);
+  await p.evaluate(()=>{location.hash='files';});
+  await wait('#libUsage progress');
+  assert.equal(await p.getAttribute('#libUsage progress','max'),String(256*1048576));
+  assert.deepEqual(errors,[]);
+  console.log('PASS management pages, live resource policy preview, quotas, concurrent edits, offline handling and mobile layouts');
+}finally{
+  await browser?.close();
+  if(server.listening)await new Promise(r=>server.close(r));
+  rmSync(tmp,{recursive:true,force:true});
+}

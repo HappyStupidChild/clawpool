@@ -10,7 +10,7 @@
 
 ## Overview
 
-In RC57 the Worker recognizes existing registrations, discovers local OpenClaw agents and suggests capacity. On a Mac, open `管理自启.command` to manage the per-user login service. The controller dashboard shows the last reported startup state of each Mac. Docker Desktop and LaunchAgents require a user login. See the [Worker guide](docs/worker-quickstart.md) and [scheduler checks](docs/docker-stack.md).
+The Worker recognizes existing registrations, discovers local OpenClaw agents and suggests capacity. On a Mac, open `管理自启.command` to manage the per-user login service. The controller dashboard shows the last reported startup state of each Mac. Docker Desktop and LaunchAgents require a user login. See the [Worker guide](docs/worker-quickstart.md) and [scheduler checks](docs/docker-stack.md).
 
 ClawPool schedules OpenClaw tasks across a fleet of Macs. Each Mac runs one Worker and can offer several agents. Workers pull tasks over HTTPS. The dashboard distinguishes an online Worker from a healthy OpenClaw Gateway with authorized agents.
 
@@ -40,6 +40,14 @@ After enrollment, adjust a Mac's shared concurrency and eligible agents in devic
 
 For real devices, run one controller. Extract the Worker to a dedicated location such as `~/ClawPool/mini-01/`, outside Desktop, Documents and Downloads. On macOS 15 or later, check Local Network access if the temporary login agent cannot connect. Open **执行机控制台.command** from the Worker archive on each Mac to inspect the local OpenClaw inventory, select agents by name or ID, check the endpoint and manage login startup. Administrators can compare the issued settings with the latest heartbeat and effective limits under **节点管理 → 接入配置**. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.63) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
+## Manage the controller and Workers
+
+Open the [management center](http://127.0.0.1:4310/#management) on the controller as an administrator. [Dispatch settings](docs/operations.md#调整调度策略) include pressure thresholds, capacity limits, load weights and the preference window. Preview the impact before saving. [Storage settings](docs/operations.md#调整存储配额) set separate per-account limits for uploaded documents and generated files. Lowering a limit preserves existing data.
+
+On a registered Mac, open `执行机控制台.command` in the original Worker directory. When local management is enabled, edit the exact versions authorized for installation and reload the drained Worker. In [Versions and upgrades](http://127.0.0.1:4310/#management/versions), request a read-only check to compare the CLI and running Gateway. [Delayed upgrades](docs/openclaw-upgrades.md#延迟升级与历史回执) retain the original receipt when a matching successful run is confirmed later.
+
+[Workflow templates](docs/business.md#个人流程模板) keep the step design separate from the current job's files and shared background. The [personal file list](http://127.0.0.1:4310/#results/files) supports search, download, forwarding and removal.
+
 ## Remote desktop
 
 Administrators can launch RustDesk from a device summary with a logged routine inspection request. For approved unattended Macs, configure per-device authentication in the native client. ClawPool passes the bound ID only. [Setup and revocation guide](docs/remote.md)
@@ -54,7 +62,7 @@ In **接入批次**, filter by device ID, expand the ready list and select **查
 
 Administrators and operators can search for **离线巡检**. Filter by ongoing outages, recoveries within the last 24 hours or repeated interruptions. Open [the timeline](docs/images/outage-history-mobile.png) and check job impact and agent availability separately. A resumed heartbeat alone does not establish readiness to take work.
 
-The controller waits two minutes after startup and records a new interruption after two minutes without an accepted heartbeat. Unreported, paused and actively maintained Macs are excluded from new incidents. Optional [private ntfy alerts](docs/notifications.md#设备离线提醒) are off by default. They combine affected devices without including names or job data.
+By default the controller waits two minutes after startup and records a new interruption after two minutes without an accepted heartbeat. Administrators can set this threshold from 1 to 60 minutes in notification settings. Unreported, paused and actively maintained Macs are excluded from new incidents. Optional [private ntfy alerts](docs/notifications.md#设备离线提醒) are off by default. They combine affected devices without including names or job data.
 
 ## Review application token deadlines on a phone
 
@@ -475,4 +483,4 @@ Thank you to the maintainers and contributors of OpenClaw, Paperclip, BullMQ, io
 
 ## Release notes
 
-The [unreleased changes](CHANGELOG.md#未发布) include handoffs of context, results and files across agents and Macs. See the [release history](https://github.com/HappyStupidChild/clawpool/releases) for published builds.
+The [unreleased changes](CHANGELOG.md#未发布) include configurable scheduling and storage, upgrade verification, workflow templates and file handoffs across Macs. See the [release history](https://github.com/HappyStupidChild/clawpool/releases) for published builds.

@@ -25,6 +25,7 @@ function rsTemplate(personal){
   const hint=personal?'任务 ID、岗位或智能体':'任务 ID、岗位、智能体、Mac、应用或能力 ID';
   return `<div class="rsBar rsTop">
       <a href="#jobs" id="rsBack">${icon('next')}${personal?'我的任务':'任务队列'}</a>
+      <a href="#results/files" id="rsFiles">${icon('file')}我的产出文件</a>
       <div><small id="rsStamp"></small><button id="rsRefresh" type="button">${icon('refresh')}刷新</button></div>
     </div>
     <form class="panel" id="rsForm" autocomplete="off">
@@ -137,6 +138,7 @@ function rsValidList(data,scope,personal){
 function renderResults(){
   if(!pool||(!canOperate()&&role()!=='employee'))return resetResults();
   if(resultsSession)return resultsSession.sync();
+  if(location.hash==='#results/files')return renderArtifactFiles();
   const owner=pool.user.id,access=role(),token=activeToken,personal=access==='employee';
   const root=document.createElement('section'),host=$('#content');
   root.id='rsPage';

@@ -30,7 +30,7 @@ function checkedOutagePage(data,id,before){
   let prior=before??Infinity;
   for(const row of data.events){
     if(!positive(row?.seq)||row.seq>=prior||!positive(row.lastSeen)||
-      !positive(row.detectedAt)||row.detectedAt>data.now||row.detectedAt-row.lastSeen<120000)return false;
+      !positive(row.detectedAt)||row.detectedAt>data.now||row.detectedAt-row.lastSeen<60000)return false;
     const end=row.recoveredAt;
     if(end===null){
       if(prior!==Infinity)return false;

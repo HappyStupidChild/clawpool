@@ -97,6 +97,50 @@ test('local Worker UI verifies the launch and preflight, redeems once and edits 
   assert.equal(panel.server.listening,false);
 });
 
+test('local upgrade authorization is managed-only, scoped to one profile and checked against its complete revision',async t=>{
+  const {panel,file,config,code,close,read}=await workerFixture();
+  t.after(close);
+  const {origin}=panel,id=config.id,headers={origin,authorization:'Bearer '+new URL(panel.url).hash.slice(1),'content-type':'application/json'};
+  async function api(action,body={},status=200){
+    const response=await fetch(origin+'/api/'+action,{method:'POST',headers,body:JSON.stringify(body)});
+    const raw=await response.text();
+    assert.equal(response.status,status,action);
+    for(const hidden of ['invalid-value','unrelated-value',code,existsSync(file)?read().WORKER_TOKEN:null]){
+      if(hidden)assert.equal(raw.includes(hidden),false);
+    }
+    return JSON.parse(raw);
+  }
+  const profile=async()=>(await api('status',{id})).config;
+  const {ticket}=await api('check',{config});
+  await api('enroll',{ticket,code});
+  const first=await profile();
+  const request={id,confirm:id,versions:['2026.12.17','2026.12.17-2'],revision:first.revision};
+  await api('upgrades',request,400);
+  assert.equal(read().WORKER_MANAGED,undefined);
+  appendFileSync(file,'WORKER_MANAGED=1\nWORKER_UPGRADES=invalid-value\nWORKER_SKILLS=unrelated-value\n');
+  const before=read(),actual=await profile();
+  assert.equal(actual.upgradeVersions,null);
+  await api('upgrades',request,400);
+  request.revision=actual.revision;
+  for(const changes of [{confirm:'other'},{id:'other'},{revision:undefined},{versions:null},{versions:'2026.12.17'},
+    {versions:['latest']},{versions:['2026.12.17','2026.12.17']},{versions:['2026.12.17\nWORKER_MANAGED=1']},
+    {versions:Array.from({length:129},(_,i)=>'2026.12.17-'+i)},{managed:true},{action:'repair'}]){
+    await api('upgrades',{...request,...changes},400);
+  }
+  assert.ok(JSON.stringify(read())===JSON.stringify(before));
+  const saved=await api('upgrades',request);
+  assert.match(saved.message,/未执行升级/);
+  assert.equal(read().WORKER_UPGRADES,request.versions.join(','));
+  assert.equal(statSync(file).mode&0o777,0o600);
+  const modified=await profile();
+  assert.deepEqual(modified.upgradeVersions,request.versions);
+  await api('upgrades',{...request,versions:[]},400);
+  await api('upgrades',{...request,revision:modified.revision,versions:[]});
+  const after=read();
+  assert.equal(after.WORKER_UPGRADES,'');
+  for(const key of Object.keys(before))if(key!=='WORKER_UPGRADES')assert.ok(after[key]===before[key],key);
+});
+
 test('v2 bundle keeps the invitation separate from locally confirmed settings',async t=>{
   const {panel,home,close,file,config,code,read}=await workerFixture();
   t.after(close);

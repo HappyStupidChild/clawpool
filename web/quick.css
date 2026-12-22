@@ -176,7 +176,8 @@
 @media(min-width:741px) {
   .topbar nav { flex-wrap:wrap; align-items:stretch; gap:0 10px; }
   .topbar nav a { min-width:44px; min-height:44px; justify-content:center; gap:5px; }
-  .topbar nav a .icon { display:block; width:17px; height:17px; flex:none; }
+  .topbar nav a .icon { display:block; width:18px; height:18px; flex:none; color:#465f88; }
+  .topbar nav a:is([aria-current],:hover) .icon { color:var(--blue); }
   .topbar nav a:focus-visible { outline-offset:-3px; }
   .topbar nav a[aria-current] .icon { stroke-width:2.1; }
 }

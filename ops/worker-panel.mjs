@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
-import {releaseVersion} from '../lib/protocol.mjs';
+import {releaseVersion,openClawRelease} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
 import {EnrollmentError,enroll,dispatchOptions} from './enroll.mjs';
 import {localDispatch,readDispatchNotice} from '../lib/dispatch-settings.mjs';
@@ -94,7 +94,11 @@ function manager(clock){
     const base=validateSettings({format,id,url:e.POOL_URL,internal,agents,tags,slots});
     const slotCeiling=e.WORKER_SLOT_CEILING?local.slotCeiling:null;
     const revision=createHmac('sha256',revisionKey).update(current.original).digest('hex');
-    return {current,config:{...base,followAgents,slotCeiling,revision,managed:e.WORKER_MANAGED==='1',outbox:e.WORKER_OUTBOX!=='0'}};
+    const managed=e.WORKER_MANAGED==='1';
+    // Match the worker's comma-separated set. Do not send malformed environment entries to the browser.
+    const list=managed?[...new Set((e.WORKER_UPGRADES||'').split(',').map(x=>x.trim()).filter(Boolean))]:[];
+    const upgradeVersions=list.length<=128&&list.every(openClawRelease)?list:null;
+    return {current,config:{...base,followAgents,slotCeiling,revision,managed,upgradeVersions,outbox:e.WORKER_OUTBOX!=='0'}};
   }
   // Notice timestamps change at each heartbeat. Bind the preview to the requested
   // scope only, and reject a withdrawn or changed recommendation before writing.
@@ -176,6 +180,20 @@ function manager(clock){
         WORKER_FOLLOW_AGENTS:options.followAgents?'1':'0',WORKER_SLOT_CEILING:String(options.slotCeiling??'')});
       return {message:'已保存到本机。请在下一轮探测和心跳后核对调度端的生效范围。旧版 Worker 请先排空任务再升级并重载。'};
     }
+    if(action==='upgrades'){
+      fields(body,['id','revision','versions','confirm']);
+      const {config,current}=profile(body.id);
+      ensure(config.managed,'本机尚未启用受限管理，请先在「配置执行机.command」核对授权。');
+      ensure(body.revision===config.revision,'本机配置已变化，请重新检测后核对。');
+      ensure(body.confirm===config.id,'请手动输入当前节点 ID 确认更改升级授权。');
+      const list=body.versions;
+      ensure(Array.isArray(list)&&list.length<=128&&list.every(openClawRelease)&&new Set(list).size===list.length,
+        '请逐项填写不同的 OpenClaw 固定版本，最多 128 个。');
+      ensure(JSON.stringify(list)!==JSON.stringify(config.upgradeVersions),'升级授权未变更。');
+      saveConfig(dir,config.id,current,{WORKER_UPGRADES:list.join(',')});
+      return {message:(list.length?'已保存本机升级授权。':'已清空本机升级授权。')+
+        '请先暂停接单，等待任务和结果补传完成，再重载 Worker。请在调度端核对新心跳和授权版本后恢复接单。未执行升级。'};
+    }
     if(action==='probe'){
       fields(body,['id']);
       const {config}=profile(body.id);
@@ -228,7 +246,7 @@ export async function startPanel({clock=Date.now,idleMs=1800000}={}){
         const [file,type]=assets.get(req.url);
         return send(200,readFileSync(join(dir,'worker-ui',file)),type);
       }
-      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
+      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|upgrades|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
       if(req.headers.origin!==origin||req.headers.authorization!=='Bearer '+key||
          !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||
          (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();

@@ -24,7 +24,7 @@ function dutyPanel(missing=0){
   const outages=outageRows()||[],down=outages.filter(r=>r.active).length;
   const repeating=outages.filter(r=>r.occurrences>1).length;
   if(down||repeating)add(down?down+' 台设备持续离线':repeating+' 台设备反复中断',
-    [down&&'至少两分钟没有收到有效心跳',repeating&&'近 24 小时重复中断 '+repeating+' 台','请核对设备与任务影响'].filter(Boolean).join(' · '),
+    [down&&'未收到有效心跳，已记录中断',repeating&&'近 24 小时重复中断 '+repeating+' 台','请核对设备与任务影响'].filter(Boolean).join(' · '),
     '<a id="outageOverview" href="#connections/?state=outages">离线巡检 '+icon('next')+'</a>',!!down);
   const unconfirmed=pool.workerConnections?.filter(row=>row.recoveredAt===null).length;
   if(unconfirmed)add(unconfirmed+' 台设备近期心跳被拒，恢复未确认','请核对被拒的 Worker。其他实例仍可能在线。',

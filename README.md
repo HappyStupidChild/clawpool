@@ -66,6 +66,26 @@
 
 **管理中心**　正式环境的管理员可从顶部导航或手机「更多」进入[管理中心](http://127.0.0.1:4310/#management)，配置[服务体检范围](docs/managed-services.md)、[开关自动备份、设置间隔或每日时间、校验和删除快照](docs/managed-backups.md)、核对每台设备的[OpenClaw 版本与升级授权](docs/openclaw-upgrades.md)，也可以集中设置手机通知。以上本机链接仅适用于调度端。
 
+| 想管理的内容 | 入口与操作 |
+| --- | --- |
+| 调度参数 | [调度策略](http://127.0.0.1:4310/#management/dispatch) 调整降载阈值、保留并发比例、负载权重和优先窗口，预览各设备变化后再保存 |
+| 资料和文件 | [存储配额](http://127.0.0.1:4310/#management/storage) 可分开设置每个账号的资料与产出上限。[我的产出文件](http://127.0.0.1:4310/#results/files) 支持搜索、下载、交接和删除 |
+| 离线告警 | [通知设置](http://127.0.0.1:4310/#management/notifications) 调整中断记录阈值和个人推送开关。设备派单仍按 20 秒心跳窗口判断 |
+| 流程复用 | [工作流 → 我的模板](docs/business.md#个人流程模板) 保存、修改和删除个人编排，运行前另行选择本次业务资料 |
+| 执行端授权 | 在目标 Mac 的 Worker 安装目录双击 `执行机控制台.command`，可调整接单设置和[固定升级版本](docs/worker-management.md#在图形界面调整升级授权) |
+
+<details>
+<summary>查看调度策略和存储配额界面</summary>
+
+<table><tr>
+  <td width="73%"><img src="docs/images/dispatch-policy.png" alt="调度策略的参数和影响预览"></td>
+  <td width="27%"><img src="docs/images/storage-policy-mobile.png" alt="手机上的存储配额设置"></td>
+</tr></table>
+
+图中使用隔离环境的示例数据。实际部署请按设备负载和业务需求调整。[参数说明](docs/operations.md#调整调度策略)
+
+</details>
+
 **接入方式**　节点清单和详情按最近一次成功心跳显示本机回环、私网 HTTPS 或其他 HTTPS。旧客户端根据请求信息判断时标为“推断”，无法区分时显示“待确认”。在同一 Worker 入口连接的设备共用该入口的服务端证书，每台设备独立认证。仅凭私网地址不能区分直连与 VPN。
 
 **证书管理**　管理员可在电脑导航栏或手机「更多」中打开[证书管理](docs/docker-stack.md#证书管理与手动续签)，查看局域网 Worker 入口的实际证书链、续签记录和告警。自动续签默认开启，支持暂停 1 小时、提前恢复和立即续签。
@@ -433,7 +453,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 
 ### 未发布
 
-普通任务和工作流支持跨设备交接背景、完整结果和文件。发起人可下载或移除指定产出文件。[查看全部变更](CHANGELOG.md#未发布)
+新增调度与存储参数、离线告警阈值和个人流程模板，修复升级回执早于 Gateway 激活时的误判。普通任务和工作流支持跨设备交接背景、完整结果和文件。发起人可在结果中心管理产出文件。[查看全部变更](CHANGELOG.md#未发布)
 
 ### v1.0.0-rc.63
 
@@ -503,7 +523,7 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
       <strong>恢复心跳后能接单吗？</strong><br>
       先看「中断记录」里的最后心跳、发现和恢复时间。再看设备当前接单状态，点「任务影响」核对执行中的工作。<br><br>
       <strong>需要人处理时再提醒</strong><br>
-      两分钟没有有效心跳才记录。可选用企业自建 ntfy 接收合并提醒，默认关闭。未接通知服务也能查记录。<br><br>
+      默认两分钟没有有效心跳才记录，当前版本可由管理员调整。可选用企业自建 ntfy 接收合并提醒，默认关闭。未接通知服务也能查记录。<br><br>
       <a href="./docs/operations.md#离线巡检">查看记录 →</a>　<a href="./docs/notifications.md#设备离线提醒">配置提醒 →</a>　<a href="./docs/access.md#在控制台确认接入地址">手机接入 →</a>
     </td>
   </tr>

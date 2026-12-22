@@ -84,6 +84,7 @@ function fixture(t, managed = true) {
     } else if (cmd === 'update') {
       if(verb==='status'){
         const version=state.staged,runId='current';
+        if(!state.staged)return json({releaseStatus:{cli:{version:state.version},gateway:{version:state.version},split:false}});
         if(state.activated)return json({lastRun:{runId,status:'succeeded'},releaseStatus:{
           cli:{version},gateway:{version:state.wrongGateway?'2026.12.13':version},split:!!state.wrongGateway}});
         return json({activeRun:{runId,status:'running',phase:'activating',target:{kind:'package',version},
@@ -99,7 +100,7 @@ function fixture(t, managed = true) {
     return json({ ok: true });
   }
   const machine = createMachine({
-    id: 'mini', agents: ['main','editor'], directory, runFile,
+    id: 'mini', agents: ['main','editor'], directory, runFile, waitForUpgrade:async()=>{},
     env: {
       HOME: directory, WORKER_TOKEN: 'private-value', ADMIN_TOKEN: 'private-value',
       WORKER_MANAGED: managed ? '1' : '0', WORKER_MODELS: 'demo/large', WORKER_SKILLS: 'notes',
@@ -161,7 +162,8 @@ test('inventory reports detected agents but only admits local grants and healthy
   assert.equal((await send('gateway.stop')).ok, false);
   assert.equal((await send('backup')).ok, false);
   assert.equal((await send('probe')).ok, true);
-  assert.ok(calls.every(([cmd]) => !['gateway','config','update'].includes(cmd)));
+  assert.ok(calls.every(([cmd,verb]) => !['gateway','config','update'].includes(cmd) || (cmd==='update' && verb==='status')));
+  assert.deepEqual(calls.filter(([cmd])=>cmd==='update'),[['update','status','--json']]);
   state.active = false;
   assert.equal((await machine.refresh()).ready, false);
   state.active = true;

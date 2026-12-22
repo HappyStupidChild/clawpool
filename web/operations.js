@@ -35,7 +35,12 @@ const operationCaptions={
 };
 const operationButton=(id,label,style='')=>`<button type="button" id="op${id}" class="${style}">${label}</button>`;
 const operationPath=id=>'commands/'+encodeURIComponent(id);
-const operationState=c=>`<span class="pill ${esc(c.status)}">${esc(commandStates[c.status])}</span>`;
+function operationState(c){
+  let caption=commandStates[c.status];
+  if(c.kind==='upgrade'&&c.status==='failed'&&upgradeOutcome(c))caption='原回执失败';
+  if(c.kind==='upgrade'&&c.status==='done'&&c.message?.startsWith('后续核验通过'))caption='核验成功';
+  return `<span class="pill ${esc(c.status)}">${esc(caption)}</span>`;
+}
 const operationBatch=c=>c.batchId?`<button type="button" class="simple" data-op="batch" data-batch="${esc(c.batchId)}">同批次</button>`:'';
 const operationDeadline=c=>c.deadlineAt?`<span class="opDue" data-due="${c.deadlineAt}" title="${date(c.deadlineAt)}">${icon('clock')}<span></span></span>`:'';
 
@@ -130,10 +135,36 @@ function operationControls(c){
   return actions;
 }
 
+function upgradeOutcome(c){
+  if(c.kind!=='upgrade')return '';
+  if(c.status==='done'&&c.message?.startsWith('后续核验通过'))return '已核验成功';
+  if(c.status==='running')return '正在升级或核验，请勿重复提交';
+  if(!['failed','review'].includes(c.status))return '';
+  const n=findNode(c.node),m=n?.machine,r=m?.upgradeCheck;
+  if(!n?.online||!m?.gateway||!r||!r.healthy||r.pending||r.split||
+    m.version!==c.args?.version||r.cliVersion!==m.version||r.gatewayVersion!==m.version)return '';
+  if(c.status==='review')return '已核验目标版本 '+m.version+' 生效，本次操作仍待核查';
+  return '已核验目标版本 '+m.version+' 生效 · '+(/WORKER_UPGRADES|授权/.test(c.message)?'当时未获本机授权':'无法确认由本次操作完成');
+}
+function upgradePanel(c){
+  if(c.kind!=='upgrade')return '';
+  const proof=c.upgradeEvidence,n=findNode(c.node);
+  return `<section class="opUpgrade"><h3>运行版本核验</h3>
+    ${proof?`<p>已核验成功 · ${esc(proof.before)} → ${esc(proof.after)}</p>
+      <dl><div><dt>本机开始</dt><dd>${date(proof.createdAtMs)}</dd></div>
+      <div><dt>实际完成</dt><dd>${date(proof.finishedAtMs)}</dd></div>
+      <div><dt>原回执</dt><dd>${esc(commandStates[proof.originalStatus])} · ${date(proof.originalAt)}<br>${esc(proof.originalMessage)}</dd></div></dl>`:
+      `<p>${esc(upgradeOutcome(c)||'执行记录和设备当前状态分别核对。')}</p>`}
+    ${n?`<p>最近上报的 CLI · ${esc(n.machine?.version||'未知')}</p>${releaseSummary(n)}
+    ${n.online&&n.machine&&!commandBusy(n,'probe')?`<button type="button" id="opProbe" data-node="${esc(n.id)}">重新核验版本</button>`:''}`:''}
+    ${n?.paused?'<p>接单仍暂停。请先检查业务状态，再手动恢复。</p>':''}
+  </section>`;
+}
+
 function operationRow(c){
   const n=findNode(c.node);
   const buttons=operationControls(c).map(verb=>button(verb,c.id,operationActions[verb],'opDecide')).join('');
-  const message=c.message||({review:'请核实本机状态',pending:'等待管理员审批',queued:'等待设备领取',running:'等待设备回传'}[c.status]||commandStates[c.status]);
+  const message=upgradeOutcome(c)||c.message||({review:'请核实本机状态',pending:'等待管理员审批',queued:'等待设备领取',running:'等待设备回传'}[c.status]||commandStates[c.status]);
   return `<article class="opRow" data-id="${esc(c.id)}" data-status="${esc(c.status)}">
     <div class="opSubject"><strong>${esc(operationName(c.kind))}</strong>
       ${n?`<a href="#nodes/${encodeURIComponent(c.node)}/commands">${icon('server')}${esc(c.node)}</a>`:`<small>${esc(c.node)}</small>`}
@@ -172,6 +203,7 @@ function operationDetail(c){
       </dl>
     </section>
     <section><h3>操作参数</h3>${args?`<dl>${args}</dl>`:'<small>无附加参数</small>'}</section>
+    ${upgradePanel(c)}
     <section><h3>执行消息</h3><p>${esc(c.message||'暂无执行消息')}</p></section>
     <section><h3>人工处理记录</h3>${decisions||'<small>暂无可查记录，早期操作可能未记录处理人。</small>'}</section>
     <div class="opFoot">${operationButton('Reload',icon('refresh')+'刷新')}
@@ -517,6 +549,10 @@ function renderOperations(node=''){
         const b=event.target.closest('button');
         if(!b||!live())return;
         if(b.id==='opClose')close();
+        else if(b.id==='opProbe'&&operationOnline()&&!deciding){
+          const n=findNode(b.dataset.node);
+          if(n?.online&&!commandBusy(n,'probe')){close();commandEditor([n.id],'probe');}
+        }
         else if(b.dataset.op==='batch')byBatch(b.dataset.batch);
         else if(['opReload','opRetry'].includes(b.id)&&!deciding)void inspect(inspected,true);
       };

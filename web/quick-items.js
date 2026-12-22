@@ -15,13 +15,17 @@ function quickFeatures(){
     add('enroll','nodes','接入设备','添加 Mac，核对 Worker 入口','server','首次 注册 接入码 局域网 VPN 批量编号',()=>$('#addDevice').click());
     add('endpoints','nodes','接入地址','查看 Worker、手机管理和应用入口','plug','调度器 IP 网址 连接 手机地址 端口 域名 URL 证书 到期 换证 轮换 HTTPS 手机扫码 二维码',showEndpoints);
     screen('management','集中管理设备、服务和调度端','settingsGear','后台 设置 管理入口');
-    add('mgServices','management','服务体检','检查容器、自启和必需服务范围','server','Docker Redis Temporal 监控 服务管理');
-    add('mgBackups','management','调度端备份','创建加密快照和验证备份','file','备份管理 数据库 校验');
-    add('mgVersions','management','版本与升级','核对各台 Mac 授权的 OpenClaw 版本','controls','更新 WORKER_UPGRADES 授权');
+    add('mgDispatch','management','调度策略','调整负载阈值、并发保留比例和磁盘提醒','controls','高负载 CPU 内存 降载 资源紧张');
+    add('mgStorage','management','存储配额','调整每个账号的资料和产出文件容量','file','知识库 额度 个人空间 容量');
+    add('mgServices','management','服务体检','检查容器、自启和必需服务范围','events','Docker Redis Temporal 监控 服务管理');
+    add('mgBackups','management','调度端备份','创建加密快照和验证备份','backupIcon','备份管理 数据库 校验');
+    add('mgVersions','management','版本与升级','核对各台 Mac 授权的 OpenClaw 版本','updateIcon','更新 WORKER_UPGRADES 授权');
     add('mgNotices','management','通知设置','配置关注、离线、审批与到期提醒','bell','通知管理 手机推送');
     screen('certificates','查看 Caddy 证书链、续签记录和异常告警','certShield','TLS HTTPS 叶证书 根证书 到期 9443');
     screen('coverage','移出影响评估，检查员工与应用授权','flow','备用 授权覆盖 停机 影响 岗位 暂停接单 维护检查');
   }
+  if(staff&&!pool.demo)add('workerConsole','nodes','执行机控制台','在目标 Mac 打开本地配置界面','workerIcon',
+    '执行端 被控端 Worker 设置 授权 图形界面 接单 自启 打开方式',()=>workerConsoleGuide());
   if(staff||employee){
     add('compose','jobs','新建任务','选择派单目标，填写指令','add','派单 模板 创建 提交 发送',()=>compose());
     add('drafts','jobs','我的草稿','继续编辑账号下保存的普通任务','file','草稿箱 继续编辑 跨设备',()=>{if(compose())personalDrafts.open();});
@@ -32,6 +36,7 @@ function quickFeatures(){
   screen('following','跨设备跟进个人任务状态','bell','任务关注 关注任务 状态变化 提醒 未读 新动态');
   screen('sent','找回自己提交的手动任务和任务编号','jobs','我的派单 个人标题 最近提交 发出 手动派单');
   screen('results','查找、收藏、复制和下载已完成的任务结果','file','执行结果 成果 产物 保存 收藏 下载 TXT');
+  add('myArtifacts','results','我的产出文件','查找、下载、转交和移除任务文件','file','文件 存储 配额 交接 下载');
   add('resultAttention','results','结果需核对','筛选已完成但返回内容可能不完整的任务','file',
     '结果异常 核对结果 缺失 附件 空白 未传输 无效字符 截断');
   screen('progress','查看我的任务进度和等待原因','clock','排队 个人 结果');
@@ -41,8 +46,8 @@ function quickFeatures(){
   screen('executions','核对实际接单的设备和智能体','jobs','领取 历史 重试 补传');
   if(isAdmin()){
     if(!pool.demo){
-      add('orgDepartments','users','部门管理','维护部门、用户与设备的对应关系','people','组织 部门 归档 调岗');
-      add('orgPositions','users','岗位管理','按部门查看岗位授权和分配智能体','people','组织 职位 智能体 路由角色');
+      add('orgDepartments','users','部门管理','维护部门、用户与设备的对应关系','orgIcon','组织 部门 归档 调岗');
+      add('orgPositions','users','岗位管理','按部门查看岗位授权和分配智能体','roleIcon','组织 职位 智能体 路由角色');
     }
     add('targetGuides','users','派单说明','按部门设置员工看到的业务名称和说明','people','智能体 岗位 别名 使用说明',()=>openTargetGuides());
     add('appExpiry','apps','到期巡检','查看即将到期和刚过期的应用令牌','clock','应用到期 过期 令牌 轮换');
@@ -51,8 +56,8 @@ function quickFeatures(){
     screen('appOrders','查找各平台的原请求、审批决定和执行结果','jobs','审批历史 审批记录 审批编号 我的审批 原请求号 交付异常 工单追踪');
     add('approvals','apps','应用审批','核对外部平台提交的请求','check','待审批 审批中心 批准 拒绝',()=>openApprovals());
     add('guide','apps','应用接入指南','连接其他 Agent 平台','plug','接入方式 MCP OpenAPI HTTP Dify Coze n8n LangChain 外部',()=>apiGuide());
-    if(!pool.demo)add('pendingEnrollments','nodes','接入待办','核对未报到设备和过期接入码','server','待登记 首次心跳 即将过期 已过期 重新签发 批量清理',()=>openEnrollmentInbox());
-    if(!pool.demo)add('batches','nodes','接入批次','检查批量接入进度和配置差异','server','登记 上线 Worker',()=>openEnrollmentHistory());
+    if(!pool.demo)add('pendingEnrollments','nodes','接入待办','核对未报到设备和过期接入码','clock','待登记 首次心跳 即将过期 已过期 重新签发 批量清理',()=>openEnrollmentInbox());
+    if(!pool.demo)add('batches','nodes','接入批次','检查批量接入进度和配置差异','jobs','登记 上线 Worker',()=>openEnrollmentHistory());
     add('pricing','usage','模型单价','查看计价规则与历史价格','usage','价格 模型 成本 token',()=>openPricing());
     add('audit','events','审计记录','按账号和时间核对操作','events','追溯 变更 日志',()=>openAudit());
   }
@@ -61,7 +66,7 @@ function quickFeatures(){
     add('outageNotices','connections','离线提醒','设置 Mac 持续离线的手机提醒','bell','心跳 设备离线通知 失联 ntfy 推送',()=>outageNotices.open());
     add('capacity','connections','接单诊断','按设备查看空闲并发和智能体上限','server','并发已满 无空位 暂停 维护 接单能力 成员上限',()=>$('#cnCapacity')?.click());
     add('readiness','nodes','投产检查','检查版本、回传和标准试单','check','验收 部署 试单',()=>openReadiness());
-    add('trialCoverage','nodes','试单覆盖','按 Mac 核对智能体试单和未纳入原因','check','补测 试单结果 未匹配 排除 联调',()=>openReadiness([],'',true));
+    add('trialCoverage','nodes','试单覆盖','按 Mac 核对智能体试单和未纳入原因','agentsIcon','补测 试单结果 未匹配 排除 联调',()=>openReadiness([],'',true));
     add('late','nodes','补传结果','核对超时后收到的执行结果','clock','逾期 租约 证据',()=>openLateList());
     add('blueprints','nodes','岗位方案','对照多台 Mac 的岗位配置','people','批量 智能体 偏差 角色',()=>openBlueprints());
     add('ledger','usage','用量月报','按部门、设备或模型核对用量','usage','账单 成本 费用 token 导出 应用月报 能力月报 执行明细',()=>openLedger());
@@ -159,7 +164,7 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgNotices:'/notifications',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',outages:'/?state=outages'};
+    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgDispatch:'/dispatch',mgStorage:'/storage',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgNotices:'/notifications',myArtifacts:'/files',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',outages:'/?state=outages'};
     go('#'+entry.destination+(filters[entry.id]||''));
     return entry.open?.();
   }

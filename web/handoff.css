@@ -50,3 +50,20 @@
   .handoffPicker button { min-height:40px; }
   .handoffPicker .handoffChosen button { min-height:34px; }
 }
+
+#artifactPage{max-width:1000px;margin:auto;overflow-wrap:anywhere}
+#artifactPage .panel{padding:clamp(13px,3vw,26px);margin-top:12px}
+#artifactPage .afLine{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#artifactPage h2{margin:0}
+#artifactPage form{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:20px 0}
+#artifactPage label{display:grid;gap:6px;min-width:0;flex:1 1 112px}
+#artifactPage label:first-child{flex:3 1 235px}
+#artifactPage :is(input,select){width:100%;min-width:0;font-size:16px}
+#artifactPage :is(button,input,select){min-height:44px}
+#artifactPage progress{display:block;width:100%;height:9px;accent-color:var(--blue,#315de1)}
+#artifactPage .artifactItem{border-top:1px solid var(--rule);padding:14px 0}
+#artifactPage :is(small,p){font-size:13px;color:var(--muted)}
+#artifactPage .afLine[hidden]{display:none}
+#artifactPage [data-send-file]{color:#2450b6}
+#artifactPage .artifactPanel{margin:10px 0 0}
+#rsFiles{display:inline-flex;align-items:center;gap:5px;font-size:13px;min-height:40px}
