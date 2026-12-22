@@ -36,7 +36,7 @@ const optional=new Set([
   ...[
     'agent-slots-mobile','app-binding-mobile','app-checks','app-checks-mobile','app-expiry-mobile',
     'app-orders','app-orders-mobile','approval-notices-mobile','attempts-mobile','budgets',
-    'capacity','capacity-mobile','coverage-mobile','draft-review-mobile','drafts',
+    'capacity','capacity-mobile','coverage-mobile','dispatch-policy','draft-review-mobile','drafts',
     'drafts-mobile','enroll-readiness-mobile','enrollment-cleanup-mobile','enrollment-inbox-mobile','enrollment-overview-mobile',
     'expiry-notices-mobile','flow-canvas','flow-canvas-mobile','flows','flows-mobile','following','following-mobile',
     'impact-mobile','ledger','ledger-mobile','library','library-mobile',
@@ -44,7 +44,7 @@ const optional=new Set([
     'operation-batches','operation-batches-mobile','outage-history-mobile','outage-notices-mobile','outages',
     'outages-mobile','passage','passage-mobile','preflight','pricing-mobile',
     'progress-attention-mobile','results-attention-mobile','reuse','reuse-mobile','sent',
-    'sent-mobile','target-guides','target-picker-mobile','trial-coverage','trial-coverage-mobile','worker-panel'
+    'sent-mobile','storage-policy-mobile','target-guides','target-picker-mobile','trial-coverage','trial-coverage-mobile','worker-panel'
   ].map(name=>'docs/images/'+name+'.png'),
   '启动局域网控制台.command','配置手机提醒.command','配置远程入口.command',
   'ops/README.md','ops/Caddyfile','ops/Caddyfile.apps','ops/Caddyfile.mixed','ops/Caddyfile.wan',
