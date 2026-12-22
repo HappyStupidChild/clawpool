@@ -543,7 +543,7 @@ JS
 {"nodes":["mini-00","mini-01"],"kind":"dispatch.extend","args":{"agents":["qc"],"slots":6},"requestId":"extend-qc-001"}
 ```
 
-`dispatch.extend` 仅限正式环境管理员。`agents` 是已探测但尚未加入本机明确授权名单的成员 ID，`slots` 是新的本机并发授权上限。只提高并发时用 `agents:[]`，只追加成员时用 `slots:null`。至少有一项实际新增。接口不接受任意环境变量，也不改写单机或分组策略。详见[托管范围与撤回](worker-management.md#调度端托管)。
+`dispatch.extend` 仅限正式环境管理员。`agents` 是已探测但尚未加入本机明确授权名单的成员 ID，`slots` 是新的本机并发授权上限。只提高并发时用 `agents:[]`，只追加成员时用 `slots:null`。至少有一项实际新增。接口不接受任意环境变量，也不改写单机或分组策略。详见[托管范围与撤回](https://github.com/HappyStupidChild/clawpool/blob/main/docs/worker-management.md#调度端托管)。
 
 ### 提交与查回
 
