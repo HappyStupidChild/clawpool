@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
-const releaseVersion='1.0.0-rc.82'; // Panel can update independently of the root loader.
+const releaseVersion='1.0.0-rc.83'; // Panel can update independently of the root loader.
 import {cliEnvironment} from '../lib/machine.mjs';
 import {openClawRelease,newerOpenClaw} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';

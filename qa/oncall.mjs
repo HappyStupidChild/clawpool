@@ -80,6 +80,21 @@ try{
   await press('[data-duty=goal]');await press('#save');
   await p.waitForSelector('#editor',{state:'hidden'});
   await p.waitForFunction(()=>document.querySelector('[data-duty=goal]')?.textContent==='暂停');
+  await press('[data-duty=track]');
+  await p.selectOption('#fields [name=node]','mini-02');
+  await p.selectOption('#fields [name=condition]','ready');
+  assert.equal(await p.isVisible('#goalInterval'),false);
+  assert.equal(await p.isVisible('#goalExplain'),true);
+  await press('#save');
+  await p.waitForSelector('#editor',{state:'hidden'});
+  await p.waitForFunction(()=>document.body.innerText.includes('等待两轮新心跳'));
+  assert.equal(await p.locator('[data-duty=interval]').count(),1);
+  await press('[data-duty=goal]');await press('#save');
+  await p.waitForSelector('#editor',{state:'hidden'});
+  await p.waitForFunction(()=>document.body.innerText.includes('mini-02 · 已暂停'));
+  await press('article:has-text("mini-02 · 已暂停") [data-duty=goal]');await press('#save');
+  await p.waitForSelector('#editor',{state:'hidden'});
+  await p.waitForFunction(()=>document.body.innerText.includes('mini-02 · 跟踪中'));
   for(const [width,height] of [[320,640],[390,844],[768,900],[1440,970]]){
     await p.setViewportSize({width,height});
     await p.evaluate(()=>window.scrollTo(0,0));

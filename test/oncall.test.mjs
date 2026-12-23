@@ -18,8 +18,8 @@ async function lab(t,extra={}){
   const url=await bind(t,server);
   const operator=p.access.issue({id:'operator2',role:'operator'},master).token;
   const second=p.access.issue({id:'supervisor',role:'admin'},master).token;
-  function beat(gateway=true,receipt,opts={}){
-    return p.transaction(()=>fleet.heartbeat({id:'mini',instance:'qa',receipt,mock:false,cpu:10,memory:10,slots:4,
+  function beat(gateway=true,receipt,opts={},delivery){
+    return p.transaction(()=>fleet.heartbeat({id:'mini',instance:'qa',receipt,delivery,mock:false,cpu:10,memory:10,slots:4,
       agents:['main'],tags:[],running:[],machine:{fingerprint:'b'.repeat(64),hostname:'private-host',
         agents:[{id:'main'}],skills:[],checkedAt:now,ready:gateway,managed:true,gateway,...opts}}));
   }
@@ -189,7 +189,7 @@ test('Ordinary restart preserves tracking and a pending confirmation, disaster r
       machine:{fingerprint:'b'.repeat(64),hostname:'Mac',agents:[{id:'main'}],skills:[],checkedAt:Date.now(),ready:true,managed:true,gateway:true}});
     const {policy,revision,devices:[{id,identity}]}=first.duty.overview(master);
     first.duty.save(master,{...policy,scope:[{id,identity}],enabled:true,grants:['pause']},revision);
-    first.duty.goal(master,{node:id,interval:5,hours:2});
+    first.duty.goal(master,{node:id,condition:'idle',hours:2});
     plan=first.duty.plan(master,{kind:'pause',node:id});
   }finally{
     await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
@@ -200,11 +200,12 @@ test('Ordinary restart preserves tracking and a pending confirmation, disaster r
   t.after(()=>new Promise(resolve=>app.server.close(resolve)));
   const p=app.pool;
   assert.equal(p.duty.overview(master).goals[0].state,'active');
+  assert.equal(p.duty.overview(master).goals[0].condition,'idle');
   p.transaction(()=>p.duty.confirm(master,plan.id));
   assert.ok(p.nodes()[0].paused);
   quarantine(p.db);
   assert.equal(p.duty.config().policy.enabled,false);
-  for(const table of ['policy','goals','incidents','activity','dispatch','plans','notes','dialog'])
+  for(const table of ['policy','goals','checks','incidents','activity','dispatch','plans','notes','dialog'])
     assert.equal(p.sql('SELECT count(*) n FROM duty_'+table).get().n,0);
 });
 test('Background analysis waits for threshold, remains bounded, and revocation blocks old queued probes',async t=>{
@@ -225,4 +226,61 @@ test('Background analysis waits for threshold, remains bounded, and revocation b
   assert.equal(p.sql('SELECT status FROM operations').get().status,'cancelled');
   tick(false,3600000);
   assert.equal(calls.length,1);
+});
+test('Completion waits for distinct healthy samples, resetting after a flap or a long gap',async t=>{
+  const {api,settings,tick,p}=await lab(t);
+  await settings();
+  await api('chat',{text:'等 mini 恢复接单后告诉我，最多 2 小时'});
+  const first=async()=>(await api('view')).goals[0];
+  assert.equal((await first()).condition,'ready');
+  p.duty.scan();
+  assert.equal((await first()).hits,0);
+  tick(true);
+  assert.equal((await first()).hits,1);
+  tick(false);
+  assert.equal((await first()).hits,0);
+  tick(true);tick(true,90000);
+  assert.equal((await first()).state,'active');
+  tick(true);tick(true);
+  const v=await api('view');
+  assert.equal(v.goals[0].outcome,'met');
+  assert.equal(v.messages.filter(m=>m.question==='条件跟踪').length,1);
+  assert.deepEqual(v.policy.grants,[]);
+});
+test('Missing or unhealthy outbox reports do not certify delivery',async t=>{
+  const {api,settings,tick,advance,beat,p}=await lab(t);
+  await settings();
+  for(const condition of [null,{},'bad','toString'])await api('track',{node:'mini',hours:1,condition},400);
+  await api('track',{node:'mini',hours:1,interval:5,condition:'ready'},400);
+  await api('track',{node:'mini',hours:1,condition:'delivered'});
+  tick(true);tick(true);
+  assert.match((await api('view')).goals[0].reason,/未收到/);
+  for(const expired of [0,1,0,0]){
+    advance(30000);
+    beat(true,undefined,{}, {expired,pending:0,fault:false,blocked:false,oldestAt:null});
+    p.duty.scan();
+  }
+  assert.equal((await api('view')).goals[0].outcome,'met');
+});
+test('Pausing, manual stop, expiration and device replacement never count as success',async t=>{
+  const {api,settings,tick,p}=await lab(t);
+  await settings();
+  const item=async()=>(await api('view')).goals[0];
+  const change=async state=>{const {id,revision}=await item();await api('goal',{id,revision,state});};
+  await api('chat',{text:'等 mini 上线通知我'});
+  tick(false);
+  await change('paused');tick(true);
+  await change('active');tick(true);
+  assert.equal((await item()).hits,1);
+  await change('done');
+  assert.equal((await item()).outcome,'stopped');
+  await api('chat',{text:'等 mini 空闲时提醒我，最多 1 小时'});
+  tick(true);tick(true,3600000);
+  assert.equal((await item()).outcome,'expired');
+  await api('track',{node:'mini',hours:1,condition:'online'});
+  tick(true);
+  p.sql("UPDATE inventory SET department='sales'").run();
+  tick(true);
+  assert.equal((await item()).state,'paused');
+  assert.equal((await item()).hits,0);
 });

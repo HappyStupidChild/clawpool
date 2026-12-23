@@ -54,10 +54,12 @@ function renderOnCall(panel){
       ${button('incident',r.id,r.owner?'交回值班':'人工接管')}</div></article>`).join('')||
       '<p>当前没有待接管事件。开启巡检后，达到告警次数时会在控制台提醒。</p>';
     if(mode==='goals')body=button('track','','新建跟踪')+goals.map(g=>`<article>
-      <b>${esc(g.node)} · ${({active:'跟踪中',paused:'已暂停',done:'已结束'})[g.state]}</b>
-      <small>${esc(g.owner)} · 每 ${g.interval} 分钟 · 到期 ${when(g.untilAt)}</small>
-      ${g.state==='active'?'<small>下次巡检汇报时间不早于 '+when(g.next)+'</small>':''}
-      ${g.state!=='done'?'<div class="dcActions">'+button('goal',g.id,g.state==='active'?'暂停':'恢复')+button('interval',g.id,'调整频率')+button('finish',g.id,'结束')+'</div>':''}</article>`).join('');
+      <b>${esc(g.node)} · ${({met:'条件已达成',stopped:'人工结束',expired:'到期未确认'})[g.outcome]||({active:'跟踪中',paused:'已暂停',done:'已结束'})[g.state]}</b>
+      <small>${esc(g.owner)} · ${g.condition?esc(data.conditions[g.condition]):'每 '+g.interval+' 分钟'} · 截止 ${when(g.untilAt)}</small>
+      ${g.condition?'<small>'+esc(g.reason)+(g.state==='active'?' · '+g.hits+'/2':'')+'</small>':''}
+      ${g.condition&&g.observed?'<small>最近检查 '+when(g.observed)+'</small>':''}
+      ${!g.condition&&g.state==='active'?'<small>下次巡检汇报时间不早于 '+when(g.next)+'</small>':''}
+      ${g.state!=='done'?'<div class="dcActions">'+button('goal',g.id,g.state==='active'?'暂停':'恢复')+(g.condition?'':button('interval',g.id,'调整频率'))+button('finish',g.id,'结束')+'</div>':''}</article>`).join('');
     if(mode==='notes')body='<p>输入「记住 优先汇报离线设备」保存个人偏好。仅在请模型分析时用于辅助回答，不能作为授权。</p>'+
       notes.map(r=>`<article>${esc(r.note)}<div class="dcLine"><small>${when(r.at)}</small>${button('forget',r.id,'忘记')}</div></article>`).join('');
     if(mode==='activity')body=activity.map(a=>`<article>
@@ -80,7 +82,7 @@ function renderOnCall(panel){
     update(el('Prompt'),prompts.map(q=>`<button type="button" data-prompt="${esc(q)}">${esc(q)}</button>`).join(''));
     const thread=el('Thread'),end=thread.scrollHeight-thread.scrollTop-thread.clientHeight<36;
     update(thread,messages.map(m=>`<div class="dutyQ">${esc(m.question)}</div><div class="dutyA">${esc(m.answer)}<small>${when(m.at)}</small></div>`).join('')||
-      '<div class="dutyA">可以问我设备现状、安排定时跟踪，或直接说「把 mini-01 并发上限调到 3」。操作与授权变更会先显示预览。</div>');
+      '<div class="dutyA">可以说「等 mini-01 恢复接单后告诉我」，或直接说「把 mini-01 并发上限调到 3」。操作与授权变更会先显示预览。</div>');
     if(end)thread.scrollTop=thread.scrollHeight;
     form.elements.model.disabled=!connected||!s.share||!s.enabled;
     if(form.elements.model.disabled)form.elements.model.checked=false;
@@ -169,10 +171,19 @@ function renderOnCall(panel){
   function action(op,id){
     if(op==='track'){
       if(!data.policy.enabled||!allowed().length)return settings();
-      return edit('新建跟踪',`<label>设备<select name="node">${deviceList()}</select></label>
-        <label>汇报间隔（分钟）<select name="interval">${select(data.intervals,15)}</select></label>
-        <label>跟踪时长（小时）<input name="hours" type="number" min="1" max="720" value="24" required></label>`,
-        '开始跟踪',f=>save('track',{node:f.get('node'),interval:+f.get('interval'),hours:+f.get('hours')}));
+      edit('新建跟踪',`<label>设备<select name="node">${deviceList()}</select></label>
+        <label>何时汇报<select name="condition"><option value="">按固定间隔</option>
+        ${Object.entries(data.conditions).map(([k,v])=>'<option value="'+esc(k)+'">'+esc(v)+'时</option>').join('')}</select></label>
+        <label id="goalInterval">汇报间隔（分钟）<select name="interval">${select(data.intervals,15)}</select></label>
+        <p id="goalExplain" hidden>每 ${data.policy.interval} 秒巡检。连续两轮收到符合条件的新心跳后结束。达成、暂停或到期时在值班对话汇报。补传清空不代表外部业务成功。</p>
+        <label>最长跟踪时间（小时）<input name="hours" type="number" min="1" max="720" value="24" required></label>`,
+        '开始跟踪',f=>save('track',{node:f.get('node'),hours:+f.get('hours'),...(f.get('condition')?{condition:f.get('condition')}:{interval:+f.get('interval')})}));
+      const condition=$('#fields [name=condition]');
+      condition.onchange=()=>{
+        $('#goalInterval').hidden=!!condition.value;
+        $('#goalExplain').hidden=!condition.value;
+      };
+      return;
     }
     if(op==='forget')return edit('忘记偏好','<p>将从个人记忆中删除此条偏好。已发送的内容不会撤回。</p>','确认忘记',()=>save('forget',{id}));
     if(op==='incident'){
@@ -185,7 +196,7 @@ function renderOnCall(panel){
     const state=op==='finish'?'done':op==='interval'?g.state:g.state==='paused'?'active':'paused';
     edit('管理跟踪 · '+g.node,op==='interval'?`<label>间隔（分钟）<select name="interval">${select(data.intervals,g.interval)}</select></label>`:
       '<p>确认'+({done:'结束',paused:'暂停',active:'恢复'})[state]+'跟踪？</p>','确认',
-      f=>save('goal',{id,revision:g.revision,state,interval:+f.get('interval')||g.interval}));
+      f=>save('goal',{id,revision:g.revision,state,...(g.condition?{}:{interval:+f.get('interval')||g.interval})}));
   }
   el('Reload').onclick=load;
   el('Settings').onclick=()=>live()&&data&&settings();
