@@ -190,15 +190,15 @@
   }
   .topbar nav a { padding-block:8px; font-size:13px; }
 }
-@media(min-width:741px) and (max-width:1349px) {
+@media(min-width:741px) and (max-width:1479px) {
   .topbar nav:has(a[href="#nodes"]:not([hidden])) {
     display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:0 2px;
   }
   .topbar nav:has(a[href="#users"]:not([hidden])) { grid-template-columns:repeat(6,minmax(0,1fr)); }
-  .topbar nav:has(a[href="#management"]:not([hidden])) { grid-template-columns:repeat(7,minmax(0,1fr)); }
+  .topbar nav:has(a[href="#management"]:not([hidden])) { grid-template-columns:repeat(8,minmax(0,1fr)); }
   .topbar nav a[aria-current]::after { inset:auto 12% 0; }
 }
-@media(min-width:741px) and (max-width:860px) {
+@media(min-width:741px) and (max-width:1080px) {
   .topbar nav a { gap:3px; }
   .topbar nav a .icon { width:16px; height:16px; }
   .topbar nav :is(#appCount,#pendingCount,#followBadge) {
@@ -214,15 +214,15 @@
   .topbar nav { flex:auto; justify-content:space-between; gap:0 5px; }
   .topbar nav a { font-size:13px; gap:4px; }
 }
-@media(min-width:1081px) and (max-width:1349px) {
+@media(min-width:1081px) and (max-width:1479px) {
   .topbar nav:has(a[href="#management"]:not([hidden])) {
-    grid-template-columns:repeat(14,minmax(0,1fr)); gap:0;
+    grid-template-columns:repeat(15,minmax(0,1fr)); gap:0;
   }
   .topbar nav:has(a[href="#management"]:not([hidden])) a {
     flex-direction:column; min-height:61px; padding:6px 0 9px; font-size:13px; gap:4px;
   }
   .topbar nav:has(a[href="#management"]:not([hidden])) :is(#appCount,#pendingCount,#followBadge,#cmBadge) {
-    position:absolute; left:calc(50% + 6px); top:2px; font-size:10px; padding:0 3px;
+    position:absolute; left:auto; right:0; top:2px; font-size:10px; padding:0 3px;
     line-height:14px; max-width:30px; margin:0;
   }
   .topbar nav:has(a[href="#management"]:not([hidden])) #cmBadge { font-size:0; }

@@ -93,7 +93,27 @@ async function exercise(base){
     const rect=await box(row);
     assert(rect.y>=panel.y-2&&rect.y<panel.y+panel.height-32,'The selected step header is outside the settings panel');
   };
-  const drag=async(from,to)=>{
+  // Headless macOS WebKit can offset mouse coordinates on scaled multi-display hosts.
+  // Measure only native pointer events, then verify the mapping before dragging.
+  const nativePoint=async()=>{
+    if(!mobile)return p=>p;
+    const sample=async(x,y)=>{
+      await p.evaluate(()=>{window.lastPointer=null;document.addEventListener('pointerdown',e=>{
+        window.lastPointer={x:e.clientX,y:e.clientY};
+      },{capture:true,once:true});});
+      await p.mouse.click(x,y);
+      await p.waitForFunction(()=>window.lastPointer!==null);
+      return p.evaluate(()=>window.lastPointer);
+    };
+    const a=await sample(-2000,-2000),b=await sample(4000,4000);
+    const map=({x,y})=>({x:-2000+(x-a.x)*6000/(b.x-a.x),y:-2000+(y-a.y)*6000/(b.y-a.y)});
+    const center={x:4,y:4},point=map(center);
+    assert(distance(await sample(point.x,point.y),center)<3,'WebKit input coordinates unavailable');
+    return map;
+  };
+  let mousePoint;
+  const drag=async(start,end)=>{
+    const from=mousePoint(start),to=mousePoint(end);
     await p.mouse.move(from.x,from.y);
     await p.mouse.down();
     try{await p.mouse.move(to.x,to.y,{steps:12});}
@@ -124,6 +144,7 @@ async function exercise(base){
   };
 
   await p.goto(base+'/#workflows');
+  mousePoint=await nativePoint();
   await press('#wfDemo');
   await p.waitForSelector('#wfEditor');
   await p.waitForSelector('#fcMode');

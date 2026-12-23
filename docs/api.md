@@ -1398,7 +1398,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.78`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.79`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1415,7 +1415,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.78"
+  "version": "1.0.0-rc.79"
 }
 ```
 
@@ -1763,7 +1763,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.78"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.79"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。
 
@@ -1779,7 +1779,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 ```json
 {
   "kind": "worker.update",
-  "version": "1.0.0-rc.78",
+  "version": "1.0.0-rc.79",
   "nodes": ["pilot", "office-a", "office-b"],
   "phases": [{"count": 1, "minutes": 30}, {"count": 2, "minutes": 60}],
   "cpu": 95, "memory": 92, "minSuccess": 95
@@ -1807,4 +1807,22 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 {"enabled":true,"min":1,"base":2,"max":4,"cpu":70,"memory":85,"browser":1,"profiles":[{"agent":"research","kind":"browser"}]}
 ```
 
-类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.78/docs/dispatch.md#动态并发与资源画像)。
+类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.79/docs/dispatch.md#动态并发与资源画像)。
+
+## OpenClaw 模板与迁移
+
+仅正式管理员可调用。使用 POST 和 JSON，禁止 URL 参数。列表传空对象。模板请求最大 32 KiB，迁移请求最大 4 KiB。操作前应重新读取清单和权限。
+
+| 路径 | 请求与结果 |
+| --- | --- |
+| `/api/runtime-templates/list` | 返回模板历史、设备最近保存值、关联、例外和差异 |
+| `/api/runtime-templates/save` | 新建传 `{"id":"","version":0,"name":"通用办公","change":{"type":"runtime","maxConcurrent":3}}`。修订传已有 ID 和最新版本号 |
+| `/api/runtime-templates/preview` | 传 `{"id":"模板ID","version":1,"nodes":["mini-01"],"overrides":{}}`。返回逐台差异、阻塞原因和 revision。最多 50 台，只有单台可覆盖模板字段 |
+| `/api/runtime-templates/apply` | 传预览原文 spec、revision 和唯一 requestId。返回变更操作列表。保存值一致时只关联 |
+| `/api/runtime-templates/adjust` | 传 node、关联 revision 和 action。detach 解除关联，accept 还需要 deviceRevision 和 fields，接受已保存值为例外 |
+| `/api/agent-transfers/preview` | 传 `{"source":"mini-01","agent":"main","target":"mini-02","member":"editor","skills":true,"move":false}`，返回 plan 与 revision |
+| `/api/agent-transfers/start` | 传预览请求原文 spec、revision 和唯一 requestId。成功后保存返回的迁移 ID |
+| `/api/agent-transfers/list` | 最多返回 200 条，活动迁移优先。检查 operation、status、stage、next 和 reason |
+| `/api/agent-transfers/advance` | 传迁移 id、当前 operation 和 action。按 next 选择 skills 或 complete，明确结束用 stop |
+
+apply 和 start 遇到响应丢失时，使用同一账号和相同请求原文重发。收到 409 先重读状态，禁止更换请求号盲目重试。advance 前重新读取当前操作号。只有 move 为 true 且交接完成才暂停来源在平台的接单。迁移不复制凭据、资料或会话。

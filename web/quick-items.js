@@ -16,6 +16,7 @@ function quickFeatures(){
     add('endpoints','nodes','接入地址','查看 Worker、手机管理和应用入口','plug','调度器 IP 网址 连接 手机地址 端口 域名 URL 证书 到期 换证 轮换 HTTPS 手机扫码 二维码',showEndpoints);
     screen('management','集中管理设备、服务和调度端','settingsGear','后台 设置 管理入口');
     add('mgReliability','management','任务核查','业务编号、异常隔离、人工接管与补偿记录','events','可靠性 重试 超时 补传 防重');
+    screen('openclaw','集群实例、运行模板和智能体迁移','ocIcon','OpenClaw 配置 管理 迁移 模型');
     add('mgHealing','management','自愈策略','配置受控重启、隔离、资源保护与诊断','server','恢复 自动 重启 网关 降载');
     add('mgVerification','management','集群核验','核对设备保存值、运行差异和变更记录','controls','设置生效 配置漂移 诊断');
     add('mgConfiguration','management','设备配置','管理模型、请求地址、密钥与 Mac 设置','settingsGear','OpenClaw API Key 供应商 渠道 Token 路由 轮换 临时防休眠');

@@ -183,3 +183,17 @@
 #eaView .suRow small {display:block;margin-top:5px;color:var(--muted)}
 #eaForm>label {display:flex;align-items:center;gap:10px;min-height:44px}
 #eaForm input[type=checkbox] {width:19px;height:19px;min-height:19px;flex:none;margin:0}
+
+#ocCenter {min-width:0;overflow-wrap:anywhere}
+#ocCenter #ocList {margin-top:16px}
+#ocCenter .suRow {min-width:0;padding-block:18px}
+#ocCenter .suRow>div {min-width:0}
+#ocCenter .dcActions {flex-wrap:wrap;max-width:260px}
+#ocCenter input,#ocCenter button,.ocGrid input,.ocGrid select {min-height:44px;min-width:0;max-width:100%}
+.ocGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:14px}
+.ocGrid label {display:grid;gap:6px;min-width:0}
+#fields label.ocChoice {display:flex;gap:9px;align-items:center;min-height:44px;overflow-wrap:anywhere}
+#fields .ocChoice input[type=checkbox] {margin:0;flex:none;width:19px;height:19px;min-height:19px}
+.ocScroll {max-height:32vh;overflow:auto}
+#ocPreview:not(:empty) {border-radius:10px;background:#eff5ff;padding:12px;color:#1e4387;line-height:1.65}
+@media(max-width:560px){#ocCenter .suRow {grid-template-columns:minmax(0,1fr)}}

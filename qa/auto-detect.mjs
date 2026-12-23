@@ -79,7 +79,7 @@ try{
     '#nfHealth,#nfHealth div,#nfHealth button,#nodeStartup,#obSource,#obSuggestion,#enroll')].filter(el=>
       el.clientWidth&&el.scrollWidth>el.clientWidth+2).map(el=>el.id||el.className)),[]);
   await p.goto(base+'/#nodes');await login(admin);
-  await expectVerdict('暂无报告');
+  await expectVerdict('未找到体检文件');
   await p.tap('#nfToggle');
   report(now,'warn');
   await p.tap('#nfRead');await expectVerdict('1 项待处理');
