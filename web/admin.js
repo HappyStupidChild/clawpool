@@ -1399,6 +1399,17 @@ function addStep() {
       <label>执行节点<select name="pin">${option('','自动调度')}${selectItems(pool.nodes.map(n=>n.id))}</select></label></div>`;
   section.insertAdjacentHTML('beforeend',`<div class="pair"><label>技能要求<input name="skill" maxlength="100" placeholder="可选"></label>
     <label class="tick"><input type="checkbox" name="desktop">独占桌面</label></div>
+    <details class="wfRules">
+      <summary>并行、等待与条件 <small></small></summary>
+      <label class="tick"><input name="parallel" type="checkbox"> 与上一步并行</label>
+      <p>同组任务可同时接单，后一组等待整组成功。首步和最终汇总不能勾选并行。</p>
+      <label class="tick"><input name="approval" type="checkbox"> 开始本组前由管理员审批</label>
+      <label>开始前等待（秒）<input type="number" min="0" max="604800" step="1" name="delaySeconds" placeholder="0"></label>
+      <p>等待和审批在本组第一步设置。等待从上一组完成后开始，最长 7 天。</p>
+      <label>前序结果包含以下文字时使用本步指令<input name="ifContains" maxlength="80" placeholder="留空则不判断"></label>
+      <label>未匹配时改用的指令<textarea name="elsePrompt" rows="2" maxlength="2000"></textarea></label>
+      <p>条件只匹配一份已选前序结果，区分大小写。两种情况使用同一接单范围。</p>
+    </details>
     ${button('stepPreflight','',icon('flow')+'预检本步派单')}`);
   section.querySelector('[name=route]').onchange=e=>{
     const byRole=e.target.value==='role';

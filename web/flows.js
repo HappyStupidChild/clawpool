@@ -15,6 +15,14 @@ function resetFlows(){
 
 // Preflight and creation read the same routing controls. Only creation reads
 // a prompt. Never serialize the whole editor to preview a single step.
+function readRules(row){
+  const get=name=>row.querySelector('[name='+name+']');
+  const {parallel,approval,delaySeconds,ifContains,elsePrompt}={
+    parallel:get('parallel').checked,approval:get('approval').checked,delaySeconds:Number(get('delaySeconds').value),
+    ifContains:get('ifContains').value.trim(),elsePrompt:get('elsePrompt').value.trim()};
+  return {...(parallel?{parallel}:{}),...(approval?{approval}:{}),...(delaySeconds?{delaySeconds}:{}),
+    ...(ifContains||elsePrompt?{ifContains,elsePrompt}:{})};
+}
 function flowStepRoute(row){
   const text=name=>row.querySelector('[name='+name+']').value.trim();
   return {agent:text('agent'),byRole:text('route')==='role',tag:text('tag'),pin:text('pin'),
@@ -62,6 +70,12 @@ function flowStep(step){
         ${extra?`<span class="pill ${status}">${extra}</span>`:pill(status)}</div>
       ${route.length?`<div class="wfRoute">${route.map(v=>`<span>${esc(v)}</span>`).join('')}</div>`:''}
       <div class="wfActual"><span>实际执行</span><b>${esc(actual)}</b></div>
+      ${step.group?`<div class="wfRoute">${[step.group===number?'组首 '+number:'与第 '+step.group+' 步并行',
+        step.approval?'管理员审批':'',step.delaySeconds?'等待 '+step.delaySeconds+' 秒':'',
+        step.condition==null?'':step.condition?'条件匹配':'采用备用指令',
+        step.elapsedMs==null?'':'含排队 '+Math.ceil(step.elapsedMs/1000)+' 秒',
+        step.costUsd===undefined?'':step.costUsd===null?'成本未核实':'US$ '+step.costUsd.toFixed(6)
+        ].filter(Boolean).map(s=>'<span>'+esc(s)+'</span>').join('')}</div>`:''}
       ${flowHandoffTrace(step)}
       ${jobId?`<div class="wfJob">
         <div><small>${esc(jobId)}</small>
@@ -80,7 +94,7 @@ function renderFlows(){
   host.innerHTML=`<section id="wfPage">
     <div id="wfReceipt" class="panel" tabindex="-1" hidden></div>
     <div class="wfIntro">
-      <p>步骤按顺序执行，默认接收上一步的结果。可指定共享资料和前序结果，在步骤轨迹核对交接。</p>
+      <p>默认按顺序执行。可在步骤中设置并行、等待和条件，在步骤轨迹核对交接或审批。</p>
       <div>${pool.demo?flowBtn('Demo',icon('play')+'体验示例','simple'):''}
         ${flowBtn('TemplatesToggle','我的模板')}${flowBtn('Lookup','凭请求号查回','simple')}${flowBtn('Refresh',icon('refresh')+'刷新列表','simple')}</div>
     </div>
@@ -385,6 +399,8 @@ function renderFlows(){
           field('pin').add(new Option(step.pin+' · 尚未上报',step.pin));
         for(const name of ['agent','tag','pin','skill','prompt'])field(name).value=step[name]||'';
         field('desktop').checked=!!step.desktop;
+        for(const key of ['approval','parallel'])field(key).checked=!!step[key];
+        for(const key of ['delaySeconds','ifContains','elsePrompt'])field(key).value=step[key]??'';
       }
     }
     if(example){
@@ -471,7 +487,7 @@ function renderFlows(){
     function readDraft(){
       const name=draft.querySelector('[name=name]').value.trim();
       const {shared,handoffs}=handoff.read();
-      const steps=[...$('#steps').children].map((row,i)=>({...flowStepRoute(row),prompt:row.querySelector('[name=prompt]').value.trim(),handoff:handoffs[i]}));
+      const steps=[...$('#steps').children].map((row,i)=>({...flowStepRoute(row),...readRules(row),prompt:row.querySelector('[name=prompt]').value.trim(),handoff:handoffs[i]}));
       if(!name||steps.some(s=>!s.agent||!s.prompt))throw Error('请填写流程名称、每一步的目标和指令。');
       return {name,steps,shared};
     }
@@ -566,16 +582,59 @@ function renderFlows(){
       if(w.id!==modalId||!Array.isArray(w.steps)||w.steps.length!==w.total)throw Error();
       if(review&&w.cancelGuard)return reviewCancel(w);
       const changed=review?'当前步骤不允许取消，请核对下方记录。':'';
-      detailScreen('步骤轨迹',`<div id="wfDetail" data-id="${esc(w.id)}" data-status="${esc(w.status)}">
+      const displayed=detailScreen('步骤轨迹',`<div id="wfDetail" data-id="${esc(w.id)}" data-status="${esc(w.status)}">
         ${notice?`<p class="wfGood">${esc(notice)}</p>`:''}
         ${changed?`<p class="wfWarning">${changed}</p>`:''}
         <div class="wfOverview">${flowTitle(w)}
           <span>${esc(w.actor)} · ${esc(date(w.createdAt))} 创建</span>
           <small>${esc(w.id)}</small></div>
         <div class="wfCaption"><b>步骤 ${w.step} / ${w.total}</b><span>${esc(clock(w.now))} 查询</span></div>
+        ${(w.gates||[]).map(g=>{
+          const waiting=g.state==='waiting'&&flowActive(w)&&g.step===w.group.end+1;
+          const label=g.state==='approved'?'已通过 · '+g.actor:g.state==='rejected'?'已拒绝 · '+g.actor:
+            waiting?'等待管理员审批':g.state==='delay'?(w.steps[g.step-1].jobId?'已结束等待':'定时等待'):'已结束';
+          return `<div class="wfGate"><strong>第 ${g.step} 步 · ${esc(label)}</strong>
+            <span>最早开始于 ${esc(date(g.readyAt))}</span>
+            ${waiting&&isAdmin()?`<div id="wfInspection" hidden></div>
+              <div><button type="button" id="wfInspect">核对步骤指令</button>
+              <button type="button" id="wfApprove" disabled>通过并继续</button>
+              <button type="button" id="wfReject" class="danger">拒绝并停止</button></div>`:''}</div>`;
+        }).join('')}
         ${w.handoffError?`<p id="wfHandoffError" class="wfWarning" role="alert">${esc(w.handoffError)}</p>`:''}
         <div class="wfTimeline">${w.steps.map(flowStep).join('')}</div>
       </div>`,flowBtn('Reload',icon('refresh')+'刷新轨迹')+(w.cancelGuard?flowBtn('Cancel','取消工作流','danger'):''));
+      if($('#wfInspect'))$('#wfInspect').onclick=async()=>{
+        const g=w.gates.find(g=>g.step===w.group.end+1);
+        if(!g||!current(displayed)||!isAdmin())return;
+        $('#wfInspect').disabled=true;
+        try{
+          const {rows}=await request(flowPath(w.id)+'/decision',{revision:g.revision,decision:'inspect'});
+          if(!current(displayed))return;
+          const box=$('#wfInspection');
+          box.textContent=rows.map(s=>[
+            '第 '+s.step+' 步 · '+(s.byRole?'岗位 ':'智能体 ')+s.agent+' · '+(s.pin||'自动调度'),
+            '接收前序 '+(s.sources.join('、')||'无')+' · 资料 '+s.files+' · 历史结果 '+s.jobs+' · 背景 '+s.contextLength+' 字',
+            s.ifContains?'包含「'+s.ifContains+'」时执行':'步骤指令',s.prompt,
+            ...(s.elsePrompt?['未匹配时执行',s.elsePrompt]:[])
+          ].join('\n')).join('\n\n');
+          box.hidden=false;
+          $('#wfInspect').hidden=true;
+          $('#wfApprove').disabled=w.now<g.readyAt;
+        }catch{if(current(displayed))detailError('未能核对待审步骤，请重新读取轨迹。');}
+      };
+      for(const [selector,decision] of [['#wfApprove','approve'],['#wfReject','reject']]){
+        const button=$(selector);
+        if(!button)continue;
+        button.onclick=async()=>{
+          const g=w.gates.find(g=>g.step===w.group.end+1);
+          if(!g||!current(displayed)||!isAdmin()||!confirm((decision==='approve'?'允许继续执行':'拒绝并停止')+'「'+w.name+'」第 '+g.step+' 步及后续流程？'))return;
+          const op=detailScreen('工作流审批','<p>正在提交决定…</p>');
+          try{
+            await request(flowPath(w.id)+'/decision',{revision:g.revision,decision});
+            if(current(op))await Promise.all([readDetail(false,'已记录审批决定。'),reload()]);
+          }catch{if(current(op))detailError('决定尚未核实，请刷新轨迹后确认。');}
+        };
+      }
       $('#wfReload').onclick=()=>readDetail();
       if($('#wfCancel'))$('#wfCancel').onclick=()=>readDetail(true);
     }catch(err){
@@ -593,15 +652,15 @@ function renderFlows(){
     }[w.jobStatus]||'已经执行的操作无法通过取消工作流撤销。';
     const ticket=detailScreen('确认取消工作流',`<div id="wfReview">
       <div class="wfOverview">${flowTitle(w)}<span>发起人　${esc(w.actor)}</span><small>${esc(w.id)}</small></div>
-      <p class="wfWarning">${hint}后续 ${w.total-w.step} 步将不再启动。</p>
+      <p class="wfWarning">${w.group?'取消所有仍在排队的分支，停止后续派单。正在执行的分支可能继续完成，已产生的业务结果不会撤销。':hint+'后续 '+(w.total-w.step)+' 步将不再启动。'}</p>
       <div class="wfCaption"><b>当前步骤 ${w.step} / ${w.total}</b><span>${esc(clock(w.now))} 核对</span></div>
-      ${flowStep(step)}
+      ${w.group?w.steps.slice(w.group.start-1,w.group.end).map(flowStep).join(''):flowStep(step)}
       <label class="tick"><input type="checkbox" id="wfConsent">已核对本步的执行状态，确认停止后续步骤</label>
       </div>`,flowBtn('Back','返回轨迹')+flowBtn('Confirm','确认取消','danger'));
     const validUntil=performance.now()+60000;
     const confirm=$('#wfConfirm'),consent=$('#wfConsent');
     const expire=()=>detailError('取消确认已过期，请先重新查询步骤轨迹。');
-    $('#wfReview .wfJob button')?.remove();
+    document.querySelectorAll('#wfReview .wfJob button').forEach(b=>b.remove());
     $('#wfBack').onclick=()=>readDetail();
     confirm.disabled=true;
     consent.onchange=()=>{confirm.disabled=!consent.checked;};
@@ -736,7 +795,7 @@ function flowHandoffs(draft,inspector,redraw){
       <label class="tick"><input type="checkbox" data-wf-shared checked>使用共享背景及资料</label>
       <div class="wfResults">
         <div class="wfSourcesHead"><b>前序步骤结果</b>
-          <button type="button" class="simple" data-wf-auto>跟随上一步</button>
+          <button type="button" class="simple" data-wf-auto>跟随上一组</button>
           <button type="button" class="simple" data-wf-clear>全部取消</button></div>
         <p class="wfSourcesHint"></p>
         <div class="wfSourceList"></div>
@@ -796,8 +855,16 @@ function flowHandoffs(draft,inspector,redraw){
     const sharedMeta=sharedPicker.metadata();
     for(const [i,row] of list.entries()){
       const item=state.get(row),{box,manual,include,options}=item;
-      const earlier=item.candidates=refs.slice(0,i);
-      const sources=manual||new Set(earlier.slice(-1));
+      const rule=readRules(row);
+      const ruleLabel=[rule.parallel?'并行':'',rule.approval?'审批':'',rule.delaySeconds?rule.delaySeconds+' 秒':'',
+        rule.ifContains?'条件':''].filter(Boolean).join(' · ');
+      row.querySelector('.wfRules small').textContent=ruleLabel;
+      let start=i;
+      while(start&&readRules(list[start]).parallel)start--;
+      let prev=Math.max(0,start-1);
+      while(prev&&readRules(list[prev]).parallel)prev--;
+      const earlier=item.candidates=refs.slice(0,start);
+      const sources=manual||new Set(earlier.slice(prev));
       const missing=[...sources].filter(ref=>!earlier.includes(ref));
       const steps=earlier.flatMap((ref,index)=>sources.has(ref)?[index+1]:[]);
       const selected=item.picker.value(),publish=item.output.value;
@@ -815,9 +882,12 @@ function flowHandoffs(draft,inspector,redraw){
       meter.hidden=!combined.detail||(!upstream&&!(include.checked&&hasShared));
       meter.textContent=meter.hidden?'':'合并去重后 · '+combined.detail+' 最终用量以交接时为准。';
       const tooMany=key=>new Set([...(include.checked?sharedValue[key]:[]),...selected[key]]).size>6;
-      const problem=invalid?'请填写支持的产出文件名，最多 100 字符，不能有路径、不可见字符或首尾空格。':
-        missing.length?missing.map(ref=>refs.includes(ref)?ref.label+' 已移到本步之后':'原'+ref.label+' 已移除').join('、')+
-        '。请重新勾选来源，或点击「全部取消」。':tooMany('jobs')||tooMany('files')?'合并共享及本步来源后，历史结果和资料各限 6 项。':combined.problem;
+      const invalidRules=rule.parallel&&(!i||i===list.length-1)?'首步与最终汇总不能设为并行。':
+        (!i||rule.parallel)&&(rule.approval||rule.delaySeconds||rule.ifContains||rule.elsePrompt)?'请在上一组之后的第一步设置等待、审批或条件。':
+        (rule.ifContains||rule.elsePrompt)&&(!rule.ifContains||!rule.elsePrompt||steps.length!==1)?'条件需选择一项前序结果并填写匹配文字及备用指令。':'';
+      const problem=invalidRules||(invalid?'请填写支持的产出文件名，最多 100 字符，不能有路径、不可见字符或首尾空格。':
+        missing.length?missing.map(ref=>refs.includes(ref)?ref.label+' 已移到同组或后续步骤':'原'+ref.label+' 已移除').join('、')+
+        '。请重新勾选来源，或点击「全部取消」。':tooMany('jobs')||tooMany('files')?'合并共享及本步来源后，历史结果和资料各限 6 项。':combined.problem);
       item.problem=problem;
       const error=box.querySelector('.wfSourceError');
       error.hidden=!problem;
@@ -828,7 +898,7 @@ function flowHandoffs(draft,inspector,redraw){
       box.classList.toggle('wfInvalid',!!problem);
       box.querySelector('summary small').textContent=item.label;
       box.querySelector('.wfSourcesHint').textContent=!i?'首步没有前序结果。':
-        (manual?'自选来源随原步骤移动。':'默认跟随上一步。')+'所选步骤的结果与产出文件会一起交接。';
+        (manual?'自选来源随原步骤移动。':'默认跟随上一组。')+'所选步骤的结果与产出文件会一起交接。';
       box.querySelector('[data-wf-auto]').hidden=!manual;
       box.querySelector('[data-wf-clear]').hidden=!i&&!manual;
       while(options.children.length>earlier.length)options.lastElementChild.remove();

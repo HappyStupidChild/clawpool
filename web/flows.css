@@ -232,3 +232,15 @@
 .wfTemplateSave { padding:9px 11px; border-radius:10px; background:#eef4ff; }
 .wfTemplateSave small { flex:1 1 155px; line-height:1.5; }
 .wfTemplateSave button { color:#214dc9; }
+
+.wfRules,.wfGate { padding:11px 12px; background:#f3f7fc; border:1px solid #dce6f6; border-radius:10px; font-size:13px; min-width:0; }
+.wfRules summary { cursor:pointer; line-height:1.6; font-weight:600; color:#274a84; }
+.wfRules small { color:#087568; }
+.wfRules[open]>*+* { margin-top:10px; }
+.wfRules p { color:#556881; line-height:1.55; font-size:12px; }
+.wfGate { display:grid; gap:8px; margin:12px 0; overflow-wrap:anywhere; }
+.wfGate>div:not(#wfInspection) { display:flex; gap:10px; flex-wrap:wrap; }
+.wfGate>span { color:#536887; }
+
+#wfInspection { white-space:pre-wrap; line-height:1.55; padding:10px; border-radius:7px; background:white; font-size:13px; }
+#wfInspection[hidden] { display:none; }

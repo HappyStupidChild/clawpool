@@ -203,7 +203,7 @@ try{
   assert.ok(!await p.isChecked(source(3,1)));
   await tap(row(2)+' [data-fc-move="1"]');
   await wait(inputs(2)+' .wfSourceError');
-  assert.match(await p.innerText(inputs(2)),/已移到本步之后/);
+  assert.match(await p.innerText(inputs(2)),/已移到同组或后续步骤/);
   await wait('#fcCards .fcIssue');
   await tap('#save');
   await wait('#editError');

@@ -439,6 +439,7 @@ RC51 起推荐为每个连接固定应用 ID。以下通用 HTTP 路径的 `/api
 | POST /api/users/target-guides/list | 管理员 | 按部门、派单方式和填写情况查询[派单说明](#部门派单说明) |
 | POST /api/users/target-guides/save | 管理员 | 按当前版本填写、修改或清除一项目标的说明 |
 | POST /api/workflows、/api/workflows/:id/cancel | 管理员、运维员 | 创建工作流，核对当前步骤后取消 |
+| POST /api/workflows/:id/decision | 管理员 | 核对本组指令、通过或拒绝待审组 |
 | POST /api/workflows/history、/api/workflows/receipt | 管理员、运维员 | 只读查询工作流历史或本人启动回执 |
 | GET /api/workflows/:id | 管理员、运维员 | 查看全部步骤的派单条件、任务 ID 和实际领取者 |
 | POST /api/files/search | 管理员、运维员、员工 | [分页检索资料库](#分页检索资料库)，按文件信息或知识正文查询 |
@@ -700,7 +701,7 @@ JS
 
 ### 启动和查回
 
-`POST /api/workflows` 创建 2 至 12 个顺序执行的步骤。名称最多 64 字，每步指令最多 2,000 字。指定 `byRole:true` 时 `agent` 填岗位 ID，其余情况填具体智能体 ID。每步的 `pin`、`tag`、`skill`、`desktop` 可省略，沿用[派单预检](#派单预检)的路由约束。
+`POST /api/workflows` 创建 2 至 12 个步骤，默认顺序执行。名称最多 64 字，每步指令最多 2,000 字。指定 `byRole:true` 时 `agent` 填岗位 ID，其余情况填具体智能体 ID。每步的 `pin`、`tag`、`skill`、`desktop` 可省略，沿用[派单预检](#派单预检)的路由约束。
 
 ```json
 {
@@ -1398,7 +1399,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.79`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.80`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1415,7 +1416,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.79"
+  "version": "1.0.0-rc.80"
 }
 ```
 
@@ -1763,7 +1764,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.79"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.80"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。
 
@@ -1779,7 +1780,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 ```json
 {
   "kind": "worker.update",
-  "version": "1.0.0-rc.79",
+  "version": "1.0.0-rc.80",
   "nodes": ["pilot", "office-a", "office-b"],
   "phases": [{"count": 1, "minutes": 30}, {"count": 2, "minutes": 60}],
   "cpu": 95, "memory": 92, "minSuccess": 95
@@ -1807,7 +1808,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 {"enabled":true,"min":1,"base":2,"max":4,"cpu":70,"memory":85,"browser":1,"profiles":[{"agent":"research","kind":"browser"}]}
 ```
 
-类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.79/docs/dispatch.md#动态并发与资源画像)。
+类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.80/docs/dispatch.md#动态并发与资源画像)。
 
 ## OpenClaw 模板与迁移
 
@@ -1826,3 +1827,25 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 | `/api/agent-transfers/advance` | 传迁移 id、当前 operation 和 action。按 next 选择 skills 或 complete，明确结束用 stop |
 
 apply 和 start 遇到响应丢失时，使用同一账号和相同请求原文重发。收到 409 先重读状态，禁止更换请求号盲目重试。advance 前重新读取当前操作号。只有 move 为 true 且交接完成才暂停来源在平台的接单。迁移不复制凭据、资料或会话。
+
+## 并行组和审批
+
+每步可用 `parallel:true` 加入上一组，首步和最后一步除外。同一组不能交接彼此的结果。默认引用前一组的所有步骤，按编号合并。使用 `handoff.steps` 显式选择已结束组的来源，空数组表示不交接任何前序结果。只有非首组的第一步可指定以下控制字段。
+
+- `delaySeconds` 取 0 至 604800，等待调度端确认前组完成后再计时。
+- `approval:true` 要求管理员批准。与等待组合时，到达时间后才能批准。
+- `ifContains` 和 `elsePrompt` 成对使用。只允许引用一份前序结果。按文本包含关系选择原指令或备用指令，不影响路由。分别限 80 与 2000 字符。
+
+```json
+{
+  "name": "门店周报",
+  "requestId": "weekly-demo-01",
+  "steps": [
+    {"agent":"main","pin":"mini-01","prompt":"整理销售变化"},
+    {"agent":"main","pin":"mini-02","prompt":"整理客服反馈","parallel":true},
+    {"agent":"main","pin":"mini-03","prompt":"汇总三项改进建议","approval":true}
+  ]
+}
+```
+
+读取流程详情的 group、steps、gates。step 和 jobId 代表当前关注的任务，判断并行进度需查看全部 steps。扩展流程的 elapsedMs 包括排队时间。管理员可见 costUsd，缺少单价或完整计费时为 null。等待审批的工作流使用 review 状态。核对 gates 内对应步骤的 waiting 状态、readyAt 与 revision。管理员调用 `POST /api/workflows/:id/decision` 并发送 `{"revision":"当前审批版本","decision":"inspect"}` 核对本组指令与来源数量。明确决定后发送相同 revision，decision 使用 approve 或 reject。收到 409 或断线时先重新读取详情，不可盲目重复提交。

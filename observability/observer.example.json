@@ -1,0 +1,73 @@
+{
+  "gateway": {
+    "mode": "local",
+    "bind": "loopback"
+  },
+  "tools": {
+    "profile": "minimal",
+    "allow": [
+      "session_status"
+    ],
+    "elevated": {
+      "enabled": false
+    },
+    "agentToAgent": {
+      "enabled": false
+    },
+    "sandbox": {
+      "tools": {
+        "allow": [
+          "session_status"
+        ],
+        "deny": [
+          "view_image",
+          "browser",
+          "exec",
+          "read",
+          "write",
+          "edit",
+          "apply_patch",
+          "process",
+          "nodes",
+          "sessions_send",
+          "automations",
+          "gateway"
+        ]
+      }
+    },
+    "deny": [
+      "view_image",
+      "browser",
+      "exec",
+      "read",
+      "write",
+      "edit",
+      "apply_patch",
+      "process",
+      "nodes",
+      "sessions_send",
+      "automations",
+      "gateway"
+    ]
+  },
+  "agents": {
+    "entries": {
+      "ops-observer": {
+        "workspace": "~/.openclaw/observer",
+        "tools": {
+          "profile": "minimal",
+          "allow": [
+            "session_status"
+          ]
+        }
+      }
+    },
+    "defaults": {
+      "sandbox": {
+        "mode": "all",
+        "scope": "agent",
+        "workspaceAccess": "none"
+      }
+    }
+  }
+}

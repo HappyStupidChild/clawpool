@@ -39,7 +39,7 @@ function installFlowCanvas(draft){
   const xy=new WeakMap(),width=192;
   let height=108;
   let selected=all()[0],scale=1,dx=0,dy=0,drag=null,timer,auto=true,compact=false,known=all();
-  const hint=()=>compact?'拖动节点排版 · 点连线加步骤':'拖动节点排版，拖出右侧圆点连接下一步';
+  const hint=()=>groups().length<all().length?'同组并行，全部成功后继续 · 用工具栏添加步骤':compact?'拖动节点排版 · 点连线加步骤':'拖动节点排版，拖出右侧圆点连接下一步';
   function say(text){
     clearTimeout(timer);
     message.textContent=text||hint();
@@ -78,9 +78,25 @@ function installFlowCanvas(draft){
     dy=(board.clientHeight-(top+bottom)*scale)/2;
     project();
   }
+  function groups(){
+    const sets=[];
+    all().forEach((row,i)=>{
+      if(!i||!field(row,'parallel').checked)sets.push([]);
+      sets.at(-1).push(i+1);
+    });
+    return sets;
+  }
   function layout(){
     auto=true;
     const list=all();
+    const sets=groups();
+    if(sets.length<list.length){
+      sets.forEach((set,g)=>set.forEach((id,i)=>{
+        const lane=i-(set.length-1)/2;
+        xy.set(list[id-1],compact?{x:lane*220,y:g*132}:{x:g*324,y:lane*156});
+      }));
+      draw();fit();return;
+    }
     list.forEach((row,i)=>{
       const line=Math.floor(i/3);
       xy.set(row,compact?{x:0,y:i*94}:{x:i%3*278,y:line*320+(i%3===1?114:0)});
@@ -113,10 +129,20 @@ function installFlowCanvas(draft){
       `M${x} ${y} C${x+length} ${y},${a-length} ${b},${a} ${b}`;
   }
   function position(){
-    const list=ends(),edges=[];
+    const list=ends(),edges=[],sets=groups();
+    const branched=sets.length<list.length-2;
+    const graph=[[0],...sets,[list.length-1]];
     list.forEach((p,i)=>{
       cards.children[i].setAttribute('transform',`translate(${p.x} ${p.y})`);
       if(!i)return;
+      if(branched){
+        const g=graph.findIndex(set=>set.includes(i));
+        for(const prev of graph[g-1]){
+          const a=out(list[prev]),b=input(p);
+          edges.push(`<path data-from="${prev}" data-to="${i}" fill="none" stroke="#467bb9" stroke-width="2" d="${curve(a,b)}" marker-end="url(#fcArrow)"/>`);
+        }
+        return;
+      }
       const a=out(list[i-1]),b=input(p);
       edges.push(`<path fill="none" stroke="#7695d5" stroke-width="2.2" d="${curve(a,b)}" marker-end="url(#fcArrow)"/>`);
       if(list.length<14){
@@ -149,7 +175,9 @@ function installFlowCanvas(draft){
     cards.innerHTML=terminal('开始','#158773','M21 17L29 23 21 29Z')+list.map((row,i)=>{
       const s=flowStepRoute(row),role=s.byRole,{label,problem}=handoffs.get(row);
       const title=limited(s.agent||'待选择',16),valid=s.agent&&field(row,'prompt').value.trim();
-      const color=role?'#704bc5':'#235acf';
+      const rule=readRules(row);
+      const kind=[rule.parallel?'并行':'',rule.approval?'审批':'',rule.delaySeconds?'等待':'',rule.ifContains?'条件':''].filter(Boolean).join('·');
+      const color=kind?'#087c71':role?'#704bc5':'#235acf';
       const glyph=role?'M4 9H20V20H4Z M9 9V5H15V9 M4 14H20 M12 13V16':'M4 8H20V20H4Z M12 8V4 M9 13V15 M15 13V15';
       const description=esc('步骤 '+(i+1)+'，'+(role?'岗位':'智能体')+' '+(s.agent||'待选择')+'，'+
         (s.pin?'指定设备 '+s.pin:'自动调度')+'，交接与产出 '+label);
@@ -160,8 +188,8 @@ function installFlowCanvas(draft){
         <path d="${glyph}" transform="translate(15.5 15)" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke="white" stroke-width="1.7"/>
         ${compact?`<text x="50" y="23" font-size="15" font-weight="600" fill="#203655">${limited(s.agent||(role?'待选岗位':'待选智能体'),12)}</text>
         <text x="177" y="22" text-anchor="end" font-size="12" fill="#647796">${String(i+1).padStart(2,'0')}</text>
-        <text x="50" y="41" fill="#536888" font-size="12">${role?'岗位':'智能体'} · ${limited(valid?s.pin||'自动调度':'待填写',12)}</text>`:`
-        <text x="51" y="33" font-size="14" font-weight="600" fill="#203655">${role?'岗位分配':'智能体'}</text>
+        <text x="50" y="41" fill="#536888" font-size="12">${kind|| (role?'岗位':'智能体')} · ${limited(valid?s.pin||'自动调度':'待填写',12)}</text>`:`
+        <text x="51" y="33" font-size="14" font-weight="600" fill="#203655">${kind||(role?'岗位分配':'智能体')}</text>
         <text x="172" y="32" text-anchor="end" font-size="13" fill="#667894">${String(i+1).padStart(2,'0')}</text>
         <text x="15" y="64" font-size="15" font-weight="600" fill="${color}">${title}</text>
         <circle cx="18" cy="87" r="3.4" fill="${valid?'#159476':'#cf811d'}"/>
@@ -188,7 +216,7 @@ function installFlowCanvas(draft){
     const old=all(),points=old.map(r=>xy.get(r));
     if(after)after.after(row);else rows.prepend(row);
     all().forEach((r,i)=>xy.set(r,points[i]));
-    known=all();stepLabels();draw();focus(row,true);
+    known=all();stepLabels();if(groups().length<known.length)layout();else draw();focus(row,true);
     say('已调整执行顺序 · 第 '+(known.indexOf(row)+1)+' 步');
   }
   function insert(index,role=false){
@@ -218,7 +246,7 @@ function installFlowCanvas(draft){
   const change=e=>{
     const row=e.target.closest('.flowStep');
     if(!row||!xy.has(row)||e.target.closest('.wfStepInputs'))return;
-    selected=row;draw();
+    selected=row;if(e.target.name==='parallel')layout();else draw();
   };
   rows.addEventListener('input',change);
   rows.addEventListener('change',change);

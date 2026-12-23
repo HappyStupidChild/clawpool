@@ -1,4 +1,4 @@
-# ClawPool v1.0.0-rc.79 界面图册
+# ClawPool v1.0.0-rc.80 界面图册
 
 按功能选择电脑或手机截图。表中的「—」表示本页未收录该尺寸的截图。可用按钮随账号角色、设备状态和本机授权变化。
 
@@ -31,7 +31,7 @@
 
 ## 接入与投产
 
-「接入诊断」刻意让一台旧版 Worker 与 rc.79 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
+「接入诊断」刻意让一台旧版 Worker 与 rc.80 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
 
 | 功能 | 电脑 | 手机 |
 | --- | --- | --- |
@@ -80,6 +80,7 @@
 | 派单回执 | — | [手机](images/receipt-mobile.png) |
 | 已派任务 | [电脑](images/sent.png) | [手机](images/sent-mobile.png) |
 | 排队与诊断 | [电脑](images/queue.png) | [手机](images/queue-mobile.png) |
+| 并行汇总与审批 | [电脑](images/workflow-groups.png) | [手机](images/workflow-groups-mobile.png) |
 | 工作流画布 | [电脑](images/flow-canvas.png) | [手机](images/flow-canvas-mobile.png) |
 | 工作流记录 | [电脑](images/flows.png) | [手机](images/flows-mobile.png) |
 | 定时派单 | [电脑](images/schedules.png) | [手机](images/schedules-mobile.png) |
