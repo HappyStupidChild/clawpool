@@ -1,0 +1,13 @@
+# Add with -f ops/replica.yaml. Host path must already be a dedicated
+# private directory on an independently mounted filesystem.
+services:
+  pool:
+    environment:
+      SNAPSHOT_REPLICA_DIR: /run/clawpool-replica
+      SNAPSHOT_REPLICA_ID: ${CLAWPOOL_REPLICA_ID:-}
+    volumes:
+      - type: bind
+        source: ${CLAWPOOL_REPLICA_PATH:?Set CLAWPOOL_REPLICA_PATH to the mounted directory}
+        target: /run/clawpool-replica
+        bind:
+          create_host_path: false

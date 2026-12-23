@@ -365,3 +365,57 @@ test('an in-process timer fires only the saved plan and never resurrects a disab
   await c.stop();
   t.mock.timers.reset();
 });
+
+test('drill validates a quarantined restore without writing to live jobs and without exposing paths',async t=>{
+  const c=await fixture(t),{pool,api}=c;
+  const initial=await c.idle(),id=initial.items[0].id;
+  assert.equal(initial.drill.enabled,false);
+  const operator=pool.access.issue({id:'shift',role:'operator'},master).token;
+  for(const path of ['/drill','/drill-policy']){
+    await api(path,{},403,operator);
+    await api(path,{id,file:'/tmp/restore'},400);
+  }
+  await api('/drill',{id:'a'.repeat(24)},404);
+  await api('/drill',{id},202);
+  const after=await c.idle();
+  assert.equal(after.drill.items[0].stage,'ok');
+  assert.equal(after.drill.last.createdAt,initial.items[0].createdAt);
+  assert.equal(after.drill.items[0].replica,0);
+  assert.match(pool.metrics(),/clawpool_rehearsal_last_failed 0/);
+  assert.deepEqual(readdirSync(c.dir),c.files());
+  await api('/drill',{id},429);
+  const body={revision:0,enabled:true};
+  await api('/drill-policy',body);
+  await api('/drill-policy',body,409);
+  await api('/backup',{},202);
+  const both=await c.idle();
+  assert.equal(both.drill.items.length,2);
+  assert.equal(both.drill.items[0].stage,'ok');
+  assert.equal(both.drill.items[0].source,both.manualId);
+  assert.equal(both.last.ok,true);
+  await c.stop(); c.start();assert.equal((await c.idle()).drill.enabled,true);
+  assert.equal(pool.sql("SELECT count(*) n FROM events WHERE kind='灾备恢复'").get().n,0);
+});
+test('damaged snapshot is rejected and no plaintext remains',async t=>{
+  const c=await fixture(t),id=(await c.idle()).items[0].id;
+  const file=join(c.dir,c.files()[0]),bytes=readFileSync(file);
+  bytes[bytes.length-1]^=1;
+  writeFileSync(file,bytes);
+  await c.api('/drill',{id},202);
+  const report=await c.idle();
+  assert.equal(report.drill.items[0].stage,'local');
+  assert.equal(report.drill.last,null);
+  assert.deepEqual(readdirSync(c.dir),c.files());
+});
+test('missing replica never silently downgrades to a successful local recovery',async t=>{
+  const c=await fixture(t,{enabled:false});
+  c.env.SNAPSHOT_REPLICA_DIR=join(c.home,'missing');
+  c.start();
+  const report=await c.idle();
+  assert.equal(report.drill.enabled,true);
+  assert.equal(report.drill.items[0].stage,'replica');
+  assert.match(c.pool.metrics(),/clawpool_rehearsal_last_failed 1/);
+  assert.equal(report.drill.last,null);
+  assert.equal(report.last.ok,true);
+  assert.equal(existsSync(c.env.SNAPSHOT_REPLICA_DIR),false);
+});

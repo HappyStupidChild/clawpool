@@ -89,3 +89,47 @@ node --env-file=ops/backup.env ops/recovery.mjs verify 'data/snapshots/替换为
 | 数据库外的配置 | 仍需独立保管并重新授权。快照不包括 `*.env`、TLS 证书、节点本地 OpenClaw 工作区、独立 IM 队列、Redis、Temporal、LiteLLM 或 Grafana 数据 |
 
 运行 `node --test test/recovery.test.mjs` 可以在项目内临时目录对模拟数据执行真实备份、加密校验和恢复。测试不会读取生产数据库。参考 [SQLite 在线备份](https://www.sqlite.org/backup.html)、[Node.js SQLite](https://nodejs.org/api/sqlite.html) 和 [Node.js 认证加密接口](https://nodejs.org/api/crypto.html)。
+
+## 恢复演练与异机副本
+
+rc.77 新增隔离恢复、挂载副本与备机准备。适用于 SQLite 单调度端。备机保持离线，只有人工确认原主机已经隔离才可以切换。平台不进行自动选主。请先执行演练，记录能接受的最大数据丢失时间和恢复耗时。
+
+### 从本机演练开始
+
+打开「管理中心 → 调度端备份 → 恢复演练与异机副本」。已有加密快照时在第一页点击「立即演练」。每次会在本机私有快照目录内创建临时恢复目录，核对快照认证、创建时间、SQLite 完整性与外键，检查恢复后的设备暂停、任务租约清除、运维隔离、定时计划和升级计划停止等条件。流程结束清理临时文件，不会打开第二个调度端。需要为临时明文数据库和日志预留空间并启用磁盘加密。执行超过 5 分钟会标为超时。异常退出后先确认没有正在执行的演练，再由管理人员检查私有目录中残留的 .drill- 子目录。
+
+未配置副本时，自动演练默认关闭。配置副本且未保存过演练策略时默认开启。后台保存的开关优先，每次定时备份或后台手动备份成功后执行。命令行单独创建的快照和升级前专用快照不触发此流程。演练失败会保留本机备份并单独告警。下一次自动演练跟随下一次备份，也可手动重试。关闭自动演练会同时暂停自动复制。
+
+### 异机存储
+
+先由基础设施管理员把另一台服务器或 NAS 的专用目录挂载到调度主机。仅限可信、稳定的挂载。要求运行账户独占目录，权限 700，支持 POSIX 权限、硬链接、文件和目录同步，能报告与本机数据库及快照目录不同的设备号。异机副本保留与空间告警由存储端管理。ClawPool 不自动删除挂载副本，删除本机快照也不影响已发布的副本。使用只允许备份账户写入的独立目录，并在存储端另设不可变保留策略。
+
+1. 先确认主机已成功生成本机快照，私有目录存在。专用挂载目录应为空。请用实际的绝对路径替换示例，不要使用符号链接。
+2. 原生部署在服务环境设 `SNAPSHOT_REPLICA_DIR`，并用同样的配置运行 `node --env-file=ops/server.env ops/recovery.mjs init-replica`。把输出的 `SNAPSHOT_REPLICA_ID` 写回服务环境，重启控制端。标识与挂载根目录内的 .clawpool-replica 文件一一对应，切勿在挂载失联时重新初始化。
+3. 标准 Compose 使用下方命令。第一次运行须已存在本机快照目录，挂载在容器内应归 node 用户所有。将挂载路径和标识持久保存为宿主机部署环境的一部分，后续每次启动、升级都带同一组覆盖配置。不要写入版本库。
+
+```sh
+export CLAWPOOL_REPLICA_PATH=/mnt/backup/clawpool
+docker compose -f ops/compose.yaml -f ops/replica.yaml run --rm --no-deps pool node ops/recovery.mjs init-replica
+# 填写上一步输出中等号右边的标识
+export CLAWPOOL_REPLICA_ID='替换为实际标识'
+docker compose -f ops/compose.yaml -f ops/replica.yaml up -d --no-deps pool
+```
+
+4. 在管理页执行一次演练，确认记录显示「挂载副本 · 通过」。程序只把加密的 .cps 写入挂载，先验证临时副本，再通过不覆盖原文件的硬链接发布，最后回读已发布文件并在本机隔离恢复。挂载丢失、标识变化、同名内容冲突或空间不足都会报告失败。已有同名损坏文件时先保留证据并核查存储，不能用覆盖绕过。不同设备号与标识无法证明物理距离，需自行核实异机、供电和网络故障域。
+
+### 备机离线准备与接管
+
+备机准备与控制端版本匹配的代码、独立私有快照工作目录和独立托管的原密钥。只读挂载同一份远端存储，在受保护的 ops/backup.env 中设置 SNAPSHOT_DIR、SNAPSHOT_KEY、SNAPSHOT_REPLICA_DIR、SNAPSHOT_REPLICA_ID。备机的 SNAPSHOT_DIR 必须已创建，权限 700。目标父目录同样要求私有并与挂载分离。
+
+```sh
+node --env-file=ops/backup.env ops/recovery.mjs standby-check
+```
+
+此命令读取同一密钥对应的最新文件，在本机临时恢复后输出创建时间、摘要和隔离数量。最新副本损坏时不会悄悄退到旧时间点。先核对该时间之后的业务回执、任务与外部变更。**关闭原主机、暂停所有写入、切断旧入口及队列消费者，确认原调度端不能自动重启接单**。下方示例将最大快照年龄设为 90 分钟，确认参数仅表示管理员已经完成隔离，无法替代真实隔离。
+
+```sh
+node --env-file=ops/backup.env ops/recovery.mjs standby-prepare '替换为核对过的完整摘要' '/private/standby/new' 90 --primary-isolated
+```
+
+程序拒绝时间超前、过旧、摘要变化、已存在的目标或不合规的存储。恢复后的新目录包含 clawpool.db。此步骤不会启动 HTTP 服务或改变 DNS。请按前文恢复步骤核对管理员、证书、Worker 重新签发、服务配置和外部操作结果，使用隔离的入口启动单一调度端。确认原调度端持续隔离后再切换访问入口。先选用一台已重新授权的设备试单，验证后逐台恢复。切回原机同样需要先停止备机，核对切换后的增量记录。禁止两个 SQLite 调度端同时接收业务。

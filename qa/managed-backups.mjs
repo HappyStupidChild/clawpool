@@ -151,6 +151,20 @@ try{
   assert.equal(paused.configured,true);
   assert.equal(paused.count,1);
   assert.ok(await p.isEnabled('#mbBackup'));
+  const runDrill=async(action,button)=>{
+    permit=action;
+    p.once('dialog',d=>d.accept());
+    const [res]=await Promise.all([p.waitForResponse(api+'/'+action),p.tap(button)]);
+    assert.equal(res.status(),action==='drill'?202:200);
+  };
+  await runDrill('drill','#mbRunDrill');
+  await text('#mbEvidence','通过');
+  await runDrill('drill-policy','#mbDrillSwitch');
+  await text('#mbDrillSwitch','自动演练已开启');
+  await p.waitForSelector('#mbDrillSwitch:enabled');
+  await runDrill('drill-policy','#mbDrillSwitch');
+  await text('#mbDrillSwitch','自动演练已关闭');
+  await p.waitForSelector('#mbBackup:enabled');
   const scheduleWrites=writes.length;
   await p.tap('#mbGuide summary');
   await p.selectOption('#mbFilter','auto');
@@ -188,7 +202,7 @@ try{
       await p.setViewportSize({width,height});
       await p.evaluate(phone=>{
         document.activeElement?.blur();
-        if(phone)document.querySelector('#mbPlanBox').scrollIntoView({block:'center'});
+        if(phone)document.querySelector('#mbDrill').scrollIntoView({block:'center'});
         else window.scrollTo(0,0);
       },name==='phone');
       await p.screenshot({path:join(temp,'managed-backups-'+name+'.png'),animations:'disabled'});
@@ -315,7 +329,7 @@ try{
   assert.equal(readCount,adminReads);
   assert.equal(await p.locator('#mbPage').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS schedules, concurrent edits, encrypted manual backup, verification, paged deletion, last-copy confirmation, session isolation and responsive layouts');
+  console.log('PASS isolated recovery rehearsal, auto policy, schedules, concurrent edits, encrypted manual backup, verification, paged deletion, last-copy confirmation, session isolation and responsive layouts');
 }finally{
   pending?.release.resolve();
   await browser?.close();

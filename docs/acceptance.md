@@ -615,3 +615,13 @@ node --env-file=ops/acceptance.env ops/acceptance.mjs --nodes mini-01 --all-agen
 运行 `node --test test/staged-updates.test.mjs test/controller-update.test.mjs`，再分别使用 `node qa/staged-updates.mjs` 和 `node qa/staged-updates.mjs --webkit` 核对选择、观察参数、确认与停止操作。测试在独立环境完成，使用测试回执。调度端工具的失败切换单元测试使用替身，不能代替断电演练。
 
 现场需独立验证单台试点和实际版本回执、旧版 Worker 未报告字段、低负载观察任务、异常停发、管理员主动停止、升级前加密备份和恢复后的新旧镜像兼容性。一次只选择已批准的设备。在隔离环境断开调度端超过一分钟，应停止计划，不可自动放行下一批。未完成真实断电和长期运行验收前，保留候选版标记。
+
+## rc.77 灾备验收
+
+运行 `node --test test/snapshot-admin.test.mjs` 和 `node qa/managed-backups.mjs`，再用 `--webkit` 复核移动端。下列测试使用独立的两个内存文件系统和临时数据库。请在项目根目录运行，使用已核准的本地 Node 24 镜像。
+
+```sh
+docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user node --tmpfs /work:size=64m,uid=1000,gid=1000,mode=700 --tmpfs /replica:size=64m,uid=1000,gid=1000,mode=700 -v "$PWD/lib:/check/lib:ro" -v "$PWD/ops/recovery.mjs:/check/ops/recovery.mjs:ro" -v "$PWD/qa/replica.mjs:/check/qa/replica.mjs:ro" -w /check node:24-bookworm-slim node qa/replica.mjs
+```
+
+覆盖异盘复制、标识错误、相同文件重试、损坏冲突、错误密钥、备机准备、目标拒绝覆盖、原库不变及旧租约隔离。真实机房需另行测试挂载中断、容量告警、原调度主机完全隔离、备机接管、恢复时长和可容忍的数据丢失窗口。请勿在生产主机上执行断电演练。

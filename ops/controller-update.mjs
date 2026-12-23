@@ -7,6 +7,8 @@ import {pathToFileURL} from 'node:url';
 
 const root=resolve(import.meta.dirname,'..');
 const compose=['compose','-f','ops/compose.yaml'];
+const replica=process.env.CLAWPOOL_REPLICA_PATH;
+if(replica)compose.push('-f','ops/replica.yaml');
 const latest='clawpool-pool:latest';
 const revision='{{index .Config.Labels "org.opencontainers.image.revision"}}';
 const imageId=/^sha256:[a-f0-9]{64}$/;
@@ -25,11 +27,12 @@ import {DatabaseSync} from 'node:sqlite';
 const db=new DatabaseSync(process.env.DB_PATH,{readOnly:true});
 db.exec('PRAGMA busy_timeout=5000');
 const any=sql=>!!db.prepare(sql).get();
-const busy=any("SELECT 1 FROM jobs WHERE status IN ('running','queued')")||
+const busy=(any("SELECT 1 FROM sqlite_master WHERE name='rehearsals'")&&any("SELECT 1 FROM rehearsals WHERE stage='running'"))||
+ any("SELECT 1 FROM jobs WHERE status IN ('running','queued')")||
  any("SELECT 1 FROM operations WHERE status IN ('queued','running')")||
  any("SELECT 1 FROM workflows WHERE status='running'")||
  (any("SELECT 1 FROM sqlite_master WHERE name='update_plans'")&&any("SELECT 1 FROM update_plans WHERE state IN ('applying','observing')"));
-console.log(JSON.stringify({busy,backup:!!process.env.SNAPSHOT_DIR&&/^[a-f0-9]{64}$/i.test(process.env.SNAPSHOT_KEY||'')}));db.close();
+console.log(JSON.stringify({busy,replica:process.env.SNAPSHOT_REPLICA_DIR||'',marker:process.env.SNAPSHOT_REPLICA_ID||'',backup:!!process.env.SNAPSHOT_DIR&&/^[a-f0-9]{64}$/i.test(process.env.SNAPSHOT_KEY||'')}));db.close();
 `;
 const backup=`
 import {DatabaseSync} from 'node:sqlite';
@@ -70,7 +73,13 @@ export function hostTools(run=execute){
     const live=image(id);
     check(image(latest).id===id,'当前镜像与 latest 标签不一致，请先核对容器和标签');
     const status=JSON.parse(docker('exec',cid,'node','--input-type=module','-e',observe));
-    return {...live,cid,...status};
+    if(status.replica||status.marker||replica){
+      check(replica&&status.replica==='/run/clawpool-replica'&&status.marker&&status.marker===process.env.CLAWPOOL_REPLICA_ID,
+        '请加载原部署的副本路径与标识，避免升级移除挂载');
+      const source=docker('inspect','-f','{{range .Mounts}}{{if eq .Destination "/run/clawpool-replica"}}{{.Source}}{{end}}{{end}}',cid);
+      check(source===replica,'当前挂载与升级配置不一致，请使用原部署配置');
+    }
+    return {...live,cid,busy:status.busy,backup:status.backup};
   };
   return {
     current,

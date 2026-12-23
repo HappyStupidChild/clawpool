@@ -67,6 +67,18 @@ function managedBackupView(root){
         </div>
       </form>
     </section>
+    <section class="panel mbDrill" id="mbDrill" aria-label="恢复演练与异机副本" hidden>
+      <div class="mbTop"><div><h2>恢复演练与异机副本</h2><p id="mbReplica"></p></div>
+        <div class="mbTools"><button type="button" id="mbDrillSwitch" role="switch" aria-checked="false">自动演练</button>
+          <button type="button" id="mbRunDrill">立即演练</button></div></div>
+      <p id="mbDrillPlan"></p>
+      <div id="mbEvidence" role="status"></div>
+      <details><summary>最近 10 次演练和备机准备</summary>
+        <div id="mbDrillHistory"></div>
+        <p>在调度主机配置专用挂载和存储标识。备机使用离线命令核对摘要和快照时间，隔离原调度端后恢复到新目录。恢复演练不会启动备用调度器。</p>
+        <a href="https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.77/docs/recovery.md#恢复演练与异机副本" target="_blank" rel="noopener noreferrer">查看部署与接管步骤 ↗</a>
+      </details>
+    </section>
     <section class="panel mbInventory" aria-labelledby="mbInventoryTitle">
       <div class="mbListHead">
         <div><h2 id="mbInventoryTitle" tabindex="-1">本机加密快照</h2><p id="mbCount"></p></div>
@@ -133,7 +145,7 @@ function managedBackupView(root){
     data.items.every(row=>row.id===item.id||checkOf(row)!=='passed');
   const checkNames={pending:'待校验',failed:'校验失败',passed:'校验通过'};
   const receiptKey=task=>task?JSON.stringify([task.id,task.startedAt,task.finishedAt]):'';
-  const operation=t=>t.action==='verify'?'校验':t.automatic?'自动备份':'手动备份';
+  const operation=t=>t.action==='drill'?'恢复演练':t.action==='verify'?'校验':t.automatic?'自动备份':'手动备份';
   const itemFor=id=>data?.items.find(row=>row.id===id);
   const lock=()=>!online()||!data?.configured||!data.available||!!data.active||writing||blockedUntilRead;
   const cooldown=at=>at!=null&&data.now<at;
@@ -285,6 +297,51 @@ function managedBackupView(root){
     if(focus?.mbVerify)view.querySelector('[data-mb-verify="'+CSS.escape(focus.mbVerify)+'"]')?.focus({preventScroll:true});
     if(focus?.mbDelete)view.querySelector('[data-mb-delete="'+CSS.escape(focus.mbDelete)+'"]')?.focus({preventScroll:true});
   }
+  function showDrill(d){
+    const cfg=d?.drill;
+    el('Drill').hidden=!cfg;
+    if(!cfg)return;
+    const last=cfg.items[0],running=d.active?.action==='drill';
+    const stages={ok:'通过',local:'本机恢复检查失败',replica:'挂载副本验证失败',
+      timeout:'演练超时',running:'演练中',interrupted:'演练中断'};
+    const evidence=row=>when(row.finishedAt??row.startedAt)+' · '+(row.replica?'挂载副本':'本机')+' · '+
+      (stages[row.stage]||'待核查')+' · 快照 '+row.source.slice(-8)+
+      (row.stage==='ok'?' · 隔离 '+row.jobs+' 项任务、'+row.operations+' 项运维':'');
+    text('Replica',cfg.replica?'已配置挂载副本，每次演练会同步加密文件并回读验证。':'仅本机演练，尚未配置异机存储。');
+    text('DrillSwitch',cfg.enabled?'自动演练已开启':'自动演练已关闭');
+    el('DrillSwitch').setAttribute('aria-checked',String(cfg.enabled));
+    el('DrillSwitch').disabled=lock();
+    const cooling=last&&cooldown(last.startedAt+30000);
+    el('RunDrill').disabled=lock()||d.page!==1||!d.items[0]||!!cooling;
+    text('DrillPlan',(cfg.enabled?'每次控制台手动或定时备份完成后自动演练。':'可手动演练最近一次快照。')+
+      (d.page!==1?'请切回第一页后操作。':cooling?'可再次演练时间为 '+when(last.startedAt+30000)+'。':'')+
+      (cfg.last?' 最近通过的快照生成于 '+when(cfg.last.createdAt)+'。':''));
+    el('Evidence').dataset.failed=String(!!last&&!['ok','running'].includes(last.stage));
+    text('Evidence',running?'正在独立目录还原并核对隔离状态…':last?evidence(last):'暂无演练记录');
+    const history=cfg.items.map(row=>'<p>'+esc(evidence(row))+'</p>').join('');
+    if(el('DrillHistory').innerHTML!==history)el('DrillHistory').innerHTML=history;
+  }
+  async function changeDrill(policy){
+    const cfg=data?.drill;
+    if(!cfg||lock()||el(policy?'DrillSwitch':'RunDrill').disabled)return;
+    const item=data.items[0];
+    const question=policy?(cfg.enabled?'关闭自动演练？本机备份计划保持原样。':'开启备份后自动演练？'):
+      '立即演练 '+when(item.createdAt)+' 的加密快照？';
+    if(!window.confirm(question+(cfg.replica&&(!policy||!cfg.enabled)?' 加密文件会写入已配置的挂载目录。':'')+
+      ' 不覆盖线上数据库，不启动其他调度器。')||!online())return;
+    writing=true;present();
+    try{
+      await request('snapshots/'+(policy?'drill-policy':'drill'),policy?{enabled:!cfg.enabled,revision:cfg.revision}:{id:item.id});
+      if(current())toast(policy?'自动演练设置已保存':'恢复演练已提交');
+    }catch(e){
+      if(current())toast(e.status?e.message:'请刷新核对演练状态');
+    }finally{
+      writing=false;
+      if(current()){blockedUntilRead=true;present();await read(true);}
+    }
+  }
+  el('DrillSwitch').onclick=()=>changeDrill(true);
+  el('RunDrill').onclick=()=>changeDrill(false);
   function present(){
     const d=data;
     let tone='ok',title='自动备份正常',intro='';
@@ -326,6 +383,7 @@ function managedBackupView(root){
     text('Policy',ready?'定时和命令行快照合计保留最近 '+d.keep+' 份。后台手动快照单独保留最新 1 份。'+
       (cooldown(d.backupAllowedAt)?'下次可手动备份时间为 '+when(d.backupAllowedAt)+'。':''):'');
     text('Count',ready?'':'当前无法列出副本。');
+    showDrill(d);
     el('Backup').disabled=blocked();
     el('Refresh').disabled=writing||!online();
     const task=d?.active,last=d?.last;

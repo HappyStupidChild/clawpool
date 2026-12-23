@@ -159,3 +159,16 @@
   #mbPageNumber,#mbFind { flex:1; }
   #mbInventoryTitle { scroll-margin-top:76px; }
 }
+
+#mbPage .mbDrill {padding:clamp(16px,3cqi,24px);display:grid;gap:12px;overflow-wrap:anywhere}
+#mbPage .mbDrill[hidden] {display:none}
+#mbPage .mbDrill p {margin:4px 0;color:var(--muted);line-height:1.65}
+#mbEvidence {padding:14px;border-radius:10px;background:#eff5ff;color:#244880;line-height:1.65}
+#mbEvidence[data-failed=true] {background:#fff0ed;color:#922d22}
+#mbDrillSwitch[aria-checked=true] {color:var(--mb-accent);background:var(--mb-soft)}
+#mbPage .mbDrill summary {cursor:pointer;line-height:24px;padding:11px 0}
+#mbPage .mbDrill .mbTools {flex-wrap:wrap}
+@container backup (max-width:640px) {
+  #mbPage .mbDrill .mbTop {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+  #mbPage .mbDrill .mbTools {display:grid;grid-template-columns:minmax(0,1fr)}
+}
