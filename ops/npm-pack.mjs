@@ -37,7 +37,7 @@ const optional=new Set([
     'agent-slots-mobile','app-binding-mobile','app-checks','app-checks-mobile','app-expiry-mobile',
     'app-settings','app-settings-mobile','certificate-monitor','certificate-monitor-mobile',
     'app-orders','app-orders-mobile','approval-notices-mobile','attempts-mobile','budgets',
-    'capacity','capacity-mobile','coverage-mobile','device-config','configuration-check','configuration-check-mobile','fleet-verification','healing','healing-mobile','reliability','reliability-mobile',
+    'capacity','capacity-mobile','coverage-mobile','device-config','configuration-check','configuration-check-mobile','fleet-verification','healing','healing-mobile','reliability','reliability-mobile','rollouts','rollouts-mobile',
     'openclaw-upgrade','openclaw-upgrade-mobile','worker-upgrade','device-location','device-location-mobile','dispatch-policy','draft-review-mobile','drafts',
     'drafts-mobile','enroll-readiness-mobile','enrollment-cleanup-mobile','enrollment-inbox-mobile','enrollment-overview-mobile',
     'expiry-notices-mobile','flow-canvas','flow-canvas-mobile','flows','flows-mobile','following','following-mobile',

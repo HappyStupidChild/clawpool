@@ -9,7 +9,7 @@
 旧程序只能升级 OpenClaw，无法处理 Worker 自更新。先更新调度端，然后每台旧 Mac 只需完成一次引导。
 
 1. 在调度端暂停目标设备接单。等待运行任务、运维操作和补传全部结束，保留原 Worker 登录服务运行。
-2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.75/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.75)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
+2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.76/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.76)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
 3. 用原来运行 OpenClaw 的普通用户双击新包里的 `启用远程升级.command`。工具从 `local.clawpool.worker` 登录项识别原目录、节点和版本。核对后输入本机节点 ID，例如 `mini-01`。它使用随包提供的已签名程序，在原位置更新代码并请求登录服务重启。发生写入或请求重载错误时会尝试恢复旧文件。保留原登记、证书、密钥和补传目录。
 4. 等待管理页显示新版本、远程升级已授权或与目标版本一致。检查心跳、Gateway 与任务状态后恢复接单。引导结束时的终端提示只代表已请求重载。若没有新心跳，先从原目录检查登录项、日志和本地网络权限。
 
@@ -55,3 +55,14 @@ rc.70 起，原安装目录为 rc.67 或更高版本且允许远程升级的独�
 ## 管理接口
 
 正式环境管理员可通过 `GET /api/worker-releases` 读取发布状态，或 `POST /api/worker-releases/check` 提交空对象触发检查。`checking` 为真时轮询 GET。通过现有 `POST /api/commands` 提交 `kind` 为 `worker.update` 的操作，`nodes` 为按顺序排列的目标 ID，`args` 只包含状态接口返回的 `version` 和 `sha256`。沿用运维请求的幂等键与批次查询。只有控制台管理员接口接受这些请求，专用 Worker 入口不暴露管理接口。
+
+## 分阶段升级
+
+正式管理员打开「管理中心 → 版本与升级 → [分阶段升级](http://127.0.0.1:4310/#management/rollouts)」。下方软件清单可按设备名称或 ID 筛选。rc.76 起 Worker 会报告自身使用的 Node.js 版本和标准应用目录中能读取的 RustDesk、Docker Desktop 版本。技能版本来自 OpenClaw 清单。「未报告」不代表未安装。这四项当前只供查看。
+
+1. 在版本页核验签名 Worker 包或设备允许的 OpenClaw 目标版本。先核对机器、智能体、模型、技能、负载和补传情况。升级不会新增设备授权。
+2. 新建计划，选择软件和目标版本，按顺序勾选 1 至 200 台。首台作为试点。可设 1 至 10 个阶段，各阶段观察 1 至 1440 分钟。每组最多同时发出 3 台。本阶段全部设备通过核验后才进入观察期，后续阶段尚未排队。
+3. 设 CPU 和内存停止线、最低任务成功率，核对影响后确认。对每台已完成升级的设备，自复核通过后开始累计已结束的任务尝试。总成功率低于阈值会停发。没有样本时不会仅因缺少任务停止。建议在观察期提交低风险的代表性任务。
+4. 观察设备在线、Gateway、补传、身份和配置摘要。核验使用心跳和已上报的可用技能清单，不能证明每个模型和技能的实际业务调用都能成功。调度监测中断超过 60 秒、签名包变化、审批人失去管理员权限、出现异常回执或停止条件触发都会阻止后续派发。
+
+可手动停止，已发出的命令仍须核对回执。Worker 本机激活失败继续按原更新机制尝试恢复，观察期间的异常不会触发集群自动降级。OpenClaw 暂无自动回退。排障后重新预览剩余设备，避免把已成功的设备重复加入。

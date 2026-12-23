@@ -1398,7 +1398,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.75`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.76`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1415,7 +1415,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.75"
+  "version": "1.0.0-rc.76"
 }
 ```
 
@@ -1763,6 +1763,27 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.75"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.76"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。
+
+## 分阶段升级
+
+正式管理员使用下列 POST 接口。查询参数不允许。所有请求使用 JSON。应用凭据不能创建升级计划。
+
+- `/api/rollouts/list` 接受 `{"offset":0}`。返回软件清单、设备可选范围和每页 10 个计划。版本和运行清单取自节点最近一次心跳。
+- `/api/rollouts/preview` 接受下方示例参数。设备顺序决定阶段，首台试点固定为一台。kind 也可为 upgrade，此时 version 为设备已授权的 OpenClaw 目标版本。
+- `/api/rollouts/create` 提交唯一 requestId、预览返回的 revision 与 spec。相同管理员使用相同请求号和参数重试会返回原计划。版本或配置改变时需重新预览。
+- `/api/rollouts/stop` 提交 `{"id":"计划ID"}`。停止后续操作和尚未下发的命令。进行中的操作继续记录结果。
+
+```json
+{
+  "kind": "worker.update",
+  "version": "1.0.0-rc.76",
+  "nodes": ["pilot", "office-a", "office-b"],
+  "phases": [{"count": 1, "minutes": 30}, {"count": 2, "minutes": 60}],
+  "cpu": 95, "memory": 92, "minSuccess": 95
+}
+```
+
+计划状态依次为 applying、observing，最后为 done 或 stopped。各阶段独立观察，详情包括设备操作、停止原因和已结束的任务尝试统计。没有样本时请勿将其计为成功。

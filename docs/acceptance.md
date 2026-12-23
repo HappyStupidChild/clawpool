@@ -609,3 +609,9 @@ node --env-file=ops/acceptance.env ops/acceptance.mjs --nodes mini-01 --all-agen
 - `node qa/stability-soak.mjs --smoke` 做约 15 秒短测。正式持续负载使用 `node qa/stability-soak.mjs --72h`。两者使用本机回环 HTTP、单独的 SQLite 和模拟 Worker 协议客户端，不调用 OpenClaw 模型，不连接生产调度端。保留进程输出的专用目录和测试提交号。
 - 每轮 100 个客户端发送心跳，每约 30 秒向轮换设备定向派单，核对领取、结果、执行次数。每分钟记录心跳周期、任务计数、内存和在线情况。结束检查数据库完整性和采样覆盖率。预热后首小时与最后一小时平均 RSS 差超过 64 MiB 时需排查。验收时还要检查长期曲线、是否持续上升和异常退出。仅有短测或中间采样不能算通过。
 - 以上工具只覆盖调度器协议负载。生产验收仍需在目标版本和实际部署形态验证 Worker 进程、系统服务、网络、断电恢复和实际应用。
+
+## rc.76 升级验收
+
+运行 `node --test test/staged-updates.test.mjs test/controller-update.test.mjs`，再分别使用 `node qa/staged-updates.mjs` 和 `node qa/staged-updates.mjs --webkit` 核对选择、观察参数、确认与停止操作。测试在独立环境完成，使用测试回执。调度端工具的失败切换单元测试使用替身，不能代替断电演练。
+
+现场需独立验证单台试点和实际版本回执、旧版 Worker 未报告字段、低负载观察任务、异常停发、管理员主动停止、升级前加密备份和恢复后的新旧镜像兼容性。一次只选择已批准的设备。在隔离环境断开调度端超过一分钟，应停止计划，不可自动放行下一批。未完成真实断电和长期运行验收前，保留候选版标记。
