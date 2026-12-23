@@ -1807,4 +1807,4 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 {"enabled":true,"min":1,"base":2,"max":4,"cpu":70,"memory":85,"browser":1,"profiles":[{"agent":"research","kind":"browser"}]}
 ```
 
-类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](dispatch.md#动态并发与资源画像)。
+类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.78/docs/dispatch.md#动态并发与资源画像)。
