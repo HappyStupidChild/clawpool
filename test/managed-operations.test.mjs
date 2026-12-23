@@ -30,7 +30,7 @@ function fixture(t){
     const out=value=>({stdout:JSON.stringify(value)});
     if(cmd==='--version')return {stdout:'OpenClaw '+state.stable};
     if(cmd==='agents')return out([{id:'main',isDefault:true,model:'local/alternate'}]);
-    if(cmd==='health')return out({ok:true});
+    if(cmd==='health')return out({ok:state.gateway!==false});
     if(cmd==='skills')return out({agentId:'main',skills:[{name:'search',enabled:true,eligible:true,blockedByAgentFilter:false}]});
     if(cmd==='models'&&verb==='status')return out({defaultModel:state.model});
     if(cmd==='config'&&verb==='file')return out({path:file});
@@ -38,11 +38,12 @@ function fixture(t){
     if(cmd==='update'&&verb==='status')return out({channel:{channel:state.channel},update:{registry:{latestVersion:state.latest}},
       releaseStatus:{split:false,cli:{version:state.stable},gateway:{kind:'responding',version:state.stable}}});
     writes.push(args);
+    if(cmd==='gateway'&&verb==='restart')state.gateway=true;
     if(cmd==='models'&&verb==='set')state.model=args[2];
     return out({});
   };
   const machine=createMachine({id,directory,delegateDispatch:true,agents:['main'],env:{...env,HOME:directory},
-    identify:async()=>({fingerprint:'a'.repeat(64)}),runFile});
+    startup:async()=>({gateway:state.startup||'ready'}),identify:async()=>({fingerprint:'a'.repeat(64)}),runFile});
   const submit=async(kind,args)=>machine.command({id:'check',kind,args});
   const pin=list=>saveConfig(dir,id,readConfig(dir,id),{WORKER_UPGRADES:list});
   return {machine,grant,submit,state,writes,env,pin,dir,id};
@@ -130,4 +131,22 @@ test('changing fixed permissions during command validation blocks CLI writes',as
   assert.equal(changed,true);
   assert.equal(result.ok,false);
   assert.equal(writes.length,0);
+});
+
+test('automated restart rechecks actual Gateway status, startup and live grants before acting',async t=>{
+  const {machine,state,writes,dir,id}=fixture(t);
+  const recover=()=>machine.command({id:'recover',kind:'gateway.restart',healing:true});
+  assert.equal((await recover()).ok,true);
+  assert.equal(writes.length,0);
+  state.gateway=false;
+  state.startup='disabled';
+  assert.equal((await recover()).ok,false);
+  assert.equal(writes.length,0);
+  state.startup='stopped';
+  assert.equal((await recover()).ok,true);
+  assert.deepEqual(writes.map(a=>a.slice(0,2)),[['gateway','restart']]);
+  state.gateway=false;
+  saveConfig(dir,id,readConfig(dir,id),{WORKER_MANAGED:'0'});
+  assert.equal((await recover()).ok,false);
+  assert.equal(writes.length,1);
 });

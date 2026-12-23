@@ -23,21 +23,23 @@ try{
   Object.keys(workers).forEach((id,i)=>fleet.heartbeat({
     id,instance:'fixture',mock:false,cpu:10,memory:15,slots:2,tags:[],agents:['main'],
     workerVersion:releaseVersion,running:[],machine:{fingerprint:String(i+1).repeat(64),
-      hostname:'Mac',checkedAt:now,ready:true,gateway:true,managed:true,version:'2026.10.3',
+      recoveryGuard:i!==3,startup:{gateway:'ready'},hostname:'Mac',checkedAt:now,ready:true,gateway:true,managed:true,version:'2026.10.3',
       transport:['worker-lan','loopback','https'][i],transportInferred:i===0,
       upgradeVersions:i===0?['2026.11.3']:[],agents:[{id:'main'}],skills:[]}}));
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port;
   browser=await launchPhone(tmp);
-  const p=await browser.newPage({viewport:{width:1366,height:960},serviceWorkers:'block'});
+  const touch=process.argv.includes('--webkit');
+  const p=await browser.newPage({hasTouch:touch,viewport:{width:1366,height:960},serviceWorkers:'block'});
+  const press=selector=>touch?p.tap(selector):p.click(selector);
   const errors=[];
   p.on('pageerror',e=>errors.push(e.message));
   p.setDefaultTimeout(6500);
   const login=async key=>{
     await p.goto(base+'/#management');
     await p.fill('#login [name=token]',key);
-    await p.click('#login [type=submit]');
+    await press('#login [type=submit]');
   };
   const go=async(hash,selector)=>{
     await p.evaluate(hash=>{location.hash=hash},hash);
@@ -76,30 +78,68 @@ try{
     });
     assert.deepEqual(bad,[],String(width)+'px '+JSON.stringify(bad));
   }
-  await p.click('[data-manage="mgVersions"]');
+  await press('[data-manage="mgVersions"]');
   await p.waitForSelector('.mgVersions');
   assert.equal(await p.locator('.mgRow').count(),4);
   assert.equal(await p.locator('[data-upgrade-node]:enabled').count(),4);
-  await p.click('[data-upgrade-node="private"]');
+  await press('[data-upgrade-node="private"]');
   await p.waitForSelector('#upTarget');
   await p.keyboard.press('Escape');
+  await go('management/healing','[data-heal-one="private"]');
+  const approve=dialog=>dialog.accept();
+  p.on('dialog',approve);
+  await press('[data-heal-one="old"]');
+  assert.ok(await p.isDisabled('#healForm [name=restart]'));
+  await p.keyboard.press('Escape');
+  await press('[data-heal-pick="private"]');
+  await press('[data-heal-pick="local"]');
+  await press('#healEdit');
+  await press('#healForm [name=enabled]');
+  await press('#healForm [name=restart]');
+  await p.fill('#healForm [name=attempts]','3');
+  for(const width of [1360,390,320]){
+    await p.setViewportSize({width,height:870});
+    assert.ok(await p.locator('#healForm').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    const spill=await p.locator('#healView').evaluate(el=>el.scrollWidth>el.clientWidth+1?[...el.querySelectorAll('*')].filter(x=>x.getBoundingClientRect().right>el.getBoundingClientRect().right+1).map(x=>[x.localName,x.id,x.className,x.clientWidth]):[]);
+    assert.deepEqual(spill,[],JSON.stringify({width,spill}));
+  }
+  if(process.argv.includes('--screenshots')){
+    await p.setViewportSize({width:390,height:990});
+    await p.evaluate(()=>{document.activeElement.blur();document.querySelector('#editor').scrollTop=0;});
+    await p.screenshot({path:join(import.meta.dirname,'../docs/images/healing-mobile.png')});
+  }
+  await press('#save');
+  await p.waitForSelector('#editor',{state:'hidden'});
+  await p.waitForFunction(()=>document.querySelector('#healStatus').textContent.includes('2 台已启用'));
+  assert.equal(pool.sql('SELECT count(*) n FROM healing_rules').get().n,2);
+  assert.equal(JSON.parse(pool.sql("SELECT policy FROM healing_rules WHERE node='local'").get().policy).attempts,3);
+  await p.setViewportSize({width:1366,height:960});
+  if(process.argv.includes('--screenshots')){
+    await p.waitForSelector('#toast',{state:'hidden'});
+    await p.evaluate(()=>{window.scrollTo(0,0);document.activeElement.blur();});
+    await p.screenshot({path:join(import.meta.dirname,'../docs/images/healing.png')});
+  }
+  await press('[data-heal-log="private"]');
+  assert.match(await p.innerText('#editor'),/保存保护策略/);
+  await p.keyboard.press('Escape');
+  p.off('dialog',approve);
   await go('management/notifications','[data-manage="outageNotices"]');
-  await p.click('[data-manage="outageNotices"]');
+  await press('[data-manage="outageNotices"]');
   await p.waitForSelector('dialog[open]');
   await p.keyboard.press('Escape');
   await go('certificates','.mgCert');
   assert.match(await p.innerText('.mgCert'),/1 台在线 · 共 1 台/);
-  await p.click('.mgCert a');
+  await press('.mgCert a');
   await p.waitForSelector('.neStage');
   assert.match(await p.innerText('#content'),/私网 HTTPS · 9443（推断）/);
   await go('nodes','[data-transport]');
   const list=await p.innerText('#nfList');
   for(const s of ['本机回环 HTTP','私网 HTTPS · 9443','接入 · HTTPS','接入 · 待确认'])assert.ok(list.includes(s),s);
   await p.setViewportSize({width:390,height:844});
-  await p.click('#more');
-  await p.click('#moreLinks a[href="#management"]');
+  await press('#more');
+  await press('#moreLinks a[href="#management"]');
   await p.waitForSelector('.mgGroup');
-  await p.click('#logout');
+  await press('#logout');
   await login(operator);
   await p.waitForSelector('nav a[aria-current]');
   assert.equal(await p.locator('nav [href="#management"]:visible,#mgCenter').count(),0);

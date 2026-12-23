@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.73"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.73-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.74"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.74-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-137761?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
@@ -151,15 +151,15 @@ node demo.mjs
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.73)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.74)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，按部署方式填写 Worker 入口。给每台 Mac 填写节点 ID 和可选的设备名称。可批量编号，默认「连接后勾选」，无需预先知道智能体或并发。预览并确认签发。每台分别交付单行配置和专属一次性接入码，30 分钟内兑换。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.73/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。把执行机解压到本机用户主目录下的专用目录（如 `~/ClawPool/mini-01/`），避开桌面、文稿和下载。每台 Mac 用运行 OpenClaw 的普通账号双击「执行机控制台.command」。在本机浏览器导入配置，核对证书、智能体和并发，预检通过后再输入接入码。登记后安装登录自启，在调度端检查心跳。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.74/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。把执行机解压到本机用户主目录下的专用目录（如 `~/ClawPool/mini-01/`），避开桌面、文稿和下载。每台 Mac 用运行 OpenClaw 的普通账号双击「执行机控制台.command」。在本机浏览器导入配置，核对证书、智能体和并发，预检通过后再输入接入码。登记后安装登录自启，在调度端检查心跳。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **勾选接单设置**　在「接入跟踪」或「节点管理 → 设备详情」打开「勾选接单设置」。按本机回传的名称、ID 和模型选择成员，在下拉框选择整机共享并发。确认前不会派单，超出该 Mac 授权的部分需机主放行。已知完整配置时可在签发前切换到「预设配置」。
 5. **验证**　在「接入设备 → 接入批次」检查心跳和配置差异。升级后还显示旧版本、或登记后一直没上线时，先用[接入诊断](docs/operations.md#接入诊断)核对。进入设备详情，核对真实硬件、网关、模型和可接单岗位。在「新建任务」选择岗位，先做[派单预检](docs/dispatch.md#派单预检)，再到「节点管理 → 投产检查」查看哪些智能体缺少成功记录。确认权限和费用后，可对受限 Agent 发出标准试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
 5. **交给同事使用**　在「用户权限 → 部门管理」核对部门，在「设备设置」选择归属。打开「岗位管理」勾选能承担同一岗位的智能体，再用「添加用户」给员工授权。员工用个人令牌从手机或电脑提交任务。[分配和收回权限](docs/operations.md#给员工分配岗位)
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.73 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
+> 当前是 **v1.0.0-rc.74 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
 
 ### 手机与其他 Agent 平台怎么接入
 
@@ -169,7 +169,7 @@ node demo.mjs
 | Dify、n8n、另一套 OpenClaw 等 | `https://192.168.1.50:9444` | [创建应用](docs/apps.md)，交付绑定地址和专属令牌。从「接入示例」复制 MCP 或 OpenAPI 地址 |
 | 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
 
-请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.73/ClawPool-Apps.zip)，无需在执行机上安装它。
+请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.74/ClawPool-Apps.zip)，无需在执行机上安装它。
 
 ## 产品导览
 
@@ -178,6 +178,10 @@ node demo.mjs
 管理员从[集群核验](docs/images/fleet-verification.png)筛选需处理的设备，进入「设备配置 → 生效核验」对照目标和运行证据。识别出本地修改后，可以接受保存值或重新下发仍获授权的运行参数。[查看操作说明](docs/device-config.md) · [手机核验](docs/images/configuration-check-mobile.png)
 
 ![配置生效核验](docs/images/configuration-check.png)
+
+管理员可在「管理中心 → 自愈策略」为单台或一批 Mac 设置 CPU、内存与磁盘保护线。先选一台空闲设备试用，再决定是否单独开启 Gateway 自动恢复。[查看保护范围和解除方法](docs/device-config.md#自愈策略) · [手机版配置](docs/images/healing-mobile.png)
+
+![自愈策略](docs/images/healing.png)
 
 ### 查看 OpenClaw 升级策略
 
@@ -503,6 +507,10 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 ## 版本动态
 
 下方历史截图来自各自的发布标签。查当前操作界面请看[本版图册](docs/screenshots.md)。
+
+### v1.0.0-rc.74
+
+新增[自愈策略](docs/device-config.md#自愈策略)。可按设备保护并发和磁盘空间、隔离异常设备，在已有权限内对 Gateway 做有限次恢复。默认关闭，支持查看诊断和运维回执。
 
 ### v1.0.0-rc.73
 

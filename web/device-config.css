@@ -130,3 +130,15 @@
   .dcFleetRow {grid-template-columns:minmax(0,1fr) auto; }
   #dcOverview .dcLine label { flex-basis:100%; }
 }
+#healView>p { margin:12px 0; color:var(--muted); }
+#healView label { min-width:0; max-width:100%; }
+#healView input[type=checkbox],#healForm input[type=checkbox] { width:18px; height:18px; min-height:18px; flex-shrink:0; margin:0 7px 0 0; }
+#healView .dcFleetRow label,#healForm .healFlag { display:flex; align-items:center; cursor:pointer; min-height:42px; }
+#healView .dcLine label { display:flex; flex-direction:column; width:min(300px,100%); gap:4px; }
+#healView input[type=search] { min-width:0; width:100%; max-width:100%; }
+.healGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:14px 0; }
+#healView .dcFleetRow {grid-template-columns:minmax(0,1fr) minmax(0,.7fr) minmax(0,1.1fr) auto;}
+@media(max-width:840px){
+  #healView .dcFleetRow {grid-template-columns:repeat(2,minmax(0,1fr));}
+  #healView .dcFleetRow .dcActions {justify-content:end;}
+}

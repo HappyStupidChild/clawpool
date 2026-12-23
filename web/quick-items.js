@@ -15,6 +15,7 @@ function quickFeatures(){
     add('enroll','nodes','接入设备','添加 Mac，核对 Worker 入口','server','首次 注册 接入码 局域网 VPN 批量编号',()=>$('#addDevice').click());
     add('endpoints','nodes','接入地址','查看 Worker、手机管理和应用入口','plug','调度器 IP 网址 连接 手机地址 端口 域名 URL 证书 到期 换证 轮换 HTTPS 手机扫码 二维码',showEndpoints);
     screen('management','集中管理设备、服务和调度端','settingsGear','后台 设置 管理入口');
+    add('mgHealing','management','自愈策略','配置受控重启、隔离、资源保护与诊断','server','恢复 自动 重启 网关 降载');
     add('mgVerification','management','集群核验','核对设备保存值、运行差异和变更记录','controls','设置生效 配置漂移 诊断');
     add('mgConfiguration','management','设备配置','管理模型、请求地址、密钥与 Mac 设置','settingsGear','OpenClaw API Key 供应商 渠道 Token 路由 轮换 临时防休眠');
     add('mgDispatch','management','调度策略','调整负载阈值、并发保留比例和磁盘提醒','controls','高负载 CPU 内存 降载 资源紧张');
@@ -170,7 +171,7 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgConfiguration:'/configuration',mgVerification:'/verification',mgDispatch:'/dispatch',mgStorage:'/storage',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgNotices:'/notifications',myArtifacts:'/files',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',appPaused:'/?state=paused',appUnread:'/?state=unread',appLimited:'/?state=limited',outages:'/?state=outages'};
+    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgConfiguration:'/configuration',mgVerification:'/verification',mgHealing:'/healing',mgDispatch:'/dispatch',mgStorage:'/storage',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgNotices:'/notifications',myArtifacts:'/files',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',appPaused:'/?state=paused',appUnread:'/?state=unread',appLimited:'/?state=limited',outages:'/?state=outages'};
     go('#'+entry.destination+(filters[entry.id]||''));
     return entry.open?.();
   }
