@@ -63,14 +63,16 @@ function deviceConfigView(panel){
     }
     return '';
   };
-  const read=async nodes=>{
+  let diagnosis;
+  const read=async (nodes,inspect=false)=>{
     const r=await request('device-config/read',{nodes});
     if(!Array.isArray(r?.items)||r.items.length!==nodes.length||
       new Set(r.items.map(i=>i.node)).size!==nodes.length||r.items.some(i=>!nodes.includes(i.node)))
       throw Error('设备报告不完整，请重新读取。');
+    if(inspect)return r.items[0];
     return new Map(r.items.map(i=>[i.node,i.configuration]));
   };
-  let config,loading=false,error='',next=0,seen,category='provider',lastChecked;
+  let config,loading=false,error='',next=0,seen,category=hash.split('/')[3]==='verify'?'verify':'provider',lastChecked;
   const get=key=>panel.querySelector('#dc'+key);
   panel.innerHTML=`<div id="dcView">
     <div class="panel dcTop"><div class="dcHeading">
@@ -78,7 +80,7 @@ function deviceConfigView(panel){
       <div class="dcActions"><button type="button" id="dcReload">${icon('refresh')}读取报告</button>
       <button type="button" data-dc-command="probe" id="dcProbe">重新探测</button></div>
     </div><div id="dcNote" role="status"></div></div>
-    <div class="dcSwitch" role="navigation" aria-label="设备配置分类">${[['provider','plug','模型服务'],['runtime','controls','OpenClaw'],['mac','server','Mac 设置']].map(([tab,i,t])=>
+    <div class="dcSwitch" role="navigation" aria-label="设备配置分类">${[['provider','plug','模型服务'],['runtime','controls','OpenClaw'],['mac','server','Mac 设置'],['verify','controls','生效核验']].map(([tab,i,t])=>
       `<button type="button" data-dc-tab="${tab}">${icon(i)}${t}</button>`).join('')}</div>
     <div id="dcBody"></div><div class="dcFooter" id="dcTools"></div>
   </div>`;
@@ -148,6 +150,80 @@ function deviceConfigView(panel){
         '自动检查更新':onOff(m.automaticChecks),'FileVault':({on:'已启用',off:'已关闭'})[power?.fileVault]||'未上报'})}
     </section>`;
   }
+  const verifyLabels={slots:'Worker 并发',agents:'智能体名单',stable:'稳定版托管',fixed:'固定版本清单',
+    workerStartup:'Worker 登录自启',gatewayStartup:'Gateway 登录自启','gateway.mode':'网关模式','gateway.port':'网关端口',
+    'gateway.bind':'监听范围','gateway.auth':'网关认证','gateway.tls':'网关 TLS',tools:'工具配置',sandbox:'沙箱模式',
+    providers:'模型服务',plugins:'插件',channels:'渠道'};
+  const verifyState={matched:'核验一致',unverified:'运行待核验',pending:'运行有差异',drift:'保存值有差异',unknown:'无完整报告',
+    blocked:'需处理',stale:'报告已过期',observed:'仅有运行值',except:'已设例外',queued:'等待下发',running:'已下发，待回执',
+    received:'设备已收到',review:'结果待核查',failed:'执行失败',cancelled:'已取消',rejected:'已拒绝'};
+  const keyName=k=>verifyLabels[k]||runtimeFields[k]||k;
+  const format=(v,missing='—')=>v==null||v===''?missing:Array.isArray(v)?v.join('、')||'空清单':typeof v==='boolean'?onOff(v):String(v);
+  const problems=['pending','drift','blocked','failed','review','cancelled','rejected'];
+  function verification(n){
+    const d=diagnosis;
+    if(!d)return empty('暂无核验数据，请读取设备报告。');
+    const stale=!n.online||!d.fresh||!live()||!!error;
+    const rows=d.rows;
+    const trouble=rows.filter(x=>problems.includes(x.status));
+    const tips={worker:'设备保存值 → Worker 当前使用值',saved:'仅读取已保存设置',cli:'运行值来自 CLI 模型状态',follow:'自动跟随已发现的智能体',
+      probe:'托管文件 → 最近一次探测',startup:'登录服务设置 → 进程健康状态'};
+    function render(r){
+      const blocked=stale||!d.complete||loading||commandBusy(n,'config.apply');
+      const action=(mode,title)=>`<button type="button" class="simple" data-field="${esc(r.key)}" data-verify-action="${mode}" ${blocked?'disabled':''}>${title}</button>`;
+      const buttons=(r.canAccept?action('accept',r.target==null?'设为目标':'接受当前值'):'')+
+        (r.canExcept?action('except','设为例外'):'')+(r.restore!==undefined?action('restore','恢复目标'):'')+
+        (r.rollback!==undefined?action('rollback','恢复修改前的值'):'');
+      const tier=stale?'stale':problems.includes(r.status)?'attention':r.status;
+      const saved=r.source==='follow'?'自动跟随':format(r.saved);
+      const state=stale?'等待新报告':r.status==='matched'&&r.key==='model'?'CLI 已读到':verifyState[r.status]||'待核对';
+      return `<article class="dcCheck" data-verify-row="${esc(r.key)}">
+        <div><strong>${esc(keyName(r.key))}</strong><small>${esc(tips[r.source])}</small></div>
+        <div><small>目标配置</small>${esc(format(r.target,'未指定'))}</div>
+        <div><small>设备已保存</small>${esc(saved)}</div>
+        <div><small>实际运行</small>${esc(format(r.running,'未确认'))}</div>
+        <div><span class="dcFlag" data-level="${tier}">${esc(state)}</span>
+          ${r.receipt?`<small>变更回执 · ${esc(r.receipt==='done'?'已完成':verifyState[r.receipt]||'待确认')}</small>`:''}</div>
+        ${buttons?`<div class="dcChoices">${buttons}</div>`:''}
+      </article>`;
+    }
+    const events=[...d.history.map(e=>[e.seenAt,e.field,'检测到保存值变化']),
+      ...d.changes.map(e=>[e.createdAt,e.field,({submit:'提交修改',accept:'接受保存值',except:'标记例外'})[e.action]+' · '+e.actor])]
+      .sort((a,b)=>b[0]-a[0]).slice(0,20);
+    const guide=stale?'设备离线或报告过期，以下为上次观测。':!d.gateway?'Gateway 健康检查未通过，请核对自启和运行状态。':
+      d.blocked?'结果补传异常，请先核对执行机存储和补传状态。':!d.workerEvidence?'未收到运行明细。请确认已登记的 Worker 为 rc.73 或更新版本。':
+      trouble.length?'请逐项核对差异，修改前先查看设备回执。':'本次未发现已确认的差异。';
+    return `<section class="panel dcSection">
+      <div class="dcLine"><h2>配置生效核验</h2><span>${stale?'待刷新':trouble.length+' 项需处理'}</span></div>
+      <p>${esc(guide)}</p>
+      ${cells({'当前调度并发':value(d.effectiveSlots),'本机授权上限':value(d.ceiling),'结果待补传':value(d.delivery,' 项'),'接单状态':stale?'待核对':d.paused?'已暂停':d.ready?'已就绪':'未就绪'})}
+      <p>并发目标可覆盖本机默认值，资源池和负载策略仍会限制实际派单。模型状态来自 CLI，实际调用需另行试单。文件回读完成后，网关可能仍需重载。</p>
+      ${[...trouble,...rows.filter(x=>!trouble.includes(x))].map(render).join('')}
+      <details data-log><summary>最近变更 · ${events.length} 条</summary>
+        ${events.map(([at,k,t])=>`<p>${date(at)} · ${esc(keyName(k))} · ${esc(t)}</p>`).join('')||'<p>暂无变更记录。</p>'}
+      </details></section>`;
+  }
+  function reconcileField(field,action){
+    const row=diagnosis?.rows.find(x=>x.key===field),item={id,c:config,identity:seen};
+    if(!row||!live()||!diagnosis.complete||!config||loading||error)return;
+    const revision=diagnosis.revision;
+    if(action==='restore'||action==='rollback'){
+      if(row[action]===undefined)return;
+      try{validate([item],'runtime');review({type:'runtime',[field]:row[action]},[{...item,diagnosisRevision:revision}]);}
+      catch{toast(changed);}
+      return;
+    }
+    const accept=action==='accept';
+    const title=accept?'接受当前保存值':'标记配置例外';
+    edit(title,`<div class="dcDialog">${cells({'设备':label(findNode(id)),'字段':keyName(field),'当前目标':format(row.target,'未指定'),'设备已保存':format(row.saved,'未设置')})}
+      <p>${accept?'以当前设备保存值作为核对目标。':'保留原目标并单独标注此设备的差异。'}仅更新核对记录，不会写入设备或改变授权。</p></div>`,title,async()=>{
+      if(!live()||seen!==item.identity||diagnosis?.revision!==revision)throw Error(changed);
+      await request('device-config/reconcile',{node:id,field,action,revision});
+      next=0;
+      await load();
+      return '核对记录已更新。';
+    });
+  }
   function paint(){
     if(!current())return;
     const n=findNode(id),off=!live();
@@ -165,10 +241,13 @@ function deviceConfigView(panel){
     const report=category==='mac'?config?.mac:config?.claw;
     let content;
     if(!n)content=empty(pool.nodes.length?'找不到该设备，请重新选择。':'请先接入执行机并等待心跳。');
+    else if(category==='verify')content=verification(n);
     else if(!config)content=loading?'':empty('尚未收到详细配置。请核对 Worker 版本，旧版需先<a href="#management/versions">更新 Worker</a>。');
     else if(!report)content=empty('本次未取得'+(category==='mac'?' macOS ':' OpenClaw ')+'配置，请检查本机授权后重新探测。');
     else content=category==='provider'?providersView(n,report):category==='runtime'?runtimeView(n,report):macView(n,report);
+    const expanded=get('Body').querySelector('[data-log][open]');
     update(get('Body'),content);
+    if(expanded)get('Body').querySelector('[data-log]')?.setAttribute('open','');
     update(get('Tools'),n?`<div class="dcActions"><button type="button" data-dc-command="backup">备份主配置</button>
       <button type="button" data-dc-command="gateway.restart">重启网关</button>
       <a href="#nodes/${esc(id)}/backups">配置备份</a><a href="#nodes/${esc(id)}/commands">运维记录</a>
@@ -184,12 +263,12 @@ function deviceConfigView(panel){
     loading=true;error='';
     if(!config)paint();
     try{
-      const data=await read([id]);
+      const data=await read([id],true);
       if(!current()||identity(findNode(id))!==start)return;
-      config=data.get(id);
+      config=data.configuration;diagnosis=data.diagnostics;
       lastChecked=findNode(id)?.machine?.checkedAt;
     }catch{error='无法读取配置，已禁止变更。请核对连接和权限后重试。';}
-    finally{loading=false;next=Date.now()+30_000;paint();}
+    finally{loading=false;next=Date.now()+(category==='verify'?5000:30000);paint();}
   }
 
   // A batch is limited to 50 devices. Keep the source first and resolve each
@@ -457,7 +536,7 @@ function deviceConfigView(panel){
       if(operationUnconfirmed())return false;
       validate(items,change.type,change.id);
       const form=$('#dcConfirm');
-      const targets=items.map(({id,c})=>({node:id,revision:c.revision}));
+      const targets=items.map(({id,c,diagnosisRevision})=>({node:id,revision:c.revision,...(diagnosisRevision?{diagnosisRevision}:{})}));
       const input=$('#dcKey');
       if(rotate){
         const bytes=new TextEncoder().encode(input.value);
@@ -504,7 +583,8 @@ function deviceConfigView(panel){
   view.onclick=e=>{
     const b=e.target.closest('button');
     if(!b||b.disabled||!current()||b.id==='dcReload')return;
-    if(b.dataset.dcTab){category=b.dataset.dcTab;paint();return;}
+    if(b.dataset.dcTab){category=b.dataset.dcTab;paint();if(category==='verify')load();return;}
+    if(b.dataset.verifyAction)return reconcileField(b.dataset.field,b.dataset.verifyAction);
     if(b.id==='dcGuide')return info('在执行机上授权',`<p>用运行 OpenClaw 的普通用户，在 Worker 安装目录双击「配置执行机.command」，开启受限管理并核对模型允许名单。双击「执行机控制台.command」，进入「设备配置授权 → 编辑授权」。</p>
       <p>如需新增独立服务，请先在模型允许名单中添加 <code>clawpool-xxx/model</code> 并重新检测，再授权该服务的 HTTPS 请求地址与密钥管理。</p>
       <p>找不到「设备配置授权」？rc.64 的本机控制台需要单独更新一次。即使后台 Worker 已升级，也请按「版本与升级」中的说明运行新版「启用远程升级.command」。</p>
@@ -523,9 +603,83 @@ function deviceConfigView(panel){
     if(!current())return;
     if(!id)id=pool.nodes[0]?.id;
     const node=findNode(id),signature=identity(node);
-    if(seen!==signature){seen=signature;config=null;next=0;}
+    if(seen!==signature){seen=signature;config=null;diagnosis=null;next=0;}
     if(!live()&&$('#dcKey'))$('#dcKey').value='';
     if(node&&live()&&!loading&&!editor.open&&(Date.now()>=next||!error&&lastChecked!==node.machine?.checkedAt))load();
     paint();
   };
+}
+
+// Each page reads compact summaries only. A failed group invalidates the whole view.
+function renderVerification(panel){
+  if(panel.refreshChecks)return panel.refreshChecks();
+  const owner=pool.user.id,token=activeToken;
+  const valid=()=>panel.isConnected&&canOpen('management')&&owner===pool.user.id&&token===activeToken&&
+    sessionStorage.getItem(tokenKey)===token&&location.hash.split('/')[1]==='verification';
+  const labels={attention:'需处理',offline:'离线',waiting:'应用中',partial:'证据不全',observed:'未发现差异'};
+  const rank=Object.keys(labels);
+  let busy=false,stamp=0,snapshot=[],offset=0,revision='',error='';
+  const identity=()=>JSON.stringify(pool.nodes.map(n=>[n.id,n.machine?.fingerprint,pool.enrollmentRefs?.[n.id]]));
+  panel.innerHTML=`<section class="panel dcSection" id="dcOverview">
+    <div class="dcLine"><h2>集群配置核验</h2><button type="button" id="dcSync">${icon('refresh')} 刷新核验</button></div>
+    <p>汇总最近一次心跳与配置报告。打开设备核对保存值、运行证据及变更记录。未发现差异不代表所有服务都已验证。</p>
+    <div class="dcLine"><label>查找设备<input id="dcSearch" type="search" placeholder="设备名称或节点 ID"></label>
+      <label>核验状态<select id="dcFilter"><option value="">全部状态</option>${rank.map(k=>option(k,labels[k])).join('')}</select></label></div>
+    <p id="dcScan" role="status"></p><div id="dcRows"></div>
+    <div class="dcActions"><button id="dcPrev" type="button">上一页</button><button id="dcNext" type="button">下一页</button></div>
+  </section>`;
+  const el=key=>panel.querySelector('#dc'+key);
+  function paint(){
+    if(!valid())return;
+    const q=el('Search').value.trim().toLowerCase(),state=el('Filter').value;
+    const matches=snapshot.filter(r=>(!state||r.state===state)&&[r.node,findNode(r.node)?.name].join(' ').toLowerCase().includes(q));
+    offset=Math.min(Math.max(offset,0),Math.max(0,Math.floor((matches.length-1)/20)*20));
+    el('Sync').disabled=busy||!operationOnline();
+    el('Prev').disabled=offset===0;
+    el('Next').disabled=offset+20>=matches.length;
+    el('Scan').textContent=!operationOnline()?'连接中断，恢复后请重新核验。':error|| (busy?'正在核对设备…':
+      '核验于 '+date(stamp)+' · 共 '+snapshot.length+' 台，需处理 '+snapshot.filter(r=>r.state==='attention').length+
+      ' 台，离线 '+snapshot.filter(r=>r.state==='offline').length+' 台 · 当前筛选 '+matches.length+' 台');
+    update(el('Rows'),!operationOnline()||error?'':matches.slice(offset,offset+20).map(r=>{
+      const n=findNode(r.node);
+      if(!n)return '';
+      const text=r.issues.join(' · ')||({waiting:'等待设备回执',partial:'核对 Worker 版本和配置报告'})[r.state]||'打开查看运行证据';
+      return `<article class="dcFleetRow"><div><a href="#management/configuration/${esc(r.node)}/verify">${esc(agentWithId(n.name,n.id))}</a>
+        <small>${r.checkedAt?'探测于 '+date(r.checkedAt):'暂无探测时间'}</small></div>
+        <div><span class="dcFlag" data-level="${r.state}">${labels[r.state]}</span></div>
+        <div>${esc(text)}${r.exceptions?' · '+r.exceptions+' 项例外':''}
+          ${r.lastChange?'<small>上次变化 '+date(r.lastChange)+'</small>':''}</div>
+        <a href="#management/configuration/${esc(r.node)}/verify">查看核验 ${icon('next')}</a></article>`;
+    }).join('')||(busy?'':'<p>没有匹配的设备。</p>'));
+  }
+  async function load(){
+    if(!valid()||busy||!operationOnline())return;
+    busy=true;error='';paint();
+    const start=identity(),ids=pool.nodes.map(n=>n.id),next=[];
+    try{
+      for(let i=0;i<ids.length;i+=50){
+        if(!valid()||start!==identity())return;
+        const nodes=ids.slice(i,i+50);
+        const {items}=await request('device-config/overview',{nodes});
+        if(items?.length!==nodes.length||items.some((r,j)=>r.node!==nodes[j]||!rank.includes(r.state)))throw Error();
+        next.push(...items);
+      }
+      if(!valid()||start!==identity())return;
+      revision=start;
+      snapshot=next.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state)||a.node.localeCompare(b.node));
+    }catch{error='核验报告不完整，请检查连接并刷新。';snapshot=[];revision=start;}
+    finally{busy=false;stamp=Date.now();paint();}
+  }
+  el('Sync').onclick=load;
+  el('Search').oninput=el('Filter').onchange=()=>{offset=0;paint()};
+  el('Prev').onclick=()=>{offset-=20;paint()};
+  el('Next').onclick=()=>{offset+=20;paint()};
+  panel.refreshChecks=()=>{
+    if(!valid())return;
+    if(!operationOnline())revision='';
+    if(revision!==identity())snapshot=[];
+    if(!busy&&(revision!==identity()||Date.now()-stamp>30000))load();
+    paint();
+  };
+  panel.refreshChecks();
 }

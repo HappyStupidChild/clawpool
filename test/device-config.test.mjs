@@ -21,10 +21,10 @@ async function setup(t){
   const operator=pool.access.issue({id:'staff',role:'operator'},master).token;
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(r=>server.close(r)));
-  function beat(configuration=report(),id=node){
-    return pool.transaction(()=>fleet.heartbeat({id,instance:'qa',mock:false,cpu:0,memory:0,slots:1,
+  function beat(configuration=report(),id=node,{receipt,...state}={}){
+    return pool.transaction(()=>fleet.heartbeat({id,instance:'qa',receipt,mock:false,cpu:0,memory:0,slots:1,
       agents:['main'],tags:[],running:[],machine:{configuration,fingerprint:(id===node?'b':'c').repeat(64),hostname:'safe',
-        agents:[{id:'main',model:'work/one'}],skills:[],checkedAt:Date.now(),ready:true,managed:true,gateway:true}}));
+        agents:[{id:'main',model:'work/one'}],skills:[],checkedAt:Date.now(),ready:true,managed:true,gateway:true,...state}}));
   }
   const api=async(path,data,expected=200,key=admin)=>{
     const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,{
@@ -89,4 +89,94 @@ test('local policy cannot grant arbitrary URLs or send an existing key to anothe
   assert(changeIssue(r,{type:'provider',id:'work',keyAction:'keep',model:{id:'one',maxTokens:1000,contextWindow:500}}));
   assert(!changeIssue(r,{type:'runtime',timeoutSeconds:120}));
   assert(changeIssue(r,{type:'mac',action:{awakeMinutes:30}}));
+});
+
+test('diagnostics track dispatch, acknowledgement, file verification, runtime proof and local changes independently',async t=>{
+  const {api,beat,pool,operator}=await setup(t);
+  const inspect=async()=> (await api('device-config/read',{nodes:[node]})).items[0].diagnostics;
+  const pick=async field=>(await inspect()).rows.find(r=>r.key===field);
+  const state={slotCeiling:8,followAgents:false,activation:{agents:['main'],limit:1,follow:false,cli:'work/two'}};
+  const r=report();
+  r.claw.defaults.maxConcurrent=2;
+  r.claw.defaults.model='work/one';
+  beat(r,node,state);
+  assert.equal((await pick('model')).status,'pending');
+  assert.equal((await pick('slots')).status,'matched');
+  const submission=await api('device-config/apply',plan());
+  const id=submission.ids[0];
+  assert.equal((await pick('maxConcurrent')).status,'queued');
+  assert.equal(beat(r,node,state).command.id,id);
+  assert.equal((await pick('maxConcurrent')).status,'running');
+  beat(r,node,{...state,activation:{...state.activation,applying:id}});
+  assert.equal((await pick('maxConcurrent')).status,'received');
+  r.claw.defaults.maxConcurrent=4;
+  r.revision='2'.repeat(64);
+  beat(r,node,{...state,receipt:{id,ok:true,message:'已回读'}});
+  const item=await pick('maxConcurrent');
+  assert.equal(item.status,'unverified');
+  assert.equal(item.receipt,'done');
+  assert.equal(item.rollback,2);
+  const old=(await inspect()).revision;
+  r.claw.defaults.maxConcurrent=6;
+  r.revision='3'.repeat(64);
+  beat(r,node,state);
+  const drift=await pick('maxConcurrent');
+  assert.equal(drift.status,'drift');
+  assert.equal(drift.restore,4);
+  const reconcile={action:'except',field:'maxConcurrent',node,revision:old};
+  await api('device-config/reconcile',reconcile,409);
+  reconcile.revision=(await inspect()).revision;
+  await api('device-config/reconcile',reconcile,403,operator);
+  await api('device-config/reconcile',reconcile);
+  assert.equal((await pick('maxConcurrent')).status,'except');
+  await api('device-config/reconcile',{...reconcile,action:'accept'},409);
+  await api('device-config/reconcile',{...reconcile,action:'accept',revision:(await inspect()).revision});
+  assert.equal((await pick('maxConcurrent')).target,6);
+  assert.equal((await inspect()).history[0].field,'maxConcurrent');
+  assert.equal(pool.sql('SELECT count(*) n FROM operations').get().n,1);
+  for(const tab of ['config_observed','config_drift','config_targets']){
+    const raw=JSON.stringify(pool.sql('SELECT * FROM '+tab).all());
+    assert(!raw.includes(url)&&!raw.includes(auth));
+  }
+  pool.sql('DELETE FROM inventory WHERE node=?').run(node);
+  assert.equal(pool.sql('SELECT count(*) n FROM config_targets').get().n,0);
+});
+
+test('stale or absent evidence cannot be accepted, and older Worker reports do not imply runtime success',async t=>{
+  const {api,beat}=await setup(t);
+  const inspect=async()=> (await api('device-config/read',{nodes:[node]})).items[0].diagnostics;
+  assert.equal((await inspect()).rows.find(r=>r.key==='slots').status,'unverified');
+  const stale=report();
+  stale.checkedAt-=180000;
+  beat(stale);
+  const d=await inspect();
+  assert.equal(d.complete,false);
+  await api('device-config/reconcile',{node,field:'model',action:'accept',revision:d.revision},409);
+  assert.equal(d.rows.find(r=>r.key==='model').status,'stale');
+  beat(report(),node,{slotCeiling:2,activation:{agents:['main'],limit:4,follow:false}});
+  assert.equal((await inspect()).workerEvidence,false);
+});
+
+test('fleet overview separates partial reports and runtime differences without serializing credential details',async t=>{
+  const {api,beat,operator}=await setup(t);
+  const r=report();
+  r.claw.defaults.model='work/one';
+  const body={nodes:[node,'other','new']};
+  const extra={slotCeiling:4,followAgents:false,activation:{limit:1,agents:['main'],follow:false,cli:'work/two'}};
+  beat(r,node,extra);
+  beat(report(),'other');
+  await api('device-config/overview',body,403,operator);
+  await api('device-config/overview',{nodes:Array.from({length:51},(_,i)=>'n'+i)},400);
+  const result=await api('device-config/overview',body);
+  assert.deepEqual(result.items.map(i=>i.state),['attention','partial','offline']);
+  assert.ok(!JSON.stringify(result).includes(url));
+  assert.ok(!JSON.stringify(result).includes('work/'));
+  extra.activation.cli='work/one';
+  beat(r,node,extra);
+  assert.equal((await api('device-config/overview',body)).items[0].state,'observed');
+  const {diagnostics}= (await api('device-config/read',{nodes:[node]})).items[0];
+  const proposal=plan();
+  proposal.targets[0].diagnosisRevision=diagnostics.revision;
+  await api('device-config/reconcile',{node,action:'accept',field:'model',revision:diagnostics.revision});
+  await api('device-config/apply',proposal,409);
 });

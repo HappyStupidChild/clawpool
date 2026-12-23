@@ -45,6 +45,8 @@ function beat(id,generation=1){
   return fleet.heartbeat({id,instance:'isolated-worker',mock:false,cpu:10,memory:15,slots:2,tags:[],agents:['main'],
     delivery:{pending:0,expired:0,oldestAt:null,fault:false,blocked:false},workerVersion:releaseVersion,running:[],
     machine:{fingerprint:hash(id),hostname:'Mac',checkedAt:now,configuration,ready:true,gateway:true,managed:id!=='readonly',
+      slotCeiling:6,followAgents:false,activation:{agents:['main'],limit:2,follow:false,cli:id==='one'?'local/example-v2':'local/example-v1'},
+      startup:{worker:'ready',gateway:'ready'},fixedUpgradeVersions:['2026.10.3'],
       version:'2026.10.3',agents:[{id:'main',isDefault:true,model:'local/example-v1'}],skills:[]}});
 }
 let browser;
@@ -87,6 +89,19 @@ try{
       assert.deepEqual(bad,[],width+'px');
     }
   };
+  async function capture(name,width){
+    if(!process.argv.includes('--screenshots'))return;
+    const before=p.viewportSize();
+    await p.setViewportSize({width,height:950});
+    await p.waitForSelector('#toast',{state:'hidden'});
+    await p.evaluate(name=>{
+      document.activeElement.blur();
+      if(name.startsWith('configuration-check'))document.querySelector('#dcView .dcSwitch').scrollIntoView({block:'start'});
+      else window.scrollTo(0,0);
+    },name);
+    await p.screenshot({path:join(import.meta.dirname,'../docs/images/'+name+'.png')});
+    await p.setViewportSize(before);
+  }
   const open=async id=>{
     await go('management/configuration/'+id);
     await wait('#dcNode');
@@ -98,9 +113,34 @@ try{
   await p.tap('[href="#management/configuration/one"]');
   await wait('[data-dc-provider="local"]');
   assert.ok((await p.innerText('#dcView')).includes(url));
+  await capture('device-config',1360);
   assert(!(await p.content()).includes(old));
   assert.match(await p.innerText('[data-dc-provider=hidden]'),/地址已隐藏/);
   await fit();
+  await p.tap('[data-dc-tab=verify]');
+  await wait('[data-verify-row=model]');
+  assert.match(await p.innerText('[data-verify-row=model]'),/运行有差异/);
+  assert.match(await p.innerText('[data-verify-row=slots]'),/核验一致/);
+  await fit();
+  await p.tap('[data-field=model][data-verify-action=accept]');
+  await wait('#editor[open]');
+  await p.tap('#save');
+  await p.waitForSelector('#editor',{state:'hidden'});
+  await p.waitForSelector('[data-field=model][data-verify-action=accept]',{state:'detached'});
+  assert.match(await p.innerText('[data-verify-row=model]'),/运行有差异/);
+  await capture('configuration-check',1360);
+  await capture('configuration-check-mobile',390);
+  await go('management/verification');
+  await wait('.dcFleetRow');
+  assert.equal(await p.locator('.dcFleetRow').count(),ids.length);
+  assert(!(await p.innerText('#dcOverview')).includes(url));
+  await capture('fleet-verification',1360);
+  await fit();
+  await p.fill('#dcSearch','one');
+  assert.equal(await p.locator('.dcFleetRow').count(),1);
+  await p.tap('.dcFleetRow a:last-child');
+  await wait('[data-verify-row=model]');
+  await p.tap('[data-dc-tab=provider]');
   await open('readonly');
   assert.equal(await p.locator('[data-dc-edit]').count(),0);
   await open('legacy');
