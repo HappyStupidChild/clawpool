@@ -8,7 +8,7 @@
 
 ### 值班助手
 
-正式管理员使用 POST /api/oncall/ 下列路径，发送 JSON。接口拒绝查询参数。读取不触发模型请求。[操作说明](operations-agent.md)
+正式管理员使用 POST /api/oncall/ 下列路径，发送 JSON。接口拒绝查询参数。读取不触发模型请求。[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.81/docs/operations-agent.md)
 
 | 路径 | 请求与行为 |
 | --- | --- |
