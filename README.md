@@ -173,6 +173,12 @@ node demo.mjs
 
 ## 产品导览
 
+### 查看 OpenClaw 升级策略
+
+在「管理中心 → 版本与升级」核对当前版本、最新版本、升级策略和升级状态。开启官方稳定版托管后，可在「高级设置」查看固定版本清单。使用[执行机控制台](docs/images/worker-upgrade.png)修改清单后，已登记的 rc.72 Worker 会在下一次心跳同步。[查看手机版](docs/images/openclaw-upgrade-mobile.png) · [查看升级步骤](docs/openclaw-upgrades.md)
+
+![托管设备的升级策略和状态](docs/images/openclaw-upgrade.png)
+
 ### 查看 Mac 的 IP 和位置
 
 管理员打开「节点管理 → 设备详情 → 网络与位置」，可查看「设备 IP」、地址类型和安装位置。使用 rc.71 或更新版 Worker 时，点击「用 Apple 地图查地址」可查询当前定位附近的街道。所有已登记的新版 Mac Worker 默认使用 macOS 定位，需机主允许。Worker 在线时每小时更新一次，管理员也可点「刷新定位」。没有系统位置时，可按企业配置的私网网段提示大致地区。

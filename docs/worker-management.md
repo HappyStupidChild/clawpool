@@ -126,8 +126,6 @@ openclaw config get agents.entries.editor --json
 4. 输入本机节点 ID 确认。面板只修改当前节点的 `WORKER_UPGRADES`，不会执行升级、改动接单名单或重启服务。若检测后配置被其他进程改过，保存会被拒绝，请重新检测再核对。
 5. 等待下一次心跳，在「管理中心 → 版本与升级 → 高级设置」核对实际清单。旧版或仅使用环境变量启动时，先按原方式重启 Worker。升级前请阅读[升级流程](openclaw-upgrades.md)。
 
-![执行机控制台的稳定版托管](images/worker-upgrade.png)
-
 本机允许某个版本仅表示授权范围。能否升级还取决于当前版本、实际软件源和设备状态。若未看到「OpenClaw 升级授权」，请确认已选择登记过的节点并[更新执行机包](worker-quickstart.md#修改已登记的设备)。
 
 ## 双击「配置执行机.command」
