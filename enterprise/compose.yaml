@@ -1,0 +1,73 @@
+name: clawpool-ha
+x-controller: &controller
+  image: ${HA_IMAGE:-clawpool-ha:local}
+  env_file: ./member.env
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks: [control]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 35s
+  tmpfs:
+    - /work:uid=1000,gid=1000,mode=0700,size=3g
+    - /tmp:uid=1000,gid=1000,mode=0700,size=128m
+services:
+  postgres:
+    image: postgres:16-alpine
+    env_file: ./database.env
+    restart: unless-stopped
+    networks: [control]
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./role.sql:/docker-entrypoint-initdb.d/member.sql:ro
+    healthcheck:
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","postgres","-d","clawpool"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  init:
+    <<: *controller
+    profiles: [initialize]
+    environment:
+      CLAWPOOL_HA_PRIVATE_COMPOSE: '1'
+      CLAWPOOL_HA_NODE: init
+    command: ["node","enterprise/init.mjs","--empty"]
+    restart: 'no'
+  alpha:
+    <<: *controller
+    environment:
+      CLAWPOOL_HA_PRIVATE_COMPOSE: '1'
+      CLAWPOOL_HA_NODE: alpha
+    volumes:
+      - alpha-backups:/app/backups
+  bravo:
+    <<: *controller
+    environment:
+      CLAWPOOL_HA_PRIVATE_COMPOSE: '1'
+      CLAWPOOL_HA_NODE: bravo
+    volumes:
+      - bravo-backups:/app/backups
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    networks: [control,edge]
+    environment:
+      HA_WORKER_NAME: ${HA_WORKER_NAME:-localhost}
+    ports:
+      - "127.0.0.1:${HA_ADMIN_PORT:-14310}:4310"
+      - "${HA_WORKER_BIND:-127.0.0.1}:${HA_WORKER_PORT:-19443}:9443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+networks:
+  control:
+    internal: true
+  edge: {}
+volumes:
+  postgres: {}
+  alpha-backups: {}
+  bravo-backups: {}
+  caddy: {}

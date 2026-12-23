@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.81"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.81-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.82"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.82-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-137761?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
@@ -64,6 +64,10 @@
 
 **Docker Desktop 中的分组**　完整局域网部署会显示 6 个 Compose 项目、10 个容器。只有 `clawpool` 里的 `pool` 负责调度，其他项目按需启用，可独立维护。用 `docker compose ls --all` 查看项目，详见[项目与容器对照表](docs/docker-stack.md#项目与容器对照表)。
 
+**调度主备**　[可选部署](docs/availability.md)使用 PostgreSQL 保存共享数据页，两个调度端通过同一地址服务 Worker，任一时刻只允许一个主节点写入。开启后在「管理中心 → 调度主备」查看任期、节点和切换历史。原单机无需迁移。
+
+![调度主备和任期记录](docs/images/availability.png)
+
 **值班助手**　管理员打开[管理中心 → 值班助手](http://127.0.0.1:4310/#management/oncall)，勾选设备与权限，启用巡检。试试「跟踪 mini-01 每 15 分钟 持续 24 小时」或「授权助手调整并发」。本地指令可独立运行。自由对话和自动研判需[配置独立 OpenClaw 实例](docs/operations-agent.md)。
 
 ![持续跟踪与交接](docs/images/oncall.png)
@@ -76,6 +80,7 @@
 | 调度参数 | [调度策略](http://127.0.0.1:4310/#management/dispatch) 调整降载阈值、保留并发比例、负载权重和优先窗口，预览各设备变化后再保存 |
 | 资料和文件 | [存储配额](http://127.0.0.1:4310/#management/storage) 可分开设置每个账号的资料与产出上限。[我的产出文件](http://127.0.0.1:4310/#results/files) 支持搜索、下载、交接和删除 |
 | 离线告警 | [通知设置](http://127.0.0.1:4310/#management/notifications) 调整中断记录阈值和个人推送开关。设备派单仍按 20 秒心跳窗口判断 |
+| 调度主备 | [同机演练、跨主机配置与迁移](docs/availability.md) · [手机界面](docs/images/availability-mobile.png) |
 | 值班助手 | [使用、权限和八个开源方案对照](docs/operations-agent.md) · [手机界面](docs/images/oncall-mobile.png) |
 | 流程复用 | [工作流 → 我的模板](docs/business.md#个人流程模板) 保存、修改和删除个人编排，运行前另行选择本次业务资料 |
 | Worker 远程升级 | [版本与升级](http://127.0.0.1:4310/#management/versions) 自动检测 GitHub 发布，支持单机、批量、首台验证和失败回退。[旧设备首次启用与授权](docs/worker-updates.md) |
@@ -156,15 +161,15 @@ node demo.mjs
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.81)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.82)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，按部署方式填写 Worker 入口。给每台 Mac 填写节点 ID 和可选的设备名称。可批量编号，默认「连接后勾选」，无需预先知道智能体或并发。预览并确认签发。每台分别交付单行配置和专属一次性接入码，30 分钟内兑换。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.81/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。把执行机解压到本机用户主目录下的专用目录（如 `~/ClawPool/mini-01/`），避开桌面、文稿和下载。每台 Mac 用运行 OpenClaw 的普通账号双击「执行机控制台.command」。在本机浏览器导入配置，核对证书、智能体和并发，预检通过后再输入接入码。登记后安装登录自启，在调度端检查心跳。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.82/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。把执行机解压到本机用户主目录下的专用目录（如 `~/ClawPool/mini-01/`），避开桌面、文稿和下载。每台 Mac 用运行 OpenClaw 的普通账号双击「执行机控制台.command」。在本机浏览器导入配置，核对证书、智能体和并发，预检通过后再输入接入码。登记后安装登录自启，在调度端检查心跳。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **勾选接单设置**　在「接入跟踪」或「节点管理 → 设备详情」打开「勾选接单设置」。按本机回传的名称、ID 和模型选择成员，在下拉框选择整机共享并发。确认前不会派单，超出该 Mac 授权的部分需机主放行。已知完整配置时可在签发前切换到「预设配置」。
 5. **验证**　在「接入设备 → 接入批次」检查心跳和配置差异。升级后还显示旧版本、或登记后一直没上线时，先用[接入诊断](docs/operations.md#接入诊断)核对。进入设备详情，核对真实硬件、网关、模型和可接单岗位。在「新建任务」选择岗位，先做[派单预检](docs/dispatch.md#派单预检)，再到「节点管理 → 投产检查」查看哪些智能体缺少成功记录。确认权限和费用后，可对受限 Agent 发出标准试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
 5. **交给同事使用**　在「用户权限 → 部门管理」核对部门，在「设备设置」选择归属。打开「岗位管理」勾选能承担同一岗位的智能体，再用「添加用户」给员工授权。员工用个人令牌从手机或电脑提交任务。[分配和收回权限](docs/operations.md#给员工分配岗位)
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.81 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
+> 当前是 **v1.0.0-rc.82 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
 
 ### 手机与其他 Agent 平台怎么接入
 
@@ -174,7 +179,7 @@ node demo.mjs
 | Dify、n8n、另一套 OpenClaw 等 | `https://192.168.1.50:9444` | [创建应用](docs/apps.md)，交付绑定地址和专属令牌。从「接入示例」复制 MCP 或 OpenAPI 地址 |
 | 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
 
-请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.81/ClawPool-Apps.zip)，无需在执行机上安装它。
+请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.82/ClawPool-Apps.zip)，无需在执行机上安装它。
 
 ## 产品导览
 
@@ -520,6 +525,10 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 ## 版本动态
 
 下方历史截图来自各自的发布标签。查当前操作界面请看[本版图册](docs/screenshots.md)。
+
+### v1.0.0-rc.82
+
+[调度主备](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.82/docs/images/availability.png)新增 PostgreSQL 共享状态、故障选主、计划切换、离线迁移和升级前加密校验。保留 SQLite 单机模式。[部署指南](docs/availability.md) · [手机主备页](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.82/docs/images/availability-mobile.png)
 
 ### v1.0.0-rc.81
 

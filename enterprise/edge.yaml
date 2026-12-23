@@ -1,0 +1,18 @@
+# Run on a separate ingress host on the same trusted VPN.
+name: clawpool-ha-edge
+services:
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      HA_A: ${HA_A:?Set HA_A to first VPN address and port}
+      HA_B: ${HA_B:?Set HA_B to second VPN address and port}
+      HA_WORKER_NAME: ${HA_WORKER_NAME:?Set HA_WORKER_NAME to the stable DNS name or VPN IP}
+    ports:
+      - "127.0.0.1:${HA_ADMIN_PORT:-14310}:4310"
+      - "${HA_WORKER_BIND:?Set HA_WORKER_BIND to the dedicated VPN address}:9443:9443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+volumes:
+  caddy: {}

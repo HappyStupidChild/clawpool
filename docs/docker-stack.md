@@ -1,5 +1,7 @@
 # 按组部署 Docker 服务
 
+下面是单机方案。新增[调度主备](availability.md)独立使用 clawpool-ha 项目，默认占用本机 14310 和 19443。不要让两套调度端同时处理相同的 Worker。
+
 在控制端源码或[私有 npm 包](npm-package.md)解出的项目根目录执行。使用 Node.js 24.2+、本机 Docker Engine 和支持 `config --no-env-resolution`、`up --wait`、环境变量 secrets 的 Compose 插件。可先用 `docker compose version` 确认。远程部署请登录实际 Docker 主机执行，脚本通过该主机的 Unix socket 和本地端口检查服务。
 
 **每个集群只运行一个调度器。** 已有原生控制端时，请勿再启动 `pool`。各 Mac 继续在 macOS 上运行 [Worker 和本机 OpenClaw](worker-quickstart.md)，以便使用各自的智能体、桌面和系统权限。

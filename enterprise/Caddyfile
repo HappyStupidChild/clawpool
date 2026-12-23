@@ -1,0 +1,41 @@
+{
+    admin off
+    default_sni {$HA_WORKER_NAME:localhost}
+    auto_https disable_redirects
+}
+
+(cluster) {
+    reverse_proxy {$HA_A:alpha:4310} {$HA_B:bravo:4310} {
+        health_uri /healthz
+        health_status 200
+        health_interval 2s
+        health_timeout 2s
+        lb_policy first
+        lb_retries 0
+        transport http {
+            dial_timeout 1s
+        }
+    }
+}
+
+# Publish only on loopback. Do not expose the administration endpoint to the LAN.
+:4310 {
+    import cluster
+}
+
+https://{$HA_WORKER_NAME:localhost}:9443 {
+    tls internal
+    @worker {
+        method POST
+        path /api/enroll /api/worker/hello /api/worker/heartbeat /api/worker/claim /api/worker/finish
+    }
+    handle @worker {
+        request_body {
+            max_size 2097152
+        }
+        import cluster
+    }
+    handle {
+        respond 404
+    }
+}

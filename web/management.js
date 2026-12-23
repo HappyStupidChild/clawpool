@@ -64,10 +64,10 @@ function controllerBuild(){
 }
 
 function renderManagement(){
-  const tabIcons={oncall:'events',home:'home',configuration:'server',verification:'controls',healing:'server',reliability:'events',services:'events',backups:'backupIcon',versions:'updateIcon',
+  const tabIcons={availability:'server',oncall:'events',home:'home',configuration:'server',verification:'controls',healing:'server',reliability:'events',services:'events',backups:'backupIcon',versions:'updateIcon',
     notifications:'bell',dispatch:'controls',storage:'file'};
   if(page!=='management'||!canOpen('management'))return;
-  const tabs={home:'管理概览',...(!pool.demo?{oncall:'值班助手'}:{}),configuration:'设备配置',verification:'集群核验',healing:'自愈策略',reliability:'任务核查',dispatch:'调度策略',storage:'存储配额',services:'服务体检',backups:'调度端备份',versions:'版本与升级',notifications:'通知设置'};
+  const tabs={home:'管理概览',...(!pool.demo?{oncall:'值班助手'}:{}),...(pool.ha?{availability:'调度主备'}:{}),configuration:'设备配置',verification:'集群核验',healing:'自愈策略',reliability:'任务核查',dispatch:'调度策略',storage:'存储配额',services:'服务体检',backups:'调度端备份',versions:'版本与升级',notifications:'通知设置'};
   const key=location.hash.split('/')[1];
   const tab=key==='elastic'||key==='rollouts'||Object.hasOwn(tabs,key)?key:'home';
   const identity=JSON.stringify([tab,pool.user.id,['configuration','reliability'].includes(tab)?location.hash:'']);
@@ -79,6 +79,7 @@ function renderManagement(){
       <div id="managementPanel" data-view="${esc(identity)}"></div></div>`);
     panel=$('#managementPanel');
   }
+  if(tab==='availability')return renderAvailability(panel);
   if(tab==='oncall')return renderOnCall(panel);
   if(tab==='elastic')return renderElastic(panel);
   if(tab==='rollouts')return renderStages(panel);
@@ -124,7 +125,8 @@ function renderManagementLinks(panel,tab){
       <span id="mgMatches" role="status"></span></div><div id="mgDestinations"></div>`;
   }
   const body=searchable?panel.querySelector('#mgDestinations'):panel;
-  update(body,`<p class="mgIntro">${intro}</p>`+threshold+groups.map(([title,ids])=>
+  const standby=searchable&&pool.ha?'<section class="mgHelp panel"><div><h2>主调度端 · '+esc(pool.ha.owner)+'</h2><p>第 '+esc(pool.ha.epoch)+' 任 · '+pool.ha.members.filter(m=>m.node!==pool.ha.owner&&m.recent).length+' 台近期在线的备用节点</p></div><a href="#management/availability">调度主备 →</a></section>':'';
+  update(body,`<p class="mgIntro">${intro}</p>`+threshold+standby+groups.map(([title,ids])=>
     `<section class="mgGroup"><h2>${title}</h2><div class="mgItems">${ids.map(id=>features.get(id)).filter(Boolean).map(entry).join('')}</div></section>`
   ).join(''));
   if(searchable){
@@ -370,7 +372,7 @@ function workerReleaseControls(host){
     <div class="wuSource" role="status"></div>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.81/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.82/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
       <p>原安装目录为 rc.67 及以上的独立包升级到 rc.70 后会同步本机控制台。若设备提示面板未同步，请按以上步骤修复。原有权限保持不变。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>
@@ -493,5 +495,49 @@ function workerReleaseControls(host){
   return function sync(){
     if(current()&&operationOnline()&&!reading&&Date.now()>=nextRead)void load(false);
     else render();
+  };
+}
+
+function renderAvailability(panel){
+  const ha=pool.ha;
+  if(!ha||!isAdmin())return;
+  const seen=ts=>ts?new Date(ts).toLocaleString('zh-CN',{hour12:false}):'暂无';
+  const offline=!operationOnline();
+  const count=ha.members.filter(m=>m.recent&&m.node!==ha.owner).length;
+  update(panel,`<section class="panel dcSection" id="haStatus">
+    <div class="dcLine"><h2>调度主备</h2><b>PostgreSQL · ${esc(ha.cluster)}</b></div>
+    <p role="status">${offline?'已离线，以下为上次读取的状态。':count?'统一入口由当前主节点服务。备用节点争取下一任期前会核对集群配置。':'没有近期在线的备用节点。请检查其他调度实例和数据库连接。'}</p>
+    <div class="haStats">
+      <div><small>当前主节点</small><strong>${esc(ha.owner)}</strong></div>
+      <div><small>主节点任期</small><strong>第 ${esc(ha.epoch)} 任</strong></div>
+      <div><small>上批提交用时</small><strong>${esc(ha.latency)} ms</strong></div>
+      <div><small>共享工作库</small><strong>${(ha.size/1048576).toFixed(1)} MiB</strong></div>
+    </div>
+    <p>最近提交 #${esc(ha.revision)} · ${seen(ha.committed)}</p>
+    <h3>调度节点</h3>
+    ${ha.members.map(m=>`<article class="dcLine"><div><b>${esc(m.node)} · ${m.node===ha.owner?'主节点':m.recent?'备用节点':'最近未报到'}</b>
+      <small>最近报到 ${seen(m.seen)}</small></div>
+      ${m.node!==ha.owner?'<button data-ha="'+esc(m.node)+'" '+(!m.recent||offline||ha.busy?'disabled':'')+'>切换到此节点</button>':''}</article>`).join('')}
+    <p>${ha.busy?'请先排空任务、工作流、运维和恢复演练。':'计划切换前请先停止新的派单。'}近期报到只表示能连接共享库，接管还需校验数据完整性。</p>
+    <h3>最近任期</h3>
+    ${ha.history.map(r=>`<article class="dcLine"><div><b>第 ${esc(r.epoch)} 任 · ${esc(r.owner)}</b><small>${seen(r.started)} · 从提交 #${esc(r.revision)} 载入</small></div>
+      <span>${r.actor?esc(r.actor)+' 指定 '+esc(r.requested)+(r.owner===r.requested?'':' · 已改选'):r.epoch==='1'?'首次选主':'自动选主'}</span></article>`).join('')}
+    <p>任期记录表示已取得数据库锁。以实际健康检查和设备心跳确认接管结果。</p>
+  </section>`);
+  panel.onclick=e=>{
+    const b=e.target.closest('[data-ha]');
+    if(!b||b.disabled||!operationOnline())return;
+    const target=b.dataset.ha,token=activeToken,actor=pool.user.id;
+    edit('计划切换调度端',`<p>主节点 ${esc(ha.owner)} → ${esc(target)}，当前第 ${esc(ha.epoch)} 任。提交后入口短暂中断，指定节点优先接管 10 秒，超时由在线节点重新选主。请核对新任期和设备心跳。</p>
+      <label>输入备用节点名称 ${esc(target)} 确认<input name="confirm" required autocomplete="off"></label>`,
+    '确认切换',async f=>{
+      if(!panel.isConnected||!operationOnline()||activeToken!==token||pool.user.id!==actor||ha.epoch!==pool.ha?.epoch)
+        throw Error('会话或任期已变化，请刷新后重新核对');
+      const confirm=f.get('confirm');
+      if(confirm!==target)throw Error('备用节点名称不一致');
+      try{await request('ha/handoff',{target,epoch:ha.epoch,confirm});}
+      catch{throw Error('未收到切换确认，请刷新核对当前任期和运行任务，勿重复提交');}
+      return '已申请切换，等待新主节点上线';
+    });
   };
 }

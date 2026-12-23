@@ -67,3 +67,12 @@ test('absent or malformed device match does not identify a previous Worker as lo
     assert.doesNotMatch(message,/本机旧实例|指纹与本机一致|private/);
   }
 });
+
+test('missing hardware identity does not masquerade as an unreachable controller',()=>{
+  for(const platform of ['linux','darwin']){
+    const out=[];
+    heartbeatDiagnostics(line=>out.push(line),{platform}).failed({code:'DEVICE_ID_UNAVAILABLE',message:'private'});
+    assert.match(out[0],platform==='linux'?/machine-id/:/UUID/);
+    assert.doesNotMatch(out[0],/控制端连接|private/);
+  }
+});

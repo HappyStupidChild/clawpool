@@ -41,7 +41,9 @@ async function start(){
   catch {
     console.error('手机提醒配置无效，已关闭并清除旧订阅偏好。请运行 node ops/ntfy.mjs --check 核对。');
   }
-  const {server,pool} = createPoolServer({file:DB_PATH,
+  const ha=process.env.CLAWPOOL_HA_CLUSTER||process.env.CLAWPOOL_HA_NODE||process.env.CLAWPOOL_HA_DIR?
+    await (await import('./enterprise/cluster.mjs')).joinCluster():null;
+  const {server,pool} = createPoolServer({file:ha?.file??DB_PATH,
     observerUrl:process.env.CLAWPOOL_OBSERVER_URL,observerToken:process.env.CLAWPOOL_OBSERVER_TOKEN,localStatusFile:process.env.CLAWPOOL_STATUS_FILE, workers, integration, integrations,noticeTransport,
     tlsCertificates:plan.map(entry=>entry.certificate),
     appUrl,workerUrl,mobileUrl,admin:ADMIN_TOKEN,metrics:METRICS_TOKEN});
@@ -55,8 +57,14 @@ async function start(){
     await Promise.all(dedicated.map(close));
     await stopSnapshots?.();
     await close(server);
+    if(ha){
+      await ha.stop();
+      pool.close();
+      await ha.close();
+    }
   }
   try {
+    await ha?.start(pool);
     for(const entry of plan) dedicated.push(entry.create(server));
     stopSnapshots=startSnapshots(pool);
     if(process.env.CLAWPOOL_WORKER_RELEASE_OFFLINE!=='1')pool.workerReleases.start();
@@ -73,4 +81,10 @@ async function start(){
   for (const event of ['SIGTERM','SIGINT']) process.once(event,stop);
 }
 try {await start();}
-catch(e){console.error(e.message);process.exitCode=1;}
+catch(e){
+  if(process.env.CLAWPOOL_HA_CLUSTER||process.env.CLAWPOOL_HA_NODE||process.env.CLAWPOOL_HA_DIR){
+    console.error('主备启动失败，未以单机模式运行',e.code||e.name);
+    process.exit(1);
+  }
+  console.error(e.message);process.exitCode=1;
+}

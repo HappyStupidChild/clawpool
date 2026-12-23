@@ -1,0 +1,30 @@
+# One instance per controller host. Use a routable private VPN IP reachable only from the edge.
+name: clawpool-member
+services:
+  member:
+    image: ${HA_IMAGE:-clawpool-ha:local}
+    env_file: ./member.env
+    restart: unless-stopped
+    environment:
+      CLAWPOOL_HA_NODE: ${HA_NODE:?Set HA_NODE to a unique controller name}
+      CLAWPOOL_HA_PRIVATE_COMPOSE: '0'
+      PGSSLROOTCERT: /run/pg-root.crt
+    ports:
+      - "${HA_BIND:?Set HA_BIND to this controller VPN IP}:4310:4310"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 35s
+    tmpfs:
+      - /work:uid=1000,gid=1000,mode=0700,size=3g
+      - /tmp:uid=1000,gid=1000,mode=0700,size=128m
+    volumes:
+      - backups:/app/backups
+      - type: bind
+        source: ./pg-root.crt
+        target: /run/pg-root.crt
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  backups: {}

@@ -226,7 +226,7 @@
       <label>访问令牌<input type="password" name="token" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-describedby="loginHelp authError" required></label>
       <details class="loginNote"><summary>首次登录，令牌从哪里获取？</summary>
         <p>手机或电脑登录请向管理员申请个人令牌。管理员可在「用户权限 → 添加用户」签发。</p>
-        <p>首次部署时，请管理员在调度器本机打开控制台，从 <code>ops/server.env</code> 中复制 <code>ADMIN_TOKEN</code> 等号后的值。请将主管理员令牌留在调度器上。</p>
+        <p>首次部署时，请管理员在调度器本机打开控制台，从 <code>ops/server.env</code>（主备版为 <code>enterprise/member.env</code>）中复制 <code>ADMIN_TOKEN</code> 等号后的值。请将主管理员令牌留在调度器上。</p>
         <p>设备接入码和外部应用令牌无法登录控制台。请勿转发配置文件或完整截图。</p>
       </details>
       <p class="error" role="alert" id="authError"></p>
