@@ -1,7 +1,8 @@
 {
   "gateway": {
     "mode": "local",
-    "bind": "loopback"
+    "bind": "loopback",
+    "http": {"endpoints":{"chatCompletions":{"enabled":true}}}
   },
   "tools": {
     "profile": "minimal",

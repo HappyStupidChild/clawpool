@@ -48,6 +48,7 @@ function toast(text) {
 }
 
 function signOut(message = '') {
+  if($('#oncallAlert'))$('#oncallAlert').hidden=true;
   clearJobHandoff();
   resetTargetPicker();
   resetTargetGuides();
@@ -189,6 +190,11 @@ async function refresh(includeHistory = true) {
     $('#auth').hidden = true;
     $('#shell').hidden = false;
     $('#warning').hidden = true;
+    const oncallAlert=$('#oncallAlert');
+    if(oncallAlert){
+      oncallAlert.hidden=!pool.oncallAlert;
+      oncallAlert.textContent=pool.oncallAlert?'值班助手 · '+pool.oncallAlert+' →':'';
+    }
     approvalSession?.sync();
     $('#mode').classList.toggle('sim',pool.demo);
     $('#mode').textContent = pool.demo ? '模拟环境' : roleName();

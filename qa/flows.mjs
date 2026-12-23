@@ -132,7 +132,11 @@ async function exercise(mobile){
     await api(start,valid,token,403);
   }
   await api(receipt,{requestId:'weekly'},operator,404);
-  const p=await browser.newPage({viewport:mobile?phone:desktop,hasTouch:mobile,isMobile:mobile,timezoneId:'Asia/Shanghai'});
+  // Keep desktop layout in both engines. On scaled macOS displays the
+  // headless WebKit mouse may land outside the viewport. Use native touch
+  // in that engine, retaining mouse coverage in Chromium.
+  const touch=mobile||process.argv.includes('--webkit');
+  const p=await browser.newPage({viewport:mobile?phone:desktop,hasTouch:touch,isMobile:mobile,timezoneId:'Asia/Shanghai'});
   p.setDefaultTimeout(9700);
   const errors=[],starts=[],reads=[],stops=[],checks=[],previews=[],dialogTypes=[];
   let fail='',delayed=null;
@@ -181,7 +185,7 @@ async function exercise(mobile){
   };
   const wait=s=>p.locator(s).first().waitFor({state:'visible'});
   const hidden=s=>p.locator(s).first().waitFor({state:'hidden'});
-  const click=s=>p.locator(s).first()[mobile?'tap':'click']();
+  const click=s=>p.locator(s).first()[touch?'tap':'click']();
   const text=s=>p.locator(s).first().textContent();
   const ready=()=>p.waitForFunction(()=>!syncing&&!submitting);
   const login=async token=>{

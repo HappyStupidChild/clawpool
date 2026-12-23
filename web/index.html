@@ -140,6 +140,7 @@
   <script defer src="/quick.js"></script>
   <script defer src="/manage-services.js"></script>
   <script defer src="/resource-policy.js"></script>
+  <script defer src="/oncall.js"></script>
   <script defer src="/elastic.js"></script>
   <script defer src="/healing.js"></script>
   <script defer src="/reliability.js"></script>
@@ -281,6 +282,7 @@
           <button type="button" id="create" class="primary"><svg class="icon"><use href="#add"/></svg>新建任务</button>
         </div>
       </header>
+      <a hidden id="oncallAlert" href="#management/oncall" role="status"></a>
       <p id="warning" role="alert" hidden></p>
       <section id="receiptBar" aria-label="提交回执" tabindex="-1" hidden>
         <div role="status" class="receiptText">
