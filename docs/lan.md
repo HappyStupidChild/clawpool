@@ -1,5 +1,7 @@
 # 用局域网 IP 接入 Mac mini
 
+> 本页的 `node ops/lan-status.mjs` 仅检查原生证书。使用 Docker 的 Worker 专用入口时，在项目根目录运行 `node ops/check-worker-lan.mjs <调度器内网IP> ops/worker-lan-root.crt`，把占位符换成真实 IP。无需再启动原生调度器。
+
 适合办公室内可以互相访问的设备。调度器使用 Node.js 24.2+ 和本机的 `openssl`，无需 Docker 和域名。示例中调度器的固定地址是 `192.168.1.50`，请替换为实际地址。可以在「系统设置 → 网络」中查看当前连接的 IP，再由网络管理员保留该地址。
 
 | 访问者 | 入口 | 用途 |

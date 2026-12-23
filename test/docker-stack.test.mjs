@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {promisify} from 'node:util';
 import {randomBytes} from 'node:crypto';
 import {resolve} from 'node:path';
-import {plan, running, probe, controllerProbe, checkMounts, startServices, buildHint} from '../ops/docker-stack.mjs';
+import {localGatewayStatus,plan, running, probe, controllerProbe, checkMounts, startServices, buildHint} from '../ops/docker-stack.mjs';
 import {createPoolServer} from '../lib/http.mjs';
 
 test('Docker commands require an explicit deployment target and reject extra options',()=>{
@@ -195,4 +195,11 @@ test('local gateway uses the same image and data volume without an upstream mode
   assert.match(yaml,/^model_list: \[\]$/m);
   assert.match(yaml,/store_model_in_db: false/);
   assert.doesNotMatch(yaml+local,/OPENAI_API_KEY/);
+});
+test('status identifies the active gateway mount without resolving or printing deployment secrets',()=>{
+  for(const [name,local] of [['litellm.yaml',false],['litellm-local.yaml',true]]){
+    assert.equal(localGatewayStatus(args=>args[0]==='ps'?'a'.repeat(12):resolve('observability',name)),local);
+  }
+  assert.throws(()=>localGatewayStatus(()=>''),/唯一/);
+  assert.throws(()=>localGatewayStatus(args=>args[0]==='ps'?'a'.repeat(12):'/other/litellm.yaml'),/其他配置/);
 });

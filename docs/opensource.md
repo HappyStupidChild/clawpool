@@ -67,6 +67,12 @@ git -C upstream/src/openclaw switch -c local-development
 
 真实 `.env`、模型凭据、内部证书、数据库、运行日志、本机测试目录和下载缓存不向公开仓库同步。备份和恢复步骤见[恢复指南](recovery.md)。子模块引用指向各自的上游仓库，GitHub 源码 ZIP 不能代替离线源码备份。
 
+### 核对标准 Docker 调度端
+
+在本机已完整检出子模块且工作区干净的 main 分支执行 `npm run verify:deployment`。命令通过本机 Docker 套接字检查 `clawpool-pool-1` 的健康状态、镜像提交和实际运行文件的 SHA-256。只读取构建清单中的代码、静态资源及随包文件，不读取业务数据卷或部署密钥。
+
+发布机另可运行 `npm run verify:deployment -- --github`。需要可读取仓库的 GitHub CLI、unzip 和本版本完整的 dist 发布附件。额外核对 HappyStupidChild/clawpool 的 main、版本标签、控制端 ZIP 内的提交号，以及八个附件的上传状态、大小及摘要。出现差异时返回非零状态，命令不会更新任何部署。执行机版本另在「设备版本」查看。主备部署和其他 Compose 项目需独立验收。
+
 ## 2. 安装官方 npm 包
 
 只装队列依赖时使用 `connectors`。另可单选 `openclaw` 或 `paperclipai`，也可一次装齐。锁定的 OpenClaw 要求 Node.js 24.16.0 至 24.x 或 26.1.0 以上，Paperclip 要求至少 24.11.0。请勿在运行中的服务目录执行安装。脚本使用 [npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci/)，初次安装前先核对锁文件及本地平台要求。

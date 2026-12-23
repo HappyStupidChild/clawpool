@@ -46,8 +46,8 @@ function docker(args,message,env=runtime,timeout=12000){
     throw Error(message+(e.code==='ETIMEDOUT'?'（超时）':'')+hint);
   }
 }
-function compose(name,live){
-  const {file,env}=profiles[name];
+function compose(name,live,empty=false){
+  const {env}=profiles[name],file=empty?'observability/gateway-local.yaml':profiles[name].file;
   let vars=runtime;
   if(!live)vars={...runtime,...preview};
   else if(name==='remote'){
@@ -60,7 +60,7 @@ function compose(name,live){
     try{config=parseEnv(readFileSync(join(root,env),'utf8'))}
     catch{throw Error('缺少或无法解析 '+env+'，请按 observability/README.md 初始化')}
     const required=name==='monitor'?['METRICS_TOKEN','GRAFANA_PASSWORD']:
-      ['OPENAI_API_KEY','LITELLM_MASTER_KEY','LITELLM_SALT_KEY','LITELLM_DB_PASSWORD'];
+      [...(empty?[]:['OPENAI_API_KEY']),'LITELLM_MASTER_KEY','LITELLM_SALT_KEY','LITELLM_DB_PASSWORD'];
     for(const k of required)if(!config[k]?.trim())throw Error('请在 '+env+' 设置 '+k);
   }else if(live&&name==='pool'&&!existsSync(join(root,'ops/server.env'))){
     throw Error('缺少 ops/server.env，请先执行 node ops/init.mjs <接入地址>');
@@ -254,9 +254,23 @@ export function startServices(name,run,{offline=false,launch=docker}={}){
   }
   return up(services,name==='pool'?['--build']:[]);
 }
+// Determine the existing model profile from the running container, never from
+// the presence of a key. Only the status command may select the empty model list.
+export function localGatewayStatus(read=docker){
+  const id=read(['ps','-q','--filter','label=com.docker.compose.project=clawpool-gateway',
+    '--filter','label=com.docker.compose.service=litellm'],'无法读取本机网关状态');
+  if(!/^[a-f0-9]{12,64}$/.test(id))throw Error('未找到唯一运行中的 LiteLLM 网关，请检查 clawpool-gateway');
+  const mounted=read(['inspect','--format','{{range .Mounts}}{{if eq .Destination "/app/config.yaml"}}{{.Source}}{{end}}{{end}}',id],
+    '无法确认网关配置挂载');
+  if(mounted===join(root,'observability/litellm-local.yaml'))return true;
+  if(mounted===join(root,'observability/litellm.yaml'))return false;
+  throw Error('运行中的网关使用其他配置目录，请在实际部署目录检查');
+}
 async function live(name,action){
   const start=action!=='status';
-  const {services,file}=profiles[name],run=compose(name,true);
+  const empty=!start&&name==='gateway'&&localGatewayStatus();
+  const {services}=profiles[name],file=empty?'observability/gateway-local.yaml':profiles[name].file;
+  const run=compose(name,true,empty);
   run(['config','--quiet'],'请核对 '+file+' 及实际部署配置');
   if(start){
     if(name==='remote'){
@@ -270,7 +284,7 @@ async function live(name,action){
     running(name,ps,name==='remote'?process.env.RUSTDESK_BIND:local);
     return probe(name,run);
   },start?60:0);
-  console.log(name+' · '+result);
+  console.log(name+' · '+result+(empty?' · 本机空模型模板，未验证模型推理':''));
 }
 async function main(args){
   if(args.length===1&&['--help','-h'].includes(args[0]))return console.log(help);

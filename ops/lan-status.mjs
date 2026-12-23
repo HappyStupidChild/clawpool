@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Offline only. No env files from the process, network requests, trust changes or rotation.
+import {lstatSync} from 'node:fs';
+import {join} from 'node:path';
 import {readNativeLan} from './access.mjs';
 import {certificateStatus} from '../lib/certificate-window.mjs';
 
@@ -56,6 +58,10 @@ if(import.meta.main) {
   if(args.length===1&&args[0]==='--help') console.log(usage);
   else if(args.length===0||(json&&args.length===1)) {
     const report=inspectLan();
+    const present=file=>!!lstatSync(join(import.meta.dirname,file),{throwIfNoEntry:false});
+    if(report.status==='invalid'&&!present('lan')&&present('worker-lan.env')&&present('worker-lan-root.crt')){
+      report.advice='本目录未启用原生监听，发现 Docker Worker 入口配置。此命令不检查 Docker 证书。请按 docs/docker-stack.md 使用 node ops/check-worker-lan.mjs 检查实际地址与 ops/worker-lan-root.crt。';
+    }
     console.log(json?JSON.stringify(report):format(report));
     process.exitCode=codes[report.status];
   } else {

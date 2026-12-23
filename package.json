@@ -1,6 +1,6 @@
 {
   "name": "clawpool",
-  "version": "1.0.0-rc.84",
+  "version": "1.0.0-rc.85",
   "private": true,
   "license": "Apache-2.0",
   "files": [],
@@ -15,6 +15,7 @@
     "upstream": "node ops/upstream.mjs",
     "deps": "node ops/packages.mjs",
     "verify:sources": "node qa/source-sync.mjs",
+    "verify:deployment": "node qa/deployment-sync.mjs",
     "verify:official": "node qa/official-packages.mjs",
     "doctor": "node ops/local-watch.mjs check",
     "docker:stack": "node ops/docker-stack.mjs",

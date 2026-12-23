@@ -159,3 +159,10 @@ test('missing LAN setup, help and rejected arguments do not initialize files or 
   assert.match(run(2,['--json','--dir=never-display']).advice,/用法/);
   assert.ok(!existsSync(dir));
 });
+test('Docker-only deployment gets the correct verification command without reading credentials or reporting native success',t=>{
+  const {dir,run}=fixture(t,false);
+  for(const name of ['worker-lan.env','worker-lan-root.crt'])writeFileSync(join(dir,'..',name),'never-display');
+  const report=run(2);
+  assert.equal(report.status,'invalid');
+  assert.match(report.advice,/check-worker-lan/);
+});

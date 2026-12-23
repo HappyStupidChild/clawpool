@@ -16,7 +16,7 @@ Docker Desktop 按 Compose 项目分组。**完整局域网部署有 6 个项目
 | `clawpool-worker-lan` | `edge` | Caddy 在调度端私网地址的 9443 端口提供 Worker 专用 HTTPS 入口，不开放管理台 | [ops/worker-lan.yaml](../ops/worker-lan.yaml) | [单独用 Compose 管理](#让同一局域网的-mac-接入本机调度器) |
 | `clawpool-connectors` | `redis`、`temporal` | 为 BullMQ 提供 Redis，运行 Temporal 开发服务器。两项按需启用 | [connectors/compose.yaml](../connectors/compose.yaml) | `redis`、`temporal` |
 | `clawpool-monitor` | `prometheus`、`grafana` | 采集调度指标，提供 [Grafana 看板](http://127.0.0.1:3000) | [observability/compose.yaml](../observability/compose.yaml) | `monitor` |
-| `clawpool-gateway` | `litellm`、`db` | LiteLLM 模型网关和专用 PostgreSQL。调度器另用自己的 SQLite 数据卷 | [gateway.yaml](../observability/gateway.yaml) 或 [gateway-local.yaml](../observability/gateway-local.yaml) | `gateway` 仅用于前者 |
+| `clawpool-gateway` | `litellm`、`db` | LiteLLM 模型网关和专用 PostgreSQL。调度器另用自己的 SQLite 数据卷 | [gateway.yaml](../observability/gateway.yaml) 或 [gateway-local.yaml](../observability/gateway-local.yaml) | `up gateway` 使用前者，`status gateway` 自动识别两种挂载 |
 | `clawpool-remote` | `hbbs`、`hbbr` | RustDesk 的设备注册与连接中继 | [ops/rustdesk.yaml](../ops/rustdesk.yaml) | `remote` |
 
 **启动顺序与依赖**　先启动 `pool`，再启动需要的局域网入口和监控，两者默认接入 `clawpool_default` 网络。停止 `pool` 会中断调度，即使其他项目仍在运行。维护时沿用原项目名和容器名，避免通过 `-p` 或 `COMPOSE_PROJECT_NAME` 意外切换网络和数据卷，导致体检或离线导出找不到原容器。保留调度数据、内部 CA 和 RustDesk 身份密钥所在的卷，日常启停请勿使用 `down -v`。
@@ -31,7 +31,7 @@ docker compose --env-file ops/worker-lan.env -f ops/worker-lan.yaml ps
 ```
 
 - `docker:stack` 的组名与 Docker Desktop 的项目名有区别。`redis` 和 `temporal` 共用一个项目，`edge` 单独用 Compose 管理。`check` 只解析脚本支持的模板，`status` 每次检查一个组。`up` 可能重建容器，详见[命令范围](#命令范围)。
-- 两个网关模板共用项目名和数据库卷，按实际配置选用一个。尚未接入上游模型时，按[本机网关说明](../observability/README.md)检查 `gateway-local.yaml`。空模型清单下，网关和数据库健康也无法执行模型推理。
+- 两个网关模板共用项目名和数据库卷，按实际配置选用一个。尚未接入上游模型时，按[本机网关说明](../observability/README.md)检查 `gateway-local.yaml`。运行 `npm run docker:stack -- status gateway` 时会从容器挂载识别当前模板。空模型模板不要求填写上游密钥，健康只表示网关与数据库就绪。值班助手的模型接入在后台单独配置。
 - 10 个容器的计数包含 Redis 和 Temporal。macOS 上的 Worker、OpenClaw、RustDesk 客户端、自动体检及单独运行的 Node.js 连接器均在此计数之外。管理台的 11 项体检还会检查宿主机服务，不能按容器数判断是否漏装。
 
 ## 调度端自动体检与登录恢复
