@@ -275,7 +275,7 @@ function workerReleaseControls(host){
     <div class="wuSource" role="status"></div>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.68/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.69/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
       <p>若旧版本机控制台缺少「设备配置授权」或「调度端托管」，请按以上步骤更新本机面板。已有升级开关保持原值，新增托管权限默认关闭。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>

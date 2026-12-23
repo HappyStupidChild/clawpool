@@ -141,6 +141,7 @@ function showHealth(data) {
   }
   const registered = !!data.config;
   $('serviceActions').hidden = !registered;
+  paintLocation(data);
   showDelegation(data);
   showUpgradeAccess(data.config,data.delegation?.grants.upgrades);
   showPolicy(data);
@@ -433,6 +434,62 @@ function editMode() {
   set('authInfo',registered?[status.config.internal?'内部 CA':status.config.url.startsWith('https:')?'系统证书':'同机回环',
     status.config.managed?'已开启受限管理':'只读探测',status.config.outbox?'开启结果补传':'仅内存交付'].join(' · '):'');
 }
+let fixAttempt=0,autoProfile='';
+function paintLocation(data){
+  const network=data.network;
+  $('locationCard').hidden=!data.config||!network;
+  if(!data.config||!network)return;
+  const fix=network.fix,active=fix&&fix.at+86400000>Date.now();
+  badge('locationBadge',network.issue?'文件异常':network.enabled?'自动定位开启':'已关闭',network.enabled?'ok':'warn');
+  rows('locationInfo',[
+    ['网卡 IP',network.addresses===null?'不上报':network.addresses.join('、')||'未检测到'],
+    ['纬度 / 经度',active?fix.lat+' / '+fix.lon:'—'],
+    ['失效时间',active?new Date(fix.at+86400000).toLocaleString('zh-CN'):'—']
+  ]);
+  $('clearFix').hidden=!network.enabled&&!network.issue;
+  $('shareFix').textContent=network.enabled?'更新定位':'开启自动定位';
+  const profileKey=JSON.stringify([data.config.id,data.config.url]);
+  if(autoProfile!==profileKey){
+    autoProfile=profileKey;
+    set('locationHint',network.enabled?'正在等待浏览器定位授权…':'');
+    if(network.enabled)setTimeout(()=>{if(status===data)locateDevice()},0);
+  }
+}
+async function locateDevice(){
+  const data=status;
+  if(closed||!data?.network?.enabled||!data.config)return;
+  const {id,revision}=data.config,expectedAt=data.network.fix?.at??null;
+  const attempt=++fixAttempt;
+  const valid=()=>attempt===fixAttempt&&!closed&&status===data&&data.network.enabled;
+  const hint=text=>{if(valid())set('locationHint',text)};
+  if(!navigator.geolocation)return hint('浏览器不支持定位，可请管理员填写安装位置。');
+  hint('正在获取本机位置，请按浏览器提示授权。');
+  try{
+    const coords=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(
+      pos=>resolve(pos.coords),err=>reject(Error(err.code===1?'定位未获允许。请检查浏览器与 macOS 定位服务权限后点「更新定位」。':
+        '未能定位。请稍后重试或请管理员填写安装位置。')),
+      {timeout:15000,maximumAge:0,enableHighAccuracy:false}));
+    if(!valid())return;
+    const fix={lat:+coords.latitude.toFixed(3),lon:+coords.longitude.toFixed(3),accuracy:coords.accuracy};
+    const result=await api('location',{id,revision,expectedAt,fix});
+    if(!valid())return;
+    Object.assign(data.network,result,{issue:false});
+    paintLocation(data);
+    hint('已保存，待 Worker 下一次成功心跳上报。');
+  }catch(e){hint(e.message||'定位失败，请稍后重试。')}
+}
+async function toggleLocation(enable){
+  ++fixAttempt;
+  const {id,revision}=status.config;
+  const result=await api('location',{id,revision,fix:enable?true:null,expectedAt:status.network.fix?.at??null});
+  Object.assign(status.network,result,{issue:false});
+  paintLocation(status);
+  set('locationHint','');
+  if(enable)locateDevice();
+  return enable?'自动定位已开启。':'已关闭并清除本机位置。下一次成功心跳后，调度端同步清除。';
+}
+$('shareFix').onclick=()=>status.network.enabled?locateDevice():run('正在开启定位…',()=>toggleLocation(true));
+$('clearFix').onclick=()=>run('正在关闭定位…',()=>toggleLocation(false));
 function render(data, preserve=false) {
   const same = status && data.config?.id===status.config?.id && (!!data.config||!data.profiles.length);
   const keep = preserve && same && (changed()||!data.config);

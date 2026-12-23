@@ -176,6 +176,19 @@
           <dl id="detection"></dl>
           <ul id="issues" hidden></ul>
         </section>
+        <section class="card" id="locationCard" aria-labelledby="locationTitle" hidden>
+          <div class="line">
+            <h2 id="locationTitle">网络与位置</h2>
+            <span class="badge" id="locationBadge"></span>
+          </div>
+          <dl id="locationInfo"></dl>
+          <p>自动定位默认开启。打开本面板并允许浏览器定位后，共享保留三位小数的经纬度，仅调度端管理员可见。位置有效 24 小时，关闭面板后不再采集。</p>
+          <p id="locationHint" role="status"></p>
+          <div class="actions">
+            <button type="button" id="shareFix">更新定位</button>
+            <button type="button" id="clearFix" hidden>关闭并清除</button>
+          </div>
+        </section>
         <section class="card" id="delegationCard" aria-labelledby="delegationTitle" hidden>
           <div class="line">
             <h2 id="delegationTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>调度端托管</h2>

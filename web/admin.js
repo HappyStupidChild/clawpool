@@ -409,6 +409,41 @@ function startupView(n,m){
     <p>${message}</p><p>在这台 Mac 的执行机包中双击「管理自启.command」，核对登录启动设置。</p>
   </section>`;
 }
+function devicePresence(n){
+  if(!isAdmin())return '';
+  const p=n.presence,fix=p?.fix,live=p&&n.online&&pool.now-p.at<20000;
+  const rows={
+    '设备 IP':p?.hidden?'执行机已关闭上报':p?.addresses?.length?p.addresses.join('、'):
+      p?.addresses?'未检测到可用网卡':p?'未上报，请核对 Worker 版本':'等待心跳',
+    ...(p?.peer?{[p.viaProxy?'代理连接 IP':'连接来源 IP']:p.peer}:{}),
+    ...(p?.forwarded?{'代理转报 IP':p.forwarded+'（未核实）'}:{}),
+    '安装位置':n.site||'未填写',
+    '自动定位':p?.automatic===false?'执行机已关闭':p?.automatic?'已开启':'未上报',
+    '浏览器定位':fix?fix.lat.toFixed(3)+'，'+fix.lon.toFixed(3)+'（纬度、经度）':'暂无有效位置',
+    ...(fix?{'定位精度':'约 '+fix.accuracy.toLocaleString('zh-CN')+' 米','采集时间':date(fix.at),'失效时间':date(fix.at+86400000)}:{}),
+    ...(p?{'最近上报':date(p.at)}:{})
+  };
+  return `<section class="panel inset devicePresence">
+    <div class="tools"><h2>网络与位置</h2>${action('deviceSite',n.id,n.site?'编辑安装位置':'填写安装位置')}</div>
+    <p class="netStamp">${n.mock?'模拟设备 · ':''}${live?'最近心跳':'上次记录 · 非实时'} · 仅管理员可见</p>
+    ${infoRows(rows)}
+    <p>连接来源可能是代理、Docker 或 VPN 地址。网卡地址由执行机上报。</p>
+    ${fix?'<p>仅显示最近一次定位，设备移动后可能有偏差。</p>':'<p>在这台 Mac 上打开新版「执行机控制台」，按浏览器提示允许自动定位。</p>'}
+  </section>`;
+}
+function editDeviceSite(n){
+  const revision=n.siteRevision;
+  edit('设备安装位置',`<p>${esc(n.name||n.id)} · ${esc(n.id)}</p>
+    <label>安装位置<input name="site" maxlength="96" autocomplete="off" placeholder="例如 上海办公室 · 三层 A 区 08 号机柜" value="${esc(n.site||'')}"></label>
+    <p>用于标记办公室、机房或工位。留空保存即可清除，不影响执行机定位。</p>`,'保存位置',async data=>{
+    const site=data.get('site').trim();
+    if(invalidSearchText(site,96))throw Error('请填写地点，不要输入凭据。');
+    if(!operationOnline()||!isAdmin()||findNode(n.id)?.siteRevision!==revision)throw Error('设备状态已变化，请刷新后重试。');
+    await request(endpoint('nodes',n.id,'site'),{site,revision});
+    return site?'安装位置已保存':'安装位置已清除';
+  });
+}
+
 function deviceOverview(n,m) {
   const detection=canOperate()?agentDetection(n):null;
   const settings = infoRows({
@@ -443,7 +478,7 @@ function deviceOverview(n,m) {
       <div class="tools">${toolsFor(n,'gateway.start','启动网关')}${toolsFor(n,'gateway.restart','重启网关')}
         ${toolsFor(n,'gateway.stop','停止网关')}${toolsFor(n,'model.set','设置模型')}${toolsFor(n,'upgrade','升级 OpenClaw')}</div>
     </section>${startupView(n,m)}${remote}</div>
-    <div><section class="panel inset">
+    <div>${devicePresence(n)}<section class="panel inset">
       <div class="tools"><h2>设备信息</h2>${isAdmin() && validFingerprint(m.fingerprint) ? action('copyFingerprint',n.id,'复制指纹') : ''}</div>${settings}
       ${!pool.demo&&canOperate()?`<p>${esc(transportNote(n))}</p>
         <div class="tools">${button('workerConsole',n.id,icon('workerIcon')+'执行机控制台打开方式')}
@@ -1399,6 +1434,7 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'deviceSite': return isAdmin()&&node&&editDeviceSite(node);
     case 'workerConsole': return node&&workerConsoleGuide(node);
     case 'inactiveUsers': return openInactiveUsers();
     case 'targetGuides': return isAdmin() && openTargetGuides();

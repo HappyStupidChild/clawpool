@@ -11,6 +11,17 @@ let browser;
 try{
   browser=await launchPhone(home);
   const p=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  // Use synthetic inputs only. No access to this Mac's location or network inventory.
+  await p.addInitScript(()=>{
+    Object.defineProperty(navigator,'geolocation',{value:{getCurrentPosition(ok){
+      ok({coords:{latitude:31.23042,longitude:121.47372,accuracy:120}});
+    }}});
+  });
+  await p.route('**/api/status',async route=>{
+    const response=await route.fetch(),data=await response.json();
+    if(data.network)data.network.addresses=['192.168.50.27'];
+    await route.fulfill({response,json:data});
+  });
   const errors=[];
   p.on('pageerror',()=>errors.push('pageerror'));
   p.setDefaultTimeout(10000);
@@ -87,6 +98,15 @@ try{
   assert.ok(await p.isHidden('#upgradeEdit'));
   assert.ok(await p.isHidden('#delegationEdit'));
   const token=read().WORKER_TOKEN;
+  await p.waitForFunction(()=>document.querySelector('#locationInfo').textContent.includes('31.23'));
+  await p.tap('#clearFix');
+  await ready();
+  assert.match(await p.textContent('#locationBadge'),/已关闭/);
+  await p.tap('#refresh');
+  await ready();
+  assert.match(await p.textContent('#locationBadge'),/已关闭/);
+  await p.tap('#shareFix');
+  await p.waitForFunction(()=>document.querySelector('#locationInfo').textContent.includes('121.474'));
   writeDispatchNotice(join(home,'ops'),config.id,{slots:6,agents:['qc']});
   await p.tap('#refresh');
   await ready();

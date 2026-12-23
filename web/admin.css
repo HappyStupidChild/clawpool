@@ -349,3 +349,8 @@ button.danger:hover { background:#fff4f5; }
   .setupChoice > input { grid-row:span 2; }
   .setupTools button { padding:4px 0; font-size:13px; }
 }
+
+.devicePresence .netStamp { color:#475d78; font-size:12px; margin-top:6px; }
+.devicePresence .facts { grid-template-columns:minmax(85px,26%) minmax(0,1fr); }
+.devicePresence dd { overflow-wrap:anywhere; user-select:text; font-variant-numeric:tabular-nums; }
+.devicePresence .tools { justify-content:space-between; }

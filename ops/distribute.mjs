@@ -16,7 +16,7 @@ for(const entry of entries){
   const file=entry.slice(entry.indexOf('\t')+1);
   if(envExamples.includes(file))continue;
   if(file.startsWith('upstream/src/')&&!entry.startsWith('160000 commit '))throw Error('上游源码目录只能包含子模块引用');
-  if(/(^|\/)(?:\.local|\.status|\.env|data|node_modules|dist|ntfy\.json(?:\..*)?)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i.test(file))
+  if(/(^|\/)(?:\.worker-location|\.local|\.status|\.env|data|node_modules|dist|ntfy\.json(?:\..*)?)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i.test(file))
     throw Error('请先移除私有文件 '+file);
 }
 for(const file of envExamples)verifyTrackedExample(cwd,revision,file);

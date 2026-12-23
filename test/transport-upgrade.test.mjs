@@ -211,3 +211,34 @@ test('operator upgrades require approval and recheck actual local authorization 
     assert.equal((await beat(id,{upgradeVersions:[target]})).command,undefined);
   }
 });
+
+test('network observations are admin-only, scoped to accepted heartbeats and kept separate from site labels', async t=>{
+  const {api,beat,state,operator,employee,viewer}=await fixture(t);
+  const headers={'x-forwarded-proto':'https','x-forwarded-for':'192.168.50.27'};
+  const fix={at:now,lat:31.214277,lon:121.478721,accuracy:34,extra:'ignore'};
+  const presence={addresses:['192.168.50.27','127.0.0.1','10.90.0.3','::1','2001:db8::1','fe80::2%en1','not-IP','192.168.50.27'],fix};
+  await beat('mac1',{},headers,{presence});
+  const node=async()=> (await state()).nodes.find(n=>n.id==='mac1');
+  const first=await node();
+  assert.deepEqual(first.presence.addresses,['192.168.50.27','10.90.0.3','2001:db8::1']);
+  assert.deepEqual(first.presence.fix,{at:now,lat:31.214,lon:121.479,accuracy:100});
+  assert.equal(first.presence.forwarded,'192.168.50.27');
+  await beat('mac1',{},headers,{instance:'other',presence:{}},409);
+  assert.deepEqual((await node()).presence,first.presence);
+  const data={site:'上海办公室 A 区',revision:0};
+  const path='nodes/mac1/site';
+  await api(path,data);
+  assert.equal((await node()).site,data.site);
+  await api(path,data,undefined,409);
+  for(const who of [operator,employee,viewer]){
+    const visible=await state(who);
+    assert.doesNotMatch(JSON.stringify(visible),/192\.168\.50\.27|上海办公室 A 区|121\.479/);
+    await api(path,{site:'',revision:1},who,403);
+  }
+  await beat('mac1',{}, {...headers,'x-forwarded-for':'1.2.3.4, 5.6.7.8'});
+  assert.equal((await node()).presence.fix,null);
+  assert.equal((await node()).presence.forwarded,null);
+  assert.equal((await node()).site,data.site);
+  await api(path,{site:'',revision:1});
+  assert.equal((await node()).site,'');
+});

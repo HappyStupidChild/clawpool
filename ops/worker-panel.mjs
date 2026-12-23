@@ -8,6 +8,7 @@ import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
 import {releaseVersion,openClawRelease} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
+import {localAddresses,locationStore} from '../lib/worker-network.mjs';
 import {EnrollmentError,enroll,dispatchOptions} from './enroll.mjs';
 import {localDispatch,readDispatchNotice} from '../lib/dispatch-settings.mjs';
 import {checkLocation,macLogin,preflight,startupRisk} from './worker-preflight.mjs';
@@ -155,7 +156,18 @@ function manager(clock){
       fields(body,['id']);
       const {system,openclaw,profiles,localReady}=await detect();
       ensure(body.id===undefined||profiles.includes(body.id),'未找到该节点，请刷新后重试。');
-      const id=body.id??profiles[0], config=id?profile(id).config:null;
+      const id=body.id??profiles[0], selected=id?profile(id):null,config=selected?.config??null;
+      let network=null;
+      if(config){
+        const env=selected.current.env;
+        network={addresses:env.WORKER_REPORT_IP==='0'?null:localAddresses()};
+        try{
+          const store=locationStore(dir,id,env.POOL_URL,env.WORKER_TOKEN);
+          network.enabled=store.enabled(clock());
+          network.fix=store.read(clock());
+        }
+        catch{network.issue=true;}
+      }
       let caFingerprint='';
       try{caFingerprint=knownCA()?.fingerprint||''}catch{/* Invalid certificates remain blocked at preflight. */}
       const startup=await inspectStartup({id});
@@ -168,8 +180,24 @@ function manager(clock){
       }
       const policy=config?.managed?await policyView(config.id):null;
       const delegation=config?.managed?await delegationView(config.id):null;
-      return {version:releaseVersion,remoteUpdate,policy,delegation,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
+      return {version:releaseVersion,remoteUpdate,policy,delegation,network,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
+    }
+    if(action==='location'){
+      fields(body,['id','revision','fix','expectedAt']);
+      const {current,config}=profile(body.id);
+      ensure(config.revision===body.revision,'配置已变更，请重新检测后再操作。');
+      const store=locationStore(dir,config.id,current.env.POOL_URL,current.env.WORKER_TOKEN);
+      const now=clock();
+      if(body.fix===true)ensure(!store.enabled(now),'定位已开启，请刷新。');
+      else if(body.fix!==null){
+        ensure(store.enabled(now),'自动定位已关闭，请刷新后再操作。');
+        ensure((store.read(now)?.at??null)===body.expectedAt,'位置已变更，请重新检测。');
+        ensure(body.fix&&Number.isFinite(body.fix.lat)&&Number.isFinite(body.fix.lon)&&Number.isFinite(body.fix.accuracy),
+          '请使用本机浏览器重新定位。');
+      }
+      try{return {fix:store.save(body.fix===null||body.fix===true?body.fix:{...body.fix,at:now},now),enabled:body.fix!==null}}
+      catch{fail('未能保存位置，请检查定位结果及本地文件权限。')}
     }
     if(action==='check'){
       fields(body,['config','scope','ca','slotCeiling','followAgents']);
@@ -333,7 +361,7 @@ export async function startPanel({clock=Date.now,idleMs=1800000}={}){
         const [file,type]=assets.get(req.url);
         return send(200,readFileSync(join(dir,'worker-ui',file)),type);
       }
-      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|upgrades|policy|delegation|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
+      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|location|upgrades|policy|delegation|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
       if(req.headers.origin!==origin||req.headers.authorization!=='Bearer '+key||
          !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||
          (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();
