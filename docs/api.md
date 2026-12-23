@@ -1398,7 +1398,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.77`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.78`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1415,7 +1415,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.77"
+  "version": "1.0.0-rc.78"
 }
 ```
 
@@ -1763,7 +1763,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.77"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.78"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。
 
@@ -1779,7 +1779,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 ```json
 {
   "kind": "worker.update",
-  "version": "1.0.0-rc.77",
+  "version": "1.0.0-rc.78",
   "nodes": ["pilot", "office-a", "office-b"],
   "phases": [{"count": 1, "minutes": 30}, {"count": 2, "minutes": 60}],
   "cpu": 95, "memory": 92, "minSuccess": 95
@@ -1796,3 +1796,15 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 - `POST /api/snapshots/drill` 提交 `{"id":"快照编号"}`。202 表示受理，完成后查询记录。running 表示进行中，ok 表示通过。local、replica、timeout、interrupted 分别指本机失败、挂载副本失败、超时和中断。
 - `POST /api/snapshots/drill-policy` 提交 `{"revision":0,"enabled":true}`，修订冲突返回 409。
 - 监控指标包括 clawpool_rehearsal_automatic、clawpool_rehearsal_replica_configured、clawpool_rehearsal_last_failed 和 clawpool_rehearsal_snapshot_timestamp_seconds。最后一项为 0 时暂无通过记录。
+
+## 动态并发
+
+正式管理员使用 `GET /api/elastic` 读取每台设备策略、当前上限、身份指纹、修订号、资源采样、排队岗位和预计空余位置。hourly 为 null 表示样本不足。接口拒绝查询字符串。
+
+`POST /api/elastic` 提交 node、fingerprint、revision 和完整 policy。请使用最近一次读取的值。设备身份、运行状态、维护或修订变化时返回 409。下方示例要求当前设备允许至少 4 个位置且名为 research 的智能体已经在本机清单内。
+
+```json
+{"enabled":true,"min":1,"base":2,"max":4,"cpu":70,"memory":85,"browser":1,"profiles":[{"agent":"research","kind":"browser"}]}
+```
+
+类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](dispatch.md#动态并发与资源画像)。

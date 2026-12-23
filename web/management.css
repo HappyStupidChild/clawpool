@@ -174,3 +174,12 @@
   #suView :is(input,select),#suEdit :is(input,select) {font-size:16px;}
   .suLimits {grid-template-columns:1fr;}
 }
+
+#eaView,#eaForm {overflow-wrap:anywhere}
+#eaForm .eaGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:14px}
+#eaForm .eaGrid label {display:grid;gap:6px;min-width:0}
+#eaForm .eaGrid input,#eaForm select {min-width:0;width:100%;min-height:44px}
+#eaView .suRow {padding-block:18px}
+#eaView .suRow small {display:block;margin-top:5px;color:var(--muted)}
+#eaForm>label {display:flex;align-items:center;gap:10px;min-height:44px}
+#eaForm input[type=checkbox] {width:19px;height:19px;min-height:19px;flex:none;margin:0}

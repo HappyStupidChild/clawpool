@@ -19,6 +19,7 @@ function quickFeatures(){
     add('mgHealing','management','自愈策略','配置受控重启、隔离、资源保护与诊断','server','恢复 自动 重启 网关 降载');
     add('mgVerification','management','集群核验','核对设备保存值、运行差异和变更记录','controls','设置生效 配置漂移 诊断');
     add('mgConfiguration','management','设备配置','管理模型、请求地址、密钥与 Mac 设置','settingsGear','OpenClaw API Key 供应商 渠道 Token 路由 轮换 临时防休眠');
+    if(!pool.demo)add('mgElastic','management','动态并发与资源画像','设备并发范围、资源样本与浏览器上限','controls','负载 容量 预测 桌面');
     add('mgDispatch','management','调度策略','调整负载阈值、并发保留比例和磁盘提醒','controls','高负载 CPU 内存 降载 资源紧张');
     add('mgStorage','management','存储配额','调整每个账号的资料和产出文件容量','file','知识库 额度 个人空间 容量');
     add('mgServices','management','服务体检','检查容器、自启和必需服务范围','events','Docker Redis Temporal 监控 服务管理');
@@ -173,7 +174,7 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgConfiguration:'/configuration',mgVerification:'/verification',mgHealing:'/healing',mgReliability:'/reliability',mgDispatch:'/dispatch',mgStorage:'/storage',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgRollouts:'/rollouts',mgNotices:'/notifications',myArtifacts:'/files',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',appPaused:'/?state=paused',appUnread:'/?state=unread',appLimited:'/?state=limited',outages:'/?state=outages'};
+    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgConfiguration:'/configuration',mgVerification:'/verification',mgHealing:'/healing',mgReliability:'/reliability',mgDispatch:'/dispatch',mgElastic:'/elastic',mgStorage:'/storage',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgRollouts:'/rollouts',mgNotices:'/notifications',myArtifacts:'/files',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',appPaused:'/?state=paused',appUnread:'/?state=unread',appLimited:'/?state=limited',outages:'/?state=outages'};
     go('#'+entry.destination+(filters[entry.id]||''));
     return entry.open?.();
   }

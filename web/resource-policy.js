@@ -53,7 +53,7 @@ const renderResourcePolicy=(()=>{
           'CPU 或内存达到阈值时，自动降载的设备按保留比例降低并发。负载回落后自动恢复。磁盘低于提醒值只产生告警。':
           '每个账号分开计算两类额度，按上传者或任务发起人归属。排队和运行中的每份产出预留 1 MiB，完成后按实际大小结算。'}</p>
         <div class="rpLinks">${dispatch?
-          '<button type="button" class="simple" data-action="policy" data-id="">配置集群与分组降载开关</button><a href="#nodes">单机设置 ›</a>':
+          '<button type="button" class="simple" data-action="policy" data-id="">配置集群与分组降载开关</button><a href="#nodes">单机设置 ›</a><a href="#management/elastic">动态并发与资源画像 ›</a>':
           '<a href="#files">管理资料 ›</a><a href="#results/files">我的产出文件 ›</a>'}</div>
         <form id="rpForm">
           <div id="rpFields"></div>
