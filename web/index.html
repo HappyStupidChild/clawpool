@@ -141,6 +141,7 @@
   <script defer src="/manage-services.js"></script>
   <script defer src="/resource-policy.js"></script>
   <script defer src="/healing.js"></script>
+  <script defer src="/reliability.js"></script>
   <script defer src="/manage-backups.js"></script>
   <script defer src="/device-config.js"></script>
   <script defer src="/management.js"></script>
@@ -345,6 +346,21 @@
           <svg class="icon" aria-hidden="true"><use href="#flow"/></svg>派单预检
         </button>
       </div>
+      <details id="jobReliability">
+        <summary>任务可靠性 · 普通任务</summary>
+        <div class="pair">
+          <label>操作类型<select id="reliabilityKind">
+            <option value="">普通任务</option>
+            <optgroup label="只读或可重复任务"><option value="copy">文案生成</option><option value="analysis">数据分析</option><option value="query">只读查询</option></optgroup>
+            <optgroup label="涉及外部操作"><option value="file">文件修改</option><option value="email">邮件发送</option>
+              <option value="order">订单写入</option><option value="inventory">库存变更</option><option value="publish">内容发布</option>
+              <option value="approval">提交审批</option><option value="finance">财务操作</option><option value="other">其他外部写入</option></optgroup>
+          </select></label>
+          <label><span id="businessCaption">业务编号</span><input id="businessId" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,63}" autocomplete="off" placeholder="如 ERP-2026-001"></label>
+        </div>
+        <p id="policyTip"></p>
+        <small>请使用唯一编号，不填密钥或个人信息。策略与编号仅用于本次提交，不随草稿或模板保存。</small>
+      </details>
       <details id="scheduling">
         <summary>调度选项</summary>
         <label>所需技能（可选）<input name="skill" maxlength="100" list="skillList" autocomplete="off" placeholder="不限技能"></label>

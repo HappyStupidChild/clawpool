@@ -1,6 +1,6 @@
 #mgCenter { min-width:0; }
 .mgTabs { display:flex; flex-wrap:wrap; gap:5px; margin:0 0 20px; padding:5px; border:1px solid var(--rule); border-radius:14px; background:#fff; }
-.mgTabs a { color:#485a77; font-weight:600; min-height:44px; padding:8px 16px; display:flex; align-items:center; justify-content:center; border-radius:10px; }
+.mgTabs a { color:#485a77; font-weight:600; min-height:44px; padding:8px 10px; display:flex; align-items:center; justify-content:center; border-radius:10px; }
 .mgTabs a:hover { color:#183b9b; background:#f4f7ff; }
 .mgTabs a[aria-current] { color:#1945b7; background:#e9efff; }
 .mgCert { padding:20px 22px; }

@@ -39,9 +39,10 @@ const edit=id=>'[data-continue="'+id+'"]',drop=id=>'[data-drop="'+id+'"]';
 const errors=[],writes=[],saves=[];
 let loseSave=false,loseJob=false,hold=null;
 async function client(touch,token){
-  const p=await browser.newPage({viewport:touch?small:desktop,isMobile:touch,hasTouch:touch,timezoneId:'Asia/Shanghai'});
+  const useTap=touch||process.argv.includes('--webkit');
+  const p=await browser.newPage({viewport:touch?small:desktop,isMobile:touch,hasTouch:useTap,timezoneId:'Asia/Shanghai'});
   p.setDefaultTimeout(9000);
-  const click=s=>p.locator(s).first()[touch?'tap':'click']();
+  const click=s=>p.locator(s).first()[useTap?'tap':'click']();
   const wait=s=>p.locator(s).first().waitFor({state:'visible'});
   const hidden=s=>p.locator(s).first().waitFor({state:'hidden'});
   const ready=()=>p.waitForFunction(()=>!syncing&&!submitting);

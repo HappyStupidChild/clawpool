@@ -6,6 +6,26 @@
 
 正式管理员通过 POST /api/device-config/read 读取最多 50 个节点的脱敏配置，POST /api/device-config/apply 仅接受按设备版本绑定的结构化变更，新密钥需要逐台封装。操作可通过运维批次与回执查询。[授权与使用指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/device-config.md)
 
+### 控制台派单可靠性
+
+从 rc.75 开始，`POST /api/jobs` 可带 `reliability` 对象。使用原账号的 `Idempotency-Key` 核对回执，示例请求如下。
+
+```json
+{
+  "agent": "main",
+  "prompt": "核对采购单并按获准流程创建订单",
+  "reliability": {"kind": "order", "businessId": "ERP-2026-001"}
+}
+```
+
+- `copy`、`analysis`、`query` 可省略业务编号。外部操作 `file`、`email`、`order`、`inventory`、`publish`、`approval`、`finance`、`other` 必须填写业务编号，禁止 `maxAttempts > 1` 和 `safeToReplay: true`。姓名、凭据等敏感值不应作为业务编号。已有编号换请求号重发返回 409。相同请求号且原始内容一致，返回原任务 ID。
+- 以下管理接口仅接受管理员 POST JSON，禁止查询参数。 `/api/reliability/list` 可传 `view`（`attention`、`running`、`closed`、`all` 或 `checkpoints`）、`query`、`offset`，默认异常队列。每页最多 40 项。核查明细携带当前版本标记 `revision`。
+- `/api/reliability/decide` 提交 `job`、`businessId`、`revision`、`note` 和 `action`。操作可选 `take` 接管、`release` 解除、`confirmed` 业务完成、`compensated` 已在外部补偿、`close` 终止及 `retry` 核实未执行后重试。只有文件重试额外要求 `fileVersion`，记录人工核对过的版本。不能替代外部的文件锁和版本检查。
+- `/api/reliability/resume` 提交断点的 `workflow`、`job`、`revision` 和 `note`。处理说明 4 至 160 字。断点或证据变化返回 409，重新核查后再决定。
+- SQLite 报空间不足后，`GET /healthz` 返回 503 和 `storage_full`。数据库恢复写入且复检通过后重新接受新派单。
+
+### 设备保护与配置
+
 rc.74 新增正式管理员接口 `GET /api/healing` 和 `POST /api/healing`。禁止查询参数。读取返回 `defaults`、`bounds`、`now` 和 `items`。每台设备包括策略、身份指纹、修订号、自动重启支持状态、最近诊断和一小时尝试次数。写入时提交以下结构，指纹、修订号取自刚读取的设备，首次配置的修订号为空字符串。一次 1 至 50 个不同目标，身份或修订冲突返回 409，整批不写入。
 
 ```json
@@ -1378,7 +1398,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.74`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.75`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1395,7 +1415,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.74"
+  "version": "1.0.0-rc.75"
 }
 ```
 
@@ -1743,6 +1763,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.74"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.75"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

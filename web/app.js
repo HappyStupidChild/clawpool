@@ -399,6 +399,7 @@ function jobAction(job) {
   const guarded=(verb,label)=>`<button type="button" class="simple" data-action="${verb}" data-id="${esc(job.id)}" data-attempt="${job.attempts}">${label}</button>`;
   if (job.status === 'queued') return guarded('cancel','取消');
   if (job.status==='pending' && isAdmin() && job.appId) return action('appReview',job.id,'审批');
+  if(job.requiresReview)return isAdmin()?action('businessReview',job.id,'业务核查'):'';
   const resolve = isAdmin() && job.status==='review' ? action('resolveJob',job.id,'核查结案') : '';
   const retry = canOperate() && !job.appId && !job.retryBlocked && ['failed','review'].includes(job.status) ? guarded('retry','重试') : '';
   return resolve + retry;
@@ -597,6 +598,8 @@ async function showDetail(explicit=false) {
   const html = '<div class="detailState">'+pill(j.status)+followToggle(j)+trace+schedule+workflow+decision+'</div>'+reuseDetail(j)+handoffDetail(j) + rows({
       ...(j.scheduleDueAt!=null?{'定时派单':date(j.scheduleDueAt)+'（本地时间）'}:{}),
       ...(workflow?{'工作流步骤':j.workflowStep+' / '+j.workflowTotal}:{}),
+      ...(j.reliability?{'任务策略':j.reliability.label,'业务编号':j.reliability.businessId||'未设置',
+        '业务核查':j.reliability.decision||(j.reliability.protected?'禁止自动重试':'按调度选项执行')}:{}),
       '任务 ID': j.id, ...(j.appId?{'来源应用':j.appId,'应用能力':j.capability,...(isAdmin()&&j.appRequestId?{'原请求号':j.appRequestId}:{})}:{}),
       ...(j.waitReason && ['pending','queued'].includes(j.status)?{'等待原因':j.waitReason}:{}),
       '派单方式': j.byRole?'按角色 '+j.agent:'指定智能体',
@@ -609,6 +612,7 @@ async function showDetail(explicit=false) {
     }) + (role() === 'viewer' ? '<p>只读角色不显示任务正文和执行结果。</p>' :
       '<h3>任务指令</h3><pre>' + esc(j.prompt) + '</pre>' + (j.status==='succeeded'?resultText(j):'<h3>' + (awaitingDispatch(j) && j.attempts ? '上次尝试' : '执行结果') + '</h3><pre>' +
       esc(j.output || '暂无结果') + '</pre>')) +
+    (isAdmin()&&j.reconciliation?.length?'<h3>最近核查记录</h3>'+j.reconciliation.map(e=>'<p>'+esc(date(e.at)+' · '+e.label+' · '+e.actor+' · '+e.note)+'</p>').join(''):'')+
     (j.resolution && canOperate() ? '<h3>已核查结案</h3>' + rows({
       '核查人':j.resolution.actor, '结案时间':date(j.resolution.at), '核查说明':j.resolution.note
     }) : '') + '<div class="tools">'+(canOperate()&&j.status==='queued'?button('diagnose',j.id,'派单诊断'):'')+jobAction(j)+'</div>';
@@ -627,6 +631,7 @@ function compose(knowledge = '', targetAgent = '', employeeTarget, draft, handof
   resetEmployeeComposer();
   const agents = employee ? [] : list(nodes, 'agents');
   form.reset();
+  jobPolicy(true);
   resetFirstAgent();
   delete form.dataset.queueDemo;
   $('#testNote').hidden=true;
@@ -679,6 +684,7 @@ function availability() {
     '暂无匹配的在线设备，可预检具体原因。';
 }
 
+$('#reliabilityKind').onchange=()=>jobPolicy();
 form.addEventListener('input', () => { form.dataset.requestId = crypto.randomUUID(); availability(); });
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -688,6 +694,7 @@ form.addEventListener('submit', async event => {
     $('#firstAgent').focus();
     return;
   }
+  const reliability=jobPolicy();
   let job = Object.fromEntries(new FormData(form));
   job.safeToReplay = form.elements.safeToReplay.checked;
   job.prompt = job.prompt.trim();
@@ -717,6 +724,15 @@ form.addEventListener('submit', async event => {
       form.elements.skill.focus();
       return;
     }
+  }
+  if(reliability){
+    if(reliability.businessId&&!portalId.test(reliability.businessId)){
+      $('#jobReliability').open=true;
+      $('#formError').textContent='业务编号以字母或数字开头，仅允许英文字母、数字、下划线与短横线。';
+      $('#businessId').focus();return;
+    }
+    job.reliability=reliability;
+    if(form.elements.maxAttempts.disabled&&role()!=='employee'){job.maxAttempts=1;job.safeToReplay=false;}
   }
   const title=$('#jobTitle').value.trim();
   if(title){
@@ -785,6 +801,11 @@ document.addEventListener('click', async event => {
   if (verb === 'close' && button.closest('#composer') && personalDrafts.preventLoss()) return;
   if (verb === 'close') return button.closest('dialog').close();
   if (verb === 'node') { location.hash = 'nodes/'+encodeURIComponent(id); return; }
+  if(verb==='businessReview'&&isAdmin()&&itemId.test(id)){
+    clearScopedDetail();
+    location.hash='#management/reliability/'+id;
+    return;
+  }
   if (verb === 'attempts') return openAttempts(id);
   if (verb === 'workflow' && canOperate() && itemId.test(id)) {
     $('#detail').close();
@@ -860,6 +881,7 @@ $('#composer').addEventListener('close',()=>{
     clearJobHandoff();
     personalDrafts.reset();
     form.elements.prompt.value='';
+    jobPolicy(true);
     $('#jobTitle').value='';
     resetFirstAgent();
     clearKnowledge();
