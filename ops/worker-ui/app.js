@@ -143,7 +143,7 @@ function showHealth(data) {
   $('serviceActions').hidden = !registered;
   paintLocation(data);
   showDelegation(data);
-  showUpgradeAccess(data.config,data.delegation?.grants.upgrades);
+  showUpgradeAccess(data.config,data.delegation?.grants.upgrades,data);
   showPolicy(data);
   const opt=data.remoteUpdate;
   $('workerPermission').hidden=!registered||!opt;
@@ -930,19 +930,30 @@ $('policyForm').onsubmit=e=>{
 // restarts the Worker, contacts a registry or triggers the upgrade itself.
 const upgradeDialog=$('upgradeDialog');
 let upgradingProfile;
-function showUpgradeAccess(config,stable){
+function showUpgradeAccess(config,stable,data){
   $('upgradeCard').hidden=!config;
   $('upgradeList').replaceChildren();
   if(!config)return;
   const {managed,upgradeVersions:list}=config;
   $('upgradeActions').hidden=!managed;
+  const advanced=$('upgradeAdvanced');
+  const key=config.id+'/'+!!stable;
+  if(advanced.dataset.key!==key)advanced.open=!stable;
+  advanced.dataset.key=key;
+  $('upgradeSummary').hidden=!stable;
+  set('clawCurrent',data.openclaw?.version||'未知');
+  set('clawLatest',data.upgrade?.latest||'待核验');
+  set('clawStatus',data.upgrade?.status||'请重新检测');
+  if(!list?.length)$('upgradeList').textContent=list?'未设置固定版本':'清单格式有误';
   $('stableAccess').hidden=!status?.delegation;
   $('stableAccess').textContent=stable?'管理稳定版托管':'开启稳定版托管';
   badge('upgradeState',!managed?'只读探测':!list?'需检查':stable?'稳定版托管':list.length?list.length+' 个固定版':'未授权',
     list?.length||stable?'ok':managed?'warn':'');
   set('upgradeHint',!managed?'请先在本机「配置执行机.command」核对受限管理权限，启用后重新检测。':
     !list?'固定版本清单格式有误，请重新填写完整清单。':
-    (stable?'已允许调度端远程升级到本机核验的官方稳定版，无需逐版授权。':'可一次授权官方稳定版，今后由调度端发起单台或批量升级。')+'固定版本清单可选，修改清单需重载 Worker。');
+    '可一次授权官方稳定版，今后由调度端发起单台或批量升级。');
+  $('upgradeHint').hidden=!!stable&&!!list;
+  $('upgradeState').hidden=!!stable&&!!list;
   for(const version of list||[]){
     const value=document.createElement('span');
     value.textContent=version;

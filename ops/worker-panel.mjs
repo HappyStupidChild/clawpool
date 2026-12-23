@@ -6,8 +6,9 @@ import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
-const releaseVersion='1.0.0-rc.71'; // Panel can update independently of the root loader.
-import {openClawRelease} from '../lib/protocol.mjs';
+const releaseVersion='1.0.0-rc.72'; // Panel can update independently of the root loader.
+import {cliEnvironment} from '../lib/machine.mjs';
+import {openClawRelease,newerOpenClaw} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
 import {primaryAddress,locationStore} from '../lib/worker-network.mjs';
 import {EnrollmentError,enroll,dispatchOptions} from './enroll.mjs';
@@ -41,6 +42,22 @@ async function detect(){
   const report=JSON.parse(raw);
   ensure(report.format==='clawpool-worker-detection-v1','本机检测版本不匹配。');
   return report;
+}
+// Read-only local check. Never return the CLI report, credentials or paths to the browser.
+async function upgradeReport(openclaw){
+  try{
+    const {stdout}=await execute('openclaw',['update','status','--json'],{...options,timeout:8000,
+      env:{...cliEnvironment(),OPENCLAW_CONFIG_READONLY:'1',NO_COLOR:'1'}});
+    const data=JSON.parse(stdout),r=data?.releaseStatus,v=data?.update?.registry?.latestVersion;
+    const latest=openClawRelease(v)?v:null;
+    const status=!openclaw.gateway?'网关异常，请重新核验':
+      !r||r.gatewayScope==='remote'||r.gateway?.kind!=='responding'?'请在调度端核验运行版本':
+      r.split||r.cli?.version!==openclaw.version||r.gateway.version!==openclaw.version?'CLI 与网关版本不一致':
+      data.activeRun||data.runStatusPending||data.runStatusError||data.packageActivation||data.packageActivationError?'待激活或待确认':
+      !latest?'请重新核验':latest===openclaw.version?'已是最新版本':
+      newerOpenClaw(openclaw.version,latest)?'发现新版本，请在调度端核验':'当前版本高于软件源版本';
+    return {latest,status};
+  }catch{return {latest:null,status:'未能核验，请重新检测'};}
 }
 async function service(id,action){
   ensure(process.platform==='darwin'&&process.getuid()!==0,'启动项操作需要在 macOS 上使用普通登录账号。');
@@ -181,7 +198,8 @@ function manager(clock){
       }
       const policy=config?.managed?await policyView(config.id):null;
       const delegation=config?.managed?await delegationView(config.id):null;
-      return {version:releaseVersion,remoteUpdate,policy,delegation,network,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
+      const upgrade=delegation?.grants.upgrades?await upgradeReport(openclaw):null;
+      return {version:releaseVersion,remoteUpdate,policy,delegation,upgrade,network,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='location'){
@@ -295,8 +313,8 @@ function manager(clock){
         '请逐项填写不同的 OpenClaw 固定版本，最多 128 个。');
       ensure(JSON.stringify(list)!==JSON.stringify(config.upgradeVersions),'升级授权未变更。');
       saveConfig(dir,config.id,current,{WORKER_UPGRADES:list.join(',')});
-      return {message:(list.length?'已保存本机升级授权。':'已清空本机升级授权。')+
-        '请先暂停接单，等待任务和结果补传完成，再重载 Worker。请在调度端核对新心跳和授权版本后恢复接单。未执行升级。'};
+      return {message:(list.length?'已保存固定版本清单。':'已清空固定版本清单。')+
+        'rc.72 起下一次心跳自动同步。请在调度端「高级设置」核对清单。旧版需排空并重载。未执行升级。'};
     }
     if(action==='probe'){
       fields(body,['id']);

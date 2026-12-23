@@ -126,7 +126,9 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     print(`本机默认并发 ${dispatch.slots}，控制端可调上限 ${dispatch.slotCeiling}${env.WORKER_SLOT_CEILING ? '' : '（跟随默认值）'}，自动跟随${dispatch.followAgents ? '已开' : '已关'}。`);
     print('RC62 及以上版本通过登录服务或单个 --env-file=ops/节点ID.env 启动时，接单设置将在下一轮探测和心跳时更新。其他启动方式需排空任务后重新加载，旧版请先升级。');
   } else if (['1','2','3','5','6'].includes(choice)) {
-    print('请先暂停派单，排空任务并退出本机 Worker。保存后重新启动 Worker。');
+    if(choice==='1'&&env.WORKER_MANAGED==='1')
+      print('rc.72 起，已登记 Worker 单独调整固定版本清单时在下一次心跳同步。若还要改其他授权，请先排空任务，保存后重启。');
+    else print('请先暂停派单，排空任务并退出本机 Worker。保存后重新启动 Worker。');
   }
   if (choice === '1') {
     print('开启后允许管理员操作 Gateway、备份和恢复主配置、创建已预留的智能体。以下清单用英文逗号分隔，回车保留，输入 - 清空。');

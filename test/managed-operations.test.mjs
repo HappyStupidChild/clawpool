@@ -7,6 +7,8 @@ import {createMachine} from '../lib/machine.mjs';
 import {readDelegation,saveDelegation} from '../lib/worker-delegation.mjs';
 import {cleanDelegation,managementIssue} from '../lib/managed-operations.mjs';
 
+import {readConfig,saveConfig} from '../ops/worker-settings.mjs';
+
 function fixture(t){
   const parent=resolve('.local/tmp');
   mkdirSync(parent,{recursive:true});
@@ -42,7 +44,8 @@ function fixture(t){
   const machine=createMachine({id,directory,delegateDispatch:true,agents:['main'],env:{...env,HOME:directory},
     identify:async()=>({fingerprint:'a'.repeat(64)}),runFile});
   const submit=async(kind,args)=>machine.command({id:'check',kind,args});
-  return {machine,grant,submit,state,writes,env};
+  const pin=list=>saveConfig(dir,id,readConfig(dir,id),{WORKER_UPGRADES:list});
+  return {machine,grant,submit,state,writes,env,pin,dir,id};
 }
 
 test('delegation only adds models on this Mac and installed skills while granted',async t=>{
@@ -84,4 +87,47 @@ test('only the observed newer stable OpenClaw version supplements fixed permissi
   grant({upgrades:false});
   state.latest='2026.12.22';
   assert.deepEqual(await versions(),['2026.12.19']);
+});
+
+test('pinned upgrades follow saved settings on each heartbeat, including removal and failed reads',async t=>{
+  const {machine,grant,submit,pin,dir,id,writes}=fixture(t);
+  const initial=await machine.refresh();
+  const report=()=>machine.heartbeatSnapshot();
+  assert.deepEqual(report().fixedUpgradeVersions,['2026.12.19']);
+  pin('2026.12.19,2026.12.21');
+  assert.deepEqual(report().upgradeVersions,['2026.12.19','2026.12.21']);
+  assert.equal(report().checkedAt,initial.checkedAt);
+  pin('2026.12.21');
+  assert.deepEqual(report().upgradeVersions,['2026.12.21']);
+  assert.equal((await submit('upgrade',{version:'2026.12.19'})).ok,false);
+  grant({upgrades:true});
+  await machine.refresh();
+  assert.deepEqual(report().upgradeVersions,['2026.12.20','2026.12.21']);
+  const full=Array.from({length:128},(_,i)=>'2026.12.21-'+(i+1));
+  pin(full.join(','));
+  assert.deepEqual(report().upgradeVersions,['2026.12.20',...full]);
+  pin('');
+  assert.deepEqual(report().fixedUpgradeVersions,[]);
+  assert.deepEqual(report().upgradeVersions,['2026.12.20']);
+  grant({upgrades:false});
+  assert.deepEqual(report().upgradeVersions,[]);
+  assert.equal(report().managedStable,undefined);
+  assert.equal((await submit('upgrade',{version:'2026.12.21'})).ok,false);
+  pin('2026.12.19');
+  rmSync(join(dir,id+'.env'));
+  assert.deepEqual(report().upgradeVersions,[]);
+  assert.equal((await submit('upgrade',{version:'2026.12.19'})).ok,false);
+  assert.equal(writes.length,0);
+});
+
+test('changing fixed permissions during command validation blocks CLI writes',async t=>{
+  const {machine,pin,writes}=fixture(t);
+  let changed=false;
+  const result=await machine.command({id:'race',kind:'upgrade',args:{version:'2026.12.19'}},()=>{
+    if(!changed){pin('');changed=true;}
+    return true;
+  });
+  assert.equal(changed,true);
+  assert.equal(result.ok,false);
+  assert.equal(writes.length,0);
 });

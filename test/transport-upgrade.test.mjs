@@ -256,3 +256,21 @@ test('network observations are admin-only, scoped to accepted heartbeats and kep
   await api(path,{site:'',revision:1});
   assert.equal((await node()).site,'');
 });
+
+test('a verified stable candidate preserves every fixed permission, hidden from viewers',async t=>{
+  const {beat,machine,viewer}=await fixture(t);
+  const fixedUpgradeVersions=Array.from({length:128},(_,i)=>'2026.10.2-'+(i+1));
+  const upgradeVersions=[target,...fixedUpgradeVersions];
+  const report={fixedUpgradeVersions,upgradeVersions,managedStable:target,
+    delegation:{create:false,agents:false,slots:false,models:false,skills:false,upgrades:true,
+      allowedAgents:[],allowedModels:[],availableModels:[],allowedSkills:[],removable:[]},
+    upgradeCheck:{cliVersion:current,gatewayVersion:current,latestVersion:target,checkedAt:now,healthy:true,pending:false,split:false}};
+  await beat('mac1',report);
+  const m=await machine('mac1');
+  assert.deepEqual(m.fixedUpgradeVersions,fixedUpgradeVersions);
+  assert.deepEqual(m.upgradeVersions,upgradeVersions);
+  const visible=await machine('mac1',viewer);
+  for(const key of ['fixedUpgradeVersions','managedStable','upgradeVersions'])assert.ok(!Object.hasOwn(visible,key));
+  await beat('mac1',{...report,managedStable:next});
+  assert.deepEqual((await machine('mac1')).upgradeVersions,[]);
+});

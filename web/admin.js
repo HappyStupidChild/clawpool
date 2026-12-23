@@ -1087,7 +1087,7 @@ function clawUpgradeCompare(left,right){
 }
 function allowedUpgrades(n){
   const m=n?.machine,list=m?.upgradeVersions;
-  if(!m?.managed||!clawUpgradeTag(m.version)||!Array.isArray(list)||list.length>128||
+  if(!m?.managed||!clawUpgradeTag(m.version)||!Array.isArray(list)||list.length>(m.managedStable?129:128)||
     !list.every(clawUpgradeTag))return [];
   return [...new Set(list)].filter(tag=>clawUpgradeCompare(tag,m.version)>0)
     .sort((a,b)=>clawUpgradeCompare(b,a));
@@ -1099,7 +1099,9 @@ function clawUpgradeReview(nodes){
       !m.managed?'仅探测，请先在本机启用受控管理。':
       !Array.isArray(m.upgradeVersions)?'未上报升级授权，请更新并重载 Worker。':
       !clawUpgradeTag(m.version)?'无法确认当前版本，请刷新设备信息。':
-      !m.upgradeVersions.length&&m.delegation?.upgrades?'已托管官方稳定版升级，请核验版本后重试。':
+      !versions.length&&m.delegation?.upgrades&&m.version===m.upgradeCheck?.latestVersion&&
+        m.upgradeCheck.healthy&&!m.upgradeCheck.pending&&!m.upgradeCheck.split?'已是最新版本。':
+      !versions.length&&m.delegation?.upgrades?'已托管官方稳定版升级，请核验版本后重试。':
       !m.upgradeVersions.length?'本机尚未配置有效的 WORKER_UPGRADES。':
       !versions.length?'本机授权清单中没有更高版本。':
       m.power?.pendingPower?'已有电源计划，请先核对关机或重启安排。':'';
@@ -1133,7 +1135,7 @@ function clawUpgradeFields({items,common}){
         button('close','','返回升级授权','simple'):'<a href="#management/versions">如何配置升级授权 '+icon('next')+'</a>'):''}
     </div>
     ${disabled?'':`<p class="notice">${clawUpgradeNotice}</p>`}
-    ${disabled||!isAdmin()?`<p>可在执行机控制台托管官方稳定版升级，或通过「配置执行机.command」维护 WORKER_UPGRADES 并重载 Worker。${!isAdmin()?'授权调整请联系设备管理员。':''}</p>`:''}`;
+    ${disabled||!isAdmin()?`<p>可在执行机控制台托管官方稳定版升级，或在「高级设置」编辑固定版本。rc.72 起，已登记的受限管理 Worker 会在下次心跳同步清单。${!isAdmin()?'授权调整请联系设备管理员。':''}</p>`:''}`;
 }
 
 function commandBusy(n,kind){

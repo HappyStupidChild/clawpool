@@ -24,8 +24,9 @@ const all=['2026.9.15','2026.9.28','2026.10.3-2','2026.10.3-10','2026.10.4'];
 function beat(id,version,upgradeVersions,managed=true,upgradeCheck){
   fleet.heartbeat({id,instance:'fixture',mock:false,cpu:10,memory:15,slots:2,tags:[],agents:['main'],
     workerVersion:releaseVersion,running:[],machine:{fingerprint:String(ids.indexOf(id)+1).repeat(64),
-      hostname:'Mac',checkedAt:now,ready:true,gateway:true,managed,version,upgradeVersions,upgradeCheck,
-      ...(id==='other'?{managedStable:'2027.1.2',delegation:{create:false,agents:false,slots:false,models:false,
+      hostname:'Mac',transport:'worker-lan',checkedAt:now,ready:true,gateway:true,managed,version,upgradeVersions,upgradeCheck,
+      ...(['other','equal'].includes(id)?{...(id==='other'?{managedStable:'2027.1.2'}:{}),
+        fixedUpgradeVersions:id==='equal'?['2026.10.3']:[],delegation:{create:false,agents:false,slots:false,models:false,
         skills:false,upgrades:true,allowedAgents:[],allowedModels:[],availableModels:[],allowedSkills:[],removable:[]}}:{}),agents:[{id:'main'}],skills:[]}});
 }
 let browser;
@@ -38,7 +39,7 @@ try{
   pool.sql(`INSERT INTO operations(id,node,kind,args,status,message,actor,createdAt,updatedAt,instance)
     VALUES('recheck-user','equal','upgrade',?,'failed','更新结果与指定版本不一致，请在本机核查','admin',?,?,'older')`)
     .run(JSON.stringify({version:'2026.10.4'}),now-200000,now-150000);
-  beat('equal','2026.10.4',all,true,{cliVersion:'2026.10.4',gatewayVersion:'2026.10.4',latestVersion:'2026.10.4',
+  beat('equal','2026.10.4',['2026.10.3'],true,{cliVersion:'2026.10.4',gatewayVersion:'2026.10.4',latestVersion:'2026.10.4',
     checkedAt:now,healthy:true,pending:false,split:false,
     lastRun:{before:'2026.10.3',after:'2026.10.4',createdAtMs:now-190000,finishedAtMs:now-8000}});
   beat('other','2026.10.4',['2027.1.2'],true,{cliVersion:'2026.10.4',gatewayVersion:'2026.10.4',latestVersion:'2027.1.2',
@@ -47,6 +48,7 @@ try{
   beat('unknown','',all);
   fleet.settings('mac-a',{name:'杭州编辑室'});
   fleet.settings('mac-b',{name:'杭州编辑室'});
+  fleet.settings('equal',{name:'设计部 Mac mini'});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port;
@@ -115,7 +117,7 @@ try{
   await p.selectOption(kind,'upgrade');
   await check([],/先选择目标设备/);
   for(const [id,reason] of [['old',/未上报升级授权/],['empty',/WORKER_UPGRADES/],['readonly',/仅探测/],
-    ['equal',/没有更高版本/],['unknown',/无法确认当前版本/]]){
+    ['equal',/已是最新版本/],['unknown',/无法确认当前版本/]]){
     await choose(id);
     await check([],reason);
     await choose(id);
@@ -148,9 +150,25 @@ try{
   assert.equal(await p.inputValue(kind),'probe');
   await close();
   await p.tap('[data-upgrade-node="equal"]');
-  assert.match(await p.innerText('#editor'),/已安装软件源最新版本/);
+  assert.match(await p.innerText('#editor'),/已是最新版本/);
   await close();
-  assert.match(await p.innerText('.mgVersions'),/软件源最新 · 2026.10.4（已安装）/);
+  await p.evaluate(()=>document.activeElement.blur());
+  const row=p.locator('.mgRow:has([data-upgrade-node="equal"])');
+  assert.deepEqual(await row.locator('dt').allTextContents(),['当前版本','最新版本','升级策略','升级状态']);
+  assert.deepEqual(await row.locator('dd').allTextContents(),['2026.10.4','2026.10.4','官方稳定版托管','已是最新版本']);
+  assert.ok(await row.locator('details small').first().isHidden());
+  for(const width of [320,390,1360]){
+    await p.setViewportSize({width,height:820});
+    assert.ok(await row.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if(process.argv.includes('--preview')&&width!==320){
+      await row.screenshot({path:join(root,'upgrade-'+width+'.png')});
+    }
+  }
+  await row.locator('summary').tap();
+  assert.match(await row.locator('details').innerText(),/固定版本授权清单 · 2026\.10\.3/);
+  await p.evaluate(()=>refresh(false));
+  assert.ok(await row.locator('details small').first().isVisible());
+  await row.locator('summary').tap();
   await p.locator('[data-claw-batch]').filter({hasText:'批量核验'}).first().tap();
   assert.equal(await p.inputValue(kind),'probe');
   await close();

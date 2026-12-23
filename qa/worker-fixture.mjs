@@ -34,6 +34,7 @@ test "$OPENCLAW_CONFIG_READONLY" = 1
 test -z "\${WORKER_TOKEN:-}"
 case "$*" in
   '--version') echo 'OpenClaw 2026.12.14';;
+  'update status --json') echo '{"releaseStatus":{"split":false,"cli":{"version":"2026.12.14"},"gateway":{"kind":"responding","version":"2026.12.14"}},"update":{"registry":{"latestVersion":"2026.12.14"}}}';;
   'agent --help') printf '%s\\n' ' --message-file <path>' ' --session-key <name>' ' --timeout <seconds>' ' --json';;
   'agents list --json') echo '[{"id":"main","identityName":"主助理","isDefault":true},{"id":"qc","name":"质量检查","model":{"primary":"example/quality"},"workspace":"private-path"}]';;
   'health --timeout 5000 --json') echo '{"ok":true}';;

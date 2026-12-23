@@ -174,7 +174,7 @@ try{
   assert.equal(read().WORKER_UPGRADES,'2026.12.17,2026.12.17-1');
   assert.equal(read().WORKER_MANAGED,'1');
   assert.ok(read().WORKER_TOKEN===token);
-  assert.match(await p.innerText('#notice'),/重载 Worker/);
+  assert.match(await p.innerText('#notice'),/下一次心跳自动同步/);
   assert.match(await p.innerText('#upgradeList'),/2026\.12\.17-1/);
   await p.tap('#upgradeEdit');await p.fill('#upgradeVersions','');
   assert.match(await p.innerText('#upgradeApply'),/撤销/);
@@ -186,7 +186,24 @@ try{
   await p.tap('#stableAccess');
   assert.equal(await p.locator('#delegationOptions input:checked').count(),1);
   assert.equal(await p.isChecked('#delegation-upgrades'),true);
-  await p.tap('#delegationCancel');
+  await p.fill('#delegationConfirm',config.id);
+  await p.tap('#delegationApply');await ready();
+  assert.equal(await p.isVisible('#upgradeSummary'),true);
+  assert.ok(await p.isHidden('#upgradeHint'));
+  assert.ok(await p.isHidden('#upgradeState'));
+  assert.equal(await p.innerText('#clawLatest'),'2026.12.14');
+  assert.equal(await p.innerText('#clawStatus'),'已是最新版本');
+  assert.ok(await p.isHidden('#upgradeEdit'));
+  assert.ok(await p.locator('#upgradeCard').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  if(process.argv.includes('--preview'))
+    await p.locator('#upgradeCard').screenshot({path:join(import.meta.dirname,'../.local/tmp/panel-advanced.png')});
+  await p.tap('#upgradeAdvanced summary');
+  assert.ok(await p.isVisible('#upgradeEdit'));
+  assert.match(await p.innerText('#upgradeList'),/2026\.12\.17-1/);
+  await p.tap('#delegationEdit');
+  await p.tap('#delegationClear');
+  await p.fill('#delegationConfirm',config.id);
+  await p.tap('#delegationApply');await ready();
   await p.tap('#delegationEdit');
   assert.equal(await p.locator('#delegationOptions input:checked').count(),0);
   assert.ok(await p.isDisabled('#delegationApply'));

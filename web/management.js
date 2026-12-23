@@ -179,28 +179,55 @@ function openClawChoice(n,offline){
   const blocked=newer&&!versions.includes(latest);
   const granted=m?.delegation?.upgrades;
   let reason=issue;
-  if(offline||!n.online)reason='设备离线，恢复连接后可核验版本。';
+  if(offline)reason='当前无法连接调度端，请恢复连接后核验。';
+  else if(!n.online)reason='设备离线，恢复连接后可核验版本。';
   else if(n.active||n.openCommand||n.delivery?.pending||n.delivery?.blocked)
     reason='等待当前任务、运维操作和结果回传完成。';
   else if(m?.managed&&Array.isArray(m.upgradeVersions)&&!versions.length){
-    if(latest&&latest===m.version)reason='已安装软件源最新版本';
+    if(latest&&latest===m.version)reason='已是最新版本';
     else if(blocked)reason=granted?'请核验稳定通道和网关状态':'发现 '+latest+' · 等待升级授权';
     else if(!latest)reason='请核验软件源最新版本';
   }
   return {versions,reason,blocked,latest,granted};
 }
 
+function clawSummary(n,choice){
+  const m=n.machine,p=m?.upgradeCheck,{latest,granted,reason,versions}=choice;
+  const strategy=!m?'待上报':!m.managed?'仅探测':granted?'官方稳定版托管':
+    !Array.isArray(m.upgradeVersions)?'待核验':m.upgradeVersions.length?'固定版本':'未开启升级';
+  const status=!n.online?'设备离线':!m?'等待设备上报':p?.split?'CLI 与网关版本不一致':
+    p?.pending?'待激活或待确认':p&&(!p.healthy||!m.gateway)?'网关异常，请重新核验':
+    p&&m.version!==p.cliVersion?'当前版本已变化，请核验':
+    (granted&&(!p||!latest)||p&&pool.now-p.checkedAt>7*3600000)?'请核验最新版本':
+    latest&&latest===m.version?'已是最新版本':
+    reason||'可升级至 '+versions[0];
+  return {'当前版本':m?.version||'未知','最新版本':latest||'待核验','升级策略':strategy,'升级状态':status};
+}
+
+function clawAdvanced(n){
+  const m=n.machine;
+  // Older Workers only reported the union. A managed candidate may also be pinned.
+  const fixed=m?.fixedUpgradeVersions??(!m?.managedStable?m?.upgradeVersions:null);
+  const text=!m?.managed?'未开启受限管理':!fixed?'请在执行机控制台核对':fixed.join('、')||'未设置';
+  const mismatch=n.workerVersion&&pool.controllerVersion!==n.workerVersion;
+  return `<details class="mgAdvanced" data-node="${esc(n.id)}"><summary>高级设置</summary>
+    <small>固定版本授权清单 · ${esc(text)}</small>
+    <small>固定版本与稳定版托管独立生效。请在目标 Mac 的「执行机控制台 → OpenClaw 升级授权」编辑固定版本。</small>
+    <small class="${mismatch?'mgAttention':''}">Worker · ${esc(n.workerVersion||'未上报')}${mismatch?'（与调度端不同）':''}</small>
+    ${releaseSummary(n)}</details>`;
+}
+
 function showOpenClawChoice(n){
-  const {versions,reason,latest,blocked,granted}=openClawChoice(n,!operationOnline());
+  const choice=openClawChoice(n,!operationOnline());
+  const {versions,reason,blocked,granted}=choice;
   if(!reason&&versions.length)return commandEditor([n.id],'upgrade');
   const m=n.machine;
-  const values={'当前版本':m?.version,'软件源最新':latest||'待核验',
-    '稳定版托管':granted?'已开启':'未开启','已授权版本':m?.upgradeVersions?.join('、')||'暂无'};
+  const values=clawSummary(n,choice);
   const guide=!m?.managed?'在目标 Mac 的「配置执行机.command」开启受限管理后，再核验版本。':
     blocked&&!granted?'在目标 Mac 双击「执行机控制台.command」，进入「OpenClaw 升级授权 → 开启稳定版托管」，核对节点并保存。也可单独授权此版本。完成后点「核验版本」。':
     '核验会读取目标 Mac 的软件源、网关和授权状态。';
   info('OpenClaw 升级 · '+(n.name||n.id),
-    '<p class="notice">'+esc(reason)+'</p>'+infoRows(values)+'<p>'+guide+'</p>'+
+    (reason===values['升级状态']||reason==='已是最新版本'?'':'<p class="notice">'+esc(reason)+'</p>')+infoRows(values)+clawAdvanced(n)+'<p>'+guide+'</p>'+
     '<div class="tools"><button type="button" id="clawRecheck">核验版本</button>'+
     '<button type="button" id="clawPanelHelp">执行机控制台打开方式</button></div>');
   $('#clawPanelHelp').onclick=()=>workerConsoleGuide(n);
@@ -235,31 +262,31 @@ function renderManagedVersions(panel){
   }
   for(const [version,nodes] of targets)group('upgrade',nodes,version);
   function row(n){
-    const m=n.machine, {reason,versions,blocked}=openClawChoice(n,offline);
-    const granted=m?.upgradeVersions;
-    const mismatch=n.workerVersion&&pool.controllerVersion!==n.workerVersion;
+    const choice=openClawChoice(n,offline);
+    const {reason,blocked,granted}=choice;
+    const fields=Object.entries(clawSummary(n,choice)).map(([label,value])=>
+      `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('');
     return `<article class="mgRow">
       <div><a href="#nodes/${esc(n.id)}">${esc(n.name||n.id)}</a>
         <small>${esc(n.name?n.id+' · ':'')}${esc(transportLabel(n))}</small></div>
-      <div><span>OpenClaw · ${esc(m?.version||'未知')}</span>
-        <small class="${mismatch?'mgAttention':''}">Worker · ${esc(n.workerVersion||'未上报')}${mismatch?'（与调度端不同）':''}</small>${releaseSummary(n)}</div>
-      <div><span>${esc(reason||'可升级到 '+versions.join('、'))}</span>
-        ${m?.delegation?.upgrades?'<small>稳定版已托管 · 无需逐版授权</small>':m?.managed?'<small>稳定版未托管 · 需要首次授权</small>':''}
-        ${granted?.length?`<small>已授权 · ${esc(granted.join('、'))}</small>`:''}</div>
+      <dl class="mgClawSummary">${fields}</dl>
+      ${clawAdvanced(n)}
       <div class="mgControls"><a href="#nodes/${esc(n.id)}/commands">记录</a>
-        <button type="button" data-probe-version="${esc(n.id)}" ${offline||!n.online||!m||commandBusy(n,'probe')||n.delivery?.blocked?'disabled':''}>核验版本</button>
-        <button type="button" data-upgrade-node="${esc(n.id)}" class="${reason?'':'primary'}">${!reason?'选择版本升级':blocked&&!m?.delegation?.upgrades?'查看升级授权':'查看升级详情'}</button></div>
+        <button type="button" data-probe-version="${esc(n.id)}" ${offline||!n.online||!n.machine||commandBusy(n,'probe')||n.delivery?.blocked?'disabled':''}>核验版本</button>
+        <button type="button" data-upgrade-node="${esc(n.id)}" class="${reason?'':'primary'}">${!reason?'选择版本升级':blocked&&!granted?'查看升级授权':'查看升级详情'}</button></div>
     </article>`;
   }
+  const expanded=new Set([...panel.querySelectorAll('.mgAdvanced[open]')].map(d=>d.dataset.node));
   update(panel.querySelector('#mgClawVersions'),`<section class="mgHelp panel"><div><h2>OpenClaw 升级授权</h2>
     <p>首次在 Mac 的「执行机控制台 → OpenClaw 升级授权」选择「开启稳定版托管」，核对节点后保存。若设备仅可探测，请先用「配置执行机.command」开启受限管理。</p>
-    <p>托管后每 6 小时检查官方稳定版。也可在此核验版本，再按目标版本分批升级，无需每次填写版本号。固定版本清单仍独立有效。升级前会显示设备和版本，确认后才执行。</p>
+    <p>托管后每 6 小时检查官方稳定版，也可手动核验并按版本分批升级。升级前会显示设备和版本，确认后才执行。</p>
     <div class="mgHead">${groups.map(({kind,version,ids},index)=>`<button type="button" data-claw-batch="${index}" ${offline?'disabled':''}>${kind==='probe'?'批量核验':'升级至 '+esc(version)} · ${ids.length} 台${groups.filter(g=>g.kind===kind&&g.version===version).length>1?' · 第 '+(groups.slice(0,index).filter(g=>g.kind===kind&&g.version===version).length+1)+' 批':''}</button>`).join('')}</div></div>
     <a href="https://github.com/openclaw/openclaw/releases" target="_blank" rel="noopener noreferrer">官方版本记录 ↗</a></section>
     <section class="mgVersions panel"><div class="mgHead"><h2>设备版本 · ${pool.nodes.length}</h2>
       <a href="#nodes">批量选择设备 ${icon('next')}</a></div>
       <p>调度端 ${controllerBuild()} · 「核验版本」只读取设备信息。升级期间网关可能短暂中断，最多等待 30 分钟回执。请先核验，再决定是否升级。</p>
       ${pool.nodes.map(row).join('')||'<p>暂无已接入的设备。</p>'}</section>`);
+  for(const d of panel.querySelectorAll('.mgAdvanced'))d.open=expanded.has(d.dataset.node);
   panel.onclick=e=>{
     const batch=e.target.closest('[data-claw-batch]');
     if(batch){
@@ -337,7 +364,7 @@ function workerReleaseControls(host){
     <div class="wuSource" role="status"></div>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.71/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.72/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
       <p>原安装目录为 rc.67 及以上的独立包升级到 rc.70 后会同步本机控制台。若设备提示面板未同步，请按以上步骤修复。原有权限保持不变。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>

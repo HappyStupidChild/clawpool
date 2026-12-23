@@ -217,10 +217,20 @@
             <span class="badge" id="upgradeState"></span>
           </div>
           <p id="upgradeHint"></p>
-          <div id="upgradeList" aria-label="本机授权的固定版本"></div>
-          <div class="actions" id="upgradeActions">
+          <dl id="upgradeSummary" hidden>
+            <dt>当前版本</dt><dd id="clawCurrent"></dd>
+            <dt>最新版本</dt><dd id="clawLatest"></dd>
+            <dt>升级策略</dt><dd>官方稳定版托管</dd>
+            <dt>升级状态</dt><dd id="clawStatus"></dd>
+          </dl>
+          <div id="upgradeActions">
             <button type="button" id="stableAccess" class="primary" aria-haspopup="dialog">开启稳定版托管</button>
-            <button type="button" id="upgradeEdit" aria-haspopup="dialog">编辑固定版本</button>
+            <details id="upgradeAdvanced">
+              <summary>高级设置</summary>
+              <p>固定版本授权清单与稳定版托管独立生效。清空清单会保留当前托管策略。</p>
+              <div id="upgradeList" aria-label="本机授权的固定版本"></div>
+              <div class="actions"><button type="button" id="upgradeEdit" aria-haspopup="dialog">编辑固定版本</button></div>
+            </details>
           </div>
         </section>
         <section class="card" aria-labelledby="servicesTitle">
@@ -311,7 +321,7 @@
         aria-describedby="upgradeRules" autocapitalize="off" spellcheck="false"></textarea>
       <p id="upgradeRules">每行一个或用逗号分隔，最多 128 个。只填写已核实的版本号，不支持 latest。留空可撤销固定版本授权。稳定版升级托管需单独关闭。</p>
       <p id="upgradePreview" role="status"></p>
-      <p>只修改本机授权清单，不会下载或升级 OpenClaw。保存后需暂停接单，排空任务和补传，再重载 Worker 才会生效。</p>
+      <p>只修改本机授权清单，不会下载或升级 OpenClaw。rc.72 起，已登记且开启受限管理的 Worker 在下一次心跳同步。旧版仍需排空并重载。</p>
       <label for="upgradeConfirm" id="upgradeConfirmLabel"></label>
       <input id="upgradeConfirm" required autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="64">
       <p id="upgradeError" role="alert" hidden></p>
