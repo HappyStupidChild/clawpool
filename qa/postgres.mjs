@@ -136,12 +136,12 @@ try{
   assert.equal(stable.counts.succeeded,102);
   assert.deepEqual(stable.counts,{succeeded:102});
   console.log('PASS transaction fault, no premature receipt and no partial job');
-  const previous='1.0.0-rc.82';
+  const previous='1.0.0-rc.83';
   const upgrade=()=>execFileSync(process.execPath,['enterprise/upgrade.mjs','--from',previous,'qa'],{
     cwd:root,env:{...env,CLAWPOOL_HA_NODE:'upgrade',CLAWPOOL_HA_DIR:dir,SNAPSHOT_DIR:join(dir,'snapshots')},stdio:'pipe'});
   assert.throws(upgrade);
   d.proc.kill('SIGTERM');await ended(d,0);
-  sql("UPDATE cp_ha_cluster SET version='1.0.0-rc.82' WHERE cluster='qa'");
+  sql("UPDATE cp_ha_cluster SET version='1.0.0-rc.83' WHERE cluster='qa'");
   const blocked=await start('blocked');await ended(blocked,75);
   upgrade();
   assert.equal(sql("SELECT version FROM cp_ha_cluster WHERE cluster='qa'"),releaseVersion);

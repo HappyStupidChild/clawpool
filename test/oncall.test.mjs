@@ -144,6 +144,7 @@ test('Isolated model advice cannot grant rights and outage falls back to schedul
   let kind='grant';
   const observerUrl=await bind(t,createServer(async(req,res)=>{
     assert.equal(req.headers.authorization,'Bearer '+observerToken);
+    if(req.url==='/v1/models')return res.end(JSON.stringify({data:[{id:'openclaw/ops-observer'}]}));
     assert.equal(req.url,'/v1/chat/completions');
     let raw='';for await(const chunk of req)raw+=chunk;
     assert.ok(!raw.includes('private-host')&&!raw.includes(observerToken));

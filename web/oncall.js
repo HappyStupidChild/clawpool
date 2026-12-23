@@ -19,8 +19,9 @@ function renderOnCall(panel){
     <section class="panel dcSection">
       <div class="dcLine"><h2>值班助手</h2><div class="dcActions">
         <button id="dutyReload">${icon('refresh')}刷新</button>
+        <button id="dutyModel">模型接入</button>
         <button id="dutySettings" class="primary">${icon('controls')}权限与巡检</button></div></div>
-      <div id="dutyStats"></div><div role="status" id="dutyStatus">正在读取值班状态…</div>
+      <div id="dutyStats"></div><div id="dutyConnection"></div><div id="dutyModes" class="dcActions"></div><div role="status" id="dutyStatus">正在读取值班状态…</div>
     </section>
     <div class="dutyGrid">
       <section class="panel dcSection">
@@ -77,6 +78,12 @@ function renderOnCall(panel){
     el('Status').textContent=!live()?'连接中断，数据可能过期':count!==s.scope.length?'设备身份已变化，请重新核对授权范围。':
       !s.enabled?'巡检已暂停。请在「权限与巡检」选择设备和允许的操作。':fault?'上轮巡检异常，请核对调度端。':
       '已选 '+s.grants.length+' 项权限 · 连续 '+s.threshold+' 次异常后提醒 · '+(s.digest?'自动研判已开启':'自动研判已关闭');
+    const m=data.modelAccess,c=m.current,h=m.health;
+    const health=m.source==='locked'?'凭据无法解密':!c?'未接入模型 · 本地处理':h.error||h.testError?'上次检查异常':h.success||h.test?'最近检查通过':'已配置 · 待核验';
+    el('Connection').textContent=(c?m.providers[c.kind].label+' · '+c.model+' · ':'')+health+(c&&!s.share?' · 模型分析未授权':'');
+    update(el('Modes'),'<strong>常用模式</strong>'+Object.entries(data.modes).map(([id,v])=>
+      '<button data-preset="'+id+'" aria-pressed="'+(data.mode===id)+'" title="'+esc(v.hint)+'">'+esc(v.label)+'</button>').join('')+
+      (data.mode==='custom'?'<small>当前为自定义</small>':''));
     const first=allowed()[0]?.id||devices[0]?.id;
     const prompts=['查看值班情况','查看权限',...(first?[count?'跟踪 '+first+' 每15分钟 持续24小时':'纳入值班 '+first]:[]), '授权助手调整并发'];
     update(el('Prompt'),prompts.map(q=>`<button type="button" data-prompt="${esc(q)}">${esc(q)}</button>`).join(''));
@@ -86,8 +93,8 @@ function renderOnCall(panel){
     if(end)thread.scrollTop=thread.scrollHeight;
     form.elements.model.disabled=!connected||!s.share||!s.enabled;
     if(form.elements.model.disabled)form.elements.model.checked=false;
-    el('Privacy').textContent=form.elements.model.disabled?'本地指令模式 · '+(!connected?'未配置独立 OpenClaw 值班实例':'模型分析未开启'):
-      '勾选后，自由提问会附带设备摘要、最近 4 轮对话和 10 条偏好，发送至独立值班实例。';
+    el('Privacy').textContent=form.elements.model.disabled?'本地指令模式 · '+(!connected?'未接入值班模型，请在顶部「模型接入」设置':'模型分析未开启'):
+      '勾选后，自由提问会附带设备摘要、最近 4 轮对话和 10 条偏好，发送至已批准的值班模型及其备用模型。';
     rows();
   }
   async function load(){
@@ -119,9 +126,132 @@ function renderOnCall(panel){
       <p>${plan.model?'模型提议，请核对设备和操作。':''}仅本次有效，过期时间 ${when(plan.expires)}。</p>`,
       plan.policy?'确认变更':'确认执行',async()=>save('confirm',{id:plan.id,confirmed:true}));
   }
-  function settings(){
+  function modelEditor(){
+    const {revision:policyRevision,modelAccess:m}=data;
+    const {revision,current:c,health:h,providers}=m;
+    const native=m.source==='env',locked=m.source==='locked';
+    const secure=window.isSecureContext||['127.0.0.1','localhost','[::1]'].includes(location.hostname);
+    const kind=c?.kind||'openclaw';
+    const state=locked?'已保存的配置无法解密，模型已停用。请核对调度端快照密钥或重新接入。':
+      native?'当前由调度端环境变量提供。网页不会读取原令牌，可另存独立配置。':
+      m.source==='disabled'?'已停用模型，继续本地处理。':c?'已在后台配置。密钥只写入，不回显。':'尚未接入模型，不影响本地巡检和明确指令。';
+    const testIssue=h.testError||h.error;
+    const body=`<div class="dutyEditor dutyModelEditor">
+      <div class="dmState"><b>${esc(c?.model||'本地处理')}</b><p>${esc(state)}</p>
+        <small>${m.updated?'最近修改 '+when(m.updated)+' · '+esc(m.actor):''}</small>
+        ${c?`<small>最近核验 ${when(h.test)} · ${h.test?h.testError?'未通过':'通过 · '+h.testMs+' ms':'本次启动后未核验'}</small>
+        <small>最近调用 ${when(h.at)} ${h.at?' · '+esc(h.model)+' · '+h.ms+' ms':''}</small>
+        <small>本次运行 · ${h.calls} 次请求 · ${h.failures} 次失败 · ${h.fallbacks} 次备用 · ${h.metered?h.tokens+' Token（'+h.metered+' 次有用量）':'用量未上报'}</small>
+        ${testIssue?'<p class="error">'+esc(testIssue)+'</p>':''}
+        ${m.cooldown>data.now?'<p>主模型冷却至 '+when(m.cooldown)+'</p>':''}
+        <button type="button" id="dmVerify">核验当前配置</button>`:''}
+      </div>
+      ${!secure?'<p class="error">请从本机回环地址或可信 HTTPS 管理台配置模型。</p>':''}
+      ${!m.canStore?'<p class="error">调度端未配置有效的 SNAPSHOT_KEY，暂时无法加密保存。请在部署环境设置后重启调度服务。</p>':''}
+      <label>服务类型<select name="provider">${Object.entries(providers).map(([id,v])=>'<option value="'+id+'" '+(id===kind?'selected':'')+'>'+esc(v.label)+'</option>').join('')}</select></label>
+      <p id="dmHelp"></p>
+      <label>API 基址<input name="base" type="url" maxlength="320" required spellcheck="false" placeholder="https://…/v1"></label>
+      <label id="dmKey"><span>专用 API 密钥或 Gateway 令牌</span><input name="secret" type="password" autocomplete="new-password" maxlength="1024" spellcheck="false"></label>
+      <div class="dcActions"><button type="button" id="dmList">读取模型列表</button><small id="dmFound"></small></div>
+      <datalist id="dmOptions"></datalist>
+      <label>主模型 ID<input name="mainModel" list="dmOptions" maxlength="160" required placeholder="读取列表后选择，也可直接填写"></label>
+      <label id="dmBackup">备用模型 ID（可选）<input name="backup" list="dmOptions" maxlength="160" placeholder="同一服务下已批准的模型"></label>
+      <label>单次响应超时（秒）<input name="timeout" type="number" min="5" max="60" value="${c?.timeout||25}" required></label>
+      <p>仅在限流或服务器错误时尝试一次同服务备用模型，主模型冷却 60 秒。超时或认证失败不重发。未填写备用模型时保留本地处理。</p>
+      <p>测试和保存会向所选模型各发送一次固定检查问题，可能产生费用。不会提交设备、对话或偏好。保存成功会关闭模型分析，需到「权限与巡检」重新勾选。</p>
+      <div class="dcActions"><button type="button" id="dmTest">测试填写的配置</button>
+      ${c||locked?'<button type="button" id="dmRemove">停用并移除</button>':''}
+      ${m.hasEnvironment&&!native?'<button type="button" id="dmRestore">恢复环境变量配置</button>':''}</div>
+      <p id="dmResult" role="status" aria-live="polite"></p></div>`;
+    const send=(action,config)=>post('model',{action,revision,policyRevision,config,confirmed:['apply','remove','inherit'].includes(action)});
+    let checking=false;
+    edit('值班模型接入',body,'核验并保存',async()=>{
+      if(checking)return false;
+      if(!secure||!m.canStore)throw Error('请核对管理台连接与加密设置');
+      const input=read();
+      if(!confirm('核验并保存 '+input.model+'，并关闭当前按次分析与自动研判？'))return false;
+      const r=await send('apply',input);
+      secret.value='';
+      await load();
+      return r.note;
+    });
+    const root=$('.dutyModelEditor'),field=name=>root.querySelector('[name="'+name+'"]');
+    const provider=field('provider'),base=field('base'),secret=field('secret'),main=field('mainModel'),backup=field('backup');
+    const options=$('#dmOptions'),result=$('#dmResult'),found=$('#dmFound');
+    const keep=()=>!!(c?.hasKey&&m.source==='web'&&provider.value===c.kind&&base.value.trim()===c.base);
+    function hint(){
+      secret.placeholder=keep()?'已保存，留空沿用，输入新值轮换':'请填写专用凭据';
+      secret.required=provider.value!=='ollama'&&!keep();
+    }
+    const read=()=>({kind:provider.value,base:base.value.trim(),model:main.value.trim(),backup:backup.value.trim(),
+      timeout:Number(field('timeout').value),secret:secret.value,keep:!secret.value&&keep()});
+    const reset=()=>{
+      options.replaceChildren();found.textContent='';result.textContent='';secret.value='';hint();
+    };
+    function changeKind(first=false){
+      const id=provider.value,v=first&&c?c:providers[id];
+      base.value=v.base;main.value=v.model;backup.value=v.backup||'';
+      base.readOnly=id==='openai'||id==='deepseek';
+      main.readOnly=id==='openclaw';
+      $('#dmKey').hidden=id==='ollama';$('#dmBackup').hidden=id==='openclaw';
+      $('#dmHelp').textContent=id==='openclaw'?'仅连接单独部署的 ops-observer。请使用独立端口和专用令牌。发现其他智能体时停止发送，底层模型在独立实例设置。':
+        id==='ollama'?'Docker 访问宿主机用 host.docker.internal，原生部署可用 127.0.0.1。此选项仅适用于本地 11434 端口。':
+        '填写 OpenAI 兼容基址，不要附加 /chat/completions。请使用专用、限额的模型密钥。';
+      reset();
+    }
+    changeKind(true);
+    provider.onchange=()=>changeKind();
+    base.oninput=reset;
+    secret.oninput=()=>{hint();options.replaceChildren();found.textContent='';};
+    root.oninput=()=>{result.textContent='';};
+    const saveButton=$('#save');
+    saveButton.disabled=!secure||!m.canStore;
+    if(!secure)root.querySelectorAll('button,input,select').forEach(x=>x.disabled=true);
+    for(const [button,action] of [['dmVerify','verify'],['dmTest','test'],['dmList','list']]){
+      const b=$('#'+button);
+      if(!b)continue;
+      b.onclick=async()=>{
+        if(checking||!live())return;
+        const input=read();
+        if(action!=='list'&&!confirm('向'+(action==='verify'?'当前配置':'填写的模型')+'发送固定测试问题？该请求可能产生费用。'))return;
+        checking=true;
+        const fields=[...root.querySelectorAll('button,input,select')];
+        fields.forEach(x=>x.disabled=true);saveButton.disabled=true;
+        result.textContent='正在检查…';result.className='';
+        try{
+          const r=await send(action,action==='verify'?undefined:input);
+          result.textContent=r.note;
+          if(r.models){
+            options.replaceChildren(...r.models.map(id=>new Option(id,id)));
+            found.textContent=r.models.length+' 个模型 · 在下方选择';
+            if(!main.value&&r.models.length===1)main.value=r.models[0];
+          }
+          if(action==='verify')await load();
+        }catch(e){
+          result.className='error';result.textContent=e.message;
+          if(action==='verify')await load();
+        }finally{
+          checking=false;
+          if(root.isConnected){fields.forEach(x=>x.disabled=false);saveButton.disabled=!m.canStore;}
+        }
+      };
+    }
+    for(const [button,action] of [['dmRemove','remove'],['dmRestore','inherit']]){
+      const b=$('#'+button);
+      if(!b)continue;
+      b.onclick=()=>edit(action==='remove'?'停用值班模型':'恢复环境变量配置',
+        '<p>将删除当前后台保存的配置并关闭按次分析、自动研判，保留本地值班和设备权限。'+
+        (action==='remove'?'环境变量也会停用，源文件保持不变。':'将先核验环境配置，可能产生模型费用。')+'</p>',
+        '确认变更',()=>save('model',{action,revision,policyRevision,confirmed:true}));
+    }
+  }
+  function settings(selected=''){
     const {devices,policy:s,revision,rights,connected}=data;
     edit('权限与巡检',`<div class="dutyEditor">
+      <label>常用模式<select id="dutyPreset"><option value="custom">自定义</option>
+      ${Object.entries(data.modes).map(([id,v])=>'<option value="'+id+'" '+(id===data.mode?'selected ':'')+(v.share&&!connected?'disabled':'')+'>'+esc(v.label)+(v.share&&!connected?'（需接入模型）':'')+'</option>').join('')}</select></label>
+      <p id="dutyHint">${esc(data.modes[data.mode]?.hint||'按下方勾选项保存。')}</p>
+      <p>选择模式会替换下方巡检、权限与模型开关。保留设备选择和总开关，可继续修改，保存后生效。</p>
       ${check('enabled','1','开启后台值班',s.enabled)}
       <label>巡检间隔（秒）<select name="interval">${select([30,60,120,300],s.interval)}</select></label>
       <label>连续异常几次后告警<input type="number" name="threshold" required min="1" max="10" value="${s.threshold}"></label>
@@ -129,16 +259,42 @@ function renderOnCall(panel){
       <div class="dutyChoices">${devices.map(n=>check('scope',n.id,label(n),s.scope.some(r=>r.identity===n.identity))).join('')||'暂无已上报身份的正式设备'}</div>
       <h3>允许的操作</h3><p>自动核验需同时勾选核验设备。同一事件最多一次，其他操作逐次确认。执行机原有授权继续生效。</p>
       <div class="dutyChoices">${Object.entries(rights).map(([k,v])=>check('grants',k,v,s.grants.includes(k))).join('')}</div>
-      <h3>独立 OpenClaw 值班实例</h3>
+      <div class="dcLine"><h3>模型分析</h3><button type="button" id="dmJump">模型接入</button></div>
+      <p>${esc(el('Connection').textContent)}</p>
       ${connected?check('share','1','允许管理员按次选择模型分析',s.share)+
-        check('digest','1','异常时自动发送摘要研判（最多每小时一次）',s.digest):'<p>未配置，当前仅本地处理。</p>'}
+        check('digest','1','异常时自动发送摘要研判（最多每小时一次）',s.digest):'<p>请先接入独立 OpenClaw 或直接使用模型服务。</p>'}
       <p>自动研判会发送设备 ID、异常和队列统计。分析建议不会自动执行。暂停值班不会停止已下发的操作或独立的设备自愈策略。</p>
       </div>`,'保存值班策略',async f=>{
         const policy={enabled:f.has('enabled'),threshold:+f.get('threshold'),interval:+f.get('interval'),
           grants:f.getAll('grants'),scope:devices.filter(n=>f.getAll('scope').includes(n.id)).map(({id,identity})=>({id,identity})),
           share:f.has('share'),digest:f.has('digest')};
+        const added=policy.grants.filter(k=>!s.grants.includes(k)).map(k=>rights[k]);
+        const removed=s.grants.filter(k=>!policy.grants.includes(k)).map(k=>rights[k]);
+        const changes=[added.length?'新增 '+added.join('、'):'',removed.length?'取消 '+removed.join('、'):'',
+          policy.share?'启用模型分析 · '+data.modelAccess.current.model:'仅本地处理',policy.digest?'允许自动发送异常摘要':''].filter(Boolean);
+        if(!confirm((policy.enabled?'启用值班':'保持暂停')+' · '+policy.scope.length+' 台。'+changes.join('。')+'。确认保存？'))return false;
         return save('settings',{policy,revision});
       });
+    const preset=$('#dutyPreset'),editor=$('.dutyEditor');
+    const input=name=>editor.querySelector('[name="'+name+'"]');
+    const apply=()=>{
+      const v=data.modes[preset.value];
+      if(!v)return;
+      input('interval').value=v.interval;input('threshold').value=v.threshold;
+      for(const box of editor.querySelectorAll('[name=grants]'))box.checked=v.grants.includes(box.value);
+      if(connected){input('share').checked=!!v.share;input('digest').checked=!!v.digest;}
+    };
+    editor.onchange=e=>{
+      if(e.target===preset)apply();
+      else if(['interval','threshold','grants','share','digest'].includes(e.target.name))preset.value='custom';
+      if(e.target.name==='share'&&!e.target.checked)input('digest').checked=false;
+      if(e.target.name==='digest'&&e.target.checked)input('share').checked=true;
+      $('#dutyHint').textContent=data.modes[preset.value]?.hint||'按下方勾选项保存。';
+    };
+    if(selected){preset.value=selected;apply();$('#dutyHint').textContent=data.modes[selected].hint;}
+    $('#dmJump').onclick=()=>{
+      if(confirm('离开权限编辑并进入模型接入？当前未保存的修改会放弃。'))modelEditor();
+    };
   }
   function operation(){
     const options=data.policy.grants.filter(k=>k!=='auto.probe');
@@ -199,6 +355,7 @@ function renderOnCall(panel){
       f=>save('goal',{id,revision:g.revision,state,...(g.condition?{}:{interval:+f.get('interval')||g.interval})}));
   }
   el('Reload').onclick=load;
+  el('Model').onclick=()=>live()&&data&&modelEditor();
   el('Settings').onclick=()=>live()&&data&&settings();
   el('Action').onclick=()=>live()&&data&&operation();
   el('Clear').onclick=()=>live()&&edit('清空本人对话','<p>未确认的提议会一起清除。保留个人记忆、跟踪计划和运维审计。</p>',
@@ -208,6 +365,10 @@ function renderOnCall(panel){
     if(!b||!data||!live())return;
     const {tab,duty,id,prompt}=b.dataset;
     if(tab){mode=tab;rows();}
+    if(b.dataset.preset){
+      if(data.modes[b.dataset.preset].share&&!data.connected){modelEditor();return;}
+      settings(b.dataset.preset);
+    }
     if(duty)action(duty,id);
     if(prompt){form.elements.text.value=prompt;form.elements.text.focus();}
   });

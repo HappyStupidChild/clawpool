@@ -125,7 +125,7 @@ async function request(path, body, requestId) {
   if (requestId) headers['Idempotency-Key'] = requestId;
   const response = await fetch('/api/' + path, {
     headers, method: body ? 'POST' : 'GET', body: JSON.stringify(body),
-    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(path.startsWith('files') ? 60000 : 12000)
+    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(['oncall/chat','oncall/model'].includes(path)?135000:path.startsWith('files') ? 60000 : 12000)
   });
   if (response.status === 401 && token === sessionStorage.getItem(tokenKey)) {
     const reason = token ? '访问令牌无效或已过期，请核对后重新登录。' : '';

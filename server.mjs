@@ -44,7 +44,7 @@ async function start(){
   const ha=process.env.CLAWPOOL_HA_CLUSTER||process.env.CLAWPOOL_HA_NODE||process.env.CLAWPOOL_HA_DIR?
     await (await import('./enterprise/cluster.mjs')).joinCluster():null;
   const {server,pool} = createPoolServer({file:ha?.file??DB_PATH,
-    observerUrl:process.env.CLAWPOOL_OBSERVER_URL,observerToken:process.env.CLAWPOOL_OBSERVER_TOKEN,localStatusFile:process.env.CLAWPOOL_STATUS_FILE, workers, integration, integrations,noticeTransport,
+    observerKey:process.env.SNAPSHOT_KEY,observerUrl:process.env.CLAWPOOL_OBSERVER_URL,observerToken:process.env.CLAWPOOL_OBSERVER_TOKEN,localStatusFile:process.env.CLAWPOOL_STATUS_FILE, workers, integration, integrations,noticeTransport,
     tlsCertificates:plan.map(entry=>entry.certificate),
     appUrl,workerUrl,mobileUrl,admin:ADMIN_TOKEN,metrics:METRICS_TOKEN});
   const dedicated=[];

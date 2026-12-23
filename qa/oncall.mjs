@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
+import {createServer} from 'node:http';
 import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
@@ -17,8 +18,16 @@ const admin=key(),ids=['mini-lab','mini-01','mini-02','mini-03'];
 const workers=Object.fromEntries(ids.map(id=>[id,key()]));
 const target={version:releaseVersion,sha256:'a'.repeat(64)};
 const workerReleases={get:()=>target,current:()=>target,status:()=>({...target,source:'local',checkedAt:now})};
-const {server,pool,fleet}=createPoolServer({admin,workers,workerReleases,file:':memory:',
+const {server,pool,fleet}=createPoolServer({admin,observerKey:randomBytes(32).toString('hex'),workers,workerReleases,file:':memory:',
   clock:()=>now,accountingEnv:{},recoveryEnv:{}});
+const modelKey=key();
+const service=createServer(async(req,res)=>{
+  assert.equal(req.headers.authorization,'Bearer '+modelKey);
+  for await(const _ of req){}
+  res.end(JSON.stringify(req.url==='/v1/models'?{data:[{id:'local/a'},{id:'local/b'}]}:
+    {choices:[{message:{content:'收到隔离检查'}}]}));
+});
+service.listen(0,'127.0.0.1');await once(service,'listening');
 let browser;
 try{
   for(const id of ids)fleet.heartbeat({id,instance:'fixture',mock:false,cpu:10,memory:15,slots:6,tags:[],agents:['main'],
@@ -101,12 +110,58 @@ try{
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
     if(process.argv.includes('--screenshots')&&[390,1440].includes(width)){
       await p.waitForSelector('#toast',{state:'hidden'});
-      await p.screenshot({path:join(import.meta.dirname,'../docs/images/oncall'+(width===390?'-mobile':'')+'.png')});
+      await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/oncall'+(width===390?'-mobile':'')+'.png')});
     }
   }
+  await press('#dutyModel');
+  const responsive=async name=>{
+    for(const [width,height] of [[320,650],[390,844],[768,900],[1440,1060]]){
+      await p.setViewportSize({width,height});
+      assert.equal(await p.evaluate(()=>document.querySelector('#editor').scrollWidth>document.querySelector('#editor').clientWidth+1),false);
+      if(process.argv.includes('--screenshots')&&[390,1440].includes(width)){
+        await p.waitForSelector('#toast',{state:'hidden'});
+        await p.evaluate(()=>{document.querySelector('#editor').scrollTop=0;});
+        await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/'+name+(width===390?'-mobile':'')+'.png')});
+      }
+    }
+  };
+  await p.selectOption('[name=provider]','litellm');
+  await responsive('oncall-model');
+  await p.selectOption('[name=provider]','compatible');
+  await p.fill('[name=base]','http://127.0.0.1:'+service.address().port+'/v1');
+  await p.fill('[name=secret]',modelKey);
+  await press('#dmList');
+  await p.waitForFunction(()=>document.querySelectorAll('#dmOptions option').length===2);
+  await p.fill('[name=mainModel]','local/a');await p.fill('[name=backup]','local/b');
+  await press('#dmTest');
+  await p.waitForFunction(()=>document.querySelector('#dmResult').textContent.includes('通过'));
+  await press('#save');await p.waitForSelector('#editor',{state:'hidden'});
+  assert.equal(pool.duty.config().policy.share,false);
+  await press('[data-preset=night]');
+  assert.equal(await p.isChecked('[value="auto.probe"]'),true);
+  assert.equal(await p.isChecked('[value="capacity"]'),false);
+  await responsive('oncall-modes');
+  await press('#editor [data-action=close]');
+  assert.equal(pool.duty.config().policy.grants.includes('auto.probe'),false);
+  await press('[data-preset=analysis]');
+  assert.equal(await p.isChecked('[name=share]'),true);
+  assert.equal(await p.isChecked('[name=digest]'),true);
+  await press('#save');await p.waitForSelector('#editor',{state:'hidden'});
+  assert.equal(pool.duty.config().policy.digest,true);
+  assert.deepEqual(pool.duty.config().policy.grants,[]);
+  await press('#dutyForm [name=model]');
+  await chat('请总结管理风险');
+  await p.waitForFunction(()=>document.querySelector('#dutyThread').innerText.includes('收到隔离检查'));
+  await press('#dutyModel');
+  assert.equal(await p.inputValue('[name=secret]'),'');
+  assert.equal(await p.evaluate(s=>document.documentElement.innerHTML.includes(s),modelKey),false);
+  await press('#dmRemove');await press('#save');await p.waitForSelector('#editor',{state:'hidden'});
+  assert.equal(pool.duty.config().policy.digest,false);
+  assert.equal(pool.duty.models.status().current,null);
   assert.deepEqual(errors,[]);
   console.log('PASS oncall UI grants, conversation, capacity, tracking, controls, mobile layout');
 }finally{
+  service.closeAllConnections();service.close();
   await browser?.close();server.closeAllConnections();server.close();
   rmSync(tmp,{recursive:true,force:true});
 }
