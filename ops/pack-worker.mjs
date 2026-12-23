@@ -15,7 +15,7 @@ export function packWorker(revision=execFileSync('git',['rev-parse','HEAD'],{cwd
     'lib/claw-config.mjs','lib/device-settings.mjs','lib/device-policy.mjs','lib/device-apply.mjs','lib/mac-settings.mjs','docs/device-config.md',
     'lib/startup.mjs','lib/protocol.mjs','lib/accounting.mjs','lib/outbox.mjs','lib/return-queue.mjs','lib/machine.mjs','lib/power.mjs','ops/power-policy.mjs','docs/delivery.md','docs/power.md','docs/worker-management.md','docs/openclaw-upgrades.md','ops/enroll.mjs','ops/check-worker-lan.mjs','ops/onboard.mjs','ops/launchd.mjs','ops/login-agent.mjs','ops/worker-service.mjs','管理自启.command','docs/worker-quickstart.md',
     '接入或启动执行机.command','配置执行机.command','ops/worker-settings.mjs',
-    '执行机控制台.command','ops/worker-panel.mjs','ops/worker-preflight.mjs','lib/worker-network.mjs','lib/dispatch-settings.mjs','ops/worker-ui/app.js','ops/worker-ui/index.html','ops/worker-ui/style.css'],{cwd});
+    '执行机控制台.command','ops/worker-panel.mjs','ops/worker-preflight.mjs','lib/worker-network.mjs','lib/native-location.mjs','lib/locator-macos.mjs','ops/build-locator.mjs','ops/ClawPoolLocation.m','lib/dispatch-settings.mjs','ops/worker-ui/app.js','ops/worker-ui/index.html','ops/worker-ui/style.css'],{cwd});
   console.log('已从提交 '+revision+' 生成 '+output);
 }
 if(import.meta.main)packWorker();

@@ -182,10 +182,10 @@
             <span class="badge" id="locationBadge"></span>
           </div>
           <dl id="locationInfo"></dl>
-          <p>自动定位默认开启。打开本面板并允许浏览器定位后，共享保留三位小数的经纬度，仅调度端管理员可见。位置有效 24 小时，关闭面板后不再采集。</p>
+          <p>默认开启。请在 macOS「隐私与安全性 → 定位服务」允许 ClawPool Location。Worker 运行期间每小时及管理员刷新时获取一次，关闭面板后仍可更新。仅管理员可见，坐标保留三位小数，24 小时失效。</p>
           <p id="locationHint" role="status"></p>
           <div class="actions">
-            <button type="button" id="shareFix">更新定位</button>
+            <button type="button" id="shareFix">开启自动定位</button>
             <button type="button" id="clearFix" hidden>关闭并清除</button>
           </div>
         </section>
@@ -219,6 +219,7 @@
           <p id="upgradeHint"></p>
           <div id="upgradeList" aria-label="本机授权的固定版本"></div>
           <div class="actions" id="upgradeActions">
+            <button type="button" id="stableAccess" class="primary" aria-haspopup="dialog">开启稳定版托管</button>
             <button type="button" id="upgradeEdit" aria-haspopup="dialog">编辑固定版本</button>
           </div>
         </section>

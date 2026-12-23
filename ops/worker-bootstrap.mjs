@@ -132,7 +132,19 @@ function programs(bytes){
     return entries;
   }finally{rmSync(virtual,{recursive:true,force:true});}
 }
-export function applyBootstrap(folder,id,bundle,reload,verify=verifyWorkerBundle,confirmed){
+// A confirmed signed slot may bring the installed panel along. Do not touch
+// the stable loader, its version, credentials, grants or running service.
+export function syncActivePanel(folder,id,verify=verifyWorkerBundle){
+  const current=installation(folder,id);
+  check(current.enabled&&current.installed,'未授权独立 Worker 更新');
+  const file=join(current.dir,'.worker-updates',id+'.runtime','state.json');
+  check(owned(file).size<=2*workerBundleLimit+4096,'运行记录过大');
+  const saved=JSON.parse(readFileSync(file,'utf8'));
+  check(saved.protocol===1&&saved.id===id&&!saved.pending&&saved.active?.version===releaseVersion,'等待升级确认');
+  check(!newerWorker(current.version,'1.0.0-rc.67'),'较早的底包请使用首次启用包更新面板');
+  applyBootstrap(folder,id,saved.active,()=>{},verify,current,true);
+}
+export function applyBootstrap(folder,id,bundle,reload,verify=verifyWorkerBundle,confirmed,panelOnly=false){
   check(bundle?.version===releaseVersion,'引导版本与签名版本不一致。');
   const entries=programs(verify(bundle));
   const current=installation(folder,id);
@@ -148,7 +160,14 @@ export function applyBootstrap(folder,id,bundle,reload,verify=verifyWorkerBundle
   const previous=runtime(dir,id,bundle,verify);
   const ui=join(dir,'worker-ui'),createUI=!stat(ui);
   if(!createUI)owned(ui,true);
-  const files=[...entries.keys()].sort((a,b)=>Number(a==='worker.mjs')-Number(b==='worker.mjs'));
+  const files=panelOnly?['lib/worker-network.mjs','ops/worker-ui/style.css','ops/worker-ui/app.js',
+    'ops/worker-ui/index.html','ops/worker-panel.mjs']:
+    [...entries.keys()].sort((a,b)=>Number(a==='worker.mjs')-Number(b==='worker.mjs'));
+  if(panelOnly){
+    const active=previous&&JSON.parse(previous).active;
+    check(enabled&&installed&&active?.version===releaseVersion&&active.sha256===bundle.sha256&&
+      files.every(name=>entries.get(name)?.length),'签名控制台包不完整');
+  }
   const originals=new Map();
   for(const name of files){
     const path=join(folder,name),st=stat(path);
@@ -164,6 +183,7 @@ export function applyBootstrap(folder,id,bundle,reload,verify=verifyWorkerBundle
     if(createUI){mkdirSync(ui,{mode:0o700});created=true;}
     for(const name of files){
       const path=join(folder,name);
+      if(panelOnly&&originals.get(path)?.body.equals(entries.get(name)))continue;
       writeAtomic(path,entries.get(name),0o600);
       written.push(path);
     }

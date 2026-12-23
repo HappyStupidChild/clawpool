@@ -72,6 +72,7 @@ test('only the observed newer stable OpenClaw version supplements fixed permissi
   const versions=async()=>(await machine.refresh(undefined,{checkUpgrade:true})).upgradeVersions;
   assert.deepEqual(await versions(),['2026.12.19']);
   grant({upgrades:true});
+  assert.equal((await machine.refresh()).managedStable,'2026.12.20');
   assert.deepEqual(await versions(),['2026.12.20','2026.12.19']);
   state.latest='2026.12.21';
   assert.equal((await submit('upgrade',{version:'2026.12.20'})).ok,false);

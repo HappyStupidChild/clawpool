@@ -6,9 +6,10 @@ import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
-import {releaseVersion,openClawRelease} from '../lib/protocol.mjs';
+const releaseVersion='1.0.0-rc.70'; // Panel can update independently of the root loader.
+import {openClawRelease} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
-import {localAddresses,locationStore} from '../lib/worker-network.mjs';
+import {primaryAddress,locationStore} from '../lib/worker-network.mjs';
 import {EnrollmentError,enroll,dispatchOptions} from './enroll.mjs';
 import {localDispatch,readDispatchNotice} from '../lib/dispatch-settings.mjs';
 import {checkLocation,macLogin,preflight,startupRisk} from './worker-preflight.mjs';
@@ -160,11 +161,11 @@ function manager(clock){
       let network=null;
       if(config){
         const env=selected.current.env;
-        network={addresses:env.WORKER_REPORT_IP==='0'?null:localAddresses()};
+        network={addresses:env.WORKER_REPORT_IP==='0'?null:primaryAddress()};
         try{
           const store=locationStore(dir,id,env.POOL_URL,env.WORKER_TOKEN);
-          network.enabled=store.enabled(clock());
-          network.fix=store.read(clock());
+          const {enabled,fix}=store.nativeState(clock());
+          Object.assign(network,{enabled,fix});
         }
         catch{network.issue=true;}
       }
@@ -184,20 +185,14 @@ function manager(clock){
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='location'){
-      fields(body,['id','revision','fix','expectedAt']);
+      fields(body,['id','revision','enabled']);
       const {current,config}=profile(body.id);
-      ensure(config.revision===body.revision,'配置已变更，请重新检测后再操作。');
+      ensure(config.revision===body.revision&&typeof body.enabled==='boolean','请重新检测后再操作。');
       const store=locationStore(dir,config.id,current.env.POOL_URL,current.env.WORKER_TOKEN);
-      const now=clock();
-      if(body.fix===true)ensure(!store.enabled(now),'定位已开启，请刷新。');
-      else if(body.fix!==null){
-        ensure(store.enabled(now),'自动定位已关闭，请刷新后再操作。');
-        ensure((store.read(now)?.at??null)===body.expectedAt,'位置已变更，请重新检测。');
-        ensure(body.fix&&Number.isFinite(body.fix.lat)&&Number.isFinite(body.fix.lon)&&Number.isFinite(body.fix.accuracy),
-          '请使用本机浏览器重新定位。');
-      }
-      try{return {fix:store.save(body.fix===null||body.fix===true?body.fix:{...body.fix,at:now},now),enabled:body.fix!==null}}
-      catch{fail('未能保存位置，请检查定位结果及本地文件权限。')}
+      try{
+        store.setNative(body.enabled);
+        return {enabled:body.enabled,fix:null};
+      }catch{fail('未能更改定位设置，请检查本机目录权限。')}
     }
     if(action==='check'){
       fields(body,['config','scope','ca','slotCeiling','followAgents']);

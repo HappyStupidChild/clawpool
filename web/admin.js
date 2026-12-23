@@ -15,7 +15,7 @@ const commandNames = {
 // Dedicated editors validate these actions. Keep them out of the generic command picker.
 const operationLabels = {...commandNames,'dispatch.extend':'扩展接单授权','agent.skills':'设置智能体技能','worker.update':'升级 Worker','config.apply':'更新设备配置'};
 const operationName = kind => powerNames[kind] || operationLabels[kind] || kind;
-const deviceTabs = {summary:'运行状态', enrollment:'接入配置', agents:'智能体与技能', power:'电源与安全', backups:'配置备份', commands:'运维记录', jobs:'执行任务'};
+const deviceTabs = {summary:'运行状态', location:'网络与位置', enrollment:'接入配置', agents:'智能体与技能', power:'电源与安全', backups:'配置备份', commands:'运维记录', jobs:'执行任务'};
 const button = (verb,id,label,style='') =>
   `<button type="button" data-action="${verb}" data-id="${esc(id)}" class="${style}">${label}</button>`;
 const selectItems = values => values.map(s=>option(s,s)).join('');
@@ -24,7 +24,7 @@ const splitIds = s => [...new Set(s.split(/[\s,，]+/).filter(Boolean))];
 const findNode = id => pool.nodes.find(n=>n.id===id);
 const usableAgents = n => n?.agents || [];
 const showEnrollment = ()=>isAdmin()&&!pool.demo;
-const deviceTabAllowed = tab => (tab!=='commands'||canOperate())&&(tab!=='power'||isAdmin())&&(tab!=='enrollment'||showEnrollment());
+const deviceTabAllowed = tab => (tab!=='location'||isAdmin())&&(tab!=='commands'||canOperate())&&(tab!=='power'||isAdmin())&&(tab!=='enrollment'||showEnrollment());
 const agentWithId = (name,id)=>name&&name!==id?name+'（'+id+'）':id;
 const nodeAgentText = (n,id)=>agentWithId(machineAgent(n,id)?.name,id);
 const nodeAgentList = (n,ids)=>{
@@ -336,11 +336,11 @@ function nodeManagement() {
       ${isAdmin()?button('settings',n.id,'设备设置'):''}
       ${isAdmin() && !pool.demo && n.remoteId ? button('connect',n.id,'远程桌面选项'):''}
       ${button('command',n.id,'发起运维','primary')}</div>` : '';
-  const tabIcons={summary:'events',enrollment:'plug',agents:'agentsIcon',power:'certShield',backups:'backupIcon',commands:'controls',jobs:'jobs'};
+  const tabIcons={summary:'events',location:'mapPin',enrollment:'plug',agents:'agentsIcon',power:'certShield',backups:'backupIcon',commands:'controls',jobs:'jobs'};
   const tabs = Object.entries(deviceTabs).filter(([key])=>deviceTabAllowed(key)).map(([id,label])=>
     `<a href="#nodes/${encodeURIComponent(n.id)}/${id}" ${id===deviceTab?'aria-current="page"':''}>${icon(tabIcons[id])}${label}</a>`).join('');
   const body = {
-    summary:()=>deviceOverview(n,m),enrollment:()=>deviceEnrollment(n),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
+    summary:()=>deviceOverview(n,m),location:()=>devicePresence(n,true),enrollment:()=>deviceEnrollment(n),power:()=>powerPage(n,m),backups:()=>deviceBackups(n,m),
     commands:()=>'<div id="opSlot"></div>',
     jobs:()=>(canOperate()?'<p class="exLocalNote">以下为近期关联或指定本机的任务。核对每一次领取和换机记录，请查看上方「执行记录」。</p>':'')+
       jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
@@ -409,28 +409,56 @@ function startupView(n,m){
     <p>${message}</p><p>在这台 Mac 的执行机包中双击「管理自启.command」，核对登录启动设置。</p>
   </section>`;
 }
-function devicePresence(n){
+function devicePresence(n,full=false){
   if(!isAdmin())return '';
   const p=n.presence,fix=p?.fix,live=p&&n.online&&pool.now-p.at<20000;
+  const ip=p?.addresses?.[0],lan=ip&&/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(ip);
+  const label=lan?'本机局域网 IP':ip?.includes(':')?'本机 IPv6 地址':ip?'本机 IPv4 地址':'本机网络地址';
+  const states={denied:'未允许定位',restricted:'系统限制定位',permission:'等待本机授权',servicesOff:'系统定位服务已关闭',
+    helperError:'定位组件无法启动',storage:'定位文件异常',timeout:'获取位置超时',unavailable:'暂时无法确定位置',
+    waiting:'等待系统定位',locating:'正在定位',ready:'已获取位置',off:'本机已关闭'};
+  const busy=p?.requested||p?.native==='locating';
+  const status=p?.requested?'已提交刷新，等待设备回应':states[p?.native]||(!p?'等待心跳':'需要更新 Worker');
   const rows={
-    '设备 IP':p?.hidden?'执行机已关闭上报':p?.addresses?.length?p.addresses.join('、'):
-      p?.addresses?'未检测到可用网卡':p?'未上报，请核对 Worker 版本':'等待心跳',
-    ...(p?.peer?{[p.viaProxy?'代理连接 IP':'连接来源 IP']:p.peer}:{}),
-    ...(p?.forwarded?{'代理转报 IP':p.forwarded+'（未核实）'}:{}),
+    [label]:ip||(p?.hidden?'本机已关闭 IP 上报':p?.addresses?'未检测到物理网卡地址':p?'等待 Worker 上报':'等待设备上线'),
     '安装位置':n.site||'未填写',
-    '自动定位':p?.automatic===false?'执行机已关闭':p?.automatic?'已开启':'未上报',
-    '浏览器定位':fix?fix.lat.toFixed(3)+'，'+fix.lon.toFixed(3)+'（纬度、经度）':'暂无有效位置',
-    ...(fix?{'定位精度':'约 '+fix.accuracy.toLocaleString('zh-CN')+' 米','采集时间':date(fix.at),'失效时间':date(fix.at+86400000)}:{}),
+    ...(!fix&&p?.region?{'网段推测地区':p.region}:{}),
+    '自动定位':p?.automatic===false?'本机已关闭':p?.automatic?'已开启':'未上报',
+    'macOS 定位':status,
+    ...(fix?{[p.native?'纬度 / 经度':'旧版定位记录']:fix.lat.toFixed(3)+'，'+fix.lon.toFixed(3),
+        '定位精度':'约 '+fix.accuracy.toLocaleString('zh-CN')+' 米','采集时间':date(fix.at),'失效时间':date(fix.at+86400000)}:{}),
     ...(p?{'最近上报':date(p.at)}:{})
   };
+  const help=!live?'设备恢复连接后会自动更新。':!p.native?'请升级到 rc.70 或更高版本的独立 Worker。':
+    p.automatic===false?'请在执行机控制台开启自动定位。':
+    ['denied','permission','servicesOff','restricted'].includes(p.native)?'请在这台 Mac 的「系统设置 → 隐私与安全性 → 定位服务」允许 ClawPool Location，再刷新定位。':
+    ['helperError','storage'].includes(p.native)?'请检查 Mac 登录会话、安装目录权限和系统对定位组件的提示。':
+    'Worker 运行期间每小时定位一次，位置保留 24 小时。';
   return `<section class="panel inset devicePresence">
-    <div class="tools"><h2>网络与位置</h2>${action('deviceSite',n.id,n.site?'编辑安装位置':'填写安装位置')}</div>
-    <p class="netStamp">${n.mock?'模拟设备 · ':''}${live?'最近心跳':'上次记录 · 非实时'} · 仅管理员可见</p>
+    <div class="tools"><h2>网络与位置</h2>${full?'':`<a href="#nodes/${esc(n.id)}/location">查看详情 ›</a>`}</div>
+    <p class="netStamp">${live?'最近心跳':'上次记录 · 非实时'} · 仅管理员可见</p>
     ${infoRows(rows)}
-    <p>连接来源可能是代理、Docker 或 VPN 地址。网卡地址由执行机上报。</p>
-    ${fix?'<p>仅显示最近一次定位，设备移动后可能有偏差。</p>':'<p>在这台 Mac 上打开新版「执行机控制台」，按浏览器提示允许自动定位。</p>'}
+    ${ip?`<p>${lan?'同一局域网内可用这个 IP 识别这台 Mac。':'此地址来自这台 Mac 的主要网卡，能否连接取决于网络设置。'}</p>`:''}
+    <p>${help}</p>
+    ${p?.panel==='manual'?'<p class="notice">本机控制台未同步，请用最新版首次启用包修复。</p>':''}
+    <div class="tools presenceActions">
+      ${live&&p.native&&p.automatic&&!busy?action('deviceLocate',n.id,'刷新定位'):''}
+      ${action('deviceSite',n.id,n.site?'编辑安装位置':'填写安装位置')}
+      ${full&&!pool.demo?action('ipRegions',n.id,'设置网段地区'):''}
+    </div>
+    ${full?'<p>未获取系统位置时，可根据企业配置的局域网网段推测地区。多处办公室使用相同网段时，请单独填写安装位置。</p>':''}
   </section>`;
 }
+function editRegions(){
+  const {revision,rules}=pool.networkRegions;
+  edit('设置网段地区',`<p>对所有设备生效。每行填写一个私网 IPv4 网段和地区，匹配时优先使用范围最小的网段。清空后保存可删除全部规则。</p>
+    <label>网段和地区<textarea name="rules" rows="6" placeholder="192.168.50.0/24 上海办公室">${esc(rules.join('\n'))}</textarea></label>
+    <p>只在调度端匹配，不向外部发送设备 IP。此结果仅供参考。</p>`,'保存规则',async data=>{
+    await request('network-regions',{revision,rules:data.get('rules').split(/\r?\n/).map(x=>x.trim()).filter(Boolean)});
+    return '网段地区已更新';
+  });
+}
+
 function editDeviceSite(n){
   const revision=n.siteRevision;
   edit('设备安装位置',`<p>${esc(n.name||n.id)} · ${esc(n.id)}</p>
@@ -1326,6 +1354,7 @@ function commandEditor(initialIds,initialKind='probe',preset='') {
     signature=delegatedKinds.has(select.value)?delegationSignature(current):null;
     upgrade=commandFields(select.value,current,preset);
     if(!upgrade)return;
+    if(preset&&upgrade.common.includes(preset))$('#upTarget').value=preset;
     $('#upRefresh').onclick=()=>{if(!submitting)setup('')};
     if(current.length!==selected.length){
       $('#save').disabled=true;
@@ -1434,6 +1463,12 @@ async function handleWorkspaceAction(control) {
   const {action:verb,id,kind,preset} = control.dataset;
   const node = findNode(id);
   switch (verb) {
+    case 'ipRegions': return isAdmin()&&node&&editRegions();
+    case 'deviceLocate':
+      if(!isAdmin()||!node||!operationOnline())return;
+      await request('nodes/'+encodeURIComponent(id)+'/locate',{});
+      toast('已请求设备更新系统位置');
+      return refresh();
     case 'deviceSite': return isAdmin()&&node&&editDeviceSite(node);
     case 'workerConsole': return node&&workerConsoleGuide(node);
     case 'inactiveUsers': return openInactiveUsers();

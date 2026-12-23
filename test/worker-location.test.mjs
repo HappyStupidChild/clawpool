@@ -34,3 +34,45 @@ test('local location defaults on, expires, binds to enrollment and stays off acr
   for(const bad of [{lat:91},{lon:-181},{at:now-86400000},{at:now+61000},{accuracy:-1},{lat:'9'}])
     assert.equal(sharedFix({...fix,...bad},now),null);
 });
+
+import {nativeMonitor,sampleMac} from '../lib/native-location.mjs';
+import {primaryAddress} from '../lib/worker-network.mjs';
+test('primary address excludes tunnels and virtual adapters and prefers the active LAN',()=>{
+  const addresses=()=>({utun3:[{address:'10.1.1.1'}],bridge0:[{address:'192.168.1.1'}],
+    en0:[{address:'10.0.0.3'}],en1:[{address:'fd00::6'},{address:'192.168.50.27'}]});
+  assert.deepEqual(primaryAddress(addresses,'en1'),['192.168.50.27']);
+  assert.deepEqual(primaryAddress(()=>({utun0:[{address:'10.1.2.3'}]})),[]);
+  assert.deepEqual(primaryAddress(()=>({en0:[{address:'fd00::2'}]})),['fd00::2']);
+});
+test('macOS helper starts via LaunchServices without accessing location in self-test mode',{skip:process.platform!=='darwin'},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'location-app-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  assert.deepEqual(await sampleMac(dir,'--self-test'),{status:'appReady'});
+});
+test('schedule, remote refresh, consent revocation and late fix cancellation',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'location-native-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const store=locationStore(dir,'mini','https://example.org','example');
+  let now=Date.now(),calls=0,status='ready',resolve;
+  const m=nativeMonitor(store,{clock:()=>now,sample:async()=>{
+    calls++;
+    if(status==='pending')await new Promise(r=>{resolve=r});
+    return {status,at:now,lat:34.000123,lon:108.777,accuracy:15};
+  }});
+  await m.tick();assert.equal(m.report().fix.lat,34);assert.equal(m.report().fix.accuracy,100);
+  await m.tick();assert.equal(calls,1);
+  now+=3600000;await m.tick();assert.equal(calls,2);
+  const request='01234567-1234-1234-1234-123456789abc';
+  status='denied';await m.tick(request);
+  assert.equal(m.report().locationAck,request);assert.equal(m.report().fix,null);
+  await m.tick(request);assert.equal(calls,3);
+  now+=3600000;status='pending';const wait=m.tick();
+  store.setNative(false);status='ready';resolve();await wait;
+  assert.equal(m.report().native,'off');assert.equal(m.report().fix,null);
+  await m.tick();assert.equal(calls,4);
+  store.setNative(true);await m.tick();assert.equal(calls,5);
+  assert.ok(m.report().fix);
+  store.setNative(false);assert.equal(m.report().fix,null);
+  const restart=locationStore(dir,'mini','https://example.org','example');
+  assert.equal(restart.nativeState(now).enabled,false);
+});

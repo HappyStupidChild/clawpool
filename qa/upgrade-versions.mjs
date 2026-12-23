@@ -24,7 +24,9 @@ const all=['2026.9.15','2026.9.28','2026.10.3-2','2026.10.3-10','2026.10.4'];
 function beat(id,version,upgradeVersions,managed=true,upgradeCheck){
   fleet.heartbeat({id,instance:'fixture',mock:false,cpu:10,memory:15,slots:2,tags:[],agents:['main'],
     workerVersion:releaseVersion,running:[],machine:{fingerprint:String(ids.indexOf(id)+1).repeat(64),
-      hostname:'Mac',checkedAt:now,ready:true,gateway:true,managed,version,upgradeVersions,upgradeCheck,agents:[{id:'main'}],skills:[]}});
+      hostname:'Mac',checkedAt:now,ready:true,gateway:true,managed,version,upgradeVersions,upgradeCheck,
+      ...(id==='other'?{managedStable:'2027.1.2',delegation:{create:false,agents:false,slots:false,models:false,
+        skills:false,upgrades:true,allowedAgents:[],allowedModels:[],availableModels:[],allowedSkills:[],removable:[]}}:{}),agents:[{id:'main'}],skills:[]}});
 }
 let browser;
 try{
@@ -38,7 +40,8 @@ try{
   beat('equal','2026.10.4',all,true,{cliVersion:'2026.10.4',gatewayVersion:'2026.10.4',latestVersion:'2026.10.4',
     checkedAt:now,healthy:true,pending:false,split:false,
     lastRun:{before:'2026.10.3',after:'2026.10.4',createdAtMs:now-190000,finishedAtMs:now-8000}});
-  beat('other','2026.10.4',['2027.1.2']);
+  beat('other','2026.10.4',['2027.1.2'],true,{cliVersion:'2026.10.4',gatewayVersion:'2026.10.4',latestVersion:'2027.1.2',
+    checkedAt:now,healthy:true,pending:false,split:false});
   beat('readonly','2026.9.15',all,false);
   beat('unknown','',all);
   fleet.settings('mac-a',{name:'杭州编辑室'});
@@ -141,6 +144,13 @@ try{
   assert.ok(await p.isDisabled('[data-upgrade-node="old"]'));
   assert.ok(await p.isDisabled('[data-upgrade-node="equal"]'));
   assert.match(await p.innerText('.mgVersions'),/软件源最新 · 2026.10.4（已安装）/);
+  await p.locator('[data-claw-batch]').filter({hasText:'批量核验'}).first().tap();
+  assert.equal(await p.inputValue(kind),'probe');
+  await close();
+  await p.locator('[data-claw-batch]').filter({hasText:'升级至 2027.1.2'}).tap();
+  assert.equal(await p.inputValue(target),'2027.1.2');
+  assert.equal(await p.innerText('#editor .targetList'),'other');
+  await close();
   await p.tap('[data-probe-version="equal"]');
   assert.equal(await p.inputValue(kind),'probe');
   await close();

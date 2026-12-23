@@ -284,7 +284,7 @@ function markStale(){
   receipts.sync();
   memberRoster.stale();
   syncFirstAgent();
-  if(page==='nodes'&&deviceId&&['summary','enrollment'].includes(deviceTab))render();
+  if(page==='nodes'&&deviceId&&['summary','location','enrollment'].includes(deviceTab))render();
   else if(page==='certificates')renderCertificateMonitor();
   else if(page==='management')renderManagement();
   else nodeList.sync();

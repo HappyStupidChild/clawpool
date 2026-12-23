@@ -44,7 +44,7 @@ function fixture(t){
       'import {releaseVersion} from "./protocol.mjs"; export const startWorker=()=>({version:releaseVersion,where:import.meta.dirname})');
     if(runtime){
       for(const dir of [root,source]){
-        for(const name of ['worker','worker-network','power','protocol','outbox','return-queue','accounting'])
+        for(const name of ['worker','worker-network','native-location','locator-macos','power','protocol','outbox','return-queue','accounting'])
           copyFileSync('lib/'+name+'.mjs',join(dir,'lib',name+'.mjs'));
         writeFileSync(join(dir,'lib/power.mjs'),'export const createPower=()=>({inspect:async()=>null})');
         // The only substituted boundary is local host discovery. No OpenClaw or

@@ -25,7 +25,7 @@ try{
         fingerprint:'e'.repeat(64),skills:[],agents:[{id:'main'}]}})});
     assert.equal(res.status,200);
   };
-  const data={addresses:['192.168.50.27','fd00:50::27'],automatic:true,fix:{lat:31.23042,lon:121.47372,accuracy:120,at:now}};
+  const data={native:'ready',panel:'current',addresses:['192.168.50.27','fd00:50::27'],automatic:true,fix:{lat:31.23042,lon:121.47372,accuracy:120,at:now}};
   await beat(data);
   browser=await launchPhone(tmp);
   const page=await browser.newPage({viewport:{width:1380,height:980},locale:'zh-CN',timezoneId:'Asia/Shanghai'});
@@ -36,6 +36,10 @@ try{
   await page.click('#login [type=submit]');
   const card=page.locator('.devicePresence');
   await card.waitFor();
+  await page.click('.deviceTabs a[href$="/location"]');
+  await page.waitForSelector('[data-action=ipRegions]');
+  assert.doesNotMatch(await card.innerText(),/代理|连接来源|转报|fd00/);
+  assert.match(await card.innerText(),/本机局域网 IP/);
   assert.match(await card.innerText(),/192\.168\.50\.27/);
   assert.match(await card.innerText(),/31\.230，121\.474/);
   const setSite=async text=>{
@@ -57,8 +61,16 @@ try{
     }
   }
   await setSite('');
+  await page.click('[data-action=ipRegions]');
+  await page.fill('#editForm [name=rules]','192.168.50.0/24 示例办公区');
+  await page.click('#save');
+  await page.waitForSelector('#editor',{state:'hidden'});
+  await beat({...data,fix:null});
+  await page.waitForFunction(()=>document.querySelector('.devicePresence').innerText.includes('示例办公区'));
+  await page.click('[data-action=deviceLocate]');
+  await page.waitForFunction(()=>document.querySelector('.devicePresence').innerText.includes('等待设备回应'));
   await beat({addresses:['2001:db8:1111:2222:3333:4444:5555:6666'],automatic:false});
-  await page.waitForFunction(()=>document.querySelector('.devicePresence')?.innerText.includes('执行机已关闭'));
+  await page.waitForFunction(()=>document.querySelector('.devicePresence')?.innerText.includes('本机已关闭'));
   assert.doesNotMatch(await card.innerText(),/121\.474|192\.168\.50\.27/);
   assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   console.log('PASS device address, fix, site edit and clear, mobile layout');

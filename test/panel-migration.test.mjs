@@ -6,7 +6,7 @@ import {chmodSync,copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmS
 import {dirname,join} from 'node:path';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {workerVerifier,signingInput} from '../lib/worker-release.mjs';
-import {applyBootstrap} from '../ops/worker-bootstrap.mjs';
+import {applyBootstrap,syncActivePanel} from '../ops/worker-bootstrap.mjs';
 import {permissionState,setPermission} from '../ops/worker-permission.mjs';
 
 const {privateKey,publicKey}=generateKeyPairSync('ed25519'),verify=workerVerifier(publicKey);
@@ -141,4 +141,22 @@ test('incomplete UI, links and reload failure cannot drop the original grant or 
   assert(permissionState(dir,id).enabled);
   assert.deepEqual(readFileSync(runtime),live);
   preserved();
+});
+
+test('confirmed remote slot updates panel assets without changing the root loader, runtime or grant',t=>{
+  const {folder,path,bundle,save,preserved}=fixture(t);
+  const version="export const releaseVersion = '1.0.0-rc.67';\n";
+  put(path('lib/protocol.mjs'),version);
+  save({active:bundle,pending:{id:'trial'}});
+  assert.throws(()=>syncActivePanel(folder,id,verify));
+  save({active:bundle});
+  syncActivePanel(folder,id,verify);
+  assert.match(readFileSync(path('ops/worker-ui/index.html'),'utf8'),/ClawPool Location/);
+  assert.ok(readFileSync(path('ops/worker-panel.mjs'),'utf8').includes(releaseVersion));
+  assert.equal(readFileSync(path('lib/protocol.mjs'),'utf8'),version);
+  assert.equal(readFileSync(path('lib/worker-installer.mjs'),'utf8'),'old loader');
+  assert.equal(readFileSync(path('worker.mjs'),'utf8'),'old entry');
+  preserved();
+  setPermission(path('ops'),id,false);
+  assert.throws(()=>syncActivePanel(folder,id,verify));
 });

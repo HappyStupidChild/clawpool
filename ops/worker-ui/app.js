@@ -434,61 +434,28 @@ function editMode() {
   set('authInfo',registered?[status.config.internal?'内部 CA':status.config.url.startsWith('https:')?'系统证书':'同机回环',
     status.config.managed?'已开启受限管理':'只读探测',status.config.outbox?'开启结果补传':'仅内存交付'].join(' · '):'');
 }
-let fixAttempt=0,autoProfile='';
 function paintLocation(data){
   const network=data.network;
   $('locationCard').hidden=!data.config||!network;
   if(!data.config||!network)return;
-  const fix=network.fix,active=fix&&fix.at+86400000>Date.now();
+  const fix=network.fix,ip=network.addresses?.[0];
   badge('locationBadge',network.issue?'文件异常':network.enabled?'自动定位开启':'已关闭',network.enabled?'ok':'warn');
   rows('locationInfo',[
-    ['网卡 IP',network.addresses===null?'不上报':network.addresses.join('、')||'未检测到'],
-    ['纬度 / 经度',active?fix.lat+' / '+fix.lon:'—'],
-    ['失效时间',active?new Date(fix.at+86400000).toLocaleString('zh-CN'):'—']
+    [ip?.includes(':')?'本机 IPv6 地址':/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip)?'本机局域网 IP':'本机 IPv4 地址',network.addresses===null?'不上报':ip||'未检测到'],
+    ['系统定位',fix?fix.lat+' / '+fix.lon:network.enabled?'等待 Worker 上报':'已关闭'],
+    ...(fix?[['定位时间',new Date(fix.at).toLocaleString('zh-CN')]]:[])
   ]);
   $('clearFix').hidden=!network.enabled&&!network.issue;
-  $('shareFix').textContent=network.enabled?'更新定位':'开启自动定位';
-  const profileKey=JSON.stringify([data.config.id,data.config.url]);
-  if(autoProfile!==profileKey){
-    autoProfile=profileKey;
-    set('locationHint',network.enabled?'正在等待浏览器定位授权…':'');
-    if(network.enabled)setTimeout(()=>{if(status===data)locateDevice()},0);
-  }
+  $('shareFix').hidden=!!network.enabled;
 }
-async function locateDevice(){
-  const data=status;
-  if(closed||!data?.network?.enabled||!data.config)return;
-  const {id,revision}=data.config,expectedAt=data.network.fix?.at??null;
-  const attempt=++fixAttempt;
-  const valid=()=>attempt===fixAttempt&&!closed&&status===data&&data.network.enabled;
-  const hint=text=>{if(valid())set('locationHint',text)};
-  if(!navigator.geolocation)return hint('浏览器不支持定位，可请管理员填写安装位置。');
-  hint('正在获取本机位置，请按浏览器提示授权。');
-  try{
-    const coords=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(
-      pos=>resolve(pos.coords),err=>reject(Error(err.code===1?'定位未获允许。请检查浏览器与 macOS 定位服务权限后点「更新定位」。':
-        '未能定位。请稍后重试或请管理员填写安装位置。')),
-      {timeout:15000,maximumAge:0,enableHighAccuracy:false}));
-    if(!valid())return;
-    const fix={lat:+coords.latitude.toFixed(3),lon:+coords.longitude.toFixed(3),accuracy:coords.accuracy};
-    const result=await api('location',{id,revision,expectedAt,fix});
-    if(!valid())return;
-    Object.assign(data.network,result,{issue:false});
-    paintLocation(data);
-    hint('已保存，待 Worker 下一次成功心跳上报。');
-  }catch(e){hint(e.message||'定位失败，请稍后重试。')}
-}
-async function toggleLocation(enable){
-  ++fixAttempt;
+async function toggleLocation(enabled){
   const {id,revision}=status.config;
-  const result=await api('location',{id,revision,fix:enable?true:null,expectedAt:status.network.fix?.at??null});
+  const result=await api('location',{id,revision,enabled});
   Object.assign(status.network,result,{issue:false});
   paintLocation(status);
-  set('locationHint','');
-  if(enable)locateDevice();
-  return enable?'自动定位已开启。':'已关闭并清除本机位置。下一次成功心跳后，调度端同步清除。';
+  return enabled?'已开启，Worker 将在下次成功心跳时请求系统定位。':'已关闭并清除，本机下一次成功心跳后调度端生效。';
 }
-$('shareFix').onclick=()=>status.network.enabled?locateDevice():run('正在开启定位…',()=>toggleLocation(true));
+$('shareFix').onclick=()=>run('正在开启定位…',()=>toggleLocation(true));
 $('clearFix').onclick=()=>run('正在关闭定位…',()=>toggleLocation(false));
 function render(data, preserve=false) {
   const same = status && data.config?.id===status.config?.id && (!!data.config||!data.profiles.length);
@@ -966,11 +933,13 @@ function showUpgradeAccess(config,stable){
   if(!config)return;
   const {managed,upgradeVersions:list}=config;
   $('upgradeActions').hidden=!managed;
-  badge('upgradeState',!managed?'只读探测':!list?'需检查':list.length?list.length+' 个固定版':stable?'稳定版托管':'未授权',
+  $('stableAccess').hidden=!status?.delegation;
+  $('stableAccess').textContent=stable?'管理稳定版托管':'开启稳定版托管';
+  badge('upgradeState',!managed?'只读探测':!list?'需检查':stable?'稳定版托管':list.length?list.length+' 个固定版':'未授权',
     list?.length||stable?'ok':managed?'warn':'');
   set('upgradeHint',!managed?'请先在本机「配置执行机.command」核对受限管理权限，启用后重新检测。':
     !list?'固定版本清单格式有误，请重新填写完整清单。':
-    (stable?'另已授权升级到本机探测的官方稳定版。':'')+'以下固定版本清单需重载 Worker 后生效。请在调度端核对实际授权。');
+    (stable?'已允许调度端远程升级到本机核验的官方稳定版，无需逐版授权。':'可一次授权官方稳定版，今后由调度端发起单台或批量升级。')+'固定版本清单可选，修改清单需重载 Worker。');
   for(const version of list||[]){
     const value=document.createElement('span');
     value.textContent=version;
@@ -994,6 +963,15 @@ function previewUpgradeAccess(){
   $('upgradeApply').className=list.length?'primary':'danger';
   return valid&&!same?list:null;
 }
+$('stableAccess').onclick=()=>{
+  $('delegationEdit').click();
+  if(!delegationDialog.open)return;
+  const box=$('delegation-upgrades');
+  box.checked=true;
+  previewDelegation();
+  box.focus();
+  box.scrollIntoView({block:'center'});
+};
 $('upgradeEdit').onclick=()=>{
   if(!status?.config?.managed||busy||closed)return;
   if(changed()||conflict)return feedback('请先保存本机配置或还原修改，再编辑升级授权。',true);
