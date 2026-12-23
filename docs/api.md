@@ -22,10 +22,11 @@
 
 ### 设备网络与位置
 
-管理员 `GET /api/state` 在 `nodes[]` 返回 `site`、`siteRevision` 和可选的 `presence`。rc.70 的 `addresses` 最多一个设备地址，移除连接来源和代理转报。另有 `at`、`automatic`、`hidden`、`native`、`requested`、`panel`、`fix` 与可选 `region`。位置按采集时间在 24 小时后失效。
+管理员 `GET /api/state` 在 `nodes[]` 返回 `site`、`siteRevision` 和可选的 `presence`。rc.70 起 `addresses` 最多一个设备地址，移除连接来源和代理转报。另有 `at`、`automatic`、`hidden`、`native`、`requested`、`panel`、`fix` 与可选 `region`。位置按采集时间在 24 小时后失效。
 
 - 管理员 `POST /api/nodes/{id}/site` 提交 `{"site":"A 区 08 号机柜","revision":0}`，版本取 `siteRevision`。空字符串清除，最多 96 字。冲突返回 409。
 - 管理员 `POST /api/nodes/{id}/locate` 提交 `{}`，仅限在线且开启原生定位的 Worker。请求进入心跳应答，90 秒后失效。每台每分钟最多一次。返回值只表示请求已提交。
+- rc.71 起，同一 `locate` 接口也支持 `{"addressAt":采集时间戳}`，其中采集时间取 `presence.fix.at` 的毫秒整数。仅限 `addressLookup` 为真且匹配当前有效定位。Worker 使用本机记录的坐标请求 Apple 地图，状态见 `resolving` 和 `addressFailed`，结果为 `fix.address`。地址查询与刷新定位分别按每分钟一次限频，同一台设备同时只处理一个请求。
 - 管理员 `POST /api/network-regions` 提交 `{"revision":0,"rules":["192.168.50.0/24 上海办公室"]}`，覆盖企业网段规则，版本取 `state.networkRegions.revision`。最多 128 条，使用私有 IPv4 网段，前缀最长 /30。
 - Worker 心跳 `presence` 包含地址、开关、原生状态、面板状态、可选经纬度 `fix` 及 `locationAck`。调度端在应答中带 `locationRequest`，处理后 Worker 回传相同标识。心跳不能代替 macOS 授权。
 
@@ -1353,7 +1354,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.70`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.71`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1370,7 +1371,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.70"
+  "version": "1.0.0-rc.71"
 }
 ```
 
@@ -1718,6 +1719,6 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.70"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.71"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。

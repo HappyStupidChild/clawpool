@@ -94,7 +94,7 @@ try{
   assert.ok(await p.isHidden('#upgradeEdit'));
   assert.ok(await p.isHidden('#delegationEdit'));
   const token=read().WORKER_TOKEN;
-  assert.match(await p.textContent('#locationInfo'),/本机局域网 IP/);
+  assert.match(await p.textContent('#locationInfo'),/设备 IP/);
   await p.tap('#clearFix');
   await ready();
   assert.match(await p.textContent('#locationBadge'),/已关闭/);

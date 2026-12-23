@@ -76,3 +76,24 @@ test('schedule, remote refresh, consent revocation and late fix cancellation',as
   const restart=locationStore(dir,'mini','https://example.org','example');
   assert.equal(restart.nativeState(now).enabled,false);
 });
+
+test('address lookup is tied to a requested fix, rejects stale samples and honors opt out',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'address-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const store=locationStore(dir,'mini','https://example.org','example');
+  const at=Date.now(),fix={lat:31.23,lon:121.474,accuracy:100,at};
+  let calls=0;
+  const m=nativeMonitor(store,{clock:()=>at,sample:async()=>({...fix,status:'ready'}),
+    resolve:async()=>{calls++;return '上海市黄浦区人民广场附近'}});
+  await m.tick();
+  assert.equal(calls,0);
+  const id='01234567-1234-1234-1234-123456789abc';
+  await m.tick(id,at-1);
+  assert.equal(calls,0);
+  await m.tick(id.replace('0','1'),at);
+  assert.equal(m.report().fix.address,'上海市黄浦区人民广场附近');
+  assert.equal(calls,1);
+  assert.equal(sharedFix({...fix,address:'<img>'},at).address,undefined);
+  store.setNative(false);
+  assert.equal(m.report().fix,null);
+});

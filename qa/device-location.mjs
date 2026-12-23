@@ -24,8 +24,9 @@ try{
         ready:true,gateway:true,chip:'Apple M4',os:'macOS',ramGB:16,cores:10,diskFreeGB:181,
         fingerprint:'e'.repeat(64),skills:[],agents:[{id:'main'}]}})});
     assert.equal(res.status,200);
+    return res.json();
   };
-  const data={native:'ready',panel:'current',addresses:['192.168.50.27','fd00:50::27'],automatic:true,fix:{lat:31.23042,lon:121.47372,accuracy:120,at:now}};
+  const data={addressLookup:true,native:'ready',panel:'current',addresses:['192.168.50.27','fd00:50::27'],automatic:true,fix:{lat:31.23042,lon:121.47372,accuracy:120,at:now}};
   await beat(data);
   browser=await launchPhone(tmp);
   const page=await browser.newPage({viewport:{width:1380,height:980},locale:'zh-CN',timezoneId:'Asia/Shanghai'});
@@ -39,9 +40,16 @@ try{
   await page.click('.deviceTabs a[href$="/location"]');
   await page.waitForSelector('[data-action=ipRegions]');
   assert.doesNotMatch(await card.innerText(),/代理|连接来源|转报|fd00/);
-  assert.match(await card.innerText(),/本机局域网 IP/);
+  assert.match(await card.innerText(),/设备 IP/);
   assert.match(await card.innerText(),/192\.168\.50\.27/);
   assert.match(await card.innerText(),/31\.230，121\.474/);
+  await page.click('[data-action=deviceAddress]');
+  await page.waitForFunction(()=>document.querySelector('.devicePresence').innerText.includes('正在查询'));
+  const request=await beat(data);
+  assert.equal(request.addressAt,now);
+  assert.ok(request.locationRequest);
+  await beat({...data,locationAck:request.locationRequest,fix:{...data.fix,address:'上海市黄浦区人民广场附近'}});
+  await page.waitForFunction(()=>document.querySelector('.devicePresence').innerText.includes('人民广场附近'));
   const setSite=async text=>{
     await page.click('[data-action=deviceSite]');
     await page.fill('#editForm [name=site]',text);

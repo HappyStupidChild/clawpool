@@ -79,7 +79,7 @@ try{
   await p.click('[data-manage="mgVersions"]');
   await p.waitForSelector('.mgVersions');
   assert.equal(await p.locator('.mgRow').count(),4);
-  assert.equal(await p.locator('[data-upgrade-node]:enabled').count(),1);
+  assert.equal(await p.locator('[data-upgrade-node]:enabled').count(),4);
   await p.click('[data-upgrade-node="private"]');
   await p.waitForSelector('#upTarget');
   await p.keyboard.press('Escape');

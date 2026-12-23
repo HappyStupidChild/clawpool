@@ -51,7 +51,7 @@ const optional=new Set([
   'ops/README.md','ops/Caddyfile','ops/Caddyfile.apps','ops/Caddyfile.mixed','ops/Caddyfile.wan',
   'ops/Caddyfile.worker-lan','ops/worker-lan.yaml','ops/check-worker-lan.mjs',
   'ops/offline-images.mjs','ops/mac-start.command','ops/mac-client.mjs','ops/install-rustdesk.command',
-  '执行机控制台.command','ops/build-locator.mjs','ops/ClawPoolLocation.m','ops/worker-panel.mjs','ops/worker-preflight.mjs','ops/worker-ui/app.js','ops/worker-ui/index.html','ops/worker-ui/style.css',
+  '执行机控制台.command','ops/build-locator.mjs','ops/ClawPoolLocation.m','ops/ClawPoolAddress.m','ops/worker-panel.mjs','ops/worker-preflight.mjs','ops/worker-ui/app.js','ops/worker-ui/index.html','ops/worker-ui/style.css',
   'ops/worker-service.mjs','ops/local-diagnostics.mjs','ops/certificate-monitor.mjs','ops/caddy-control.mjs','ops/certificate-bridge.mjs','ops/local-watch.mjs','ops/login-agent.mjs','管理自启.command',
   'ops/apps.yaml','ops/compose.yaml','ops/mixed.yaml','ops/prometheus.yml','ops/rustdesk.yaml',
   'ops/tls.yaml','ops/wan.yaml','ops/acceptance.mjs','ops/access.mjs','ops/lan-status.mjs',

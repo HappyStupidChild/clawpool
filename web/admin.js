@@ -409,19 +409,26 @@ function startupView(n,m){
     <p>${message}</p><p>在这台 Mac 的执行机包中双击「管理自启.command」，核对登录启动设置。</p>
   </section>`;
 }
+function addressStatus(p){
+  if(!p.addressLookup)return '升级 Worker 至 rc.71 后可查询';
+  if(p.resolving)return '正在查询…';
+  if(p.addressFailed)return '地址暂时无法解析，请稍后重试';
+  return '待查询';
+}
 function devicePresence(n,full=false){
   if(!isAdmin())return '';
   const p=n.presence,fix=p?.fix,live=p&&n.online&&pool.now-p.at<20000;
   const ip=p?.addresses?.[0],lan=ip&&/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(ip);
-  const label=lan?'本机局域网 IP':ip?.includes(':')?'本机 IPv6 地址':ip?'本机 IPv4 地址':'本机网络地址';
+  const ipType=lan?'局域网 IPv4':ip?.includes(':')?'IPv6':'IPv4';
   const states={denied:'未允许定位',restricted:'系统限制定位',permission:'等待本机授权',servicesOff:'系统定位服务已关闭',
     helperError:'定位组件无法启动',storage:'定位文件异常',timeout:'获取位置超时',unavailable:'暂时无法确定位置',
     waiting:'等待系统定位',locating:'正在定位',ready:'已获取位置',off:'本机已关闭'};
   const busy=p?.requested||p?.native==='locating';
-  const status=p?.requested?'已提交刷新，等待设备回应':states[p?.native]||(!p?'等待心跳':'需要更新 Worker');
+  const status=p?.resolving?'正在查询参考地址':p?.requested?'已提交刷新，等待设备回应':states[p?.native]||(!p?'等待心跳':'需要更新 Worker');
   const rows={
-    [label]:ip||(p?.hidden?'本机已关闭 IP 上报':p?.addresses?'未检测到物理网卡地址':p?'等待 Worker 上报':'等待设备上线'),
+    '设备 IP':ip?ip+'（'+ipType+'）':(p?.hidden?'设备已关闭 IP 上报':p?.addresses?'未检测到物理网卡地址':p?'等待 Worker 上报':'等待设备上线'),
     '安装位置':n.site||'未填写',
+    ...(fix?{'参考地址':fix.address||addressStatus(p)}:{}),
     ...(!fix&&p?.region?{'网段推测地区':p.region}:{}),
     '自动定位':p?.automatic===false?'本机已关闭':p?.automatic?'已开启':'未上报',
     'macOS 定位':status,
@@ -438,10 +445,12 @@ function devicePresence(n,full=false){
     <div class="tools"><h2>网络与位置</h2>${full?'':`<a href="#nodes/${esc(n.id)}/location">查看详情 ›</a>`}</div>
     <p class="netStamp">${live?'最近心跳':'上次记录 · 非实时'} · 仅管理员可见</p>
     ${infoRows(rows)}
-    ${ip?`<p>${lan?'同一局域网内可用这个 IP 识别这台 Mac。':'此地址来自这台 Mac 的主要网卡，能否连接取决于网络设置。'}</p>`:''}
+    ${fix?.address?'<p>地址由 Apple 地图根据坐标推算，具体楼栋和工位请核对安装位置。</p>':''}
     <p>${help}</p>
     ${p?.panel==='manual'?'<p class="notice">本机控制台未同步，请用最新版首次启用包修复。</p>':''}
     <div class="tools presenceActions">
+      ${live&&p.addressLookup&&fix&&!fix.address&&!busy?
+        `<button type="button" class="simple" data-action="deviceAddress" data-id="${esc(n.id)}" data-at="${fix.at}">用 Apple 地图查地址</button>`:''}
       ${live&&p.native&&p.automatic&&!busy?action('deviceLocate',n.id,'刷新定位'):''}
       ${action('deviceSite',n.id,n.site?'编辑安装位置':'填写安装位置')}
       ${full&&!pool.demo?action('ipRegions',n.id,'设置网段地区'):''}
@@ -1464,6 +1473,11 @@ async function handleWorkspaceAction(control) {
   const node = findNode(id);
   switch (verb) {
     case 'ipRegions': return isAdmin()&&node&&editRegions();
+    case 'deviceAddress':
+      if(!isAdmin()||!node||!operationOnline())return;
+      await request('nodes/'+encodeURIComponent(id)+'/locate',{addressAt:Number(control.dataset.at)});
+      toast('已请求设备查询参考地址');
+      return refresh();
     case 'deviceLocate':
       if(!isAdmin()||!node||!operationOnline())return;
       await request('nodes/'+encodeURIComponent(id)+'/locate',{});

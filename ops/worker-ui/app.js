@@ -439,10 +439,13 @@ function paintLocation(data){
   $('locationCard').hidden=!data.config||!network;
   if(!data.config||!network)return;
   const fix=network.fix,ip=network.addresses?.[0];
+  const lan=/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip);
+  const type=lan?'局域网 IPv4':ip?.includes(':')?'IPv6':'IPv4';
   badge('locationBadge',network.issue?'文件异常':network.enabled?'自动定位开启':'已关闭',network.enabled?'ok':'warn');
   rows('locationInfo',[
-    [ip?.includes(':')?'本机 IPv6 地址':/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip)?'本机局域网 IP':'本机 IPv4 地址',network.addresses===null?'不上报':ip||'未检测到'],
+    ['设备 IP',ip?ip+'（'+type+'）':network.addresses===null?'不上报':'未检测到'],
     ['系统定位',fix?fix.lat+' / '+fix.lon:network.enabled?'等待 Worker 上报':'已关闭'],
+    ...(fix?.address?[['参考地址',fix.address]]:[]),
     ...(fix?[['定位时间',new Date(fix.at).toLocaleString('zh-CN')]]:[])
   ]);
   $('clearFix').hidden=!network.enabled&&!network.issue;

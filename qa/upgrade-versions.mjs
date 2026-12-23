@@ -33,7 +33,8 @@ try{
   beat('mac-a','2026.9.28',all);
   beat('mac-b','2026.10.3-1',['2026.10.3-1','2026.10.3-10','2026.10.3-2','2026.11.4']);
   beat('old','2026.9.15',undefined);
-  beat('empty','2026.9.15',[]);
+  beat('empty','2026.9.15',[],true,{cliVersion:'2026.9.15',gatewayVersion:'2026.9.15',
+    latestVersion:'2026.10.4',checkedAt:now,healthy:true,pending:false,split:false});
   pool.sql(`INSERT INTO operations(id,node,kind,args,status,message,actor,createdAt,updatedAt,instance)
     VALUES('recheck-user','equal','upgrade',?,'failed','更新结果与指定版本不一致，请在本机核查','admin',?,?,'older')`)
     .run(JSON.stringify({version:'2026.10.4'}),now-200000,now-150000);
@@ -141,8 +142,14 @@ try{
   await check(['2026.10.3-10']);
   await p.tap('#arguments a[href="#management/versions"]');
   await wait('#managementPanel [data-upgrade-node="mac-a"]');
-  assert.ok(await p.isDisabled('[data-upgrade-node="old"]'));
-  assert.ok(await p.isDisabled('[data-upgrade-node="equal"]'));
+  await p.tap('[data-upgrade-node="empty"]');
+  assert.match(await p.innerText('#editor'),/2026.10.4.*等待升级授权/s);
+  await p.tap('#clawRecheck');
+  assert.equal(await p.inputValue(kind),'probe');
+  await close();
+  await p.tap('[data-upgrade-node="equal"]');
+  assert.match(await p.innerText('#editor'),/已安装软件源最新版本/);
+  await close();
   assert.match(await p.innerText('.mgVersions'),/软件源最新 · 2026.10.4（已安装）/);
   await p.locator('[data-claw-batch]').filter({hasText:'批量核验'}).first().tap();
   assert.equal(await p.inputValue(kind),'probe');

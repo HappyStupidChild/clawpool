@@ -34,7 +34,13 @@ try{
     data[f]=gzipSync(b,{level:9}).toString('base64');
   }
   const digest=createHash('sha256').update(JSON.stringify(data)).digest('hex');
-  const source='// Generated with node ops/build-locator.mjs from ops/ClawPoolLocation.m. Universal macOS app, gzip/base64.\nexport const digest='+JSON.stringify(digest)+';\nexport const files='+JSON.stringify(data,null,2)+';\n';
+  const lookup=join(work,'ClawPoolAddress');
+  call('clang','-arch','arm64','-arch','x86_64','-mmacosx-version-min=12.0','-O2','-fobjc-arc',
+    '-framework','MapKit','-framework','Foundation','-framework','CoreLocation',join(root,'ops/ClawPoolAddress.m'),'-o',lookup);
+  call('codesign','--force','--sign','-','--timestamp=none',lookup);
+  call('codesign','--verify','--strict','--all-architectures',lookup);
+  const addressTool=gzipSync(readFileSync(lookup),{level:9}).toString('base64');
+  const source='// Generated with node ops/build-locator.mjs from ops/ClawPoolLocation.m and ops/ClawPoolAddress.m. Universal macOS app, gzip/base64.\nexport const digest='+JSON.stringify(digest)+';\nexport const files='+JSON.stringify(data,null,2)+';\nexport const addressTool='+JSON.stringify(addressTool)+';\n';
   const output=join(root,'lib/locator-macos.mjs');
   if(process.argv.includes('--check')){
     if(readFileSync(output,'utf8')!==source)throw Error('本机编译结果与仓库不一致，请确认编译器和源码版本');
