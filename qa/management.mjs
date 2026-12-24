@@ -59,7 +59,7 @@ try{
         const visible=all.filter(a=>a.getBoundingClientRect().width);
         if(innerWidth>740&&new Set(visible.map(a=>a.querySelector('use')?.getAttribute('href'))).size!==visible.length)
           issues.push(['repeated icon']);
-        if(visible.length!==(innerWidth>740?15:5))issues.push(['entry count',visible.length]);
+        if(visible.length!==(innerWidth>740?6:5))issues.push(['entry count',visible.length]);
         if(document.documentElement.scrollWidth>innerWidth+1||nav.scrollWidth>nav.clientWidth+1)
           issues.push(['overflow',nav.scrollWidth,nav.clientWidth]);
         const rows=new Map();

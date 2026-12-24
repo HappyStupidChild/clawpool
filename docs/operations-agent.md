@@ -1,6 +1,6 @@
 # 常驻值班助手
 
-在 main 开发版通过「AI 助手 → 值班助手」进入，手机可从「更多」查找。原有「管理中心」中的值班助手入口仍可使用。
+通过「AI 助手 → 值班助手」进入，手机可从「更多」查找。原有「管理中心」中的值班助手入口仍可使用。
 
 ## 部门组建和模型差异
 
@@ -78,9 +78,9 @@
 
 管理员打开「管理中心 → 值班助手 → 权限与巡检」。首次没有预选设备、操作或模型。先勾选一台已完成接入、上报真实身份的 Mac，开启后台值班，保存后等一次巡检。只勾设备就能观察，不必授予任何写入权限。调度端备份、体检、证书、等待审批和任务积压属于全局检查。
 
-![桌面值班](images/main/oncall.png)
+![桌面值班](images/oncall.png)
 
-[手机界面](images/main/oncall-mobile.png)同样支持确认、暂停和接管。关闭浏览器不会结束后台值班。调度端断电、服务暂停或数据库停止写入时，无法保证本机继续监测。控制台告警仅在打开控制台时可见，现有离线通知另行配置。
+[手机界面](images/oncall-mobile.png)同样支持确认、暂停和接管。关闭浏览器不会结束后台值班。调度端断电、服务暂停或数据库停止写入时，无法保证本机继续监测。控制台告警仅在打开控制台时可见，现有离线通知另行配置。
 
 | 对话示例 | 结果 |
 | --- | --- |
@@ -137,7 +137,7 @@
 
 在调度端以管理员身份打开「管理中心 → 值班助手 → 模型接入」。初始只在调度端本地处理，关闭网页不影响巡检。值班助手不会枚举执行机的模型密钥、读取本机 OpenClaw 目录或借用业务智能体。单独填写模型服务即可启用分析，接入模型和授权设备分开管理。
 
-以下界面和单次授权行为对应 main 开发版。[rc.87 的原始界面与操作](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.87/docs/operations-agent.md#模型接入)仍要求先开启值班及模型共享。
+以下界面和单次授权行为对应 rc.88。[rc.87 的原始界面与操作](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.87/docs/operations-agent.md#模型接入)仍要求先开启值班及模型共享。
 
 **仅接入模型服务即可完成值班助手的模型任务。** 巡检、事件、条件跟踪、命令预览和授权由 ClawPool 处理。模型负责自由问答、在允许范围内提出操作建议，以及按设置分析异常。模型输出不能直接派发操作，实际执行依赖管理员确认和 Worker 授权。没有模型时，巡检、提醒、跟踪和明确的本地指令仍然可用。
 
@@ -150,9 +150,9 @@
 
 直连与经网关共用 Chat Completions 接口。选择入口不会自动创建服务、启动 Ollama 或部署 OpenClaw。
 
-![模型接入](images/main/oncall-model.png)
+![模型接入](images/oncall-model.png)
 
-[手机模型接入](images/main/oncall-model-mobile.png) · [手机权限与巡检](images/main/oncall-modes-mobile.png)
+[手机模型接入](images/oncall-model-mobile.png) · [手机权限与巡检](images/oncall-modes-mobile.png)
 
 1. 选择服务。已有模型 API 时可直接使用 LiteLLM、OpenAI、DeepSeek、本地 Ollama 或提供 Chat Completions 的兼容服务。使用专用密钥，建议限制可用模型与预算。选 OpenClaw 时，填写单独部署的值班 Gateway 地址和令牌，不能填某台执行机的业务 Gateway。
 2. API 基址填到版本路径，如 https://api.openai.com/v1。只填源地址时自动补 /v1。不要在 URL 里放密钥、查询参数、/models 或 /chat/completions。远程服务要求 HTTPS。本地 HTTP 限 127.0.0.1、[::1] 与 host.docker.internal。本地 Ollama 使用 11434，Docker 中通常通过 host.docker.internal 访问宿主机。地址必须从调度端可达。
@@ -166,7 +166,7 @@
 
 ## 六种常用模式
 
-![常用模式与权限](images/main/oncall-modes.png)
+![常用模式与权限](images/oncall-modes.png)
 
 | 模式 | 巡检 | 连续告警阈值 | 权限和模型 |
 | --- | --- | --- | --- |
@@ -189,7 +189,7 @@
 4. 在「模型接入」选「独立 OpenClaw Gateway」，填写独立基址与上述 Gateway 令牌。点「读取模型列表」，核对固定 ID，再点「测试填写的配置」和「核验并保存」。目录缺失、令牌错误或混入业务智能体时，先修复独立实例。该入口不能跳过目录检查。
 5. 回到对话，勾选后发送一个不含敏感信息的问题。单次提问不启用自动研判。若需设备分析，再到「权限与巡检」选择设备、开启值班及上下文共享。
 
-[电脑接入向导](images/main/oncall-observer.png) · [手机接入向导](images/main/oncall-observer-mobile.png)
+[电脑接入向导](images/oncall-observer.png) · [手机接入向导](images/oncall-observer-mobile.png)
 
 
 - 仅使用单独的值班实例。建议独立主机或容器、独立操作系统身份、配置、工作空间、端口与认证，禁止挂载生产 OpenClaw 目录。参见[独立示例](../observability/observer.example.json)和[上游接口](https://docs.openclaw.ai/gateway/openai-http-api)。示例需要另配认证、模型和可用的工具沙箱。不要把值班配置覆盖到业务 Gateway。

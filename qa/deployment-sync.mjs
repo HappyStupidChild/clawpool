@@ -79,12 +79,15 @@ export function checkDeployment(cwd,github){
   if(github){
     const version=JSON.parse(readFileSync(join(cwd,'package.json'))).version;
     if(!/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(version))throw Error('不支持的版本号');
+    if(git('rev-parse','--verify','refs/tags/v'+version+'^{commit}')!==revision)throw Error('本地标签 v'+version+' 与 HEAD 不符');
     const origin=git('remote','get-url','origin').replace(/\.git$/,'');
     if(!['https://github.com/'+repo,'git@github.com:'+repo].includes(origin))throw Error('origin 与发布仓库不符');
     const api=(path,...args)=>run('gh',['api','--hostname','github.com','repos/'+repo+'/'+path,...args]);
-    for(const ref of ['main','v'+version]){
-      if(api('commits/'+ref,'--jq','.sha')!==revision)throw Error('远程提交不一致 '+ref);
-    }
+    if(api('branches/main','--jq','.commit.sha')!==revision)throw Error('远程 main 与 HEAD 不符');
+    const tag=api('git/ref/tags/v'+version,'--jq','.object | .type+" "+.sha');
+    const [type,sha]=tag.split(' ');
+    if(!['commit','tag'].includes(type)||!/^[a-f0-9]{40}$/.test(sha)||
+      (type==='tag'?api('git/tags/'+sha,'--jq','.object.sha'):sha)!==revision)throw Error('远程标签与 HEAD 不符');
     if(run('unzip',['-z','dist/ClawPool-Controller.zip']).split('\n').at(-1)!==revision)
       throw Error('控制端压缩包与 HEAD 不符');
     const n=verifyAssets(JSON.parse(api('releases/tags/v'+version)),version,name=>readFileSync(join(cwd,'dist',name)));

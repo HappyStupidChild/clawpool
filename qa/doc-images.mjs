@@ -8,6 +8,13 @@ import assert from 'node:assert/strict';
 const root=join(import.meta.dirname,'..');
 const read=file=>readFileSync(join(root,file),'utf8');
 const version=JSON.parse(read('package.json')).version;
+for(const file of ['ops/worker-panel.mjs','lib/protocol.mjs']){
+  assert.equal(read(file).match(/const releaseVersion\s*=\s*'([^']+)'/)?.[1],version,file+' 版本与 package.json 不符');
+}
+assert(read('web/management.js').includes('/releases/download/v'+version+'/ClawPool-Worker-Bootstrap.zip'),'请同步引导包地址');
+for(const [file,header] of [['README.md','### v'],['README_EN.md','[v'],['CHANGELOG.md','## v']]){
+  assert(read(file).includes('\n'+header+version+(file==='README_EN.md'?']':'\n')),file+' 缺少本版发布记录');
+}
 const index=read('docs/screenshots.md');
 assert.equal(index.split('\n')[0],`# ClawPool v${version} 界面图册`,'请用当前版本核对截图并更新图册版本');
 const current=readdirSync(join(root,'docs/images')).filter(f=>f.endsWith('.png')).sort();

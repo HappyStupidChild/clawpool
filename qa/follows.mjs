@@ -239,7 +239,7 @@ async function exercise(){
   for(const client of [phone,desk]){
     await client.sync();await client.expectRows(initialIds);
     await client.wait(unread(running));await client.wait(unread(queued,false));
-    await client.wait('#followBadge');assert.equal(await client.p.textContent('#followBadge'),'5');
+    await client.p.waitForFunction(()=>!document.querySelector('#followBadge').hidden);assert.equal(await client.p.textContent('#followBadge'),'5');
     assert.ok((await client.p.textContent(row(first))).includes(title));
     assert.match(await client.p.textContent(row(done)+' .fwWarning'),/结果需核对 · 附件未传输/);
     assert.equal(await client.p.locator(row(first)+' .fwWarning').count(),0);

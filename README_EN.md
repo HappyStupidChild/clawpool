@@ -40,7 +40,7 @@ Git links under `upstream/src` pin independent repositories. The [server example
 
 After enrollment, adjust a Mac's shared concurrency and eligible agents in device details. RC62 Workers read dispatch settings live from the standard local configuration. The controller can suggest higher limits or additional agents for local approval. Automatically following verified OpenClaw agents is optional and grants no additional management permissions. [Updating an existing Worker](docs/worker-quickstart.md#修改已登记的设备) preserves its registration.
 
-For real devices, run one controller. Extract the Worker to a dedicated location such as `~/ClawPool/mini-01/`, outside Desktop, Documents and Downloads. On macOS 15 or later, check Local Network access if the temporary login agent cannot connect. Open **执行机控制台.command** from the Worker archive on each Mac to inspect the local OpenClaw inventory, select agents by name or ID, check the endpoint and manage login startup. Administrators can compare the issued settings with the latest heartbeat and effective limits under **节点管理 → 接入配置**. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.87) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. Extract the Worker to a dedicated location such as `~/ClawPool/mini-01/`, outside Desktop, Documents and Downloads. On macOS 15 or later, check Local Network access if the temporary login agent cannot connect. Open **执行机控制台.command** from the Worker archive on each Mac to inspect the local OpenClaw inventory, select agents by name or ID, check the endpoint and manage login startup. Administrators can compare the issued settings with the latest heartbeat and effective limits under **节点管理 → 接入配置**. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.88) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Controller failover
 
@@ -50,7 +50,7 @@ Use the optional [PostgreSQL profile](docs/availability.md) for a single active 
 
 ## Agent conversations
 
-The main branch groups desktop navigation into nine modules, with a second row of role-specific links. On phones, open More to see the same groups. Existing bookmarks work. Press Command-K or Ctrl-K to search for a screen.
+ClawPool groups desktop navigation into nine modules, with a second row of role-specific links. On phones, open More to see the same groups. Existing bookmarks work. Press Command-K or Ctrl-K to search for a screen.
 
 Manage [staff profiles](docs/staff.md), reporting lines, shifts, ratings and verified provisioning across authorized devices.
 
@@ -60,13 +60,13 @@ Use the [model center](docs/models.md) to discover and test compatible models, s
 
 Use [File management](docs/drive.md) for personal, department and project files. Review versions, restore deleted items and send a specific version to an authorized agent. Administrators can copy files between explicitly authorized Worker drop folders. Sharing starts disabled.
 
-On the main branch, open [Unified chat](docs/conversations.md) to talk to one or more authorized agents, target a member, share files and use a completed response as input to a task or workflow. Existing Workers can use bounded text handoff. Native continuation and per-turn model selection require Worker support.
+Open [Unified chat](docs/conversations.md) to talk to one or more authorized agents, target a member, share files and use a completed response as input to a task or workflow. Existing Workers can use bounded text handoff. Native continuation and per-turn model selection require Worker support.
 
 ## On-call assistant
 
-Administrators can choose devices and actions in Management → 值班助手. Start periodic checks, track individual devices, preview changes and take over incidents. Local Chinese commands work without an LLM. On the main branch, configure a [model API, local Ollama or a dedicated OpenClaw observer](docs/operations-agent.md#模型接入). LiteLLM uses the custom compatible API entry. Select analysis per question, even with monitoring paused. Context sharing and automatic incident analysis require separate approval. [Manage threads](docs/operations-agent.md#管理值班会话), pin and search past exchanges, customize the assistant’s voice, attach a document or image, and stop a streaming response. [Review a batch](docs/operations-agent.md#批量操作与部门日报) before dispatch, track individual receipts, and schedule private daily department reports.
+Administrators can choose devices and actions in AI 助手 → 值班助手. Start periodic checks, track individual devices, preview changes and take over incidents. Local Chinese commands work without an LLM. Configure a [model API, local Ollama or a dedicated OpenClaw observer](docs/operations-agent.md#模型接入). LiteLLM uses the custom compatible API entry. Select analysis per question, even with monitoring paused. Context sharing and automatic incident analysis require separate approval. [Manage threads](docs/operations-agent.md#管理值班会话), pin and search past exchanges, customize the assistant’s voice, attach a document or image, and stop a streaming response. [Review a batch](docs/operations-agent.md#批量操作与部门日报) before dispatch, track individual receipts, and schedule private daily department reports.
 
-![On-call assistant](docs/images/main/oncall.png)
+![On-call assistant](docs/images/oncall.png)
 
 ## Manage the controller and Workers
 
@@ -82,7 +82,7 @@ Use [fleet diagnostics](docs/images/fleet-verification.png) to identify devices 
 
 The [OpenClaw upgrade view](docs/images/openclaw-upgrade.png) shows installed and latest versions, policy and status on [desktop and mobile](docs/images/openclaw-upgrade-mobile.png). Under stable release management, expand Advanced settings to review pinned versions. Edit the list in the [Worker panel](docs/images/worker-upgrade.png). Enrolled Workers on rc.72 or later report the changes on their next heartbeat.
 
-The [Worker update guide](docs/worker-updates.md) covers one-time approval, signed GitHub releases, automatic version checks and phased rollouts. For an older standalone installation, pause work, wait for outstanding results, then open **启用远程升级.command** from the [offline bootstrap ZIP](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.87/ClawPool-Worker-Bootstrap.zip) on that Mac. After approval, select up to 50 devices in **管理中心 → 版本与升级**. The first Mac must verify its new instance before up to three Macs can update in parallel.
+The [Worker update guide](docs/worker-updates.md) covers one-time approval, signed GitHub releases, automatic version checks and phased rollouts. For an older standalone installation, pause work, wait for outstanding results, then open **启用远程升级.command** from the [offline bootstrap ZIP](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.88/ClawPool-Worker-Bootstrap.zip) on that Mac. After approval, select up to 50 devices in **管理中心 → 版本与升级**. The first Mac must verify its new instance before up to three Macs can update in parallel.
 
 Open the [management center](http://127.0.0.1:4310/#management) on the controller as an administrator. [Dispatch settings](docs/operations.md#调整调度策略) include pressure thresholds, capacity limits, load weights and the preference window. Preview the impact before saving. [Storage settings](docs/operations.md#调整存储配额) set separate per-account limits for uploaded documents and generated files. Lowering a limit preserves existing data.
 
@@ -529,7 +529,11 @@ Third-party components retain their respective terms. [The QR code module](web/q
 
 Thank you to the maintainers and contributors of OpenClaw, Paperclip, BullMQ, ioredis, Redis, Temporal, LiteLLM, PostgreSQL, Prometheus, Grafana, Caddy, RustDesk, NanoMDM, Home Assistant, Bitwarden and ntfy. We also thank Project Nayuki for local QR generation, Microsoft Playwright for browser testing, and [Tencent WeKnora](https://github.com/Tencent/WeKnora) for the README layout reference. The [attribution table](THIRD_PARTY_NOTICES.md) distinguishes bundled code, optional integrations, tools and design references.
 
+[Release and verification guide](docs/releases.md)
+
 ## Release notes
+
+[v1.0.0-rc.88](CHANGELOG.md#v100-rc88) adds unified chat, project teams, staff profiles, model routing and shared files. The on-call assistant supports streaming, reports and batch previews. Upgrade Workers for native chat sessions and opt-in directory sharing.
 
 [v1.0.0-rc.87](CHANGELOG.md#v100-rc87) uses available capacity to set quota ranges, converts storage units, aligns action groups and improves cleanup of interrupted Worker upgrades.
 

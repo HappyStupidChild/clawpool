@@ -40,7 +40,7 @@ function verifyContents(archive,name){
     assert.doesNotMatch(path,/\/ntfy\.json(?:\.|$)/);
     assert.doesNotMatch(path,/(^|\/)(?:\.git|\.local|\.env|\.DS_Store|node_modules|data|dist)(?:\/|$)|\.(?:key|crt|db|sqlite3?|pem|log|env|cps)(?:[.-].*)?$/i);
   }
-  if(name==='Worker')for(const file of ['lib/worker-installer.mjs','lib/worker-release.mjs','lib/worker-catalog.mjs','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','docs/worker-updates.md','lib/protocol.mjs','lib/startup.mjs','ops/worker-service.mjs','ops/login-agent.mjs','ops/worker-panel.mjs','ops/worker-preflight.mjs','lib/worker-network.mjs','lib/dispatch-settings.mjs','ops/worker-ui/index.html','ops/worker-ui/app.js','ops/worker-ui/style.css','lib/outbox.mjs','lib/return-queue.mjs','ops/onboard.mjs','ops/enroll.mjs','docs/delivery.md']){
+  if(name==='Worker')for(const file of ['lib/worker-installer.mjs','lib/worker-release.mjs','lib/worker-catalog.mjs','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','docs/worker-updates.md','lib/protocol.mjs','lib/startup.mjs','ops/worker-service.mjs','ops/login-agent.mjs','ops/worker-panel.mjs','ops/worker-preflight.mjs','lib/worker-network.mjs','lib/worker-share.mjs','lib/dispatch-settings.mjs','ops/worker-ui/index.html','ops/worker-ui/app.js','ops/worker-ui/style.css','lib/outbox.mjs','lib/return-queue.mjs','ops/onboard.mjs','ops/enroll.mjs','docs/delivery.md']){
     assert.ok(entries.includes(prefix+file),'missing '+file);
   }
 }
@@ -91,7 +91,7 @@ async function waitFor(f) {
   }
   assert.fail('timeout');
 }
-try {
+async function checkRelease(){
   const sums=readFileSync(join(base,'dist/SHA256SUMS'),'utf8').trim().split('\n');
   if(sums.length===5){
     const path=join(base,'dist','ClawPool-Worker-Bootstrap.zip');
@@ -130,6 +130,10 @@ try {
   for(const f of ['接入或启动执行机.command','配置执行机.command','管理自启.command','执行机控制台.command','启用远程升级.command']){
     assert.ok(statSync(join(worker,f)).mode&0o100);
     execFileSync('zsh',['-n',join(worker,f)],{env});
+  }
+  if(process.argv.includes('--archives-only')){
+    console.log('PASS static checks for all three archives, checksums, guide links and installation scripts');
+    return;
   }
   run(control,'ops/lan.mjs',['192.168.1.50']);
   const offline=JSON.parse(run(control,'ops/lan-status.mjs',['--json']));
@@ -939,6 +943,9 @@ console.log(JSON.stringify(output[first]));
   const result=run(control,'--env-file=ops/server.env',['ops/recovery.mjs','verify','data/snapshots/'+files[0]]);
   assert.match(result,/检查通过/);
   console.log('Controller, Worker and Apps ZIPs verified: SHA256, personal draft reuse and document accounting, file library search and exact citation preview, keyword occurrences and selected lines, guide links, archive privacy, Worker outbox permissions and status, late inbox, version checks, confirmed multi-agent trials with CLI and console evidence, schedule preview and lifecycle, pricing, department budgets, all four dispatch preview scopes, private job and original request lookups, employee and published grant coverage before and after simulated removal, month ledger, per-application history after grant removal and exports, templates, receipts, history, attempt evidence, incomplete reply held for review, device impact, confirmed maintenance pause and live worker drain, batch scheduling, blueprint apply and undo, workflow history, receipts and two-step handoff, live probe with operation receipt and history, per-Mac and per-agent execution history and load trends, personal task progress and employee queue diagnostics across scope withdrawal and rotation, application approval inbox, durable decisions, in-place grant changes, CLI batch receipts before and after grant removal, exact history and retry, first-run preflight, scoped batch registration and readiness, discovery, simulated direct + role assignments, employee routing and scoped withdrawal, personal credential rotation and offboarding, per-agent skills and acceptance, encrypted snapshot and verification.');
+}
+try {
+  await checkRelease();
 } finally {
   for(const child of children.reverse()) if(child.exitCode===null && child.signalCode===null) {
     const done=once(child,'exit');child.kill('SIGTERM');await done;

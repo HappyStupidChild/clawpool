@@ -1,10 +1,10 @@
 # 统一模型中心
 
-在 main 开发版使用正式管理员账号打开「资源中心 → 模型中心」。这里配置业务智能体使用的 OpenAI 兼容服务，包括 LiteLLM。值班助手使用独立设置与密钥。
+使用正式管理员账号打开「资源中心 → 模型中心」。这里配置业务智能体使用的 OpenAI 兼容服务，包括 LiteLLM。值班助手使用独立设置与密钥。
 
-![模型渠道与主备顺序](images/main/models.png)
+![模型渠道与主备顺序](images/models.png)
 
-[手机界面](images/main/models-mobile.png)
+[手机界面](images/models-mobile.png)
 
 ## 从登记到使用
 

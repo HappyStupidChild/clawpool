@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.87"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.87-3164df?style=flat-square&amp;labelColor=142548"></a>
+  <a href="https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.88"><img alt="Release candidate" src="https://img.shields.io/badge/release-v1.0.0--rc.88-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-137761?style=flat-square&amp;labelColor=142548"></a>
   <a href="./docs/worker-quickstart.md"><img alt="macOS" src="https://img.shields.io/badge/worker-macOS-3164df?style=flat-square&amp;labelColor=142548"></a>
   <a href="./package.json"><img alt="Node.js 24.2+" src="https://img.shields.io/badge/Node.js-24.2%2B-3164df?style=flat-square&amp;labelColor=142548"></a>
@@ -68,7 +68,7 @@
 
 ![调度主备和任期记录](docs/images/availability.png)
 
-### main 开发版导航
+### 模块导航
 
 电脑端先选顶部模块，再点第二行带图标的入口。手机端在底部「更多」按相同分组查找。也可以按 ⌘ K 或 Ctrl K 搜索。已收藏的页面链接仍可直接打开。各账号只显示可用入口。
 
@@ -84,23 +84,23 @@
 | 数据中心 | 用量统计、负载分析、执行记录 |
 | 系统管理 | 管理中心、用户权限、部门管理、备份管理、证书管理、操作日志 |
 
-**员工档案**　[按设备管理同名智能体](docs/staff.md)，设置岗位、主管和班次，查看成果与评价。批量创建先预览分配结果。[手机界面](docs/images/main/staff-mobile.png)
+**员工档案**　[按设备管理同名智能体](docs/staff.md)，设置岗位、主管和班次，查看成果与评价。批量创建先预览分配结果。[手机界面](docs/images/staff-mobile.png)
 
 **原生会话**　[按话题管理各成员的上下文](docs/conversations.md#原生会话与上下文)，支持命名、切换和续接。
 
-**团队协作**　[跨设备分工、交接与验收](docs/teams.md)，支持负责人拆解任务、分层并行、顺序执行、补充委派和退回重做。[手机界面](docs/images/main/teams-mobile.png)
+**团队协作**　[跨设备分工、交接与验收](docs/teams.md)，支持负责人拆解任务、分层并行、顺序执行、补充委派和退回重做。[手机界面](docs/images/teams-mobile.png)
 
-**模型中心**　[管理业务渠道与主备路由](docs/models.md)，发现和测试模型，向授权设备下发密钥与模型，按账号、部门或设备智能体设置[月度执行限额](docs/models.md#月度执行限额)。支持[手机操作](docs/images/main/models-mobile.png)。值班助手单独配置。
+**模型中心**　[管理业务渠道与主备路由](docs/models.md)，发现和测试模型，向授权设备下发密钥与模型，按账号、部门或设备智能体设置[月度执行限额](docs/models.md#月度执行限额)。支持[手机操作](docs/images/models-mobile.png)。值班助手单独配置。
 
-**文件管理**　[管理个人、部门和项目文件](docs/drive.md)，从版本记录恢复文件，或直接选择智能体处理指定版本。机主授权后可在[专用共享目录之间复制文件](docs/drive.md#设备共享目录与跨设备复制)，也可[按智能体选择工作区](docs/drive.md#智能体工作区)并编辑另存。[手机界面](docs/images/main/drive-mobile.png)
+**文件管理**　[管理个人、部门和项目文件](docs/drive.md)，从版本记录恢复文件，或直接选择智能体处理指定版本。机主授权后可在[专用共享目录之间复制文件](docs/drive.md#设备共享目录与跨设备复制)，也可[按智能体选择工作区](docs/drive.md#智能体工作区)并编辑另存。[手机界面](docs/images/drive-mobile.png)
 
-**统一对话**　打开[统一对话中心](http://127.0.0.1:4310/#chat)，可选择多台设备上同名的智能体进行群聊，指定回复成员，交接资料，将已完成的答复转成任务或工作流。查看[操作说明](docs/conversations.md)和[手机界面](docs/images/main/conversations-mobile.png)。此功能在 main 开发版中提供。
+**统一对话**　打开[统一对话中心](http://127.0.0.1:4310/#chat)，可选择多台设备上同名的智能体进行群聊，指定回复成员，交接资料，将已完成的答复转成任务或工作流。查看[操作说明](docs/conversations.md)和[手机界面](docs/images/conversations-mobile.png)。
 
-![统一对话与跨设备交接](docs/images/main/conversations.png)
+![统一对话与跨设备交接](docs/images/conversations.png)
 
-**值班助手**　管理员打开[管理中心 → 值班助手](http://127.0.0.1:4310/#management/oncall)，勾选设备与权限，启用巡检。试试「等 mini-01 恢复接单后告诉我，最多 2 小时」或「授权助手调整并发」。本地指令可独立运行，支持[组建部门、按负载预览岗位分配与核对模型差异](docs/operations-agent.md#部门组建和模型差异)。当前 main 分支支持[按次请模型分析](docs/operations-agent.md#模型接入)。接入模型 API 即可问答和研判，LiteLLM 与其他兼容服务共用自定义地址。独立 OpenClaw 和本地 Ollama 可选。巡检、上下文共享及自动研判分别设置。六种常用模式可在页面选择或对话中预览。支持[分会话交接、搜索、置顶、设置人格和分析附件](docs/operations-agent.md#管理值班会话)，可在模型回答过程中停止生成。还可在[设备卡片发起批量操作或订阅部门日报](docs/operations-agent.md#批量操作与部门日报)。
+**值班助手**　管理员打开[AI 助手 → 值班助手](http://127.0.0.1:4310/#management/oncall)，勾选设备与权限，启用巡检。试试「等 mini-01 恢复接单后告诉我，最多 2 小时」或「授权助手调整并发」。本地指令可独立运行，支持[组建部门、按负载预览岗位分配与核对模型差异](docs/operations-agent.md#部门组建和模型差异)。支持[按次请模型分析](docs/operations-agent.md#模型接入)。接入模型 API 即可问答和研判，LiteLLM 与其他兼容服务共用自定义地址。独立 OpenClaw 和本地 Ollama 可选。巡检、上下文共享及自动研判分别设置。六种常用模式可在页面选择或对话中预览。支持[分会话交接、搜索、置顶、设置人格和分析附件](docs/operations-agent.md#管理值班会话)，可在模型回答过程中停止生成。还可在[设备卡片发起批量操作或订阅部门日报](docs/operations-agent.md#批量操作与部门日报)。
 
-![持续跟踪与交接](docs/images/main/oncall.png)
+![持续跟踪与交接](docs/images/oncall.png)
 
 **管理中心**　正式环境的管理员可从顶部导航或手机「更多」进入[管理中心](http://127.0.0.1:4310/#management)，配置[服务体检范围](docs/managed-services.md)、[开关自动备份、设置间隔或每日时间、校验和删除快照](docs/managed-backups.md)、核对每台设备的[OpenClaw 版本与升级授权](docs/openclaw-upgrades.md)，也可以集中设置手机通知。以上本机链接仅适用于调度端。
 
@@ -111,7 +111,7 @@
 | 资料和文件 | [存储配额](http://127.0.0.1:4310/#management/storage) 可分开设置每个账号的资料与产出上限。[我的产出文件](http://127.0.0.1:4310/#results/files) 支持搜索、下载、交接和删除 |
 | 离线告警 | [通知设置](http://127.0.0.1:4310/#management/notifications) 调整中断记录阈值和个人推送开关。设备派单仍按 20 秒心跳窗口判断 |
 | 调度主备 | [同机演练、跨主机配置与迁移](docs/availability.md) · [手机界面](docs/images/availability-mobile.png) |
-| 值班助手 | [使用、权限和八个开源方案对照](docs/operations-agent.md) · [手机界面](docs/images/main/oncall-mobile.png) |
+| 值班助手 | [使用、权限和八个开源方案对照](docs/operations-agent.md) · [手机界面](docs/images/oncall-mobile.png) |
 | 流程复用 | [工作流 → 我的模板](docs/business.md#个人流程模板) 保存、修改和删除个人编排，运行前另行选择本次业务资料 |
 | Worker 远程升级 | [版本与升级](http://127.0.0.1:4310/#management/versions) 自动检测 GitHub 发布，支持单机、批量、首台验证和失败回退。[旧设备首次启用与授权](docs/worker-updates.md) |
 | 执行端授权 | 在目标 Mac 的 Worker 安装目录双击 `执行机控制台.command`，可调整接单设置和[固定升级版本](docs/worker-management.md#在图形界面调整升级授权) |
@@ -191,15 +191,15 @@ node demo.mjs
 
 ### 接入第一批真机
 
-1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.87)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
+1. **控制端**　从[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.88)下载控制端包并核验摘要。使用[局域网方案](docs/lan.md)时双击「启动局域网控制台.command」，选择固定内网 IP。跨办公室部署可选择[企业 VPN、公网域名](docs/network.md)或[同时开放两种入口](docs/mixed.md)。
 2. **签发接入码**　在调度器本机访问 [http://127.0.0.1:4310](http://127.0.0.1:4310)，使用 `ops/server.env` 中的管理员令牌登录。点击「接入设备」，按部署方式填写 Worker 入口。给每台 Mac 填写节点 ID 和可选的设备名称。可批量编号，默认「连接后勾选」，无需预先知道智能体或并发。预览并确认签发。每台分别交付单行配置和专属一次性接入码，30 分钟内兑换。
-3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.87/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。把执行机解压到本机用户主目录下的专用目录（如 `~/ClawPool/mini-01/`），避开桌面、文稿和下载。每台 Mac 用运行 OpenClaw 的普通账号双击「执行机控制台.command」。在本机浏览器导入配置，核对证书、智能体和并发，预检通过后再输入接入码。登记后安装登录自启，在调度端检查心跳。禁止分发控制端目录、管理员密钥和服务器私钥。
+3. **执行机**　管理员分发 [ClawPool-Worker.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.88/ClawPool-Worker.zip)。使用内部证书时另发公有根证书，核对指纹并保存为 `ops/root.crt`。把执行机解压到本机用户主目录下的专用目录（如 `~/ClawPool/mini-01/`），避开桌面、文稿和下载。每台 Mac 用运行 OpenClaw 的普通账号双击「执行机控制台.command」。在本机浏览器导入配置，核对证书、智能体和并发，预检通过后再输入接入码。登记后安装登录自启，在调度端检查心跳。禁止分发控制端目录、管理员密钥和服务器私钥。
 4. **勾选接单设置**　在「接入跟踪」或「节点管理 → 设备详情」打开「勾选接单设置」。按本机回传的名称、ID 和模型选择成员，在下拉框选择整机共享并发。确认前不会派单，超出该 Mac 授权的部分需机主放行。已知完整配置时可在签发前切换到「预设配置」。
 5. **验证**　在「接入设备 → 接入批次」检查心跳和配置差异。升级后还显示旧版本、或登记后一直没上线时，先用[接入诊断](docs/operations.md#接入诊断)核对。进入设备详情，核对真实硬件、网关、模型和可接单岗位。在「新建任务」选择岗位，先做[派单预检](docs/dispatch.md#派单预检)，再到「节点管理 → 投产检查」查看哪些智能体缺少成功记录。确认权限和费用后，可对受限 Agent 发出标准试单，再核验多机派发、掉线及恢复。需要远程运维时在执行机双击「配置执行机.command」，本地授予必要范围。
 5. **交给同事使用**　在「用户权限 → 部门管理」核对部门，在「设备设置」选择归属。打开「岗位管理」勾选能承担同一岗位的智能体，再用「添加用户」给员工授权。员工用个人令牌从手机或电脑提交任务。[分配和收回权限](docs/operations.md#给员工分配岗位)
 
 > [!IMPORTANT]
-> 当前是 **v1.0.0-rc.87 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
+> 当前是 **v1.0.0-rc.88 候选版**。首次部署前请把快照密钥单独托管。正式接入业务前完成[现场验收](docs/acceptance.md)，尤其要验证真实模型、权限、跨网连接和机外恢复。先升级调度器，再更新各 Mac 的 Worker。默认启用[本地加密结果补传](docs/delivery.md)。
 
 ### 手机与其他 Agent 平台怎么接入
 
@@ -209,7 +209,7 @@ node demo.mjs
 | Dify、n8n、另一套 OpenClaw 等 | `https://192.168.1.50:9444` | [创建应用](docs/apps.md)，交付绑定地址和专属令牌。从「接入示例」复制 MCP 或 OpenAPI 地址 |
 | 每台 Mac 上的 Worker | `https://192.168.1.50:9443` | 只用于登记、心跳、领取和回传任务 |
 
-请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.87/ClawPool-Apps.zip)，无需在执行机上安装它。
+请将示例 IP 换成调度器地址。管理员可在「节点管理 → [接入地址](docs/access.md#在控制台确认接入地址)」分别复制各入口。前两个入口默认关闭。原生局域网用户完成初始接入后，在调度器上双击「配置远程入口.command」，选择需要的入口，核对并保存。排空在途任务后重启「启动局域网控制台.command」，按[证书指南](docs/access.md)配置客户端信任。手机直接使用浏览器。应用开发者可选用 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.88/ClawPool-Apps.zip)，无需在执行机上安装它。
 
 ## 产品导览
 
@@ -552,7 +552,15 @@ ClawPool 原创代码采用 [Apache License 2.0](LICENSE)，允许在遵守协�
 | 设备运维 | [RustDesk](https://github.com/rustdesk/rustdesk)、[NanoMDM](https://github.com/micromdm/nanomdm)、[Home Assistant](https://github.com/home-assistant/core)、[Bitwarden](https://github.com/bitwarden/clients)、[ntfy](https://github.com/binwiederhier/ntfy) |
 | 界面与验证 | [Project Nayuki](https://www.nayuki.io/page/qr-code-generator-library) 提供本地二维码实现，[Playwright](https://github.com/microsoft/playwright) 用于浏览器及移动端验收，[腾讯 WeKnora](https://github.com/Tencent/WeKnora) 为项目主页编排提供参考 |
 
+[版本管理与发布核对](docs/releases.md)
+
 ## 版本动态
+
+### v1.0.0-rc.88
+
+新增统一对话、团队协作、员工档案、业务模型中心与文件管理。值班助手支持多会话、流式回答、定时汇报和批量操作预览。设备目录共享默认关闭，原生会话和目录共享需升级 Worker。
+
+[下载此版本](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.88) · [本版图册](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.88/docs/screenshots.md)
 
 下方历史截图来自各自的发布标签。查当前操作界面请看[本版图册](docs/screenshots.md)。
 
