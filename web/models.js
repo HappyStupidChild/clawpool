@@ -41,7 +41,7 @@ function renderModels(){
           <span>${chain.map(a=>esc(routeName(a))+(channel(a.channel)?.enabled?'':'（已停用）')).join(' → ')||'未设置'}</span>
           <div class="mcActions">${btn('route','编辑顺序',id)}${chain.length?btn('defaults','下发主备',id):''}</div></div>`;
       }).join('')}</section>
-      <section class="panel mcSection"><div class="mcRow"><h3>近 30 天用量</h3><div class="mcActions">${btn('budget','部门预算')+btn('price','模型单价')+btn('ledger','月度账单')}</div></div>
+      <section class="panel mcSection"><div class="mcRow"><h3>近 30 天用量</h3><div class="mcActions">${btn('limits','月度执行限额')+btn('budget','部门预算')+btn('price','模型单价')+btn('ledger','月度账单')}</div></div>
         <p>按执行机回报的服务商和模型合并。每次回执计一次，耗时为整次任务执行时间。费用只合计可计价记录。</p>
         ${usage.map(x=>`<div class="mcUsage"><b>${esc(x.provider||'未上报')}/${esc(x.model||'未上报')}</b>
           <span>成功 ${fmt(x.successes)} / ${fmt(x.calls)} 次</span>
@@ -148,9 +148,59 @@ function renderModels(){
         return false;
       });
   }
+  async function limits(){
+    const report=await request('models/limits',{});
+    if(!current()||editor.open)return;
+    const labels={agent:'设备智能体',department:'部门',user:'账号'};
+    const names={runs:'执行次数',tokens:'Token',usd:'费用（美元）'};
+    const {items,targets,month}=report;
+    function catalog(){
+      info('月度执行限额 · '+month,`<div class="mcForm"><p>按上海时间每月自动重置用量，设置持续有效。任一限额触顶时暂停领取新任务，运行中的任务继续。部门预算仍只提醒。</p>
+        <small>每次领取含重试计 1 次。费用与 Token 在收到可计量回执后才计入领取月份，并发和缺失回执可能造成超额。</small>
+        <button type="button" class="primary" id="mcAddCap">添加限额</button>
+        ${items.map((r,i)=>`<article class="mcCap"><b>${labels[r.type]} · ${esc(r.subject)}</b>
+          <div>${Object.keys(names).filter(k=>r[k]!=null).map(k=>names[k]+' '+(k==='usd'?String(+r.used.usd.toFixed(6)):fmt(r.used[k]))+' / '+r[k]).join(' · ')}</div>
+          ${r.reached.length?`<strong>已达 ${r.reached.map(k=>names[k]).join('、')} 上限</strong>`:''}
+          <small>${r.used.missingTokens} 次缺 Token · ${r.used.missingCost} 次未计价（含执行中）</small>
+          <div class="mcActions"><button type="button" data-cap-edit="${i}">调整</button><button type="button" data-cap-remove="${i}">解除</button></div></article>`).join('')||'<p>尚未设置执行限额。</p>'}</div>`);
+      $('#mcAddCap').onclick=()=>form();
+      for(const b of document.querySelectorAll('[data-cap-edit]'))b.onclick=()=>form(items[b.dataset.capEdit]);
+      for(const b of document.querySelectorAll('[data-cap-remove]'))b.onclick=()=>{
+        const {type,subject,revision}=items[b.dataset.capRemove];
+        edit('解除限额 · '+subject,'<p>此项将立即失效。已排队的任务满足其余条件后可继续执行。</p>','确认解除',async()=>{
+          await call('limit',{type,subject,revision,remove:true});return '执行限额已解除';
+        });
+      };
+    }
+    function form(r){
+      edit(r?'调整限额 · '+r.subject:'添加月度执行限额',`<div class="mcForm">
+        ${r?`<b>${labels[r.type]} · ${esc(r.subject)}</b>`:`<label>范围<select id="mcType" name="type">${Object.entries(labels).map(([id,name])=>option(id,name)).join('')}</select></label>
+        <label>限额对象<select name="subject" id="mcTarget" required></select></label>`}
+        <small>设备智能体按设备 ID 与智能体 ID 分别计量。部门采用账单归属。账号只累计以该账号派发的任务。</small>
+        ${Object.entries(names).map(([k,label])=>`<label>${label}<input type="number" name="${k}" min="${k==='usd'?'0.000001':'1'}" step="${k==='usd'?'0.000001':'1'}" placeholder="留空不限" value="${r?.[k]??''}"></label>`).join('')}
+        <small>本月已领取的任务也会计入。达到任意上限即暂停新领取，设置持续到手动解除。</small>
+        <button type="button" id="mcCapsBack">返回限额列表</button></div>`,'确认保存',async f=>{
+          const type=r?.type||f.get('type'),subject=r?.subject||f.get('subject');
+          if(!subject)throw Error('请选择限额对象');
+          const values=Object.fromEntries(Object.keys(names).map(k=>[k,f.get(k)===''?null:Number(f.get(k))]));
+          await call('limit',{type,subject,revision:r?.revision||'initial',...values});return '执行限额已保存';
+        });
+      $('#mcCapsBack').onclick=catalog;
+      if(!r){
+        const type=$('#mcType');
+        type.onchange=()=>{
+          const list=targets[type.value].filter(t=>!items.some(x=>x.type===type.value&&x.subject===t.id));
+          $('#mcTarget').innerHTML=list.map(t=>option(t.id,t.label)).join('')||option('','暂无可添加对象');
+        };
+        type.onchange();
+      }
+    }
+    catalog();
+  }
   function act(op,id){
     if(op==='reload')return void load();
     if(!data||!operationOnline())return;
+    if(op==='limits')return limits().catch(e=>{if(current())note.textContent=e.message;});
     if(op==='budget')return openBudgets();
     if(op==='price')return openPricing();
     if(op==='ledger')return openLedger();

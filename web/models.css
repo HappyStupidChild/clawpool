@@ -27,3 +27,5 @@
   .mcActions { width:100%; gap:8px; }
   .mcActions button { flex:1 0 auto; min-height:44px; }
 }
+.mcCap { display:grid; gap:8px; padding-top:14px; border-top:1px solid var(--rule); }
+.mcCap strong { color:#a54824; }

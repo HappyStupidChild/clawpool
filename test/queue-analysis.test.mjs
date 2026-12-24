@@ -18,7 +18,7 @@ const path='queue/analysis';
 const ids=page=>page.items.map(j=>j.id);
 const options=detail=>detail.options.map(o=>o.id).sort();
 const counts={ready:0,busy:0,unavailable:0};
-const causes={ready:0,desktop:0,capacity:0,skill:0,agent:0,health:0,delivery:0,tag:0,paused:0,offline:0,scope:0,authority:0,expired:0};
+const causes={ready:0,desktop:0,capacity:0,quota:0,skill:0,agent:0,health:0,delivery:0,tag:0,paused:0,offline:0,scope:0,authority:0,expired:0};
 const summary={total:0,...counts,freeSlots:0};
 const prompt='private-instruction',main={agent:'main'},editor={agent:'Editor',byRole:true};
 const usable={name:'Export.v2',enabled:true,eligible:true};

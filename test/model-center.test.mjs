@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
 import {inspectClaw} from '../lib/claw-config.mjs';
+import {queueInspection} from '../lib/queue-analysis.mjs';
 import {validSeal} from '../lib/device-settings.mjs';
 
 const token=()=>randomBytes(32).toString('hex');
@@ -14,13 +15,13 @@ const listen=async(t,s)=>{
   t.after(()=>new Promise(r=>s.close(r)));
   return 'http://127.0.0.1:'+s.address().port;
 };
-async function lab(t){
+async function lab(t,accountingEnv={}){
   const admin=token(),workers={left:token(),right:token()},secret=token();
-  const {server,pool,fleet}=createPoolServer({file:':memory:',admin,workers,observerKey:token(),accountingEnv:{},recoveryEnv:{}});
+  const {server,pool,fleet}=createPoolServer({file:':memory:',admin,workers,observerKey:token(),accountingEnv,recoveryEnv:{}});
   const operator=pool.access.issue({id:'reader',role:'operator'},master).token;
   const url=await listen(t,server);
   const api=async(verb,data={},status=200,user=admin,key=randomUUID())=>{
-    const res=await fetch(url+'/api/'+(verb.includes('/')?verb:'models/'+verb),{method:'POST',
+    const res=await fetch(url+'/api/'+(verb==='jobs'||verb.includes('/')?verb:'models/'+verb),{method:'POST',
       headers:{'Content-Type':'application/json',authorization:'Bearer '+user,'Idempotency-Key':key},body:JSON.stringify(data)});
     const raw=await res.text();
     assert(!raw.includes(secret));assert.equal(res.status,status,verb+' '+(res.ok?'':JSON.parse(raw).error));
@@ -126,4 +127,67 @@ test('auto routing on same-name agents rechecks grants before assigning queued w
   assert.equal((await claim('left')).job.chat.model,'work/two');
   await api('save',{...channel,...row,devices:channel.devices.filter(d=>d.id==='left')});
   assert(!(await claim('right')).job);
+});
+
+const limit=(type,subject,values)=>({type,subject,revision:'initial',runs:null,tokens:null,usd:null,...values});
+test('user caps count in-flight attempts, distinguish owners in queue and permit unrelated work',async t=>{
+  const {api,pool,workers,operator}=await lab(t);
+  const rule=limit('user','admin',{runs:1});
+  await api('limit',rule,403,operator);
+  await api('limit',rule);
+  await api('limit',rule,409);
+  const post=token=>api('jobs',{agent:'main',pin:'left',prompt:'执行测试'},201,token);
+  await post();
+  const claim=async()=>(await api('worker/claim',{id:'left',instance:'qa'},200,workers.left)).job;
+  assert(await claim());
+  const next=await post();
+  assert(!(await claim()));
+  assert.equal(queueInspection(pool,next.id).cause,'quota');
+  assert.equal((await api('dispatch/preview',{agent:'main',pin:'left'})).availability,'busy');
+  const other=await post(operator);
+  assert.equal((await claim()).id,other.id);
+  const {items:[{revision}]}=await api('limits');
+  await api('limit',{type:'user',subject:'admin',revision,remove:true});
+  assert.equal(queueInspection(pool,next.id).cause,'capacity');
+});
+test('agent and department limits use device identity and settled price, rebuild exactly, roll over monthly',async t=>{
+  const {api,pool,workers}=await lab(t,{MODEL_RATES:JSON.stringify({'work/one':{input:1,output:3}}),
+    NODE_AGENT_DEPARTMENTS:JSON.stringify({'left/main':'设计部','right/main':'研究部'})});
+  await api('limit',limit('agent','left/main',{tokens:20}));
+  const post=pin=>api('jobs',{agent:'main',pin,prompt:'配额测试'},201);
+  const claim=async id=>(await api('worker/claim',{id,instance:'qa'},200,workers[id])).job;
+  await post('left');
+  const job=await claim('left');
+  await api('worker/finish',{id:'left',instance:'qa',lease:job.lease,jobId:job.id,ok:true,output:'已完成',
+    usage:{provider:'work',model:'one',input:1000,output:1000,total:2000}},200,workers.left);
+  await api('limit',limit('department','设计部',{usd:0.000001}));
+  const data=await api('limits');
+  for(const r of data.items){
+    assert.equal(r.used.runs,1);
+    assert.equal(r.used.tokens,2000);
+    assert(r.used.usd>0);assert.equal(r.used.missingCost,0);
+    assert.equal(r.reached.length,1);
+  }
+  pool.db.exec('DELETE FROM meter_ready');
+  assert.deepEqual((await api('limits')).items,data.items);
+  const pending=await post('left');assert(!(await claim('left')));
+  await post('right');assert(await claim('right'));
+  assert.equal(queueInspection(pool,pending.id).cause,'quota');
+  assert.equal(pool.modelLimits.blocker(Date.now()+35*86400000),undefined);
+});
+test('existing month usage is included when setting caps and abandoned transactions consume nothing',async t=>{
+  const {api,pool,workers}=await lab(t);
+  await api('jobs',{agent:'main',pin:'left',prompt:'执行'},201);
+  await api('worker/claim',{id:'left',instance:'qa'},200,workers.left);
+  await api('limit',limit('user','admin',{runs:2}));
+  await api('jobs',{agent:'main',pin:'left',prompt:'回滚'},201);
+  assert.throws(()=>pool.transaction(()=>{
+    assert(pool.claim('left').job);
+    assert(pool.modelLimits.blocker(Date.now()));
+    throw Error('rollback');
+  }),/rollback/);
+  const {items:[r]}=await api('limits');
+  assert.equal(r.used.runs,1);assert.equal(r.used.missingTokens,1);
+  assert(pool.claim('left').job);
+  assert((await api('limits')).items[0].reached.includes('runs'));
 });

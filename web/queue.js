@@ -21,7 +21,7 @@ function queueStatTitle(title){
 
 const queueStates={ready:'可领取',busy:'资源繁忙',unavailable:'暂不可用'};
 const queueCauses={
-  ready:'等待领取',desktop:'桌面占用',capacity:'并发已满',skill:'技能不符',agent:'智能体不匹配',
+  ready:'等待领取',desktop:'桌面占用',capacity:'并发已满',quota:'执行限额',skill:'技能不符',agent:'智能体不匹配',
   health:'运行异常',delivery:'文件交接或回传受阻',tag:'标签不符',paused:'暂停或维护',offline:'设备离线',
   scope:'无可选设备',authority:'授权变更',expired:'等待过期处理'
 };

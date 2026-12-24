@@ -49,6 +49,13 @@ try{
     if(process.argv.includes('--preview')&&[390,1440].includes(width))
       await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/models'+(width===390?'-mobile':'')+'.png')});
   }
+  await act('limits');await press('#mcAddCap');await p.selectOption('#mcType','user');
+  await p.fill('#fields [name=runs]','120');await save();
+  await act('limits');await press('[data-cap-edit="0"]');
+  assert.equal(await p.inputValue('#fields [name=runs]'),'120');
+  await p.fill('#fields [name=tokens]','100000');await save();
+  await act('limits');await press('[data-cap-remove="0"]');await save();
+  assert.equal(pool.modelLimits.rules(Date.now()).length,0);
   await act('defaults','general');
   for(const id of Object.keys(workers))await press('#fields [value="'+id+'"]');
   await press('#save');
