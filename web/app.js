@@ -5,7 +5,7 @@ const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
   overview:'集群概览', nodes:'节点管理', certificates:'证书管理', openclaw:'OpenClaw 管理', management:'管理中心', connections:'接入诊断', coverage:'授权覆盖', chat:'统一对话', agents:'智能体目录', commands:'运维审批', operationBatches:'运维批次', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
-  remote:'远程管理', studio:'工作流画布', staff:'员工档案', teams:'团队协作', models:'模型中心', knowledge:'企业知识库', drive:'文件管理', files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入', appOrders:'应用工单'
+  apiCenter:'API 管理', remote:'远程管理', studio:'工作流画布', staff:'员工档案', teams:'团队协作', models:'模型中心', knowledge:'企业知识库', drive:'文件管理', files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入', appOrders:'应用工单'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
 const nodeStates = { online:'在线', paused:'已暂停', maintenance:'维护中', unhealthy:'未就绪', offline:'离线' };
@@ -468,6 +468,7 @@ function render() {
     case 'commands': return renderOperations();
     case 'operationBatches': return renderOperationBatches();
     case 'users': html = organizationPage(); break;
+    case 'apiCenter': return renderApiCenter();
     case 'appOrders': return renderAppOrders();
     case 'apps': html = appsPage(); break;
     case 'workflows': return renderFlows();

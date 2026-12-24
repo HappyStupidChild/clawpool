@@ -26,6 +26,8 @@ exec('git',['archive','--format=zip','--prefix=ClawPool-Controller/','--output=d
 exec('git',['archive','--format=zip','--prefix=ClawPool-Apps/','--output=dist/'+client,revision,'--','LICENSE','NOTICE',
   'lib/mcp.mjs','lib/protocol.mjs','integrations/agent-client.mjs','integrations/agent-cli.mjs','integrations/mcp.mjs',
   'integrations/openapi.json','integrations/examples','docs/apps.md','docs/mcp.md','docs/platforms.md',
+  'docs/api-center.md','docs/images/api-center.png','docs/images/api-center-mobile.png',
+  'docs/images/api-center-form.png','docs/images/api-center-form-mobile.png',
   'docs/access.md','docs/api.md','docs/images/app-orders.png','docs/images/app-orders-mobile.png',
   'docs/images/app-settings.png','docs/images/app-settings-mobile.png',
   'docs/images/app-checks.png','docs/images/app-checks-mobile.png','docs/images/app-binding-mobile.png']);

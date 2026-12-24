@@ -118,7 +118,13 @@
           },
           "423": {
             "description": "应用已暂停新单，可查询或撤回已有任务。请勿自动重发。",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "default": {
             "description": "HTTP 400 参数无效，401/403 缺少权限，404 任务不可见，409 请求冲突或状态变化，429 配额或频率超限。",
@@ -341,6 +347,80 @@
             "format": "int64",
             "minimum": 1,
             "description": "执行超时时间，秒"
+          },
+          "form": {
+            "type": "object",
+            "description": "表单策略。required 仅收表单，optional 也接受文本。通用入口不能提交表单。绑定入口只在版本有效时返回 fields。",
+            "required": [
+              "mode",
+              "version",
+              "stale"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "optional",
+                  "required"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "stale": {
+                "type": "boolean"
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label",
+                    "type",
+                    "required"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "integer",
+                        "choice",
+                        "boolean"
+                      ]
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "maxLength": {
+                      "type": "integer"
+                    },
+                    "min": {
+                      "type": "integer"
+                    },
+                    "max": {
+                      "type": "integer"
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -368,7 +448,13 @@
           "quota": {
             "type": "object",
             "description": "应用内所有能力共享。仅供新业务提交前检查，不预留额度。任何限额都不影响查找原有回执。",
-            "required": ["checkedAt", "dailyResetAt", "dailyRemaining", "activeRemaining", "blockers"],
+            "required": [
+              "checkedAt",
+              "dailyResetAt",
+              "dailyRemaining",
+              "activeRemaining",
+              "blockers"
+            ],
             "properties": {
               "checkedAt": {
                 "type": "integer",
@@ -395,7 +481,13 @@
                 "maxItems": 2,
                 "uniqueItems": true,
                 "description": "用尽的额度，按 daily、active 顺序列出。空数组表示两项都有余量。",
-                "items": {"type": "string", "enum": ["daily", "active"]}
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "daily",
+                    "active"
+                  ]
+                }
               }
             }
           },
@@ -509,7 +601,12 @@
           },
           "outputWarning": {
             "type": "string",
-            "enum": ["truncated", "omitted", "invalid", "empty"],
+            "enum": [
+              "truncated",
+              "omitted",
+              "invalid",
+              "empty"
+            ],
             "description": "仅执行成功且结果存在警告时返回。truncated 表示文本截断，omitted 表示附件未传输，invalid 表示无效字符已替换，empty 表示没有有效文本。停止自动处理并人工核查，勿重投。"
           },
           "reason": {
@@ -656,7 +753,13 @@
           },
           "outputWarning": {
             "type": "string",
-            "enum": ["", "empty", "truncated", "invalid", "omitted"],
+            "enum": [
+              "",
+              "empty",
+              "truncated",
+              "invalid",
+              "omitted"
+            ],
             "description": "仅 includeOutputWarnings 为 true 且状态为 succeeded 时返回。空字符串表示没有已知警告，使用正文前仍需查询任务详情。"
           }
         },

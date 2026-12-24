@@ -1,0 +1,86 @@
+#acRoot { display:grid; gap:18px; min-width:0; overflow-wrap:anywhere }
+#acRoot :is(h2,h3,.panel,section) { margin:0; min-width:0 }
+#acRoot h2 { display:flex; align-items:center; gap:8px; font-size:17px }
+#acRoot small { color:var(--muted); font-size:13px; line-height:1.6 }
+#acRoot :is(label,.acControls) { min-width:0 }
+#acRoot label:not(.acCheck) { display:grid; gap:6px; color:#465978; font-size:13px; font-weight:550; flex:1 1 138px }
+#acRoot :is(input,select,textarea) { width:100%; min-width:0; max-width:100%; font-size:14px; font-weight:400 }
+#acRoot :is(.acBar,.acActions,.acControls,.acOrigin,.acSwitcher,.acCheck) { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
+#acRoot :is(.acBar,.acSubject) { justify-content:space-between }
+#acRoot .acControls { flex:1; gap:14px }
+#acRoot :is(#acHead,#acVersions) { padding:20px 22px }
+#acHead .acControls { flex:1 1 490px; max-width:790px }
+#acRoot .acActions { min-width:0 }
+#acRoot .acActions a,.apiLink { display:inline-flex; align-items:center; justify-content:center; padding:8px 12px; color:var(--blue); font-weight:600; text-decoration:none; border:1px solid var(--rule); border-radius:9px; background:white; min-height:40px; gap:6px }
+#acRoot .acActions a:hover,.apiLink:hover { background:#f2f6ff; border-color:#bacbf6 }
+#acRoot .acTag { border-radius:7px; color:var(--blue); background:#ecf3ff; padding:5px 10px; font-size:12px }
+#acHead #acFacts { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); padding-top:18px; margin-top:18px; border-top:1px solid var(--rule); gap:12px }
+#acFacts>div { display:grid; gap:3px; padding-left:14px; border-left:1px solid var(--rule) }
+#acFacts>div:first-child { padding-left:0; border-left:0 }
+#acRoot .acGood { color:#08725e }
+#acRoot .acWait,#acRoot #acError { color:#a94d0c }
+#acRoot #acMessage:empty { display:none }
+#acMessage { padding:10px 16px; background:#e8effa; border-radius:10px; color:#364e73 }
+#acRoot .acSwitcher { padding:4px; background:#e4ebf6; border-radius:12px; gap:3px }
+#acRoot .acSwitcher button,#acTabs button { border:0; background:none; color:#4c5c78; font-weight:550 }
+#acRoot .acSwitcher button[aria-pressed=true] { color:var(--blue); background:white; box-shadow:0 2px 5px #34486712 }
+#acArea { display:grid; grid-template-columns:minmax(0,0.84fr) minmax(0,1.35fr); gap:18px; align-items:start }
+#acRoot #acVersions { grid-column:1/-1 }
+#acArea:has(#acEdit) { grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) }
+#acRoot :is(#acGuide,#acKitPanel,#acEdit,#acPreview) { display:grid; gap:18px; padding:22px }
+#acRoot :is(p,ol) { margin:0; line-height:1.7 }
+#acRoot .acOrigin { font-size:13px; padding:12px; background:#eef4fc; color:#34547e; border-radius:8px }
+#acRoot .acOrigin b { min-width:0; flex:1 }
+#acRoot .acPlan { list-style:none; counter-reset:step; display:grid; gap:16px; padding:16px 0 0; border-top:1px solid var(--rule) }
+#acRoot .acPlan li { counter-increment:step; padding-left:38px; position:relative; font-size:13px; color:#435775 }
+#acRoot .acPlan li::before { content:counter(step); position:absolute; left:0; width:25px; height:25px; display:grid; place-items:center; font-size:12px; font-weight:700; background:#e8effe; color:#2150ca; border-radius:50% }
+#acRoot .acMeta { order:-1; padding-bottom:15px; border-bottom:1px solid var(--rule) }
+#acRoot .acMeta p { margin-top:7px }
+#acRoot .acMeta h3 { font-size:18px }
+#acRoot #acKit { min-width:0; display:grid; gap:12px }
+#acRoot #acTabs { gap:4px }
+#acRoot #acTabs button { min-height:34px; padding:5px 10px; font-size:13px }
+#acRoot #acTabs [aria-pressed=true] { color:#1c49bd; background:#e9f0ff }
+#acRoot pre { margin:0; min-width:0; max-height:344px; background:#152741; color:#daecff; border-radius:12px; padding:18px; line-height:1.65; font-size:13px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
+#acRoot .acNote { padding:12px 15px; background:#f2f6fc; color:#445f7e; border-radius:10px; font-size:13px }
+#acRoot .acWarn { background:#fff5e5; color:#924811 }
+#acRoot .acFields { display:grid; gap:15px; min-width:0 }
+#acRoot fieldset { border:1px solid var(--rule); padding:12px 14px; border-radius:10px; min-width:0; margin:0 }
+#acRoot legend { font-size:12px; font-weight:600; color:var(--blue); padding:0 6px }
+#acRoot fieldset>.acBar { margin-top:12px }
+#acRoot fieldset>.acBar>.acControls { flex:1 1 280px }
+#acRoot .acCheck input { width:17px; height:17px }
+#acRoot :is(.acList>.acBar,details) { border-top:1px solid var(--rule); padding:13px 0 }
+#acRoot .acList>.acBar:last-child { padding-bottom:0 }
+#acRoot summary { color:#284677; cursor:pointer; font-weight:600 }
+#acRoot #acVersions p,#acRoot dialog p { margin:12px 0 }
+#acRoot .acWrap { white-space:pre-wrap }
+#acRoot #acConfirm { width:min(620px,94vw); max-height:90dvh; overflow:auto }
+#acConfirm .acActions { justify-content:end }
+.acEmpty { padding:30px 16px; text-align:center; color:var(--muted) }
+@media(max-width:1000px) {
+  #acArea,#acArea:has(#acEdit) { grid-template-columns:minmax(0,1fr) }
+  #acHead #acFacts { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  #acFacts>div:nth-child(4) { padding-left:0; border-left:none }
+}
+@media(max-width:600px) {
+  #acRoot,#acArea { gap:12px }
+  #acRoot :is(#acHead,#acGuide,#acKitPanel,#acEdit,#acPreview,#acVersions) { padding:15px; gap:13px }
+  #acRoot #acHead #acFacts { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:12px; padding-top:12px }
+  #acFacts>div:nth-child(odd) { padding-left:0; border-left:none }
+  #acFacts>div:nth-child(even) { padding-left:12px; border-left:1px solid var(--rule) }
+  #acRoot .acSwitcher { width:100%; display:grid; grid-template-columns:repeat(3,1fr) }
+  #acRoot .acSwitcher button { font-size:13px; padding:6px 2px; min-width:0 }
+  #acRoot :is(.acControls, .acBar) { gap:10px }
+  #acRoot :is(#acApp,#acCap) { width:100% }
+  #acRoot #acHead label { flex:1 1 100% }
+  #acRoot #acHead .acActions { width:100% }
+  #acRoot #acHead a { font-size:13px; flex:1; padding:6px }
+  #acRoot #acGuide .acPlan { gap:10px }
+  #acRoot #acPreview { order:1 }
+  #acRoot #acGuide { display:contents }
+  #acRoot #acGuide h2 { display:none }
+  #acRoot #acGuide .acPlan { order:1; padding:12px; border:1px solid var(--rule); border-radius:12px; background:white }
+  #acRoot .acPlan li { padding-left:32px }
+  #acRoot pre { font-size:12px; max-height:258px; padding:13px }
+}

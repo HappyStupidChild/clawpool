@@ -8,6 +8,7 @@ const help=`ClawPool 应用客户端
   node integrations/agent-cli.mjs capabilities --app-id retail
   node integrations/agent-cli.mjs capacity --app-id retail --capability brief
   node integrations/agent-cli.mjs submit --app-id retail --capability brief --request-id order-001 < prompt.txt
+  node integrations/agent-cli.mjs submit-form --app-id retail < request.json
   node integrations/agent-cli.mjs get --app-id retail --id JOB_ID
   node integrations/agent-cli.mjs wait --app-id retail --id JOB_ID [--seconds 30]
   node integrations/agent-cli.mjs result --app-id retail --id JOB_ID
@@ -34,7 +35,7 @@ async function promptText() {
 async function run([action,...args]){
   if(!action || action==='--help'||action==='-h'){ console.log(help); return; }
   const options=new Map([
-    ['capabilities',[]],['capacity',['capability']],['submit',['capability','request-id']],['get',['id']],['wait',['id','seconds']],['cancel',['id']],
+    ['capabilities',[]],['submit-form',[]],['capacity',['capability']],['submit',['capability','request-id']],['get',['id']],['wait',['id','seconds']],['cancel',['id']],
     ['result',['id']],['receipts',['request-id','include-output-warnings']]
   ]);
   const keys=options.get(action);
@@ -53,7 +54,14 @@ async function run([action,...args]){
   const client=appId===undefined?appClient():appClient({CLAWPOOL_URL,CLAWPOOL_APP_TOKEN,CLAWPOOL_EXPECT_APP_ID:appId});
   const id=values.id?.[0];
   let result;
-  if(action==='submit') result=await client.submit({
+  if(action==='submit-form'){
+    if(!client.submitForm)throw new ClientFault('表单必须使用已绑定应用 ID 的入口');
+    const text=await promptText();
+    let body;
+    try{body=JSON.parse(text);}catch{throw new ClientFault('请提供完整的 UTF-8 表单请求 JSON');}
+    result=await client.submitForm(body);
+  }
+  else if(action==='submit') result=await client.submit({
     capability:values.capability[0],requestId:values['request-id'][0],prompt:await promptText()
   });
   else if(action==='capacity')result=await client.capacity(values.capability[0]);

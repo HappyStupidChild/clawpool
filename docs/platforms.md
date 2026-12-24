@@ -1,5 +1,7 @@
 # 让外部 Agent 和工作流调用 Mac
 
+使用[API 管理](api-center.md)按应用生成调用配置、请求示例及能力专用 OpenAPI 文件。使用表单时还需要获取字段和当前版本。下面的简例使用纯文本。
+
 外部平台只需知道**应用入口、应用令牌、能力 ID**。例如，将 `brief` 发布为「把经批准的资料整理成简报」，管理员决定允许使用的 Mac、OpenClaw 智能体或角色、技能和审批规则。外部平台只提交 `brief` 与正文，底层更换机器不必更改调用方。
 
 | 调用方 | 建议路径 | 随仓库提供 |
@@ -117,12 +119,14 @@ Skill 提供操作指引，`toolFilter` 约束该客户端的工具可见性。�
 
 1. 下载 [n8n.json](../integrations/examples/n8n.json)，按 [n8n 导入说明](https://docs.n8n.io/workflows/export-import/)导入 JSON。模板默认停用，只允许手动触发。需要支持示例节点版本的 n8n，尤其是 HTTP Request 4.4。
 2. 在「应用绑定」Code 节点第一行将 `https://apps.example.invalid/api/v1/apps/your-app` 换成实际 HTTPS 绑定前缀，末尾不加斜杠。保留三个 HTTP Request 节点的 URL 表达式。应用 ID 和地址只能由管理员配置。创建一个 [Header Auth 凭据](https://docs.n8n.io/integrations/builtin/credentials/httprequest/)，名称填 `Authorization`，值填 `Bearer`、一个空格和令牌，三个节点共用此凭据。确认禁用重定向和自动重试。
-3. 在「业务输入」核对 `capability`、`requestId` 和 `prompt`。默认仅处理一笔记录。生产使用时将请求号绑定到业务事件 ID，勿使用每次重试都会变化的执行编号。输入由可信节点构造，不把整个外部请求直接转交给 HTTP 节点。
+3. 对于纯文本，在「业务输入」核对 `capability`、`requestId` 和 `prompt`。默认仅处理一笔记录。生产使用时将请求号绑定到业务事件 ID，勿使用每次重试都会变化的执行编号。输入由可信节点构造，不把整个外部请求直接转交给 HTTP 节点。
 4. 手动运行，观察「发现授权能力 → 检查额度和目标 → 目标可接单」。清单缺少正确的 `appId`、能力未授权、已暂停新单、设备未就绪、额度已满或清单异常时，流程走到「未提交，检查能力清单」，查看 `route: stop` 和 `reason`。仅在 `route` 为 `submit` 且 `availability` 为 `ready` 时，才把原始业务输入交给「提交一次」。旧模板请重新导入并重新绑定凭据。
 5. 已受理任务若需要审批会直接返回 ID。排队或执行中的任务经 [Wait 节点](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/)间隔 3 秒查询，最多 20 次。到达上限保留原任务快照，流程结束后仍须检查任务状态。
 6. 从「返回状态和任务 ID」Code 节点接出后续流程。它先核对原任务、业务号和能力，再拦截结果警告。仅 `succeeded` 进入正常处理，`result_review` 交人工核查。不要直接从 HTTP 节点取正文。审批较久时用另一条计划流程和业务数据库中的任务 ID 继续查询。提交响应丢失时另用 `POST /api/v1/receipts` 核对原号，勿重跑整条流程。发布前检查执行日志保留策略，不要分享含真实凭据的工作流导出物。
 
 ## Dify
+
+下列示例使用文本。表单请按[业务字段映射](api-center.md#各平台怎么填)提供 `form_version` 和 `input_json`，并置空 `prompt`。
 
 使用 [HTTP Request 节点](https://docs.dify.ai/en/cloud/use-dify/nodes/http-request)执行网络请求，在 Bearer 认证项引用 Secret 类型变量。若选择 Bearer 类型，只传令牌本体。只把业务数据传给 [Code 节点](https://docs.dify.ai/en/cloud/use-dify/nodes/code)。下列两个 Python 转换器都只使用标准库，输入输出字段均设为 String。
 

@@ -111,6 +111,11 @@ def capacity(catalog, capability):
     if "appId" in catalog:
         quota["appId"] = _app_id(catalog["appId"])
     reasons = []
+    if "form" in cap:
+        form = _form(cap["form"], "appId" in catalog)
+        quota["form"] = form
+        if form["mode"] == "required" and (form["stale"] or "appId" not in catalog):
+            reasons.append("需要有效表单和绑定的应用 ID")
     if _submissions_paused(catalog):
         quota["submissionsPaused"] = True
         reasons.append("应用已暂停新单，仍可核对原回执")
@@ -124,6 +129,52 @@ def capacity(catalog, capability):
             "capability": capability, "availability": cap["availability"],
             "approval": cap["approval"], "ready": not reasons,
             "reason": "。".join(reasons) or "本次检查通过，提交时将重新核对额度"}
+
+
+def _field_id(name):
+    return (type(name) is str and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}", name)
+            and name.lower() not in ("prototype", "constructor", "password", "secret", "token",
+                                     "apikey", "api_key", "authorization", "credential", "bearer"))
+
+
+def _form(form, bound):
+    invalid = ClawPoolError("业务表单版本或字段无效")
+    if (not isinstance(form, dict) or form.get("mode") not in ("optional", "required")
+            or type(form.get("version")) is not int or not 1 <= form["version"] < 2**53
+            or type(form.get("stale")) is not bool):
+        raise invalid
+    result = {k: form[k] for k in ("version", "mode", "stale")}
+    if not bound or form["stale"]:
+        if "fields" in form:
+            raise invalid
+        return result
+    fields = form.get("fields")
+    if not isinstance(fields, list) or not 1 <= len(fields) <= 12:
+        raise invalid
+    names = set()
+    for f in fields:
+        if (not isinstance(f, dict) or not _field_id(f.get("id")) or f["id"].lower() in names
+                or type(f.get("required")) is not bool or type(f.get("label")) is not str or not f["label"].strip()):
+            raise invalid
+        names.add(f["id"].lower())
+        kind = f.get("type")
+        if kind == "text":
+            if type(f.get("maxLength")) is not int or not 1 <= f["maxLength"] <= 8000:
+                raise invalid
+        elif kind == "integer":
+            if (type(f.get("min")) is not int or type(f.get("max")) is not int
+                    or not -10**9 <= f["min"] <= f["max"] <= 10**9):
+                raise invalid
+        elif kind == "choice":
+            opts = f.get("options")
+            if (not isinstance(opts, list) or not 1 <= len(opts) <= 16
+                    or not all(type(v) is str and v.strip() for v in opts) or len(set(opts)) != len(opts)):
+                raise invalid
+        elif kind != "boolean":
+            raise invalid
+    if not any(f["required"] for f in fields):
+        raise invalid
+    return {**result, "fields": fields}
 
 
 class Client:
@@ -231,7 +282,10 @@ class Client:
                 raise ClawPoolError("能力定义格式异常")
             seen.add(cap["id"].lower())
             keys = ("id", "description", "availability", "approval", "desktop", "timeoutSec")
-            items.append({k: cap[k] for k in keys})
+            info = {k: cap[k] for k in keys}
+            if "form" in cap:
+                info["form"] = _form(cap["form"], self._app_id is not None)
+            items.append(info)
         catalog = {"capabilities": items, "limits": {k: data["limits"][k] for k in limit_keys},
                    "demo": data["demo"], "expiresAt": data["expiresAt"]}
         if self._app_id is not None:
@@ -247,6 +301,27 @@ class Client:
         if not _receipt_id(capability):
             raise ClawPoolError("请检查能力 ID")
         return capacity(self.capabilities(), capability)
+
+    def submit_form(self, capability, request_id, form_version, fields):
+        """Use a published form and the same request ID across receipt recovery."""
+        if (not self._app_id or not _receipt_id(capability) or not _receipt_id(request_id)
+                or type(form_version) is not int or not 1 <= form_version < 2**53
+                or not isinstance(fields, dict) or not 1 <= len(fields) <= 12):
+            raise ClawPoolError("需要绑定的应用 ID、能力、请求号、版本和字段")
+        for key, value in fields.items():
+            if not _field_id(key) or not (type(value) is bool
+                    or type(value) is int and abs(value) <= 10**9
+                    or type(value) is str and value.strip() and not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]", value)
+                    and len(value.encode("utf-16-le")) <= 16000):
+                raise ClawPoolError("不支持的业务字段")
+        body = {"capability": capability, "requestId": request_id, "formVersion": form_version, "input": dict(fields)}
+        raw = json.dumps(body, ensure_ascii=False)
+        if self._token in raw or re.search(r"cp_[a-zA-Z0-9_-]{43}", raw):
+            raise ClawPoolError("请移除凭据")
+        data = self._job(self._request("jobs", body))
+        if data.get("requestId") != request_id or data.get("capability") != capability:
+            raise ClawPoolError("任务和原请求不匹配")
+        return data
 
     def submit(self, capability, prompt, request_id):
         if not isinstance(capability, str) or not _NAME.fullmatch(capability) or not _receipt_id(request_id):

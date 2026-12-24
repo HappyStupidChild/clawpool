@@ -15,7 +15,7 @@ def _view(job, *, submission=False):
     return result
 
 
-def bind_tools(capability, request_id, client=None, *, include_receipt=False, include_capacity=False):
+def bind_tools(capability, request_id, client=None, *, include_receipt=False, include_capacity=False, form_version=None):
     """Bind to a server-side business ID and one capability. Import LangChain only when requested."""
     from langchain.tools import tool
 
@@ -35,7 +35,18 @@ def bind_tools(capability, request_id, client=None, *, include_receipt=False, in
             raise ClawPoolError("任务不属于这笔业务")
         return _view(job)
 
-    tools = [submit_mac_task, get_mac_task]
+    if form_version is not None:
+        if type(form_version) is not int or not 1 <= form_version < 2**53:
+            raise ClawPoolError("请提供已发布的表单版本")
+
+        @tool
+        def submit_mac_form(fields: dict) -> dict:
+            """Submit authorized fields once. Never retry automatically. Stop on HTTP 409, 423 or result_review."""
+            return _view(api.submit_form(capability, request_id, form_version, fields), submission=True)
+
+        tools = [submit_mac_form, get_mac_task]
+    else:
+        tools = [submit_mac_task, get_mac_task]
     if include_receipt:
         @tool
         def check_mac_receipt() -> dict:

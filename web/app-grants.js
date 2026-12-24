@@ -309,6 +309,7 @@ function openAppGrants(id,history=false){
       <div id="agImpact">${group('pending','待审批','将取消')}${group('queued','排队中','将取消')}${group('running','执行中','继续执行')}</div>
       <p>修改说明或超时也会取消该能力的待审批与排队任务。只调整额度会保留已有任务。</p>
       <div class="agRules"><div class="agQuotas">${quota('dailyLimit','每日上限（UTC）','today')}${quota('maxActive','未完成上限','active')}</div>
+        ${app.capabilities.some(c=>c.form)?'<p class="notice">该应用已发布业务表单。授权或额度修改后，原表单将停止接收新请求。请进入「API 管理」逐项复核并重新发布。</p>':''}
         <div id="agApproval" data-direct="${direct.length>0}"><strong>${app.submissionsPaused?'恢复新单后':'变更后'} · ${direct.length} 项自动排队，${proposal.capabilities.length-direct.length} 项逐次审批</strong>
           ${switched.length?`<p id="agSwitched"><strong>${esc(switched.join('、'))} 从逐次审批改为自动排队。</strong></p>`:''}
           ${automatic.length?`<p>${esc(automatic.join('、'))} 无需逐次审批，请核对智能体权限。</p>`:''}

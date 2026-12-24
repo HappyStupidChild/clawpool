@@ -4,6 +4,8 @@
 
 ## 第一次接入
 
+`clawpool_submit` 只接受文本。新版绑定入口和指定预期应用 ID 的新版 stdio 适配器另提供 `clawpool_submit_form`。仅表单能力须使用这个工具，见[表单规则和请求体](api-center.md)。
+
 从 rc.68 开始支持[暂停与恢复新单](apps.md#暂停与恢复新单)。`clawpool_capabilities` 结果如果包含 `submissionsPaused: true`，请停止新提交。查询、核对原回执和撤回未执行任务仍可用。设备和额度的状态各自独立，令牌轮换也不会解除暂停。
 
 1. 管理员先在 ClawPool 里核对一台节点和一个能成功试单的 Agent。进入「应用接入」，为**每个调用平台或业务系统**单独创建应用，限制可用设备、目标 Agent 或角色、技能、每日任务数、同时活跃数和有效期。第一次建议保留人工审批。只授权必要的岗位，需独占桌面的任务必须审批。
@@ -148,6 +150,7 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 | 工具 | 参数 | 用途 |
 | --- | --- | --- |
 | `clawpool_capabilities` | `{}` | 查询本应用获准使用的能力、新单开关、设备状态、两项剩余额度和有效期 |
+| `clawpool_submit_form` | 绑定入口传 `capability`、`requestId`、`formVersion` 和 `input` | 按已发布版本受理结构化字段 |
 | `clawpool_submit` | `{"capability":"brief","requestId":"pilot-002","prompt":"仅回复「应用联调成功」，不调用工具，不访问外部系统。"}` | 异步受理，拿到任务 ID |
 | `clawpool_get` | `{"id":"JOB_ID"}` | 查询自己的任务，轮询间隔建议至少两秒。出现 `outputWarning` 时停止自动处理 |
 | `clawpool_receipts` | `{"requestIds":["pilot-001","pilot-002"]}` | 只查当前应用的回执。可加 `"includeOutputWarnings":true` [批量检查交付结果](apps.md#批量检查交付结果)，不返回正文 |
@@ -161,4 +164,4 @@ enabled_tools = ["clawpool_capabilities", "clawpool_submit", "clawpool_get", "cl
 - 支持 [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 的无状态请求与 `server/discover`，远程请求需带版本、客户端能力元数据及[对应请求头](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。兼容 [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、2025-06-18、2025-03-26 和 2024-11-05 的 `initialize` 流程。最早版本只用于本地 stdio。应用任务使用 ClawPool 的异步任务 ID，无需 MCP Tasks 扩展。
 - [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) 使用 UTF-8，每行一条 JSON-RPC 消息。每条消息最多 256 KiB，同时最多 16 个未完成 RPC。关闭客户端、终止连接或者发送 `notifications/cancelled` 只会停止本次通信。撤回已受理任务需明确调用 `clawpool_cancel`。
 - HTTP 401 时确认使用应用令牌、尚未轮换或过期。403 时核查调用来源和能力授权。404 时检查任务是否属于本应用和入口地址。406 时检查 Accept。409 时核查请求号和当前状态。应用 REST 接口返回 423 或 MCP 工具提示已暂停新单时，保留原号查询回执并联系管理员。429 时请看限额并降低调用频率。不要通过关闭 TLS 证书校验解决连接问题。
-- 本机回环测试覆盖两种传输。示例配置用于现场联调，尚未在各厂商生产平台逐一验收。请在目标客户端核实凭据注入、网络、证书、清单解析、审批、原号查询和结果处理。
+- 本版应用接入仅做静态检查和样例界面展示，尚未运行接入测试。示例配置用于现场联调，尚未在各厂商生产平台逐一验收。请在目标客户端核实凭据注入、网络、证书、清单解析、审批、原号查询和结果处理。

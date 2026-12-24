@@ -3,7 +3,7 @@
 const appStatusNames={active:'有效',expired:'已过期',revoked:'已撤销'};
 const appChecks={unread:'未读绑定清单',expiring:'7 天内到期',limited:'额度已满',waiting:'无能力可接单'};
 const expiryBands={lapsed:'刚过期',urgent:'24 小时内',upcoming:'1 至 7 天'};
-const appPlatforms={'':'未标注平台',dify:'Dify',n8n:'n8n',openclaw:'OpenClaw',paperclip:'Paperclip',custom:'自研系统',other:'其他平台'};
+const appPlatforms={'':'未标注平台',dify:'Dify',n8n:'n8n',openclaw:'OpenClaw',paperclip:'Paperclip',coze:'扣子 / Coze',langchain:'LangChain / LangGraph',mcp:'MCP 客户端',http:'HTTP / OpenAPI',custom:'自研系统',other:'其他平台'};
 const appEnvironments={'':'未标注环境',development:'开发环境',staging:'测试与预发布',production:'生产环境'};
 const appFilters={...appStatusNames,...appChecks,paused:'已暂停新单',production:'生产环境',staging:'测试与预发布',development:'开发环境',
   unassigned:'未标注负责人',expiry:'到期巡检',lapsed:'过去 24 小时已过期',urgent:'24 小时内到期',upcoming:'超过 24 小时至 7 天内到期'};
@@ -549,7 +549,7 @@ function grantPreview(cap,app){
   return `<article class="routeRow"><div><strong>${esc(cap.id)}</strong>
       <span class="pill ${({ready:'online',busy:'queued',unavailable:'offline'})[cap.availability]}">
       <span class="dot"></span>设备${capStatusNames[cap.availability]||'待确认'}</span>
-    <p>${esc(cap.description)}</p></div>
+    <p>${esc(cap.description)}</p>${canOpen('apiCenter')?`<a href="#apiCenter/${esc(app.id)}/${esc(cap.id)}">${cap.form?'表单 v'+cap.form.version+(cap.form.stale?' · 待复核':cap.form.mode==='required'?' · 仅表单':' · 兼容文本'):'配置应用接口'} ↗</a>`:''}</div>
     <div><strong>${esc((cap.byRole?'角色 ':'智能体 ')+cap.agent)}</strong>
       <p>${esc(cap.nodes.join('、'))}</p>
       ${cap.skill?`<p>技能 ${esc(cap.skill)}</p>`:''}${cap.tag?`<p>标签 ${esc(cap.tag)}</p>`:''}</div>
@@ -570,6 +570,7 @@ function appProfile(app){
     <div class="appIdentity">
       <div><h2>${esc(app.name)}</h2><p>${esc(app.id)}</p></div>
       <div class="tools">
+        ${canOpen('apiCenter')?`<a class="apiLink" href="#apiCenter/${esc(app.id)}">${icon('controls')}API 管理</a>`:''}
         ${status==='active'?button('appConnect',app.id,'接入示例','primary'):''}
         ${status==='active'&&Number.isInteger(app.revision)?button('appEdit',app.id,'修改授权'):''}
         ${button('appClone',app.id,'复制授权')}
@@ -842,7 +843,7 @@ function appEditor(source){
   if (!pool.nodes.length) return $('#addDevice').click();
   const clone=source?.capabilities ? source : null;
   edit(clone?'复制应用授权':'接入应用',`<p>每个外部平台单独签发令牌。公开的能力 ID 和说明会发给调用方，避免填写内部地址、密钥或客户信息。</p>
-    ${clone?`<p class="notice">来源 · ${esc(clone.name)}（${esc(clone.id)}）。仅复制能力与额度，新应用默认逐次审批。请重新核对设备、有效期和新单开关。原应用状态不变。</p>`:''}
+    ${clone?`<p class="notice">来源 · ${esc(clone.name)}（${esc(clone.id)}）。仅复制能力与额度，新应用默认逐次审批。业务表单不会复制，请先核对设备和有效期，再到 API 管理设置表单。原应用状态不变。</p>`:''}
     <div class="pair"><label>应用名称<input required name="name" maxlength="64" placeholder="如 业务自动化平台"></label>
     <label>应用 ID<input required name="id" maxlength="64" placeholder="如 biz-flow" autocomplete="off" autocapitalize="none" spellcheck="false"></label></div>
     <p>应用 ID 签发后不可更改或复用。各项 ID 由英文字母、数字、下划线和短横线组成，首位为字母或数字。</p>
@@ -884,6 +885,7 @@ function appEditor(source){
       }
       showAppKey(input,result);
     });
+  if(clone?.capabilities.some(c=>c.form))editForm.elements.submissionsPaused.checked=true;
   for(const cap of clone?.capabilities||[{}]) addCap(cap);
   editForm.elements.name.focus();
 }
@@ -1266,7 +1268,7 @@ function apiGuide(app){
   const renew=$('#guideRenew'),summary=$('#guideSummary'),key=$('#guideRequest');
   const caller=$('#guideLocation');
   if(!applicationEntry().loopback)caller.value='network';
-  if(['dify','n8n'].includes(app?.platform))mode.value='http';
+  if(['dify','n8n','coze','http'].includes(app?.platform))mode.value='http';
   const events=new AbortController(),options={signal:events.signal};
   let invalid='',suspendedAt=null,previous='';
   const session=apiGuideSession={sync,dispose(){
@@ -1314,12 +1316,12 @@ function apiGuide(app){
     const hintField=$('#guideLocationHint');
     if(hintField.textContent!==hint)hintField.textContent=hint;
     hintField.classList.toggle('notice',!!problem);
-    const q=app&&appQuota(latest),available=!problem&&(!app||!latest.submissionsPaused&&!!q&&!q.blockers.length);
+    const q=app&&appQuota(latest),available=!problem&&cap.form?.mode!=='required'&&(!app||!latest.submissionsPaused&&!!q&&!q.blockers.length);
     if(app){
       update($('#guideQuota'),quotaPanel(latest,q));
       update($('#guideBinding'),catalogStamp(latest));
     }
-    const note=app?['设备'+(capStatusNames[cap.availability]||'待确认'),cap.approval?'逐次审批':'自动排队',
+    const note=cap.form?.mode==='required'?'该能力只接受业务表单。请从「应用中心 → API 管理」获取版本和字段。此处仅提供查询与回执示例。':app?['设备'+(capStatusNames[cap.availability]||'待确认'),cap.approval?'逐次审批':'自动排队',
       cap.description].join(' · '):'示例能力，接入时请改为实际获准的能力 ID。';
     if(summary.textContent!==note)summary.textContent=note;
     if(newNumber&&available||!trials.has(cap.id))trials.set(cap.id,'trial-'+crypto.randomUUID());

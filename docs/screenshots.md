@@ -1,4 +1,4 @@
-# ClawPool v1.0.0-rc.91 界面图册
+# ClawPool v1.0.0-rc.92 界面图册
 
 按功能选择电脑或手机截图。表中的「—」表示本页未收录该尺寸的截图。可用按钮随账号角色、设备状态和本机授权变化。
 
@@ -34,7 +34,7 @@
 
 ## 接入与投产
 
-「接入诊断」刻意让一台旧版 Worker 与 rc.91 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
+「接入诊断」刻意让一台旧版 Worker 与 rc.92 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
 
 | 功能 | 电脑 | 手机 |
 | --- | --- | --- |
@@ -125,6 +125,8 @@
 
 | 功能 | 电脑 | 手机 |
 | --- | --- | --- |
+| API 管理与平台交付 | [电脑](images/api-center.png) | [手机](images/api-center-mobile.png) |
+| 业务表单 | [电脑](images/api-center-form.png) | [手机](images/api-center-form-mobile.png) |
 | 应用详情与授权能力 | [电脑](images/apps.png) | — |
 | 编辑应用资料 | [电脑](images/app-settings.png) | [手机](images/app-settings-mobile.png) |
 | 修改应用授权 | [电脑](images/app-grants.png) | [手机](images/app-grants-mobile.png) |

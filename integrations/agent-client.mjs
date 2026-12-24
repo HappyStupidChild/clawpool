@@ -1,6 +1,6 @@
 // Scoped application API only. No session cookies, redirects, automatic resubmits or privileged routes.
 import {setTimeout as sleep} from 'node:timers/promises';
-import {clientError,validAppId,validBoundAppId,validSubmission,validReceiptQuery,receiptResult,submissionQuota} from '../lib/mcp.mjs';
+import {clientError,validAppId,validBoundAppId,validSubmission,validFormSubmission,validFormFields,validReceiptQuery,receiptResult,submissionQuota} from '../lib/mcp.mjs';
 import {outputWarning} from '../lib/protocol.mjs';
 
 export class ClientFault extends Error {
@@ -36,7 +36,16 @@ function catalog(data,appId) {
     valid(validAppId(id)&&!ids.has(id.toLowerCase())&&typeof description==='string'&&['ready','busy','unavailable'].includes(availability)&&
       typeof approval==='boolean'&&typeof desktop==='boolean'&&(!desktop||approval)&&int(timeoutSec)&&timeoutSec>0);
     ids.add(id.toLowerCase());
-    return {id,description,availability,approval,desktop,timeoutSec};
+    const result={id,description,availability,approval,desktop,timeoutSec};
+    if(Object.hasOwn(c,'form')){
+      const f=c.form;
+      valid(obj(f)&&int(f.version)&&f.version>0&&['optional','required'].includes(f.mode)&&typeof f.stale==='boolean',
+        '表单版本或策略异常，请重新读取清单');
+      const details=!f.stale&&appId!==undefined;
+      valid(details?validFormFields(f.fields):!Object.hasOwn(f,'fields'),'请核对绑定的表单字段');
+      result.form={version:f.version,mode:f.mode,stale:f.stale,...(details?{fields:f.fields}:{})};
+    }
+    return result;
   }),limits:{dailyLimit,maxActive,today,active},...(quota?{quota}:{}),
     ...(data.submissionsPaused?{submissionsPaused:true}:{}),expiresAt,demo};
 }
@@ -126,15 +135,22 @@ export function appClient(env=process.env,signal) {
       const {availability,approval}=cap;
       const {dailyRemaining,activeRemaining,blockers}=data.quota??submissionQuota(data.limits,0);
       const reasons=[];
+      if(cap.form?.mode==='required'&&(appId===undefined||cap.form.stale))reasons.push('需要有效表单和绑定的应用 ID');
       if(data.submissionsPaused)reasons.push('应用已暂停新单，仍可核对原回执');
       if(!dailyRemaining)reasons.push('今日额度已用完，UTC 零点重置');
       if(!activeRemaining)reasons.push('未完成任务已达上限，请先核对待审批、排队和执行中的任务');
       if(availability!=='ready')reasons.push('能力繁忙或暂不可用');
-      return {...(appId!==undefined?{appId}:{}),capability,availability,approval,demo:data.demo,expiresAt:data.expiresAt,
+      return {...(appId!==undefined?{appId}:{}),capability,availability,approval,...(cap.form?{form:cap.form}:{}),demo:data.demo,expiresAt:data.expiresAt,
         ...(data.submissionsPaused?{submissionsPaused:true}:{}),
         ready:!reasons.length,reason:reasons.join('。')||'本次检查通过，提交时将重新核对额度',
         dailyRemaining,activeRemaining,blockers,...(data.quota?{checkedAt:data.quota.checkedAt,dailyResetAt:data.quota.dailyResetAt}:{})};
     },
+    ...(appId===undefined?{}:{async submitForm(args){
+      valid(validFormSubmission(args),'请检查绑定能力、请求号、版本和字段');
+      const body=structuredClone(args);
+      valid(!JSON.stringify(body).includes(token),'请移除应用令牌');
+      return job(await request('jobs',body),body);
+    }}),
     async submit(args){
       valid(validSubmission(args),'请检查能力 ID、请求号和正文，正文须为 1 到 16000 个 UTF-16 码元');
       const {capability,requestId,prompt}=args;
