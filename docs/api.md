@@ -6,6 +6,12 @@
 
 正式管理员通过 POST /api/device-config/read 读取最多 50 个节点的脱敏配置，POST /api/device-config/apply 仅接受按设备版本绑定的结构化变更，新密钥需要逐台封装。操作可通过运维批次与回执查询。[授权与使用指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/device-config.md)
 
+### 员工档案
+
+管理员和运维员通过 POST `/api/staff/list` 获取档案、版本和岗位，`work` 按 `identity` 与页码 `page` 查询成果。其余接口限管理员。`options` 提供设备和最近创建记录。`preview` 接受 `department` 与 `rows`，每行包括 `node`、`agent`、`name`、`duties`、`role`、`model`，可选项提交空字符串。
+
+写入需提供 `Idempotency-Key`。`provision` 提交原预览请求 `spec`、返回的 `revision` 及 `confirmed: true`。`stop` 提交 `batch` 与确认标志。`save` 提交 `identity`、`revision`、`roles` 和去掉 `version` 的 `profile`。`rate` 提交 `identity`、`jobId`、`attempt`、`score`、`note` 和 `revision`，首次使用 `initial`。详见[员工档案](staff.md)。
+
 ### 团队协作
 
 管理员与运维员通过 POST `/api/teams/list` 查询团队、设备智能体、可编辑空间和可见项目，`detail` 按项目 `id` 读取轮次。`files` 接受项目空间 `space`、搜索词 `q` 和从 1 开始的 `page`。

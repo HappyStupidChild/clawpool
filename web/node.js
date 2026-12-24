@@ -134,7 +134,7 @@ function agentView(n,a,connected,trial){
   const scope=dispatchScope(n,a.id);
   const excluded=!canOperate()?'未参与调度':!scope.local?(scope.listed?'待本机放行':'本机未授权'):
     scope.listed===false?'设备未选中':scope.restrictions[0]||'未参与调度';
-  const inactive=!connected?'待同步':policy.paused?'已暂停':!permitted?excluded:
+  const inactive=!connected?'待同步':a.workHold?a.workHold:policy.paused?'已暂停':!permitted?excluded:
     status!=='online'?nodeStates[status]:'';
   const capacity=Math.max(0,Math.min(limit-active,n.slots-n.active,n.freeSlots??n.slots));
   const availability=inactive?'unavailable':a.dispatch?.availability||(capacity?'ready':'busy');

@@ -41,6 +41,7 @@ function quickFeatures(){
   }
   if(followAvailable())add('followNotices','following','手机提醒','设置关注任务的结果与异常提醒','bell',
     '关注提醒 任务提醒 任务通知 消息推送 ntfy',()=>$('#fwNotices')?.click());
+  screen('staff','员工档案、工作时间、岗位、成果与评价','people','班次 绩效 领导 人员 批量创建 staff');
   screen('teams','管理团队分工、项目进度和交付审核','people','团队 协作 委派 退回 看板 projects teams');
   screen('models','业务模型、密钥、路由与批量下发','usage','模型中心 供应商 额度 渠道 API models');
   screen('drive','个人文件、部门与项目共享、版本和回收站','file','文件管理 文件夹 上传 下载 drive');

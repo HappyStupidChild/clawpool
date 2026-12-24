@@ -1,0 +1,36 @@
+#staffRoot,.sfForm,.sfForm section,#sfRows,#sfList,#sfList .panel,.sfMeta { display:grid; min-width:0; gap:14px; overflow-wrap:anywhere; }
+#staffRoot :is(h2,h3,p),.sfForm p { margin:0; }
+#staffRoot :is(p,small),.sfForm :is(p,small) { color:var(--muted); line-height:1.55; font-size:14px; }
+.sfHeading,.sfRow,.sfButtons,.sfChoices,#sfFilters { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+#staffRoot .sfHeading { padding:18px 20px; gap:16px; }
+.sfHeading,.sfRow { justify-content:space-between; }
+#sfFilters :is(input,select) { width:auto; max-width:100%; min-width:0; }
+#sfFilters input { flex:1 1 240px; }
+#sfError:empty { display:none; }
+#sfError { color:#ab3b22; }
+#sfList { grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr)); }
+#sfList .panel { grid-template-rows:auto 1fr auto auto auto; padding:20px; }
+.sfRow div { flex:1 1 110px; min-width:0; }
+.sfAvatar { font-size:23px; border-radius:14px; background:#edf2ff; padding:9px; }
+.sfState { font-size:13px; padding:5px 10px; background:#e8f3ff; color:#2853ab; border-radius:20px; }
+.sfState[data-mode=leave] { background:#fff2dc; color:#8b4819; }
+.sfState[data-mode=inactive] { background:#edf0f3; color:#565f69; }
+.sfButtons :is(button,a) { display:inline-flex; align-items:center; justify-content:center; min-height:38px; font-size:14px; }
+.sfButtons a { font-weight:600; padding:0 6px; }
+.sfMeta { gap:3px; }
+.sfMetrics { display:grid; gap:10px; grid-template-columns:repeat(4,minmax(0,1fr)); border-radius:12px; background:#f4f7fc; padding:14px; font-size:15px; }
+#sfList .sfMetrics small { display:block; font-size:12px; }
+.sfForm { grid-column:1/-1; }
+.sfForm section { border:1px solid #dfe6ef; padding:14px; border-radius:14px; gap:8px; }
+.sfPair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+#fields .sfForm :is(label,select,input) { min-width:0; max-width:100%; }
+#fields .sfChoices label { display:flex; align-items:center; gap:6px; }
+.sfChoices { margin:8px 0; }
+@media(max-width:550px){
+  #staffRoot .sfHeading,#sfList .panel { padding:14px; }
+  .sfMetrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .sfButtons { gap:6px; }
+  .sfButtons :is(a,button) { flex:auto; padding-inline:8px; min-height:44px; }
+  #sfFilters input { flex-basis:100%; }
+  .sfPair { grid-template-columns:minmax(0,1fr); }
+}
