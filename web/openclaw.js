@@ -82,29 +82,102 @@ function renderOpenClaw(){
     finally{next=Date.now()+15000;busy=false;draw();}
   }
   function create(t){
-    const models=[...new Set(data.nodes.flatMap(n=>n.models))].sort();
-    const list=(value='')=>['',...new Set([...models,...(value?[value]:[])])].map(m=>
-      `<option value="${esc(m)}" ${m===value?'selected':''}>${esc(m||'不修改')}</option>`).join('');
+    const nodes=data.nodes;
+    const ids=new Set(),grants=new Map();
+    for(const n of nodes){
+      for(const id of n.discoveredModels||[])ids.add(id);
+      for(const id of n.models){
+        ids.add(id);
+        if(n.runtimeAllowed&&!n.blocked)grants.set(id,(grants.get(id)||0)+1);
+      }
+    }
+    const initial=t?.change||{};
+    for(const id of [initial.model,initial.imageModel,...initial.fallbacks||[]])if(id)ids.add(id);
+    const models=[...ids].sort((a,b)=>(grants.get(b)||0)-(grants.get(a)||0)||a.localeCompare(b));
+    const options=models.map(m=>`<option value="${esc(m)}">${esc(m)} · ${grants.get(m)?grants.get(m)+' 台可选':'仅模板'}</option>`).join('');
+    const pick=(k,hint)=>`<select name="${k}" ${models.length?'':'disabled'}>
+      <option value="">${models.length?hint:'尚未发现模型'}</option>${options}</select>`;
+    const numbers=['maxConcurrent','subagentConcurrency','timeoutSeconds'];
     edit(t?'保存为新版本':'新建运行模板',`<div class="dcDialog" id="ocCreate">
       <label>模板名称<input required maxlength="48" name="name" value="${esc(t?.name||'')}"></label>
-      <p>仅选择需要管理的项目。模型来自设备上报的允许清单，应用时再次核验每台设备。</p>
-      <div class="ocGrid">${Object.keys(fields).filter(k=>k!=='fallbacks').map(k=>
-        `<label>${fields[k]}${k==='model'||k==='imageModel'?`<select name="${k}">${list(t?.change[k])}</select>`:
-          `<input type="number" min="1" max="${k==='timeoutSeconds'?86400:64}" name="${k}" placeholder="不修改" value="${t?.change[k]??''}">`}</label>`).join('')}</div>
-      <label class="ocChoice"><input type="checkbox" name="replace" ${t?.change.fallbacks?'checked':''}> 替换备用模型列表，全部留空将清空</label>
-      <div class="ocGrid">${Array.from({length:Math.max(3,t?.change.fallbacks?.length??0)},(_,i)=>
-        `<label>备用顺序 ${i+1}<select name="fallback">${list(t?.change.fallbacks?.[i])}</select></label>`).join('')}</div>
-      </div>`,'保存模板',async form=>{
+      <p>只保存选中或填写的参数，其余沿用设备设置。保存模板不会立即下发。</p>
+      <div class="ocSource"><label>参考设备<select id="ocSource" ${nodes.length?'':'disabled'}>
+        <option value="">${nodes.length?'选择设备查看已上报的参数':'等待设备接入'}</option>
+        ${nodes.map((n,i)=>`<option value="${i}">${esc(label(n.node))}${n.blocked?' · 最近报告':''}</option>`).join('')}</select></label>
+        <button type="button" id="ocImport" disabled>填入已上报参数</button>
+        <div id="ocReference"></div></div>
+      <p>${models.length?'共 '+models.length+' 个模型。可选台数按当前报告和授权统计。':'请检查设备心跳和模型配置，仍可先设置并发或超时。'}
+        ${grants.size<models.length?'「仅模板」可保存，当前无可下发设备。请在执行机核对运行参数权限和 WORKER_MODELS 后刷新。':''}</p>
+      <div class="ocGrid">${['model','imageModel'].map(k=>`<label>${fields[k]}${pick(k,'沿用设备设置')}</label>`).join('')}</div>
+      <div class="ocGrid">${numbers.map(k=>`<label>${fields[k]}<input type="number" min="1" max="${k==='timeoutSeconds'?86400:64}"
+        name="${k}" placeholder="${k==='timeoutSeconds'?'1–86400':'1–64'}" inputmode="numeric"></label>`).join('')}</div>
+      <label>备用模型顺序<select name="fallbackMode">
+        <option value="">沿用设备列表</option>${models.length?'<option value="set">按指定顺序替换</option>':''}
+        <option value="clear">清空设备备用列表</option></select></label>
+      <div id="ocBackups" hidden><div id="ocOrder"></div><button type="button" id="ocAdd">添加备用模型</button></div>
+      <p role="status" id="ocScope"></p></div>`,'保存模板',async form=>{
       ensure();
       const change={type:'runtime'};
-      for(const k in fields)if(form.get(k))change[k]=['model','imageModel'].includes(k)?form.get(k):Number(form.get(k));
-      if(form.has('replace'))change.fallbacks=form.getAll('fallback').filter(Boolean);
-      if(!form.has('replace')&&form.getAll('fallback').some(Boolean))throw Error('请勾选替换备用模型列表。');
+      for(const k of numbers)if(form.get(k))change[k]=Number(form.get(k));
+      for(const k of ['model','imageModel'])if(form.get(k))change[k]=form.get(k);
+      if(form.get('fallbackMode')==='clear')change.fallbacks=[];
+      if(form.get('fallbackMode')==='set'){
+        const order=form.getAll('fallback');
+        if(!order.length||order.some(v=>!v)||new Set(order).size!==order.length)throw Error('请按顺序选择不同的备用模型。');
+        if(order.includes(change.model))throw Error('备用模型不能与主模型重复。');
+        change.fallbacks=order;
+      }
       if(Object.keys(change).length<2)throw Error('请至少选择一个运行参数。');
       await cfg('save',{id:t?.id??'',version:t?.version??0,name:form.get('name').trim(),change});
       await load();return '已保存新版本，尚未下发。';
     });
+    const root=$('#ocCreate'),source=$('#ocSource'),copy=$('#ocImport'),order=$('#ocOrder'),add=$('#ocAdd');
+    const input=k=>root.querySelector('[name="'+k+'"]'),mode=input('fallbackMode');
+    function sync(){
+      const replace=mode.value==='set';
+      $('#ocBackups').hidden=!replace;
+      add.disabled=order.children.length>=10;
+      const chosen=[input('model').value,input('imageModel').value,...(replace?[...order.querySelectorAll('select')].map(s=>s.value):[])].filter(Boolean);
+      const matches=nodes.filter(n=>!n.blocked&&n.runtimeAllowed&&chosen.every(m=>n.models.includes(m)));
+      $('#ocScope').textContent=(mode.value==='clear'?'应用时将清空备用模型。':'')+
+        (matches.length?'符合当前授权的设备 · '+matches.map(n=>label(n.node)).join('、')+'。应用前将逐台核验。':'暂无符合当前授权的设备，可先保存模板。');
+    }
+    function append(value=''){
+      if(order.children.length>=10)return;
+      const row=document.createElement('div');
+      row.innerHTML=pick('fallback','请选择备用模型')+'<button type="button">移除</button>';
+      row.firstChild.value=value;
+      row.firstChild.setAttribute('aria-label','备用模型');
+      row.lastChild.onclick=()=>{row.remove();sync();};
+      order.append(row);sync();
+    }
+    function fill(c){
+      for(const k of ['model','imageModel',...numbers])input(k).value=c[k]??'';
+      order.replaceChildren();
+      mode.value=c.fallbacks?.length?'set':c.fallbacks?'clear':'';
+      for(const v of c.fallbacks||[])append(v);
+      sync();
+    }
+    const reference=()=>source.value===''?null:nodes[Number(source.value)];
+    source.onchange=()=>{
+      const n=reference();
+      copy.disabled=!n||!Object.keys(n.saved).some(k=>k!=='fallbacks'||n.saved.fallbacks.length);
+      $('#ocReference').textContent=n?(summary(n.saved)||'该设备尚未上报可引用参数。'):'';
+    };
+    copy.onclick=()=>{
+      const n=reference();
+      if(!n||copy.disabled)return;
+      if(!confirm('用 '+label(n.node)+' 最近上报的参数替换当前草稿？模板名称保留，空备用列表不会复制。'))return;
+      const c={...n.saved};
+      if(!c.fallbacks?.length)delete c.fallbacks;
+      fill(c);
+    };
+    mode.onchange=()=>{if(mode.value==='set'&&!order.children.length)append();};
+    root.onchange=sync;
+    add.onclick=()=>append();
+    fill(initial);
   }
+
   function deploy(t,pin=''){
     const requestId=crypto.randomUUID();
     let preview=null;

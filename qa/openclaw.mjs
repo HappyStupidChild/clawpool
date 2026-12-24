@@ -29,7 +29,7 @@ try{
         permissions:{runtime:true,mac:false,providers:[]},models:['local/main'],
         claw:inspectClaw({agents:{defaults:{maxConcurrent:2,model:'local/main'}},plugins:{entries:{reports:{enabled:true}}}})},
       delegation:{create:true,agents:false,slots:false,skills:true,models:false,upgrades:false,
-        allowedAgents:['main'],allowedModels:['local/main'],availableModels:['local/main'],allowedSkills:[],removable:[]},version:'2026.10.3',model:'local/main',agents:[{id:'main',name:'数据分析'}],
+        allowedAgents:['main'],allowedModels:['local/main'],availableModels:['local/main','local/draft'],allowedSkills:[],removable:[]},version:'2026.10.3',model:'local/main',agents:[{id:'main',name:'数据分析'}],
       skills:[{name:'reports',version:'2.1.1',enabled:true,eligible:true}],upgradeVersions:['2026.12.17'],
       workerUpdate:{protocol:1,enabled:true}}});
   server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -49,7 +49,27 @@ try{
   await p.keyboard.press('Escape');
   await press('[href="#openclaw/templates"]');
   await press('#ocNew');
+  await p.selectOption('#ocSource','0');
+  await press('#ocImport');
+  assert.equal(await p.inputValue('#ocCreate [name=maxConcurrent]'),'2');
+  assert.equal(await p.inputValue('#ocCreate [name=model]'),'local/main');
+  assert.equal(await p.inputValue('#ocCreate [name=fallbackMode]'),'');
+  await p.selectOption('#ocCreate [name=model]','local/draft');
+  assert.match(await p.innerText('#ocScope'),/暂无符合/);
+  await p.selectOption('#ocCreate [name=model]','local/main');
   await p.fill('#ocCreate [name=name]','数据分析');
+  for(const width of [1320,390,320]){
+    await p.setViewportSize({width,height:950});
+    assert.ok(await p.evaluate(()=>document.querySelector('#editor').scrollWidth<=document.querySelector('#editor').clientWidth+1));
+    if(process.argv.includes('--screenshots')&&width!==320)
+      await p.screenshot({path:join(root,'runtime-create-'+width+'.png')});
+  }
+  await p.setViewportSize({width:1420,height:1000});
+  await p.selectOption('#ocCreate [name=fallbackMode]','set');
+  await p.selectOption('#ocCreate [name=fallback]','local/main');
+  await press('#save');
+  await p.waitForFunction(()=>document.querySelector('#editError').textContent.includes('重复'));
+  await p.selectOption('#ocCreate [name=fallbackMode]','');
   await p.fill('#ocCreate [name=maxConcurrent]','3');
   await p.selectOption('#ocCreate [name=model]','local/main');
   await press('#save');

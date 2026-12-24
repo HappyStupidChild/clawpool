@@ -188,6 +188,12 @@
 #ocCenter #ocList {margin-top:16px}
 #ocCenter .suRow {min-width:0;padding-block:18px}
 #ocCenter .suRow>div {min-width:0}
+#ocCreate .ocSource { padding:12px; background:#f3f7fd; border-radius:12px; display:grid; gap:8px; }
+#ocCreate :is(select,input,button) { min-width:0; min-height:44px; max-width:100%; }
+#ocCreate .ocSource button,#ocAdd { justify-self:start; }
+#ocReference,#ocScope { color:#345780; font-size:13px; overflow-wrap:anywhere; }
+#ocReference:empty {display:none}
+#ocOrder>div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-bottom:8px; }
 #ocCenter .dcActions {flex-wrap:wrap;max-width:260px}
 #ocCenter input,#ocCenter button,.ocGrid input,.ocGrid select {min-height:44px;min-width:0;max-width:100%}
 .ocGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:14px}

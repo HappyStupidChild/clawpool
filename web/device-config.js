@@ -350,17 +350,22 @@ function deviceConfigView(panel){
   const numberChanges=(form,keys)=>Object.fromEntries(keys.filter(k=>form.get(k)).map(k=>[k,Number(form.get(k))]));
   function runtimeEditor(items){
     const allowed=intersect(items,x=>models(x.c));
-    const route=optionsFor(allowed);
+    const route=k=>{
+      const current=items.map(x=>x.c.claw.defaults[k]);
+      const hint=current.every(v=>v===current[0])?(current[0]||'未配置'):'各机不同';
+      return '<select name="'+k+'" '+(allowed.length?'':'disabled')+'>'+
+        optionsFor(allowed,(allowed.length?'沿用 · ':'无共同授权 · ')+hint)+'</select>';
+    };
     const numbers=['maxConcurrent','subagentConcurrency','timeoutSeconds'].map(k=>numeric(k,runtimeFields[k],k==='timeoutSeconds'?86400:64,
       items,x=>x.c.claw.defaults[k])).join('');
     return {
       fields:`<div class="dcGrid">${numbers}</div>
-        <label>默认对话模型<select name="model">${route}</select></label>
-        <label>图像模型<select name="imageModel">${route}</select></label>
+        <label>默认对话模型${route('model')}</label>
+        <label>图像模型${route('imageModel')}</label>
         <label>备用模型顺序<select name="fallbackMode">
           <option value="">保留现有设置</option>${allowed.length?option('set','按选择顺序替换'):''}${option('clear','清空备用模型')}</select></label>
         <div id="dcFallbacks" hidden><div id="dcList"></div><button id="dcAdd" type="button">${icon('add')}添加备用模型</button></div>
-        <p>${allowed.length?'仅列出所选设备共同授权的模型。':'没有共同授权模型。请在执行机本机核对 WORKER_MODELS。'}</p>`,
+        <p>${allowed.length?'仅列出所选设备共同授权的模型。':'没有共同授权的模型。可减少所选设备，或在执行机核对 WORKER_MODELS 后刷新。并发与超时仍可单独设置。'}</p>`,
       mount(){
         const list=$('#dcList'),add=$('#dcAdd'),mode=editForm.elements.fallbackMode;
         const draw=()=>{
@@ -413,7 +418,7 @@ function deviceConfigView(panel){
         <p>仅可选择执行机本机授权的完整地址。${esc(message)}</p>
         <label>API 协议<select name="api" ${creating?'required':''}>${protocol}</select></label>
         <label>密钥操作<select name="keyAction">${credentials}</select></label>
-        <label>模型参数<select name="modelId" ${creating?'required':''}>${option('',creating?'请选择模型':'保持不变')}
+        <label>模型参数<select name="modelId" ${sharedModels.length?'':'disabled'} ${creating?'required':''}>${option('',creating?'请选择模型':sharedModels.length?'选择要调整的模型':'没有共同可调整的模型')}
           ${sharedModels.map(m=>option(m,m+(sources.some(p=>!p.models.some(x=>x.id===m))?' · 有设备将新增':''))).join('')}</select></label>
         <div id="dcLimits" class="dcGrid" hidden></div>
         <p>仅可调整已有模型或添加本机允许的模型。新增前请核对服务端是否支持该 ID 和指定的上下文大小。</p>`,

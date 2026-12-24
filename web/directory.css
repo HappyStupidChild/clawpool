@@ -8,7 +8,8 @@
 @media(min-width:1081px) and (max-width:1200px) {
   .topbar nav a { font-size:13px; }
 }
-.adLink { color:#264eaf; border-radius:8px; border:1px solid #cedbf4; padding:7px 12px; background:#f6f9ff; }
+:is(a,button).adLink { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:44px; box-sizing:border-box;
+  font-size:13px; font-weight:600; line-height:1.4; text-decoration:none; vertical-align:middle; color:#264eaf; border-radius:8px; border:1px solid #cedbf4; padding:7px 12px; background:#f6f9ff; }
 .adLink:hover { background:#e7efff; }
 .adLink .icon { width:16px; height:16px; }
 #adDirectory {

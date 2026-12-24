@@ -50,3 +50,7 @@
   #rpFields label { grid-template-columns:minmax(0,1fr) 82px; align-items:center; gap:4px; }
   #rpFields small { grid-column:1 / -1; }
 }
+#rpDisk { padding-bottom:12px; }
+#rpDisk .rpStats { margin-bottom:8px; }
+#rpDisk .rpStats>div { align-content:space-between; }
+#rpDisk .rpStats>div:first-child { border-color:#c7dafc; background:#f1f6ff; color:#174aab; }

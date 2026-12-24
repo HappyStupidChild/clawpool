@@ -55,6 +55,7 @@ const renderResourcePolicy=(()=>{
         <div class="rpLinks">${dispatch?
           '<button type="button" class="simple" data-action="policy" data-id="">配置集群与分组降载开关</button><a href="#nodes">单机设置 ›</a><a href="#management/elastic">动态并发与资源画像 ›</a>':
           '<a href="#files">管理资料 ›</a><a href="#results/files">我的产出文件 ›</a>'}</div>
+        ${dispatch?'':'<div id="rpDisk">正在读取数据卷空间…</div>'}
         <form id="rpForm">
           <div id="rpFields"></div>
           ${dispatch?'<p id="rpWeights"></p><p>优先窗口内，符合条件且负载分低的设备先接单。填 0 毫秒关闭偏好，任意符合条件的设备可直接领取。固定设备不受影响。</p>':''}
@@ -85,6 +86,42 @@ const renderResourcePolicy=(()=>{
     function note(message,error=false){
       get('Note').textContent=message;
       get('Note').classList.toggle('rpError',error);
+    }
+    let diskDue=0,reading=false,sequence=0;
+    function capacity(data){
+      if(dispatch)return;
+      diskDue=Date.now()+15000;
+      const disk=data?.disk,box=get('Disk');
+      const size=n=>n>=1073741824?(Math.floor(n/1073741824*100)/100).toFixed(2)+' GiB':formatSize(n);
+      if(!disk){
+        box.textContent='暂时无法读取调度端数据卷容量，请稍后刷新。';
+        return;
+      }
+      const host=disk.host;
+      box.innerHTML='<div class="rpStats">'+list([
+        ['当前最大可分配空间',disk.allocatable==null?'待体检':size(disk.allocatable)],
+        host===undefined?['数据卷总容量',size(disk.total)]:['宿主机系统盘可用',host?size(host.free):'未知'],
+        ['数据卷可用',size(disk.free)],['任务已预留',size(data.impact.reserved)]
+      ])+'</div><small></small>';
+      box.querySelector(':scope > small').textContent=(pool.ha?'当前主节点本地数据卷，不含外部数据库。':'调度端数据库所在卷。')+
+        (host?'按系统盘与数据卷较小余量估算。系统盘每分钟体检 · '+date(host.checkedAt)+'。':
+          host===null?'宿主机体检缺失或已过期，无法估算。':'按卷内可用空间估算。')+
+        '已扣除任务预留，所有账号共享。配额不预占磁盘，还需留出数据库与备份空间。数据卷约每 15 秒刷新 · '+date(data.now);
+    }
+    async function refreshDisk(){
+      if(dispatch||!report||reading||busy||!current()||offline()||document.hidden||Date.now()<diskDue)return;
+      const id=++sequence;
+      reading=true;
+      try{
+        const {storage}=await request('resource-policy');
+        if(id!==sequence||!current())return;
+        capacity(storage);
+        if(storage.revision!==report.revision&&!stale){
+          stale=true;reviewed=null;note('配额已在其他页面更新。请刷新设置，保留编辑后重新预览。',true);
+          sync();
+        }
+      }catch{if(id===sequence&&current())capacity(null);}
+      finally{reading=false;}
     }
     function sync(){
       const locked=offline()||busy;
@@ -139,10 +176,11 @@ const renderResourcePolicy=(()=>{
       const read=kind==='read',save=kind==='save',values=value();
       if(!read&&(!report||!changed()||stale||!get('Form').reportValidity()||save&&!exact(reviewed,values)))return;
       const payload=read?undefined:{section,revision:report.revision,values};
-      busy=true;sync();note(read?'正在读取设置…':save?'正在保存…':'正在预览…');
+      sequence++;busy=true;sync();note(read?'正在读取设置…':save?'正在保存…':'正在预览…');
       try{
         const response=await request(kind==='preview'?'resource-policy/preview':'resource-policy',payload);
         if(!current())return;
+        capacity(read?response[section]:response);
         if(read){
           apply(response[section],true);
           note(changed()?'已读取最新设置。请核对保留的数字并重新预览。':'');
@@ -159,6 +197,7 @@ const renderResourcePolicy=(()=>{
         if(!current())return;
         reviewed=null;
         if(report)show(report);
+        if(read)capacity(null);
         stale=stale||read||e.status===409||save&&!e.status;
         note(save&&!e.status?'未收到保存回执。请刷新设置核对当前值后再决定是否修改。':e.message,true);
       }finally{
@@ -176,7 +215,7 @@ const renderResourcePolicy=(()=>{
       edited();
     };
     sync();void run('read');
-    return {root,sync};
+    return {root,sync(){sync();void refreshDisk();}};
   }
   return (panel,section)=>{
     if(session?.root.isConnected&&session.root.parentNode===panel)session.sync();

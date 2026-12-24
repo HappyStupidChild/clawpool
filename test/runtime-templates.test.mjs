@@ -161,3 +161,16 @@ test('legacy target, unauthorized model, secrets and incompatible device are rej
   await preview({...transferSpec,credentials:'no'},400);
   assert.equal(pool.sql('SELECT count(*) n FROM operations').get().n,0);
 });
+
+test('reported provider IDs can be drafted without a worker grant and remain blocked for application',async t=>{
+  const {api,beat}=await setup(t);
+  beat({...report(),models:[]});
+  const n=(await api('runtime-templates/list',{})).nodes[0];
+  assert.deepEqual(n.models,[]);
+  assert.ok(n.discoveredModels.includes('work/one'));
+  const template=await api('runtime-templates/save',{id:'',version:0,name:'待授权',change:{type:'runtime',model:'work/one'}});
+  const spec={...template,nodes:[n.node],overrides:{}};
+  const view=await api('runtime-templates/preview',spec);
+  assert.match(view.targets[0].blocked,/WORKER_MODELS/);
+  await api('runtime-templates/apply',{spec,requestId:randomUUID(),revision:view.revision},409);
+});

@@ -1,5 +1,5 @@
 // Diagnostics are read-only. Only the publish cycle consumes explicit admin actions.
-import {chmodSync,existsSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
+import {statfsSync,chmodSync,existsSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
@@ -47,6 +47,12 @@ export function startupCheck(home=homedir(),run=system,interactive=false){
     return row('ok',interactive?'登录后自动启动 Docker，每分钟核对本机服务':'体检已设为登录自启，每分钟检查一次。用 npm run doctor 核对 Docker 登录项');
   }catch{return row('unknown','请在 Docker Desktop 及系统登录项核实自启设置')}
 }
+function hostDisk(){
+  try{
+    const {blocks,bavail,bsize}=statfsSync('/');
+    return {total:blocks*bsize,free:bavail*bsize};
+  }catch{return undefined;}
+}
 export async function snapshot(interactive=false){
   const [{checks,inventory},certificateMonitor]=await Promise.all([inspectLocal(),collectCertificates().catch(()=>null)]);
   if(certificateMonitor?.scopeKey){
@@ -59,7 +65,7 @@ export async function snapshot(interactive=false){
     edge.state=certificateMonitor.state==='error'?'error':'warn';
     edge.detail='请到「证书管理」核对续签记录和证书链';
   }
-  const data={format:reportFormat,version:releaseVersion,checkedAt:Date.now(),certificateMonitor,inventory,checks:[startupCheck(homedir(),system,interactive),...checks]};
+  const data={format:reportFormat,version:releaseVersion,checkedAt:Date.now(),hostDisk:hostDisk(),certificateMonitor,inventory,checks:[startupCheck(homedir(),system,interactive),...checks]};
   if(reportOf(data,Date.now()).checkedAt===null)throw Error('体检输出格式不正确');
   return data;
 }
@@ -78,7 +84,7 @@ export function publish(data){
   const previous=localReport(report,now,true);
   if(previous.checkedAt>checkedAt)return;
   const certificateMonitor=mergeCertificateHistory(summary.certificateMonitor,previous.certificateMonitor,checkedAt);
-  writeAtomic(report,JSON.stringify({format:reportFormat,version:data.version,checkedAt,checks,certificateMonitor,inventory})+'\n');
+  writeAtomic(report,JSON.stringify({format:reportFormat,version:data.version,checkedAt,checks,hostDisk:summary.hostDisk,certificateMonitor,inventory})+'\n');
   chmodSync(report,0o644);
 }
 // A child process puts a hard limit on synchronous OS calls as well as stalled I/O.

@@ -96,6 +96,20 @@ try{
   await wait('#orgTabs a[href="#users"][aria-current]');
   await wait('.users [data-action="memberScope"]');
   assert.ok(await p.isVisible('#contextAction'));
+  for(const width of [1360,768,390,320]){
+    await p.setViewportSize({width,height:900});
+    const buttons=await p.locator('.orgActions .adLink').evaluateAll(els=>els.map(el=>{
+      const {width,height,top,right}=el.getBoundingClientRect();
+      return {width,height,top,right};
+    }));
+    assert.equal(buttons.length,3);
+    for(const b of buttons){
+      assert.ok(Math.abs(b.width-buttons[0].width)<1&&b.height===buttons[0].height&&b.height>=44&&b.top===buttons[0].top&&b.right<=width,JSON.stringify(buttons));
+    }
+    if(process.argv.includes('--screenshots')&&[1360,390].includes(width))
+      await p.screenshot({path:join(baseDir,'user-actions-'+width+'.png')});
+  }
+  await p.setViewportSize({width:1280,height:900});
   await p.tap('[data-action="inactiveUsers"]');
   await wait('#inactiveRows li');
   assert.match(await p.innerText('#inactiveRows li'),/王小雨（retired）/);

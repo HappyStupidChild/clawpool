@@ -6,8 +6,8 @@ function organizationPage(){
   const menu={users:'用户权限',departments:'部门管理',positions:'岗位管理'};
   const section=location.hash.split('/')[1];
   const active=Object.hasOwn(menu,section)?section:'users';
-  const members=()=>coverageEntry('Users')+targetGuidesEntry()+
-    (pool.demo?'':`<button type="button" class="adLink" data-action="inactiveUsers" aria-haspopup="dialog">${icon('clock')}停用记录</button>`)+usersPage();
+  const members=()=>'<div class="orgActions" role="group" aria-label="用户管理操作">'+coverageEntry('Users')+targetGuidesEntry()+
+    (pool.demo?'':`<button type="button" class="adLink" data-action="inactiveUsers" aria-haspopup="dialog">${icon('clock')}停用记录</button>`)+'</div>'+usersPage();
   if(pool.demo||!isAdmin()||!pool.organization)return members();
   const glyph={users:'people',departments:'orgIcon',positions:'roleIcon'};
   const tabs=`<div class="mgTabs" id="orgTabs" role="navigation" aria-label="组织管理">${Object.entries(menu).map(([key,label])=>

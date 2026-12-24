@@ -126,3 +126,17 @@
   #editor:has(#memberForm,#memberReview) { padding-bottom:0; }
   #editor:has(#memberForm,#memberReview) .dialogFoot button { padding-inline:10px; }
 }
+
+/* Keep mixed action styles on one baseline, including text-only actions. */
+.users .record > .tools button,.fleetTools > .tools > :is(a,button) {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:44px; margin:0; font-size:13px; line-height:1.4;
+}
+@media(max-width:740px) {
+  .users .record > .tools:has([data-action=rotateUser]) {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
+  }
+  .users .record > .tools button { min-width:0; white-space:normal; padding:5px; }
+  .fleetTools > .tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; gap:8px; }
+  .fleetTools > .tools > :is(a,button) { min-width:0; white-space:normal; padding-inline:6px; }
+}

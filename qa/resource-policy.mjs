@@ -14,7 +14,7 @@ const tmp=mkdtempSync(join(root,'policy-browser-'));
 process.env.TMPDIR=tmp;
 const key=()=>randomBytes(32).toString('base64url');
 const now=Date.now(),admin=key(),workers={alpha:key()};
-const {server,pool,fleet}=createPoolServer({admin,workers,file:':memory:',clock:()=>now,accountingEnv:{},recoveryEnv:{}});
+const {server,pool,fleet}=createPoolServer({admin,workers,file:join(tmp,'qa.db'),clock:()=>now,accountingEnv:{},recoveryEnv:{}});
 let browser;
 try{
   fleet.heartbeat({id:'alpha',instance:'test',mock:false,cpu:70,memory:60,slots:10,tags:[],agents:['main'],
@@ -78,8 +78,19 @@ try{
   await p.keyboard.press('Escape');
   await tap('.mgTabs a[href="#management/storage"]');
   await wait('#rp-documentsMiB');
+  await wait('#rpDisk strong');
+  assert.match(await p.innerText('#rpDisk'),/当前最大可分配空间/);
+  assert.equal(await p.locator('#rpDisk strong').count(),4);
   await p.fill('#rp-documentsMiB','256');
   assert.equal(await p.inputValue('#rp-artifactsMiB'),'512');
+  const nextDisk=p.waitForResponse(r=>r.url().endsWith('/api/resource-policy')&&r.request().method()==='GET');
+  await p.evaluate(()=>{
+    const actual=Date.now;
+    try{Date.now=()=>actual()+16000;renderManagement();}
+    finally{Date.now=actual;}
+  });
+  await nextDisk;
+  assert.equal(await p.inputValue('#rp-documentsMiB'),'256');
   await tap('#rpPreview');
   await wait('#rpSave:enabled');
   assert.match(await p.innerText('#rpRows'),/admin/);

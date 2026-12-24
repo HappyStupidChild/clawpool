@@ -1,4 +1,10 @@
-#cvUsers { margin-bottom:12px; font-size:13px; }
+.orgActions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; max-width:420px; margin-bottom:14px; }
+.orgActions:empty { display:none; }
+.orgActions .adLink { width:100%; margin:0; padding-inline:3px; }
+@media(max-width:370px){
+  .orgActions { gap:5px; }
+  .orgActions .adLink { flex-direction:column; gap:3px; }
+}
 #cvBatch { color:#264eaf; background:#f3f7ff; border-color:#c9d9fb; }
 #cvBatch:hover { background:#e4eeff; }
 #cvPage,#cvPicker {

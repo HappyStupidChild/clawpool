@@ -7,7 +7,7 @@ import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
-import {storageUsage} from '../lib/resource-policy.mjs';
+import {storageDisk,diskCapacity,storageUsage} from '../lib/resource-policy.mjs';
 
 const key=()=>randomBytes(32).toString('base64url');
 const preference={slotWeight:60,cpuWeight:20,memoryWeight:20,preferenceMs:4500};
@@ -184,4 +184,25 @@ test('load scores and the configured preference window agree across dispatch, qu
   assert.deepEqual(await route(),[]);
   assert.deepEqual(await queue(next.id),[]);
   assert.equal(pool.claim('b').job.id,next.id);
+});
+
+test('quota disk follows the database volume and never double-counts reserved bytes',async t=>{
+  const {pool}=await fixture(t);
+  assert.equal(diskCapacity(pool.db,0),null);
+  const dir=mkdtempSync(join(import.meta.dirname,'../.local/tmp/storage-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const {pool:live,api}=await fixture(t,join(dir,'data.db'));
+  let space=32n;
+  const read=(path)=>{assert.ok(path.endsWith('/data.db'));return {bsize:4096n,blocks:100n,bavail:space};};
+  assert.deepEqual(diskCapacity(live.db,4096,read),{total:409600,free:131072,allocatable:126976});
+  space=0n;
+  assert.equal(diskCapacity(live.db,4096,read).allocatable,0);
+  assert.equal(diskCapacity(live.db,0,()=>{throw Error('unavailable')}),null);
+  const status={checkedAt:Date.now(),stale:false,hostDisk:{free:2048,total:4096}};
+  assert.equal(storageDisk(live.db,512,status).allocatable,1536);
+  assert.equal(storageDisk(live.db,4096,status).allocatable,0);
+  assert.equal(storageDisk(live.db,0,{...status,stale:true}).allocatable,null);
+  assert.equal(storageDisk(live.db,0,{}).allocatable,null);
+  const current=(await api(policy)).storage.disk;
+  assert.ok(current.total>0&&current.free<=current.total&&current.allocatable===current.free);
 });
