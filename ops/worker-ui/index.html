@@ -202,6 +202,15 @@
           <label for="fileShareConfirm">输入本机节点 ID 确认</label><input id="fileShareConfirm" maxlength="64" autocomplete="off">
           <div class="actions"><button id="fileShareApply" type="button">保存文件共享设置</button></div>
         </section>
+        <section class="card" id="localRemoteCard" hidden>
+          <h2>远程管理授权</h2>
+          <p>管理员只能读取和操作本机勾选的范围。按需授权，每次变更需要在这里确认。关闭清单时一并取消对应的操作。</p>
+          <div id="localRemoteOptions"></div>
+          <p>工作区的额外授权可读取或编辑选中智能体根目录的八个指定 Markdown 文件，可能影响智能体行为。请先核对文件内容和共享名单。登录项可能需要系统自动化许可。</p>
+          <label for="localRemoteConfirm">输入本机节点 ID 确认</label>
+          <input id="localRemoteConfirm" maxlength="64" autocomplete="off">
+          <div class="actions"><button id="localRemoteSave" type="button">保存远程管理授权</button></div>
+        </section>
         <section class="card" id="delegationCard" aria-labelledby="delegationTitle" hidden>
           <div class="line">
             <h2 id="delegationTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>调度端托管</h2>

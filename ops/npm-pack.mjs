@@ -51,7 +51,8 @@ const optional=new Set([
     'sent-mobile','storage-policy-mobile','target-guides','target-picker-mobile','trial-coverage','trial-coverage-mobile','worker-panel'
   ].map(name=>'docs/images/'+name+'.png'),
   'docs/images/drive-devices.png','docs/images/workspace-share.png','docs/releases.md','docs/knowledge-center.md','docs/studio.md',
-  ...['studio','knowledge-center','staff','teams','models','drive','conversations','oncall','oncall-model','oncall-modes','oncall-observer'].flatMap(name=>
+  'docs/remote-center.md','docs/images/remote-permissions.png','web/remote.js','web/remote.css','lib/remote-center.mjs',
+  ...['remote-center','studio','knowledge-center','staff','teams','models','drive','conversations','oncall','oncall-model','oncall-modes','oncall-observer'].flatMap(name=>
     ['','-mobile'].map(suffix=>'docs/images/'+name+suffix+'.png')),
   '启动局域网控制台.command','配置手机提醒.command','配置远程入口.command',
   'ops/README.md','ops/Caddyfile','ops/Caddyfile.apps','ops/Caddyfile.mixed','ops/Caddyfile.wan',

@@ -10,6 +10,7 @@ function renderOpenClaw(){
   root.innerHTML=`<div id="ocCenter"><div class="mgTabs" aria-label="OpenClaw 视图">
     ${Object.entries(titles).map(([id,title])=>`<a href="#openclaw/${id}" ${tab===id?'aria-current="page"':''}>${icon(id==='moves'?'agentsIcon':id==='templates'?'controls':'ocIcon')}${title}</a>`).join('')}
     <a href="#agents">${icon('agentsIcon')}智能体目录</a><a href="#management/configuration">${icon('server')}模型与服务商</a>
+    ${canOpen('remote')?`<a href="#remote">${icon('workerIcon')}远程管理</a>`:''}
     <a href="#management/verification">${icon('controls')}配置核验</a><a href="#management/versions">${icon('updateIcon')}版本与升级</a></div>
     <section class="panel dcSection"><div class="dcLine"><h2>${titles[tab]||titles.instances}</h2>
       <div class="dcActions"><button id="ocRefresh">${icon('refresh')} 刷新</button>

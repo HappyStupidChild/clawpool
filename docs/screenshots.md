@@ -1,4 +1,4 @@
-# ClawPool v1.0.0-rc.90 界面图册
+# ClawPool v1.0.0-rc.91 界面图册
 
 按功能选择电脑或手机截图。表中的「—」表示本页未收录该尺寸的截图。可用按钮随账号角色、设备状态和本机授权变化。
 
@@ -8,6 +8,8 @@
 
 | 功能 | 电脑 | 手机 |
 | --- | --- | --- |
+| 远程管理 | [电脑](images/remote-center.png) | [手机](images/remote-center-mobile.png) |
+| 执行机远程管理授权 | [控制台](images/remote-permissions.png) | — |
 | 集群概览 | [电脑](images/overview.png) | [手机](images/mobile.png) |
 | 快速查找 | [电脑](images/quick.png) | [手机](images/quick-mobile.png) |
 | 值班待处理事项 | [电脑](images/duty.png) | — |
@@ -32,7 +34,7 @@
 
 ## 接入与投产
 
-「接入诊断」刻意让一台旧版 Worker 与 rc.90 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
+「接入诊断」刻意让一台旧版 Worker 与 rc.91 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
 
 | 功能 | 电脑 | 手机 |
 | --- | --- | --- |

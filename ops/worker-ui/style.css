@@ -232,7 +232,8 @@ dialog .actions { justify-content: flex-end; margin-top: 20px; }
   footer { padding-bottom: max(28px,env(safe-area-inset-bottom)); }
 }
 
-#fileShareCard :is(p,select) { margin-bottom:12px; }
-#workspaceShares:not([hidden]) { display:grid; gap:7px; margin:0 0 14px; max-height:220px; overflow:auto; }
-#workspaceShares label { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid #d7e2eb; border-radius:10px; margin:0; overflow-wrap:anywhere; cursor:pointer; }
-#workspaceShares label:has(:checked) { background:#f1faf7; border-color:#8dcab9; }
+:is(#fileShareCard,#localRemoteCard) :is(p,select) { margin-bottom:12px; }
+:is(#workspaceShares,#localRemoteOptions):not([hidden]) { display:grid; gap:7px; margin:0 0 14px; max-height:220px; overflow:auto; }
+#localRemoteOptions:not([hidden]) { max-height:none }
+:is(#workspaceShares,#localRemoteOptions) label { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid #d7e2eb; border-radius:10px; margin:0; overflow-wrap:anywhere; cursor:pointer; }
+:is(#workspaceShares,#localRemoteOptions) label:has(:checked) { background:#f1faf7; border-color:#8dcab9; }

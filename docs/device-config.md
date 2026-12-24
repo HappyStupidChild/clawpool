@@ -1,5 +1,7 @@
 # 统一管理已安装的 OpenClaw 与 Mac
 
+通过「资源中心 → [远程管理](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.91/docs/remote-center.md)」读取主配置的脱敏结构、比较备份、管理插件和消息渠道。需要 rc.91 或更新兼容 Worker 的单独授权。
+
 使用调度端管理员账号，进入[管理中心 → 设备配置](http://127.0.0.1:4310/#management/configuration)，选择目标设备。也可以从设备详情进入。此处链接供调度端本机访问。远程管理请使用受信任的 HTTPS 入口。页面支持桌面及手机。
 
 ## 自愈策略
@@ -81,7 +83,7 @@ OpenClaw 变更先在设备私有临时目录使用 `config patch --stdin --dry-
 
 ### 运行模板
 
-[桌面示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.90/docs/images/runtime-create.png) · [手机示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.90/docs/images/runtime-create-mobile.png)
+[桌面示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.91/docs/images/runtime-create.png) · [手机示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.91/docs/images/runtime-create-mobile.png)
 
 选择参考设备可查看已保存的参数。点「填入已上报参数」并确认后会替换草稿中的运行值，保留模板名称，不复制空备用列表、密钥、请求地址或授权。下拉选项合并了设备上报的模型、服务商配置和运行参数。标注「仅模板」的模型可提前保存，当前没有符合授权的设备。下发前请检查目标执行机是否允许调整运行参数、WORKER_MODELS 是否包含完整模型 ID，然后刷新报告。单独授权智能体切换模型不会改变运行模板的权限。
 

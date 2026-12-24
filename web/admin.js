@@ -13,7 +13,7 @@ const commandNames = {
   'skill.disable':'停用技能', backup:'备份主配置', restore:'恢复主配置', upgrade:'升级 OpenClaw'
 };
 // Dedicated editors validate these actions. Keep them out of the generic command picker.
-const operationLabels = {...commandNames,'dispatch.extend':'扩展接单授权','agent.skills':'设置智能体技能','worker.update':'升级 Worker','config.apply':'更新设备配置'};
+const operationLabels = {...commandNames,'dispatch.extend':'扩展接单授权','agent.skills':'设置智能体技能','worker.update':'升级 Worker','config.apply':'更新设备配置','remote.scan':'读取远程清单','remote.apply':'远程管理变更'};
 const operationName = kind => powerNames[kind] || operationLabels[kind] || kind;
 const deviceTabs = {summary:'运行状态', location:'网络与位置', enrollment:'接入配置', agents:'智能体与技能', power:'电源与安全', backups:'配置备份', commands:'运维记录', jobs:'执行任务'};
 const button = (verb,id,label,style='') =>
@@ -90,7 +90,7 @@ function canOpen(view) {
   if (view==='progress') return role()==='employee';
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
-  if (view==='models'||view==='certificates'||view==='openclaw'||view==='management') return isAdmin()&&!pool.demo;
+  if (view==='remote'||view==='models'||view==='certificates'||view==='openclaw'||view==='management') return isAdmin()&&!pool.demo;
   if (['users','apps','appOrders','coverage'].includes(view)) return isAdmin();
   if (view==='operationBatches' || view==='files' || view==='workflows' || view==='agents' || view==='queue' || view==='executions' || view==='load' || view==='connections') return canOperate();
   return true;
@@ -163,7 +163,7 @@ function setupRoute() {
   $('#contextAction').innerHTML = quick ? icon(({files:'updateIcon',users:'people',commands:'controls',apps:'plug'})[page]||'add')+esc(quick[0]) : '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','chat','knowledge','drive','models','teams','staff','studio','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','openclaw','management','coverage','files'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','chat','knowledge','drive','remote','models','teams','staff','studio','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','openclaw','management','coverage','files'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜设备或智能体',jobs:'搜索本页任务、应用或技能',apps:'搜应用、平台、负责人、能力或设备',usage:'搜索部门或智能体',
@@ -502,7 +502,7 @@ function deviceOverview(n,m) {
   const managed = m.managed ? '已允许受控写入' : m.managed===false ? '仅探测' : '未上报';
   return `<div class="overviewGrid"><div>
     <section class="panel inset">
-      <div class="tools"><h2>OpenClaw 健康状态</h2><div class="tools">${isAdmin()&&!pool.demo?`<a href="#management/configuration/${esc(n.id)}">${icon('settingsGear')}设备配置</a>`:''}${toolsFor(n,'probe','刷新设备信息')}</div></div>
+      <div class="tools"><h2>OpenClaw 健康状态</h2><div class="tools">${isAdmin()&&!pool.demo?`<a href="#remote/${esc(n.id)}">${icon('controls')}远程管理</a><a href="#management/configuration/${esc(n.id)}">${icon('settingsGear')}设备配置</a>`:''}${toolsFor(n,'probe','刷新设备信息')}</div></div>
       ${!n.online ? '<p class="notice">节点离线，下方是最后一次上报的数据。</p>' : ''}
       ${m.error?`<p class="notice">${esc(m.error)}</p>`:''}
       ${infoRows({'OpenClaw 版本':m.version || '未上报','Worker 版本':n.workerVersion || '未上报','网关':typeof m.gateway==='boolean' ? m.gateway?'可达':'不可达':'未上报',

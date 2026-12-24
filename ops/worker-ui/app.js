@@ -702,7 +702,39 @@ $('fileShareApply').onclick=()=>{
     return afterWrite(id,r.message);
   });
 };
-function showDelegation({config,delegation,share,openclaw}){
+$('localRemoteSave').onclick=()=>{
+  if(!status?.config?.managed||!status.remote)return;
+  const {id,revision}=status.config,confirm=$('localRemoteConfirm').value;
+  if(confirm!==id){feedback('请核对本机节点 ID。',true);return;}
+  const grants=Object.fromEntries([...$('localRemoteOptions').querySelectorAll('input')].map(c=>[c.value,c.checked]));
+  const remoteRevision=status.remote.revision;
+  run('正在保存远程管理授权…',async()=>{
+    const result=await api('remote',{id,revision,remoteRevision,grants,confirm});
+    return afterWrite(id,result.message);
+  });
+};
+function showDelegation({config,delegation,share,openclaw,remote}){
+  $('localRemoteCard').hidden=!config?.managed||!remote;
+  if(config?.managed&&remote){
+    $('localRemoteConfirm').value='';
+    const rows=new Map();
+    $('localRemoteOptions').replaceChildren(...Object.entries(remote.labels).map(([k,text])=>{
+      const c=document.createElement('input'),label=document.createElement('label');
+      c.type='checkbox';c.value=k;c.checked=!!remote.grants[k];
+      rows.set(k,c);
+      label.append(c,document.createTextNode(' '+text));
+      return label;
+    }));
+    const sync=()=>{
+      for(const [k,c] of rows){
+        const root=['mac','claw'].includes(k)?null:['apps','startup','updates'].includes(k)?'mac':'claw';
+        const blocked=root&&!rows.get(root).checked||k==='workspace'&&!rows.get('workspaceRead').checked;
+        if(blocked)c.checked=false;
+        c.disabled=!!blocked;
+      }
+    };
+    $('localRemoteOptions').onchange=sync;sync();
+  }
   $('fileShareCard').hidden=!config?.managed||!share;
   if(config?.managed&&share){
     set('fileSharePath','节点 '+config.id+' · Worker 安装目录下的 ClawPool-Shared-'+config.id+' · 单个文件上限 5 MiB');

@@ -183,6 +183,19 @@ try{
   // Real local permission storage and panel. No actual Mac or fleet changes.
   const delegated=()=>loadDelegation(join(home,'ops'),config.id);
   await p.setViewportSize({width:320,height:710});
+  const rcScope=k=>'#localRemoteOptions input[value='+k+']';
+  assert.equal(await p.locator('#localRemoteOptions input:checked').count(),0);
+  for(const enabled of [true,false]){
+    for(const k of enabled?['mac','claw','agents']:['mac','claw'])await p.tap(rcScope(k));
+    await p.fill('#localRemoteConfirm',config.id);
+    await p.tap('#localRemoteSave');await ready();
+    assert.equal(await p.isChecked(rcScope('agents')),enabled);
+    if(enabled&&process.argv.includes('--preview')){
+      await p.setViewportSize({width:1040,height:1024});
+      await p.locator('#localRemoteCard').screenshot({path:join(import.meta.dirname,'../docs/images/main/remote-permissions.png')});
+      await p.setViewportSize({width:320,height:710});
+    }
+  }
   assert.equal(await p.inputValue('#fileShareMode'),'off');
   await p.selectOption('#workspaceShareMode','write');
   await p.tap('#workspaceShares input[value=main]');

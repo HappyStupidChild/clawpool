@@ -95,6 +95,7 @@ function quickFeatures(){
   screen('commands','查看各台 Mac 的运维记录和操作回执','controls','升级 批量 运维记录 待审批');
   screen('operationBatches','按批次核对进度与各台 Mac 的处理结果','controls','运维进度 批量运维 同批次 升级进展 失败 异常');
   screen('jobs',employee?'查看自己的派单记录':'查看任务状态与详情','jobs','历史 结果');
+  screen('remote','远程管理 Mac 与 OpenClaw','workerIcon','远程桌面 应用 系统更新 网络 登录项 插件 渠道 会话 工作区 定时任务 配置差异');
   screen('studio','工作流画布与模板市场','flow','流程 分支 循环 变量 调试 版本 审批');
   screen('workflows','查看多步任务与执行轨迹','flow','流程 步骤');
   screen('apps','查看外部应用、能力与回执','plug','MCP API 第三方 Agent Dify n8n');

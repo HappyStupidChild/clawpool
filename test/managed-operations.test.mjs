@@ -150,3 +150,21 @@ test('automated restart rechecks actual Gateway status, startup and live grants 
   assert.equal((await recover()).ok,false);
   assert.equal(writes.length,1);
 });
+test('remote read grants stay separate from management, are live, and only affect current enrollment',async t=>{
+  const {machine,submit,dir,id}=fixture(t);
+  const {localRemote,saveRemote}=await import('../lib/remote-local.mjs');
+  await machine.refresh();
+  const orig=localRemote(dir,id);
+  assert.deepEqual(machine.remoteGrant().scopes,[]);
+  assert.throws(()=>saveRemote(dir,id,orig.revision,{...orig.grants,agents:true}));
+  saveRemote(dir,id,orig.revision,{...orig.grants,claw:true});
+  const {revision,scopes}=machine.remoteGrant();
+  assert.deepEqual(scopes,['claw']);
+  const args={topic:'agents',query:{},op:'scan',fingerprint:'a'.repeat(64),revision};
+  const report=await submit('remote.scan',args);
+  assert(report.ok,report.message);assert.equal(report.inventory.rows[0].title,'main');
+  assert.deepEqual(report.inventory.rows[0].ops,[]);
+  assert.throws(()=>saveRemote(dir,id,orig.revision,orig.grants));
+  saveRemote(dir,id,revision,orig.grants);
+  assert(!(await submit('remote.scan',args)).ok);
+});
