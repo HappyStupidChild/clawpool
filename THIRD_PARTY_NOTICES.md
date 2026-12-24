@@ -6,7 +6,7 @@ ClawPool 原创代码见 [Apache-2.0](LICENSE) 与 [NOTICE](NOTICE)。以下第�
 
 **随控制台交付的代码**　[web/qrcode.js](web/qrcode.js) 改编自 Project Nayuki 的 QR Code generator v1.8.0。保留源文件头中的 MIT 版权、授权和免责声明。ClawPool 只保留接入二维码需要的功能，未将本项目的许可套用到这段上游代码。
 
-**调度主备**　[pg 与 node-postgres](https://github.com/brianc/node-postgres) 8.23.1 采用 MIT 许可证，Copyright (c) 2010 - 2021 Brian Carlson。直接及间接依赖按 [enterprise/package-lock.json](enterprise/package-lock.json) 固定。构建的主备镜像保留各依赖自带的许可证文件。感谢 PostgreSQL、SQLite、node-postgres 和 Caddy 的维护者。
+**调度主备**　[pg 与 node-postgres](https://github.com/brianc/node-postgres) 8.23.1 采用 MIT 许可证，Copyright (c) 2010 - 2021 Brian Carlson。直接及间接依赖按 [enterprise/package-lock.json](https://github.com/HappyStupidChild/clawpool/blob/befc9592f1d46b88953dd07c675461d9f5135778/enterprise/package-lock.json) 固定。构建的主备镜像保留各依赖自带的许可证文件。感谢 PostgreSQL、SQLite、node-postgres 和 Caddy 的维护者。
 
 **按需安装或单独运行的项目**　克隆目录、node_modules 和外部服务镜像不随 ClawPool 的 ZIP 或私有 npm 包一起分发。安装包附带依赖清单、连接器和部署配置。实际安装的间接依赖、镜像内的软件与商标分别遵循其权利人的条款。分发自建镜像或修改后的组件时，另行核对对应版本的源码提供、许可证、NOTICE 和修改标注要求。Redis 7.4.12 为源码可用版本，LiteLLM 企业目录、Bitwarden 特定目录有单独授权。
 
