@@ -11,7 +11,7 @@ function renderMessages(force=false){
   if(page!=='messages'||!canOpen(page))return;
   if($('#msgHome')?.here?.())return $('#msgHome').tick(force);
   const owner=pool.user.id,token=activeToken,host=$('#content'),staff=canOperate();
-  const types={reminder:['个人提醒','clock'],follow:['任务关注','jobs'],schedule:['定时派单','clock'],
+  const types={marketplace:['企业应用','plug'],reminder:['个人提醒','clock'],follow:['任务关注','jobs'],schedule:['定时派单','clock'],
     ...(staff?{approval:['审批','check'],automation:['自动化','controls'],studio:['工作流画布','flow'],
       team:['团队协作','people'],operation:['运维操作','workerIcon'],outage:['设备状态','server']}:{}),
     ...(isAdmin()?{duty:['值班助手','bell']}:{})};

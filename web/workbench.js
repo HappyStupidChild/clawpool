@@ -38,7 +38,7 @@ function renderWorkbench(force=false){
       <div class="wbCol">
         <section class="wbCard">
           <h2>资料与成果</h2>
-          <div class="wbLinks">${[['knowledge','roleIcon','企业知识库'],['drive','file','文件中心'],['following','bell','我的关注'],['results','check','结果中心']].map(([k,i,v])=>`<a href="#${k}">${icon(i)}${v}</a>`).join('')}</div>
+          <div class="wbLinks">${[['marketplace','plug','应用市场'],['knowledge','roleIcon','企业知识库'],['drive','file','文件中心'],['following','bell','我的关注'],['results','check','结果中心']].map(([k,i,v])=>`<a href="#${k}">${icon(i)}${v}</a>`).join('')}</div>
         </section>
         <section class="wbCard">
           <div class="wbHead"><h2>我的草稿</h2><button class="simple" id="wbDrafts">全部草稿 ${icon('next')}</button></div>

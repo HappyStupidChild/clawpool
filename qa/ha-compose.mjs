@@ -107,6 +107,12 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   const issueRule=()=>api('automation/save',{...trigger,enable:true,confirmation},'qa-auto');
   const rule=await issueRule();
   const personal={title:'交接后复核',at:Date.now()+3600000};
+  const draftApp={id:'',revision:0,config:{name:'值班交接',description:'交接材料整理',category:'办公',
+    target:'agent:main',instructions:'汇总交接内容',fields:[{type:'text',label:'交接内容',options:[],required:true}],
+    attachments:'off',departments:[]}};
+  const previewApp=await api('marketplace/preview',draftApp);
+  const publishApp=()=>api('marketplace/publish',{...draftApp,confirmation:previewApp.confirmation},'qa-market');
+  const published=await publishApp();
   const personalReceipt=await api('messages/remind',personal,'qa-personal');
   const pendingReminders=()=>api('messages/list',{tab:'future',type:'reminder'});
   const activity=async()=> (await api('automation/history',{id:rule.id})).items;
@@ -209,6 +215,9 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   assert.equal(performance.jobs,1);
   assert.equal(performance.success,1);
   assert.equal(performance.attempts,1);
+  assert.deepEqual(await publishApp(),published);
+  assert.deepEqual((await api('marketplace/list',{})).items.map(x=>x.id),[published.id]);
+  console.log('PASS internal catalog and idempotent publication survive leader takeover');
   console.log('PASS analytics retains a single execution and delivery across failover and handoff');
   console.log('PASS message receipt, personal reminder and read state persisted across takeover');
   console.log('PASS one persisted automation event, workflow and inbox entry across both failovers and handoff');

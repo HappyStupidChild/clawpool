@@ -74,6 +74,7 @@ function accountImpacts(impact,rotating){
     ['files','资料','保留归属'],['templates','个人模板','保留归属']
   ];
   if(impact?.reminders!==undefined)items.push(['reminders','个人提醒','删除']);
+  if(impact?.market!==undefined)items.push(['market','在架应用与进行中的申请','下架或停止']);
   if(impact?.automations!==undefined)items.push(['automations','自动化规则','归档']);
   if(impact?.drafts!==undefined)items.push(['drafts','个人草稿','清除']);
   if(items.some(([key])=>!Number.isSafeInteger(impact?.[key])||impact[key]<0))throw Error('工作统计不完整');

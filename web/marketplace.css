@@ -1,0 +1,64 @@
+#mpHome { display:grid; gap:18px; color:var(--ink); font-size:14px; line-height:1.55; overflow-wrap:anywhere; min-width:0; grid-template-columns:minmax(0,1fr) }
+#mpHome :is(h2,h3,p,form,article,section,pre) { margin:0; min-width:0 }
+#mpHome h2 { font-size:21px; font-weight:650; line-height:1.4 }
+#mpHome h3 { font-size:17px; font-weight:640 }
+#mpHome p { color:#51647b }
+#mpHome small { display:block; font-size:13px; color:#586b82; line-height:1.55 }
+#mpHome [hidden],#mpAlert:empty { display:none!important }
+#mpHome :is(button,a) { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:38px; max-width:100%; white-space:normal; font-size:14px; line-height:1.4; margin:0; text-decoration:none }
+#mpHome :is(button,input,select,textarea) { min-width:0; max-width:100%; border-radius:9px }
+#mpHome :is(.mpBar,.mpFlex,.mpRow,.mpHero) { display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-width:0; justify-content:space-between }
+#mpHome .mpFlex { justify-content:flex-start; gap:9px }
+#mpHome :is(.mpBar,.mpFlex,.mpHero,.mpRow)>* { min-width:0; max-width:100% }
+#mpHome #mpTabs { gap:3px; background:#e8eef6; border-radius:12px; padding:4px }
+#mpTabs button { border:none; background:transparent; color:#415572; padding:7px 13px }
+#mpTabs button[aria-pressed=true] { background:white; color:#1956bd; box-shadow:0 1px 5px #132c531a; font-weight:650 }
+#mpTabs button:hover { color:#174db0 }
+#mpAlert { color:#934308; background:#fff5e9; padding:12px; border-radius:10px }
+#mpBody,#mpFields { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); min-width:0 }
+#mpHome .mpHero { padding:22px 24px; border-radius:16px; background:linear-gradient(112deg,#e6efff,#ebf7f4); border:1px solid #d4e4ef; gap:16px }
+#mpHome .mpHero h2 { margin-bottom:5px; color:#163969 }
+#mpHome #mpQuery { width:min(240px,100%); flex:1 1 155px }
+#mpHome #mpGroup { width:auto }
+#mpGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr)); gap:16px }
+#mpHome :is(.mpCard,.mpPanel,.mpEmpty) { padding:20px; background:white; border:1px solid #dde5ef; box-shadow:0 2px 4px #24498705; border-radius:16px; min-width:0 }
+#mpHome .mpCard { display:flex; flex-direction:column; gap:14px; transition:box-shadow .18s,border-color .18s }
+#mpHome .mpCard:hover { border-color:#bdd0ed; box-shadow:0 5px 16px #1d3b670b }
+#mpHome .mpCard .mpBar:first-child>.mpFlex { flex:1; flex-wrap:nowrap; gap:13px }
+#mpHome .mpMark { display:inline-grid; place-items:center; width:46px; height:46px; border-radius:14px; background:#e7efff; color:#275dc3; flex-shrink:0 }
+#mpHome .mpMark .icon { width:23px; height:23px }
+#mpHome .mpMark:is([data-tone=数据],[data-tone=财务]) { background:#dff5ef; color:#097768 }
+#mpHome .mpMark:is([data-tone=人事],[data-tone=法务]) { background:#f1ebff; color:#7143b0 }
+#mpHome .mpMark[data-tone=办公] { background:#fff0da; color:#995309 }
+#mpHome .mpStar { border:0; width:38px; color:#526986; background:transparent; font-size:23px; padding:0 }
+#mpHome .mpStar[aria-pressed=true] { color:#b16800; background:#fff6e1 }
+#mpHome .mpEnd { margin-top:auto; padding-top:12px; border-top:1px solid #edf0f6 }
+#mpHome .mpEnd button { background:#eff5ff; color:#2056ae; border:0 }
+#mpHome .mpEnd button:hover,#mpHome a.mpRow:hover { background:#e7f0ff }
+#mpHome .mpEmpty { grid-column:1/-1; text-align:center; padding:32px 12px }
+#mpHome :is(.mpRow,.mpStage) { width:100%; padding:15px 0; border-bottom:1px solid #ebeff4; color:inherit }
+#mpHome .mpStage:last-child,#mpHome .mpRow:last-child { border:none }
+#mpHome .mpState { padding:4px 10px; border-radius:8px; background:#edf2fa; color:#38527a }
+#mpHome :is(.mp-live,.mp-done) { background:#e2f6ef; color:#096753 }
+#mpHome :is(.mp-approval,.mp-failed) { color:#95440d; background:#fff1df }
+#mpHome .mpForm { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; width:min(760px,100%); margin-inline:auto; padding:26px }
+#mpHome label { color:#344968; display:grid; gap:6px; min-width:0; font-weight:580; margin:0 }
+#mpHome :is(input:not([type=checkbox]),select,textarea) { width:100%; background:#fff; font-size:14px; font-weight:400; min-height:42px; padding:9px 11px; margin:0; box-sizing:border-box; border:1px solid #cbd7e5 }
+#mpHome textarea { resize:vertical; line-height:1.6 }
+#mpHome label.mpCheck { display:flex; align-items:center; flex-direction:row; gap:9px; min-height:38px; font-weight:450 }
+#mpHome .mpCheck input { width:17px; height:17px; flex:none; margin:0 }
+#mpHome summary { color:#2453b4; cursor:pointer; padding:6px 0 }
+#mpHome .mpPair { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:12px }
+#mpHome :is(.mpPath,.mpField,pre) { background:#f3f7fc; padding:15px; border-radius:12px }
+#mpHome .mpField { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) }
+#mpHome pre { margin:10px 0; white-space:pre-wrap; font:inherit; max-height:460px; overflow:auto }
+#mpHome[aria-busy=true] { cursor:progress }
+@media(max-width:680px){
+ #mpHome :is(.mpPanel,.mpCard,.mpForm,.mpHero) { padding:15px }
+ #mpHome .mpPair { grid-template-columns:minmax(0,1fr) }
+ #mpHome #mpTabs { width:100% }
+ #mpHome #mpTabs button { flex:auto; padding:7px 9px }
+ #mpHome :is(input:not([type=checkbox]),textarea,select) { font-size:16px }
+ #mpHome .mpHero .mpFlex { width:100% }
+ #mpGrid { gap:12px }
+}
