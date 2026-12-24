@@ -30,7 +30,7 @@ async function setup(t,mobile=false,environment=false){
     if(control.status&&b.model==='local/a'){
       res.writeHead(control.status,{location:'/other'});return res.end(secret);
     }
-    const content=control.echo?secret:'{"answer":"检查完成"}';
+    const content=control.echo?secret:control.reply||'{"answer":"检查完成"}';
     res.end(JSON.stringify({choices:[{message:{content}}],usage:{total_tokens:43}}));
   });
   upstream.listen(0,'127.0.0.1');await once(upstream,'listening');
@@ -88,6 +88,43 @@ async function setup(t,mobile=false,environment=false){
   return {api,config,manage,stamp,allow,operator,control,calls,pool:()=>app.pool,
     restart:async(wrong=false)=>{await stop();app=createPoolServer({...opts,observerKey:wrong?key():observerKey});await start();}};
 }
+test('A single administrator question does not require patrol or sharing and cannot carry context or request actions',async t=>{
+  const {api,config,manage,stamp,allow,operator,control,calls}=await setup(t,true);
+  const text='请给出排查建议';
+  const ask=async()=>({text,askModel:true,...await stamp()});
+  await api('chat',await ask(),409);
+  await manage('apply',config);
+  await api('chat',{text:'记住 先报告异常'});
+  const before=await api('view');
+  assert.equal(before.policy.enabled,false);
+  const initial=await ask();
+  calls.length=0;
+  await api('chat',initial,403,operator);
+  await api('chat',{text,askModel:true},409);
+  await api('chat',{text});
+  assert.equal(calls.length,0);
+  control.reply=JSON.stringify({answer:'检查完成',intent:{kind:'grant',allow:true,value:'pause'}});
+  const r=await api('chat',initial);
+  assert.equal(r.model,true);assert.equal(r.plan,undefined);assert.equal(r.answer,'检查完成');
+  assert.deepEqual((await api('view')).policy,before.policy);
+  await allow();
+  await api('chat',initial,409);
+  const v=await api('view');
+  await api('settings',{revision:v.revision,policy:{...v.policy,share:false}});
+  control.status=503;
+  assert.equal((await api('chat',await ask())).model,true);
+  assert.deepEqual(calls.map(c=>c.model),['local/a','local/a','local/b']);
+  for(const call of calls)assert.deepEqual(JSON.parse(JSON.parse(call.payload).messages[1].content),{question:text});
+  const withScope=await api('view');
+  await api('settings',{revision:withScope.revision,policy:{...withScope.policy,enabled:false,share:true}});
+  assert.equal((await api('chat',await ask())).model,true);
+  assert.deepEqual(JSON.parse(JSON.parse(calls.at(-1).payload).messages[1].content),{question:text});
+  const stale=await ask();
+  await manage('apply',{...config,model:'local/c',backup:''});
+  calls.length=0;
+  await api('chat',stale,409);
+  assert.equal(calls.length,0);
+});
 test('Mobile management reaches the same model API with role checks and protected credentials',async t=>{
   const {api,config,manage,operator,calls}=await setup(t,true);
   await api('view',{},403,operator);
@@ -126,6 +163,20 @@ test('Encrypted profile survives restart, rotation invalidates approvals, restor
   quarantine(pool().db);
   assert.equal(pool().sql('SELECT count(*) AS n FROM duty_model').get().n,0);
   await restart();assert.equal((await api('view')).connected,false);
+});
+test('Legacy LiteLLM settings survive restart under a single compatible entry, bound to the same URL',async t=>{
+  const {api,config,manage,restart,calls}=await setup(t);
+  await manage('apply',{...config,kind:'litellm'});
+  await restart();
+  const {modelAccess:m}=await api('view');
+  assert.equal(m.current.kind,'compatible');
+  assert.equal(m.providers.litellm,undefined);
+  const reuse={...config,keep:true,secret:''};
+  await manage('test',{...reuse,base:config.base+'/other'},400);
+  await manage('test',reuse);
+  assert.equal(calls.at(-1).key,'Bearer '+config.secret);
+  await manage('apply',reuse);
+  assert.equal((await api('view')).modelAccess.current.kind,'compatible');
 });
 test('Model changes require fresh approval, do not reuse keys across endpoints and leave the current model intact on failure',async t=>{
   const {api,manage,stamp,config,control,calls}=await setup(t);

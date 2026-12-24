@@ -255,7 +255,14 @@
 .dmState small { display:block; line-height:1.7; }
 .dmState button { margin-top:8px; }
 .dutyModelEditor [hidden] { display:none !important; }
-#dmResult { overflow-wrap:anywhere; }
+#dmResult,#dmGuide,#dutyPrivacy,.dutyQ,.dutyA { overflow-wrap:anywhere; }
+#dmGuide { padding:12px 14px; background:#f3f7fc; border-radius:10px; line-height:1.7; font-size:14px; }
+#dmGuide summary { cursor:pointer; color:#1746ad; font-weight:600; }
+#dmGuide ol { padding-left:20px; margin-bottom:0; }
+#dmGuide li + li { margin-top:8px; }
+#dutyPending { color:#355d98; }
+#dutyFailed { overflow-wrap:anywhere; margin-top:8px; color:#9c4017; }
+#dutyFailed:empty { display:none; }
 #dmResult:not(.error) { color:#116456; }
 .dutyModelEditor label,.dutyModelEditor input,.dutyModelEditor select { min-width:0; max-width:100%; }
 @media (max-width:540px) {
@@ -270,7 +277,9 @@
 #fields .dutyEditor #dmResult.error { color:#aa3037; }
 #fields .dutyEditor .dcLine,#fields .dutyEditor .dcActions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 #fields .dutyEditor .dcLine { justify-content:space-between; }
+dialog#editor:has(.dutyEditor) { scroll-padding-block:68px 84px; }
 #editor:has(.dutyEditor) .dialogFoot { position:sticky; bottom:-24px; z-index:1; background:white; border-top:1px solid var(--rule); padding-block:12px; }
 @media (max-width:700px) {
-  #editor:has(.dutyEditor) .dialogFoot { bottom:0; padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+  dialog#editor:has(.dutyEditor) { padding-bottom:0; }
+  #editor:has(.dutyEditor) .dialogFoot { bottom:0; margin-bottom:0; padding-bottom:max(12px,env(safe-area-inset-bottom)); }
 }

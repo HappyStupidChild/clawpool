@@ -68,9 +68,9 @@
 
 ![调度主备和任期记录](docs/images/availability.png)
 
-**值班助手**　管理员打开[管理中心 → 值班助手](http://127.0.0.1:4310/#management/oncall)，勾选设备与权限，启用巡检。试试「等 mini-01 恢复接单后告诉我，最多 2 小时」或「授权助手调整并发」。本地指令可独立运行。自由对话和自动研判可在[模型接入](docs/operations-agent.md#模型接入)配置独立 Gateway 或模型 API。六种常用模式可在页面选择或对话中预览。
+**值班助手**　管理员打开[管理中心 → 值班助手](http://127.0.0.1:4310/#management/oncall)，勾选设备与权限，启用巡检。试试「等 mini-01 恢复接单后告诉我，最多 2 小时」或「授权助手调整并发」。本地指令可独立运行。当前 main 分支支持[按次请模型分析](docs/operations-agent.md#模型接入)。接入模型 API 即可问答和研判，LiteLLM 与其他兼容服务共用自定义地址。独立 OpenClaw 和本地 Ollama 可选。巡检、上下文共享及自动研判分别设置。六种常用模式可在页面选择或对话中预览。
 
-![持续跟踪与交接](docs/images/oncall.png)
+![持续跟踪与交接](docs/images/main/oncall.png)
 
 **管理中心**　正式环境的管理员可从顶部导航或手机「更多」进入[管理中心](http://127.0.0.1:4310/#management)，配置[服务体检范围](docs/managed-services.md)、[开关自动备份、设置间隔或每日时间、校验和删除快照](docs/managed-backups.md)、核对每台设备的[OpenClaw 版本与升级授权](docs/openclaw-upgrades.md)，也可以集中设置手机通知。以上本机链接仅适用于调度端。
 
@@ -81,7 +81,7 @@
 | 资料和文件 | [存储配额](http://127.0.0.1:4310/#management/storage) 可分开设置每个账号的资料与产出上限。[我的产出文件](http://127.0.0.1:4310/#results/files) 支持搜索、下载、交接和删除 |
 | 离线告警 | [通知设置](http://127.0.0.1:4310/#management/notifications) 调整中断记录阈值和个人推送开关。设备派单仍按 20 秒心跳窗口判断 |
 | 调度主备 | [同机演练、跨主机配置与迁移](docs/availability.md) · [手机界面](docs/images/availability-mobile.png) |
-| 值班助手 | [使用、权限和八个开源方案对照](docs/operations-agent.md) · [手机界面](docs/images/oncall-mobile.png) |
+| 值班助手 | [使用、权限和八个开源方案对照](docs/operations-agent.md) · [手机界面](docs/images/main/oncall-mobile.png) |
 | 流程复用 | [工作流 → 我的模板](docs/business.md#个人流程模板) 保存、修改和删除个人编排，运行前另行选择本次业务资料 |
 | Worker 远程升级 | [版本与升级](http://127.0.0.1:4310/#management/versions) 自动检测 GitHub 发布，支持单机、批量、首台验证和失败回退。[旧设备首次启用与授权](docs/worker-updates.md) |
 | 执行端授权 | 在目标 Mac 的 Worker 安装目录双击 `执行机控制台.command`，可调整接单设置和[固定升级版本](docs/worker-management.md#在图形界面调整升级授权) |
@@ -113,7 +113,7 @@
 
 [三种使用方式与实测范围](docs/opensource.md) · [下载并安装 ClawPool 私有 npm 包](docs/npm-package.md) · [验收真实队列](connectors/README.md)
 
-**首次部署**　[Git 子模块目录](upstream/src)显示每个上游的锁定提交。GitHub 的源码 ZIP 不包含子模块内容，运行 `npm run upstream -- fetch --all` 即可补齐。公开的是[控制端模板](ops/server.env.example)和[执行机模板](ops/worker.env.example)。本机运行 `node ops/init.mjs http://127.0.0.1:4310` 后才会出现 `ops/server.env`。已有配置请保留，多机请改用节点能访问的 HTTPS 根地址。
+**首次部署**　[上游源码清单](upstream/sources.lock.json)记录每个依赖的锁定提交。GitHub 源码 ZIP 和控制端 ZIP 均不包含子模块内容，运行 `npm run upstream -- fetch --all` 即可补齐。公开的是[控制端模板](ops/server.env.example)和[执行机模板](ops/worker.env.example)。本机运行 `node ops/init.mjs http://127.0.0.1:4310` 后才会出现 `ops/server.env`。已有配置请保留，多机请改用节点能访问的 HTTPS 根地址。
 
 ### 本机演示
 

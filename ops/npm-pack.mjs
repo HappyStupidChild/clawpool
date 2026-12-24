@@ -50,6 +50,8 @@ const optional=new Set([
     'progress-attention-mobile','results-attention-mobile','reuse','reuse-mobile','sent',
     'sent-mobile','storage-policy-mobile','target-guides','target-picker-mobile','trial-coverage','trial-coverage-mobile','worker-panel'
   ].map(name=>'docs/images/'+name+'.png'),
+  ...['oncall','oncall-model','oncall-modes','oncall-observer'].flatMap(name=>
+    ['','-mobile'].map(suffix=>'docs/images/main/'+name+suffix+'.png')),
   '启动局域网控制台.command','配置手机提醒.command','配置远程入口.command',
   'ops/README.md','ops/Caddyfile','ops/Caddyfile.apps','ops/Caddyfile.mixed','ops/Caddyfile.wan',
   'ops/Caddyfile.worker-lan','ops/worker-lan.yaml','ops/check-worker-lan.mjs',

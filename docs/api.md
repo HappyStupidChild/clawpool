@@ -12,20 +12,22 @@
 
 ### 值班助手
 
-正式管理员使用 POST /api/oncall/ 下列路径，发送 JSON。接口拒绝查询参数。读取不触发模型请求。[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.87/docs/operations-agent.md)
+正式管理员使用 POST /api/oncall/ 下列路径，发送 JSON。接口拒绝查询参数。读取不触发模型请求。[main 操作说明](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations-agent.md#模型接入)
 
 | 路径 | 请求与行为 |
 | --- | --- |
 | view | 空对象。返回策略、版本、设备身份摘要、可选操作、事件、计划、活动、本人偏好和最近 50 轮对话 |
 | model | 管理员传 action、revision（modelAccess.revision）、policyRevision（view.revision）。list、test、apply 另传 config，verify 核验当前配置，remove 停用，inherit 恢复环境变量。apply、remove、inherit 还需 confirmed=true。变更时关闭共享和自动研判 |
 | settings | revision 与完整 policy。enabled、share、digest 为布尔值，interval 为 30、60、120、300 秒，threshold 为 1 至 10 次，grants 使用 rights 的键，scope 使用 devices 中的 id 与 identity |
-| chat | text 最长 500 字，可选 askModel。返回 answer 和可能需要管理员确认的 plan。记忆和跟踪指令直接创建相应记录 |
+| chat | text 最长 500 字。单次自由提问传 askModel=true、revision（view.modelAccess.revision）及 policyRevision（view.revision）。策略或模型变更返回 409，需刷新并重新确认。返回 answer 和可能需要管理员确认的 plan。记忆和跟踪指令直接创建相应记录 |
 | plan、confirm | 预览提交 kind、node 和必要的 value。确认提交预览返回的 id 和 confirmed=true。相同提议成功后可在记录保留期内查回相同结果。过期或策略、设备变化后重新预览 |
 | track、goal | 创建传 node、hours（1 至 720 的整数）。定时汇报另传 interval（分钟），条件跟踪改传 condition（online、ready、idle、delivered）。修改传 id、revision、state（active、paused、done）。仅定时计划支持修改 interval。条件计划查看 hits、observed、reason 与 outcome（met、expired、stopped），界面忽略其定时间隔和 next 值 |
 | incident | id、revision、take（布尔值），接管或交还 |
 | forget、clear | forget 使用本人偏好 id。clear 使用 confirm=true，清空本人对话与待确认提议 |
 
-model 的 config 含 kind（openclaw、litellm、openai、deepseek、ollama、compatible）、base、model、backup（可空）、timeout（5 到 60 秒）和 secret。原服务和地址下可传 keep=true 沿用后台保存的凭据并省略 secret。view.modelAccess 返回脱敏配置及本轮统计。view.modes 提供预置模式。plan 可传 kind=preset 与模式 ID value，返回确认预览。
+未勾选时省略 askModel 或传 false，明确本地指令始终优先。停巡或 share=false 时，单次分析只发送 question，不采用模型的操作提议。巡检开启且 share=true 时才附带上下文。旧客户端缺少两个版本字段时，仅在巡检和共享均开启时保留原行为。digest 只用于自动研判。
+
+model 的 config 含 kind（openclaw、openai、deepseek、ollama、compatible，旧 litellm 仍接受并在 view 中归为 compatible）、base、model、backup（可空）、timeout（5 到 60 秒）和 secret。原服务和地址下可传 keep=true 沿用后台保存的凭据并省略 secret。view.modelAccess 返回脱敏配置及本轮统计。view.modes 提供预置模式。plan 可传 kind=preset 与模式 ID value，返回确认预览。
 
 ### 控制台派单可靠性
 

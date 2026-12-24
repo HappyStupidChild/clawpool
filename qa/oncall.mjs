@@ -9,6 +9,10 @@ import {releaseVersion} from '../lib/protocol.mjs';
 import {inspectClaw} from '../lib/claw-config.mjs';
 import {launchPhone} from './phone-browser.mjs';
 
+const preview=process.argv.includes('--preview');
+const capture=preview||process.argv.includes('--screenshots');
+const images=join(import.meta.dirname,'../docs/images',preview?'main':'');
+if(capture)mkdirSync(images,{recursive:true});
 const root=join(import.meta.dirname,'../.local/tmp');
 mkdirSync(root,{recursive:true,mode:0o700});
 const tmp=mkdtempSync(join(root,'qa-oncall-'));
@@ -63,7 +67,7 @@ try{
   const chat=async text=>{
     await p.fill('#dutyForm textarea',text);
     await press('#dutyForm [type=submit]');
-    await p.waitForFunction(()=>document.querySelector('#dutyForm textarea').value==='');
+    await p.waitForFunction(()=>document.querySelector('#dutyForm textarea').value===''&&!document.querySelector('#dutyForm [type=submit]').disabled);
   };
   await chat('授权助手恢复接单');
   assert.match(await p.innerText('#fields'),/恢复接单/);
@@ -108,26 +112,52 @@ try{
     await p.setViewportSize({width,height});
     await p.evaluate(()=>window.scrollTo(0,0));
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
-    if(process.argv.includes('--screenshots')&&[390,1440].includes(width)){
+    if(capture&&[390,1440].includes(width)){
       await p.waitForSelector('#toast',{state:'hidden'});
-      await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/oncall'+(width===390?'-mobile':'')+'.png')});
+      await p.screenshot({animations:'disabled',path:join(images,'oncall'+(width===390?'-mobile':'')+'.png')});
     }
   }
-  await press('#dutyModel');
+  const modelBox='#dutyForm [name=model]',question='#dutyForm textarea';
+  assert.equal(await p.isChecked(modelBox),false);
+  await press(modelBox);
+  await press('#dutyForm [type=submit]');
+  await p.waitForSelector('.dutyModelEditor');
+  await press('#editor [data-action=close]');
+  await p.fill(question,'请给出巡检建议');
+  await press('#dutyForm [type=submit]');
+  assert.equal(await p.inputValue('[name=route]'),'api');
+  assert.equal(await p.locator('[name=route] option').count(),3);
+  assert.equal(await p.locator('[name=provider] option[value=litellm]').count(),0);
+  await p.selectOption('[name=route]','openclaw');
+  await p.waitForSelector('#dmGuide');
+  assert.equal(await p.inputValue('[name=mainModel]'),'openclaw/ops-observer');
+  assert.equal(await p.inputValue(question),'请给出巡检建议');
+  await press('#dmGuide summary');
+  assert.match(await p.innerText('#dmGuide'),/ops-observer/);
   const responsive=async name=>{
     for(const [width,height] of [[320,650],[390,844],[768,900],[1440,1060]]){
       await p.setViewportSize({width,height});
       assert.equal(await p.evaluate(()=>document.querySelector('#editor').scrollWidth>document.querySelector('#editor').clientWidth+1),false);
-      if(process.argv.includes('--screenshots')&&[390,1440].includes(width)){
+      if(width<=390)assert.ok(await p.evaluate(()=>{
+        const d=document.querySelector('#editor');
+        return d.getBoundingClientRect().bottom-d.querySelector('.dialogFoot').getBoundingClientRect().bottom<=2;
+      }),'mobile footer must cover the bottom edge');
+      if(capture&&[390,1440].includes(width)){
         await p.waitForSelector('#toast',{state:'hidden'});
         await p.evaluate(()=>{document.querySelector('#editor').scrollTop=0;});
-        await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/'+name+(width===390?'-mobile':'')+'.png')});
+        await p.screenshot({animations:'disabled',path:join(images,name+(width===390?'-mobile':'')+'.png')});
       }
     }
   };
-  await p.selectOption('[name=provider]','litellm');
-  await responsive('oncall-model');
+  if(preview)await responsive('oncall-observer');
+  await p.selectOption('[name=route]','ollama');
+  assert.equal(await p.isHidden('#dmKey'),true);
+  await p.selectOption('[name=route]','api');
+  await p.selectOption('[name=provider]','openai');
+  assert.equal(await p.inputValue('[name=base]'),'https://api.openai.com/v1');
   await p.selectOption('[name=provider]','compatible');
+  assert.match(await p.innerText('#dmHelp'),/LiteLLM/);
+  await responsive('oncall-model');
   await p.fill('[name=base]','http://127.0.0.1:'+service.address().port+'/v1');
   await p.fill('[name=secret]',modelKey);
   await press('#dmList');
@@ -137,6 +167,33 @@ try{
   await p.waitForFunction(()=>document.querySelector('#dmResult').textContent.includes('通过'));
   await press('#save');await p.waitForSelector('#editor',{state:'hidden'});
   assert.equal(pool.duty.config().policy.share,false);
+  assert.equal(await p.inputValue(question),'请给出巡检建议');
+  assert.equal(await p.isChecked(modelBox),false);
+  await press(modelBox);
+  assert.match(await p.innerText('#dutyPrivacy'),/只发送当前问题/);
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await p.route('**/api/oncall/chat',async route=>{await gate;await route.continue();},{times:1});
+  await press('#dutyForm [type=submit]');
+  try{
+    await p.waitForSelector('#dutyPending');
+    assert.equal(await p.inputValue(question),'');
+
+    assert.equal(await p.locator('#dutyThread .dutyQ').last().innerText(),'请给出巡检建议');
+    await p.fill(question,'下一条草稿');
+  }finally{release();}
+  await p.waitForSelector('#dutyPending',{state:'hidden'});
+  await p.waitForFunction(()=>!document.querySelector('#dutyForm [type=submit]').disabled);
+  assert.equal(await p.inputValue(question),'下一条草稿');
+  assert.equal(await p.locator('#dutyThread .dutyQ').filter({hasText:'请给出巡检建议'}).count(),1);
+  await p.route('**/api/oncall/chat',route=>route.fulfill({status:409,json:{error:'请重新核对'}}),{times:1});
+  await press('#dutyForm [type=submit]');
+  await p.waitForSelector('#dutyFailed');
+  assert.equal(await p.inputValue(question),'下一条草稿');
+  assert.equal(await p.locator('#dutyPending').count(),0);
+  await p.waitForFunction(()=>document.querySelector('#dutyThread').innerText.includes('收到隔离检查'));
+  assert.equal(await p.isChecked(modelBox),false);
+  assert.equal(pool.duty.config().policy.digest,false);
   await press('[data-preset=night]');
   assert.equal(await p.isChecked('[value="auto.probe"]'),true);
   assert.equal(await p.isChecked('[value="capacity"]'),false);
@@ -150,6 +207,7 @@ try{
   assert.equal(pool.duty.config().policy.digest,true);
   assert.deepEqual(pool.duty.config().policy.grants,[]);
   await press('#dutyForm [name=model]');
+  assert.match(await p.innerText('#dutyPrivacy'),/最近 4 轮/);
   await chat('请总结管理风险');
   await p.waitForFunction(()=>document.querySelector('#dutyThread').innerText.includes('收到隔离检查'));
   await press('#dutyModel');

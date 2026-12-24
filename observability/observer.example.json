@@ -2,6 +2,8 @@
   "gateway": {
     "mode": "local",
     "bind": "loopback",
+    "port": 19789,
+    "auth": {"mode":"token"},
     "http": {"endpoints":{"chatCompletions":{"enabled":true}}}
   },
   "tools": {

@@ -50,9 +50,9 @@ Use the optional [PostgreSQL profile](docs/availability.md) for a single active 
 
 ## On-call assistant
 
-Administrators can choose devices and actions in Management → 值班助手. Start periodic checks, track individual devices, preview changes and take over incidents. Local Chinese commands work without an LLM. Choose a preset in the duty console. Configure a [dedicated OpenClaw observer or model endpoint](docs/operations-agent.md) for free-form analysis. Monitoring and model calls are opt-in.
+Administrators can choose devices and actions in Management → 值班助手. Start periodic checks, track individual devices, preview changes and take over incidents. Local Chinese commands work without an LLM. On the main branch, configure a [model API, local Ollama or a dedicated OpenClaw observer](docs/operations-agent.md#模型接入). LiteLLM uses the custom compatible API entry. Select analysis per question, even with monitoring paused. Context sharing and automatic incident analysis require separate approval.
 
-![On-call assistant](docs/images/oncall.png)
+![On-call assistant](docs/images/main/oncall.png)
 
 ## Manage the controller and Workers
 
