@@ -31,6 +31,8 @@ const busy=(any("SELECT 1 FROM sqlite_master WHERE name='rehearsals'")&&any("SEL
  any("SELECT 1 FROM jobs WHERE status IN ('running','queued')")||
  any("SELECT 1 FROM operations WHERE status IN ('queued','running')")||
  any("SELECT 1 FROM workflows WHERE status='running'")||
+ (any("SELECT 1 FROM sqlite_master WHERE name='studio_runs'")&&
+  any("SELECT 1 FROM studio_runs r,json_each(r.states) s WHERE json_extract(s.value,'$.status')='sending' AND r.status IN ('active','failed')"))||
  (any("SELECT 1 FROM sqlite_master WHERE name='update_plans'")&&any("SELECT 1 FROM update_plans WHERE state IN ('applying','observing')"));
 console.log(JSON.stringify({busy,replica:process.env.SNAPSHOT_REPLICA_DIR||'',marker:process.env.SNAPSHOT_REPLICA_ID||'',backup:!!process.env.SNAPSHOT_DIR&&/^[a-f0-9]{64}$/i.test(process.env.SNAPSHOT_KEY||'')}));db.close();
 `;

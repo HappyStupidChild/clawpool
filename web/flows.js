@@ -94,7 +94,7 @@ function renderFlows(){
   host.innerHTML=`<section id="wfPage">
     <div id="wfReceipt" class="panel" tabindex="-1" hidden></div>
     <div class="wfIntro">
-      <p>默认按顺序执行。可在步骤中设置并行、等待和条件，在步骤轨迹核对交接或审批。</p>
+      <p>${pool.demo?'':'<a href="#studio">工作流画布 ↗</a>　'}默认按顺序执行。可在步骤中设置并行、等待和条件，在步骤轨迹核对交接或审批。</p>
       <div>${pool.demo?flowBtn('Demo',icon('play')+'体验示例','simple'):''}
         ${flowBtn('TemplatesToggle','我的模板')}${flowBtn('Lookup','凭请求号查回','simple')}${flowBtn('Refresh',icon('refresh')+'刷新列表','simple')}</div>
     </div>

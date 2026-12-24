@@ -1,4 +1,4 @@
-# ClawPool v1.0.0-rc.89 界面图册
+# ClawPool v1.0.0-rc.90 界面图册
 
 按功能选择电脑或手机截图。表中的「—」表示本页未收录该尺寸的截图。可用按钮随账号角色、设备状态和本机授权变化。
 
@@ -32,7 +32,7 @@
 
 ## 接入与投产
 
-「接入诊断」刻意让一台旧版 Worker 与 rc.89 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
+「接入诊断」刻意让一台旧版 Worker 与 rc.90 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
 
 | 功能 | 电脑 | 手机 |
 | --- | --- | --- |
@@ -65,6 +65,7 @@
 | PostgreSQL 调度主备 | [电脑](images/availability.png) | [手机](images/availability-mobile.png) |
 | 统一对话 | [电脑](images/conversations.png) | [手机](images/conversations-mobile.png) |
 | 业务模型中心 | [电脑](images/models.png) | [手机](images/models-mobile.png) |
+| 工作流画布 | [电脑](images/studio.png) | [手机](images/studio-mobile.png) |
 | 企业知识库 | [电脑](images/knowledge-center.png) | [手机](images/knowledge-center-mobile.png) |
 | 文件管理 | [电脑](images/drive.png) | [手机](images/drive-mobile.png) |
 | 员工档案 | [电脑](images/staff.png) | [手机](images/staff-mobile.png) |
