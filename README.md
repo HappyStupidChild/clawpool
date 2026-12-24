@@ -98,7 +98,7 @@
 
 ![统一对话与跨设备交接](docs/images/main/conversations.png)
 
-**值班助手**　管理员打开[管理中心 → 值班助手](http://127.0.0.1:4310/#management/oncall)，勾选设备与权限，启用巡检。试试「等 mini-01 恢复接单后告诉我，最多 2 小时」或「授权助手调整并发」。本地指令可独立运行。当前 main 分支支持[按次请模型分析](docs/operations-agent.md#模型接入)。接入模型 API 即可问答和研判，LiteLLM 与其他兼容服务共用自定义地址。独立 OpenClaw 和本地 Ollama 可选。巡检、上下文共享及自动研判分别设置。六种常用模式可在页面选择或对话中预览。支持[分会话交接、搜索、置顶、设置人格和分析附件](docs/operations-agent.md#管理值班会话)，可在模型回答过程中停止生成。还可在[设备卡片发起批量操作或订阅部门日报](docs/operations-agent.md#批量操作与部门日报)。
+**值班助手**　管理员打开[管理中心 → 值班助手](http://127.0.0.1:4310/#management/oncall)，勾选设备与权限，启用巡检。试试「等 mini-01 恢复接单后告诉我，最多 2 小时」或「授权助手调整并发」。本地指令可独立运行，支持[组建部门、按负载预览岗位分配与核对模型差异](docs/operations-agent.md#部门组建和模型差异)。当前 main 分支支持[按次请模型分析](docs/operations-agent.md#模型接入)。接入模型 API 即可问答和研判，LiteLLM 与其他兼容服务共用自定义地址。独立 OpenClaw 和本地 Ollama 可选。巡检、上下文共享及自动研判分别设置。六种常用模式可在页面选择或对话中预览。支持[分会话交接、搜索、置顶、设置人格和分析附件](docs/operations-agent.md#管理值班会话)，可在模型回答过程中停止生成。还可在[设备卡片发起批量操作或订阅部门日报](docs/operations-agent.md#批量操作与部门日报)。
 
 ![持续跟踪与交接](docs/images/main/oncall.png)
 

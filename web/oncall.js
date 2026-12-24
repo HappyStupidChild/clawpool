@@ -102,7 +102,7 @@ function renderOnCall(panel){
       '<button data-preset="'+id+'" aria-pressed="'+(data.mode===id)+'" title="'+esc(v.hint)+'">'+esc(v.label)+'</button>').join('')+
       (data.mode==='custom'?'<small>当前为自定义</small>':''));
     const first=allowed()[0]?.id||devices[0]?.id;
-    const prompts=['查看值班情况','查看权限',...(first?[count?'跟踪 '+first+' 每15分钟 持续24小时':'纳入值班 '+first]:[]), '授权助手调整并发'];
+    const prompts=['查看值班情况','查看权限',...(first?[count?'跟踪 '+first+' 每15分钟 持续24小时':'纳入值班 '+first]:[]), '授权助手调整并发','检查模型配置差异','组建市场调研部门，配置五个不同岗位的智能体'];
     update(el('Prompt'),prompts.map(q=>`<button type="button" data-prompt="${esc(q)}">${esc(q)}</button>`).join(''));
     update(el('Topics'),data.threads.map(t=>`<option value="${esc(t.id)}" ${t.id===topic?'selected':''}>${t.pinned?'置顶 · ':''}${esc(t.title)} · ${t.count}</option>`).join(''));
     el('Topics').value=topic;
@@ -210,6 +210,7 @@ function renderOnCall(panel){
   function review(plan){
     edit(plan.policy?'核对授权与值班设置':'确认操作',`<p>${esc(plan.description)}</p>
       ${plan.items?'<ol class="dutyBatch">'+plan.items.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ol><p>提交前逐台核验，任一项不符整批不提交。设备执行结果分别记录。</p>':''}
+      ${plan.kind==='staff.provision'?'<p>确认后立即登记部门和岗位。整机转入会使绑定原部门的配置、对话和授权需要复核。后续如创建失败，不会自动撤销组织变更。</p>':''}
       <p>${plan.model?'模型提议，请核对设备和操作。':''}仅本次有效，过期时间 ${when(plan.expires)}。</p>`,
       plan.policy?'确认变更':'确认执行',async()=>save('confirm',{id:plan.id,confirmed:true}));
   }
@@ -370,6 +371,7 @@ function renderOnCall(panel){
       <h3>设备范围</h3><p>勾选项共用下方权限。换机或转部门后需重新勾选。暂停值班或移出范围会暂停相关跟踪。</p>
       <div class="dutyChoices">${devices.map(n=>check('scope',n.id,label(n),s.scope.some(r=>r.identity===n.identity))).join('')||'暂无已上报身份的正式设备'}</div>
       <h3>允许的操作</h3><p>自动核验需同时勾选核验设备。同一事件最多一次，其他操作逐次确认。执行机原有授权继续生效。</p>
+      <p>组建部门需同时勾选「创建智能体」。新部门只能使用范围内符合条件的未分部门设备。每次须先确认设备与岗位。</p>
       <div class="dutyChoices">${Object.entries(rights).map(([k,v])=>check('grants',k,v,s.grants.includes(k))).join('')}</div>
       <div class="dcLine"><h3>模型分析</h3><button type="button" id="dmJump">模型接入</button></div>
       <p>${esc(el('Connection').textContent)}</p>
@@ -409,7 +411,7 @@ function renderOnCall(panel){
     };
   }
   function operation(preferred){
-    const options=data.policy.grants.filter(k=>k!=='auto.probe');
+    const options=data.policy.grants.filter(k=>!['auto.probe','staff.provision'].includes(k));
     if(!data.policy.enabled||!allowed().length||!options.length)return settings();
     const devices=allowed();
     edit('发起设备操作',`<label>首台设备<select name="node">${deviceList()}</select></label>

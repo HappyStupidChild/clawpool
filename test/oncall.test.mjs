@@ -351,3 +351,41 @@ test('Daily reporting respects owner, civil days, pause, clock advances, private
   await api('briefing',{revision:reports.revision,calendar:reports.calendar,enabled:true},409);
   assert.equal((await api('view')).reports.enabled,false);
 });
+
+test('duty hiring requires both grants, explicit review, scoped hardware, and stops after withdrawal',async t=>{
+  const {api,settings,p,beat,confirm}=await lab(t);
+  const text='帮我创建一个市场调研部门，配置五个不同岗位的智能体，分配到当前资源最充足的设备上。';
+  const report={delegation:{create:true,agents:false,slots:false,models:false,skills:false,upgrades:false,
+    allowedAgents:['main'],allowedSkills:[],removable:[],availableModels:[],allowedModels:[]}};
+  beat(true,null,report);
+  await settings({grants:['agent.add']});
+  await api('chat',{text},403);
+  await settings({grants:['staff.provision','agent.add']});
+  const {plan}=await api('chat',{text});
+  assert.equal(plan.items.length,6);
+  assert.match(plan.items[0],/整台设备/);
+  assert.equal(p.organization.department.get('市场调研'),undefined);
+  assert.equal(p.staffing.options().plans.length,0);
+  const result=await confirm(plan);
+  assert(result.staffBatch);
+  assert.equal((await confirm(plan)).staffBatch,result.staffBatch);
+  assert.equal(p.nodes()[0].department,'市场调研');
+  assert.equal(p.organization.list().positions.length,5);
+  assert.equal(p.staffing.options().plans.length,5);
+  p.staffing.tick();
+  assert.equal(p.staffing.options().plans.filter(x=>x.operation).length,1);
+  await settings({grants:['agent.add']});
+  assert(!beat(true,null,report).command);
+  p.staffing.tick();p.staffing.tick();
+  assert(p.staffing.options().plans.some(x=>x.state==='stopped'));
+});
+test('duty never transfers a device from another department and does not invent a latest model',async t=>{
+  const {api,settings,p}=await lab(t);
+  p.fleet.settings('mini',{department:'finance'});
+  await settings({grants:['staff.provision','agent.add']});
+  await api('chat',{text:'创建一个市场调研部门，配置五个不同岗位的智能体'},409);
+  assert.equal(p.nodes()[0].department,'finance');
+  const result=await api('chat',{text:'找出所有没有使用最新模型配置的智能体，生成统一修改方案。'});
+  assert.match(result.answer,/通用路由/);
+  assert(!result.plan);
+});

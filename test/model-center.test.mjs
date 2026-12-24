@@ -191,3 +191,16 @@ test('existing month usage is included when setting caps and abandoned transacti
   assert(pool.claim('left').job);
   assert((await api('limits')).items[0].reached.includes('runs'));
 });
+
+test('duty model differences use scoped approved aliases without sending keys or scheduling writes',async t=>{
+  const {api,channel,pool}=await lab(t);
+  const row=await api('save',channel);
+  await api('route',{id:'general',revision:'initial',chain:[{model:'two',channel:row.id}]});
+  const v=await api('oncall/view');
+  const scope=v.devices.filter(n=>n.id==='left').map(({id,identity})=>({id,identity}));
+  await api('oncall/settings',{revision:v.revision,policy:{...v.policy,scope,enabled:true}});
+  const {answer}=await api('oncall/chat',{text:'检查模型配置差异'});
+  assert.match(answer,/left\/main · work\/one → work\/two/);
+  assert(!answer.includes('right')&&!answer.includes(base));
+  assert.equal(pool.sql('SELECT count(*) n FROM operations').get().n,0);
+});

@@ -6,6 +6,8 @@
 
 正式管理员通过 POST /api/device-config/read 读取最多 50 个节点的脱敏配置，POST /api/device-config/apply 仅接受按设备版本绑定的结构化变更，新密钥需要逐台封装。操作可通过运维批次与回执查询。[授权与使用指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/device-config.md)
 
+管理员可在 `/api/oncall/plan` 提交 `kind: "staff.provision"`、`department` 和整数 `count`，再通过原有的 `confirm` 接口确认。返回的 `staffBatch` 对应员工档案的创建批次。见[权限与影响范围](operations-agent.md#部门组建和模型差异)。
+
 ### 员工档案
 
 管理员和运维员通过 POST `/api/staff/list` 获取档案、版本和岗位，`work` 按 `identity` 与页码 `page` 查询成果。其余接口限管理员。`options` 提供设备和最近创建记录。`preview` 接受 `department` 与 `rows`，每行包括 `node`、`agent`、`name`、`duties`、`role`、`model`，可选项提交空字符串。
