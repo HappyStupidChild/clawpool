@@ -50,6 +50,8 @@ Use the optional [PostgreSQL profile](docs/availability.md) for a single active 
 
 ## Agent conversations
 
+Use the [model center](docs/models.md) to discover and test compatible models, set routing priorities, rotate encrypted channel credentials and review per-device changes before deployment. The on-call assistant keeps separate credentials.
+
 Use [File management](docs/drive.md) for personal, department and project files. Review versions, restore deleted items and send a specific version to an authorized agent. Administrators can copy files between explicitly authorized Worker drop folders. Sharing starts disabled.
 
 On the main branch, open [Unified chat](docs/conversations.md) to talk to one or more authorized agents, target a member, share files and use a completed response as input to a task or workflow. Existing Workers can use bounded text handoff. Native continuation and per-turn model selection require Worker support.

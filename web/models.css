@@ -1,0 +1,29 @@
+#mcRoot { display:grid; gap:16px; min-width:0; overflow-wrap:anywhere; }
+#mcRoot .panel { padding:22px; min-width:0; }
+#mcRoot :is(h2,h3,p),.mcForm p { margin:0; }
+#mcRoot p,.mcForm small,.mcForm p { color:var(--muted); font-size:14px; line-height:1.65; }
+.mcBar,.mcRow,.mcActions,.mcChips { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-width:0; }
+.mcBar,.mcRow { justify-content:space-between; }
+#mcData,.mcCard,.mcForm,#mcChain,.mcSection { display:grid; min-width:0; gap:12px; }
+.mcCard { grid-template-rows:auto auto 1fr auto auto auto; }
+.mcGrid { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); }
+.mcPill,.mcChips span { background:#e7f7ef; color:#15624d; border-radius:10px; padding:5px 10px; font-size:13px; }
+.mcOff { background:#f2f3f7; color:#565c70; }
+.mcChips span { color:#34529f; background:#eff3ff; }
+#mcNote:empty { display:none; }
+#mcNote,#mcRoot p.mcAlert { color:#aa402b; }
+.mcRoute,.mcUsage { display:grid; grid-template-columns:88px minmax(0,1fr) auto; gap:10px; align-items:center; padding-top:12px; border-top:1px solid var(--rule); font-size:14px; }
+.mcUsage { grid-template-columns:2fr repeat(4,1fr); }
+.mcActions button { min-height:38px; font-size:14px; padding:7px 12px; }
+.mcForm,.mcChecks { overflow-wrap:anywhere; grid-column:1/-1; min-width:0; }
+.mcChecks { max-height:30vh; overflow:auto; border:1px solid var(--rule); border-radius:10px; padding:10px; }
+.mcChecks label,.mcForm label:has(input[type=checkbox]) { display:flex; align-items:center; gap:8px; min-height:40px; margin:0; }
+.mcForm :is(input:not([type=checkbox]),select,textarea) { min-width:0; max-width:100%; width:100%; }
+.mcChecks input[type=checkbox],.mcForm input[type=checkbox] { width:18px; height:18px; flex:0 0 auto; }
+@media(max-width:740px){
+  #mcRoot .panel { padding:16px; }
+  .mcUsage,.mcRoute { grid-template-columns:1fr 1fr; }
+  .mcUsage b,.mcRoute>* { grid-column:1/-1; }
+  .mcActions { width:100%; gap:8px; }
+  .mcActions button { flex:1 0 auto; min-height:44px; }
+}

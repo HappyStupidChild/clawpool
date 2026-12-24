@@ -12,12 +12,13 @@ function resetLedger(){
   current.dialog.remove();
 }
 function openLedger(budget,scope){
+  const origin=page;
   const parent=budget && document.querySelector('#budgetsDialog[open]');
   if(!pool || !canOperate() || document.hidden || ledgerSession?.dialog.open)return;
   if(scope){
     if(!isAdmin() || page!=='apps' || !appById(scope.app))return;
     if(scope.capability && !appById(scope.app).capabilities.some(c=>scope.app+'/'+c.id===scope.capability))return;
-  }else if(!parent && page!=='usage')return;
+  }else if(!parent && !['models','usage'].includes(page))return;
   if(!$('#warning').hidden)return toast('连接恢复后再读取月报。');
   resetLedger();
   const admin=isAdmin(),owner=pool.user.id,token=activeToken;
@@ -46,7 +47,7 @@ function openLedger(budget,scope){
   let generation=0,download;
   const active=()=>ledgerSession===session && dialog.open && pool?.user.id===owner && admin===isAdmin() && canOperate() &&
     token===activeToken && token===sessionStorage.getItem(tokenKey) &&
-    (parent?parent.open:page===(scope?'apps':'usage'));
+    (parent?parent.open:page===(scope?'apps':origin));
   const valid=t=>active() && generation===t;
   function release(){
     generation++;

@@ -8,7 +8,7 @@ function resetPricing(){
   if(before){before.close();before.remove();}
 }
 function openPricing(){
-  if(!pool||!isAdmin()||page!=='usage'||pricingSession?.open)return;
+  if(!pool||!isAdmin()||!['models','usage'].includes(page)||pricingSession?.open)return;
   const dialog=document.createElement('dialog'),owner=pool.user.id,token=activeToken;
   pricingSession=dialog;
   dialog.id='pricingDialog';
@@ -27,7 +27,7 @@ function openPricing(){
   const money=n=>n==null?'未配置':'$'+n;
   const button=(key,name,primary=false)=>`<button type="button" id="pc${key}"${primary?' class="primary"':''}>${name}</button>`;
   const on=(key,fn)=>{const e=get('#pc'+key);if(e)e.onclick=fn;};
-  const active=()=>pricingSession===dialog&&dialog.open&&pool?.user.id===owner&&isAdmin()&&page==='usage'&&
+  const active=()=>pricingSession===dialog&&dialog.open&&pool?.user.id===owner&&isAdmin()&&['models','usage'].includes(page)&&
     token===activeToken&&token===sessionStorage.getItem(tokenKey);
   const unsafe=text=>(token&&text.includes(token))||/:\/\/|(?:^|[\s/])(?:sk-|cp_|tk_|gh[pousr]_|github_pat_)[\w-]{12,}/i.test(text);
   const sameRate=(a,b)=>Object.keys(kinds).every(key=>a?.[key]===b?.[key]);

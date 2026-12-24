@@ -6,6 +6,12 @@
 
 正式管理员通过 POST /api/device-config/read 读取最多 50 个节点的脱敏配置，POST /api/device-config/apply 仅接受按设备版本绑定的结构化变更，新密钥需要逐台封装。操作可通过运维批次与回执查询。[授权与使用指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/device-config.md)
 
+### 业务模型中心
+
+仅正式管理员可 POST 到 `/api/models/` 下的 `view`、`save`、`remove`、`test`、`discover`、`route` 和 `deploy`。禁止查询参数。按 `view` 返回的 `id`、`revision` 修改渠道，`devices` 每项只传 `id` 与 `identity`。保留已保存密钥时传 `keep: true` 且不要提交新值。路由首次保存用 `revision: "initial"`，`chain` 每项含 `channel` 和 `model`。
+
+下发时提供 `Idempotency-Key`，先发 `nodes`、渠道 `id`、`revision`、`model` 和可选的 `agent`。下发默认主备则发 `nodes`、`route`、`routeRevision`。确认时原样保留参数，增加 `confirmed: true` 和返回的 `preview`，使用新的请求号。重试同一确认请求时复用确认时的请求号。使用[分发与撤销说明](models.md)核对每台设备。
+
 ### 调度主备
 
 仅在启用主备的调度端，正式管理员的 GET /api/state 返回 ha。包含当前主节点 owner、任期 epoch（十进制字符串）、持久化批次 revision、报到记录 members 及任期历史 history。POST /api/ha/handoff 提交三个字符串 epoch、target 和 confirm，后两项均填写在线备用节点名称。202 代表已提交切换申请。最终结果以新任期、健康检查和心跳为准。过期任期、错误确认、目标失联或未排空时拒绝。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.87/docs/availability.md)。

@@ -56,13 +56,16 @@ function renderConversations(){
       (r.members.length>1?btn('everyone','全员'):''));
     update(get('#ccFiles'),draft.files.map(a=>btn('detach',a.name+' ×',a.id)).join(''));
     const choices=(find(targets[0])?.models||[]).filter(m=>targets.every(k=>find(k)?.models.includes(m)));
-    update(model,'<option value="">各自默认模型</option>'+choices.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join(''));
-    if(!choices.includes(draft.model))draft.model='';
+    const groups=Object.entries(find(targets[0])?.groups||{}).filter(([id])=>targets.every(k=>find(k)?.groups?.[id]));
+    const options=[...groups.map(([id,label])=>['#'+id,'路由 · '+label]),...choices.map(m=>[m,m])];
+    const stale=draft.model&&!options.some(([id])=>id===draft.model);
+    if(stale)options.unshift([draft.model,'已不可用，请重选']);
+    update(model,'<option value="">各自默认模型</option>'+options.map(([id,label])=>`<option value="${esc(id)}">${esc(label)}</option>`).join(''));
     model.value=draft.model;
     const waiting=r.turns.some(t=>t.current&&t.answers.some(x=>['queued','running','review'].includes(x.status)));
-    const missing=targets.some(k=>!find(k));
-    submit.disabled=busy||waiting||missing;
-    get('#ccHint').textContent=missing?'成员不可用，请更新会话成员。':waiting?'等待本轮完成。如有待核查结果，请先核查。':
+    const missing=targets.some(k=>!r.members.includes(k)||!find(k))||draft.verify;
+    submit.disabled=!!(busy||waiting||missing||stale);
+    get('#ccHint').textContent=missing?'成员已变化，请重新点选回复者。':stale?'模型或路由不可用，请重新选择。':waiting?'等待本轮完成。如有待核查结果，请先核查。':
       '发送给 '+targets.length+' 位成员。'+(targets.every(k=>find(k)?.native)?'续接各自的 OpenClaw 会话。':'通过近期消息节选续聊。')+
       (r.members.length>1?'群内已完成的答复将用于后续交接。':'')+(choices.length?'':'临时选模型需新版 Worker 和模型授权。');
   }
@@ -100,8 +103,10 @@ function renderConversations(){
         draft=drafts.get(id)||freshDraft();
       }
       data=value;room=id;before=cursor;
-      if(data.room&&draft.targets.some(k=>!data.room.members.includes(k))){
-        draft.targets=[];draft.model='';
+      if(data.room){
+        const members=JSON.stringify(data.room.members);
+        if(draft.members&&draft.members!==members&&(draft.text||draft.files.length||draft.targets.length))draft.verify=true;
+        draft.members=members;
       }
       draw(changed);
       if(data.room&&changed)root.classList.add('ccOpened');
@@ -200,10 +205,11 @@ function renderConversations(){
       if(['favorites','recent','all'].includes(c)){mode=c;tabs();roster();}
       if(['rooms','archive'].includes(c)){archive=c==='archive';tabs();await load();}
       if(c==='mention'){
+        if(draft.verify){draft.targets=[];draft.verify=false;}
         draft.targets=draft.targets.includes(id)?draft.targets.filter(k=>k!==id):[...draft.targets,id];
         drawComposer();
       }
-      if(c==='everyone'){draft.targets=[];drawComposer();}
+      if(c==='everyone'){draft.verify=false;draft.targets=[];drawComposer();}
       if(c==='attach')attach();
       if(c==='detach'){draft.files=draft.files.filter(f=>f.id!==id);drawComposer();}
       if(c==='convert')convert(id);
@@ -213,12 +219,12 @@ function renderConversations(){
   get('#ccSearch').oninput=()=>{clearTimeout(queryTimer);queryTimer=setTimeout(()=>load(),240);};
   input.oninput=()=>{draft.text=input.value;};
   input.onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.isComposing){e.preventDefault();form.requestSubmit();}};
-  model.onchange=()=>{draft.model=model.value;};
+  model.onchange=()=>{draft.model=model.value;drawComposer();};
   form.onsubmit=async e=>{
     e.preventDefault();
     if(!current()||!data?.room||busy||submit.disabled||!input.value.trim())return;
     const r=data.room,text=input.value;
-    const body={room,revision:r.revision,text,files:draft.files.map(f=>f.id),model:model.value,targets:draft.targets.length?draft.targets:r.members};
+    const body={room,revision:r.revision,text,files:draft.files.map(f=>f.id),...(model.value.startsWith('#')?{strategy:model.value.slice(1)}:{model:model.value}),targets:draft.targets.length?draft.targets:r.members};
     const fingerprint=JSON.stringify(body),key=draft.retry?.fingerprint===fingerprint?draft.retry.key:crypto.randomUUID();
     draft.retry={fingerprint,key};draft.text=input.value='';submit.disabled=true;
     const pending=document.createElement('div');pending.className='ccAsk';pending.textContent=text;thread.append(pending);
