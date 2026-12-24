@@ -9,7 +9,7 @@ function renderDrive(){
     <aside><h3>文件空间</h3><div id="drSpaces"></div>
       <div id="drStorage"></div>
       <div class="drActions"><button data-dr="bin">回收站</button>${isAdmin()?'<button data-dr="project">新建项目</button>':''}</div>
-      ${isAdmin()?'<button type="button" id="drDevice" data-dr="devices">设备共享目录</button>':''}
+      ${isAdmin()?'<button type="button" id="drDevice" data-dr="devices">设备与工作区</button>':''}
       <a href="#files">资料库与知识检索 ↗</a></aside>
     <div class="drMain">
       <div id="drTools"></div>
@@ -185,17 +185,18 @@ function renderDrive(){
   async function remote(source){
     const {devices}=await read('device',{op:'devices'});
     if(!current())return;
-    const options=source?devices.filter(n=>n.mode==='write'):devices;
-    info(source?'复制到设备 · '+source.name:'设备共享目录',`<div class="drRemote">
-      <p>在执行机控制台开启「设备文件共享」。只显示授权目录内的文档、图片和子目录，不覆盖已有文件。每次操作需要等待心跳。</p>
+    const options=devices.flatMap(n=>[{...n,key:n.id},...(n.spaces||[]).map(s=>({...n,...s,key:n.id+'/'+s.agent,
+      label:n.agents.find(a=>a.id===s.agent)?.name||s.agent}))]).filter(n=>n.mode!=='off'&&(!source||n.mode==='write'));
+    info(source?'复制到设备 · '+source.name:'设备与智能体工作区',`<div class="drRemote">
+      <p>在执行机控制台开启「设备文件共享」。工作区只显示本机明确共享的子目录。支持预览 UTF-8 文本并编辑另存，不覆盖原件。每次操作等待心跳确认。</p>
       <label>${source?'可写设备':'已授权设备'}<select id="drNode"><option value="">${options.length?'请选择设备':'暂无可用设备'}</option>
-      ${options.map(n=>`<option value="${esc(n.id)}" ${n.online?'':'disabled'}>${esc(n.name||n.id)} · ${esc(n.id)} · ${n.mode==='read'?'只读':'可新增'}${!n.online?' · 离线':''}</option>`).join('')}</select></label>
+      ${options.map(n=>`<option value="${esc(n.key)}" ${n.online?'':'disabled'}>${esc(n.key)} · ${esc(n.agent?'工作区 · '+n.label:n.name||'设备目录')} · ${n.mode==='read'?'只读':'可新增'}${!n.online?' · 离线':''}</option>`).join('')}</select></label>
       <div id="drFolder"></div><p role="status" id="drFeedback"></p>
       <div id="drRemoteRows"></div></div>`);
     const box=$('#fields .drRemote'),select=$('#drNode'),folder=$('#drFolder'),feedback=$('#drFeedback'),rows=$('#drRemoteRows');
     const live=()=>current()&&box.isConnected&&$('#editor').open;
     let node,path=[],items=[],running=false;
-    const call=(target,route,op,other={})=>read('device',{node:target.id,identity:target.identity,path:route,op,...other});
+    const call=(target,route,op,other={})=>read('device',{node:target.id,agent:target.agent,identity:target.identity,path:route,op,...other});
     const contents=src=>src.node?call(src.node,src.path,'read',{name:src.name,version:src.version}):read('read',{version:src.version});
     const perform=async fn=>{
       if(running||!live())return;
@@ -211,12 +212,12 @@ function renderDrive(){
       const result=await call(node,parts,'list');
       if(!live())return;
       path=parts;items=result.items;
-      folder.innerHTML=`<div class="drActions">${btn('dir','共享根目录','0')}${path.map((part,i)=>btn('dir',esc(part),String(i+1))).join(' / ')}</div>
+      folder.innerHTML=`<div class="drActions">${btn('dir',node.agent?esc(node.agent)+' · 工作区共享目录':'共享根目录','0')}${path.map((part,i)=>btn('dir',esc(part),String(i+1))).join(' / ')}</div>
         ${node.mode==='write'?`<label>新目录名称<input id="drNewName" maxlength="140" list="drAgentFolders" placeholder="输入名称或选择智能体编号"></label>
         <datalist id="drAgentFolders">${node.agents.map(a=>`<option value="${esc(a.id)}">${esc(a.name||a.id)}</option>`).join('')}</datalist>
         <div class="drActions">${btn('newdir','新建文件夹')}${source?btn('commit','确认复制到此目录','','class="primary"'):btn('put','从电脑上传')}<input type="file" id="drLocalFile" hidden></div>`:''}`;
       rows.innerHTML=items.map((r,i)=>`<article><b>${esc(r.name)}</b> <small>${r.folder?'文件夹':formatSize(r.size)+' · '+date(r.updated)}</small>
-        <div class="drActions">${r.folder?btn('enter','进入',String(i)):source?'':btn('receive','下载',String(i))+btn('keep','存到个人文件',String(i))+btn('forward','复制到设备',String(i))}</div></article>`).join('')||'<p>目录中没有可显示的文件。</p>';
+        <div class="drActions">${r.folder?btn('enter','进入',String(i)):source?'':(/\.(txt|md|csv|json)$/i.test(r.name)&&r.size<=262144?btn('text',node.mode==='write'?'预览与编辑':'预览',String(i)):'')+btn('receive','下载',String(i))+btn('keep','存到个人文件',String(i))+btn('forward','复制到设备',String(i))}</div></article>`).join('')||'<p>目录中没有可显示的文件。</p>';
       const f=$('#drLocalFile');
       if(f)f.onchange=()=>{
         const file=f.files[0];
@@ -231,7 +232,7 @@ function renderDrive(){
       };
     }
     select.onchange=()=>{
-      node=options.find(a=>a.id===select.value);
+      node=options.find(a=>a.key===select.value);
       if(node)void perform(()=>list([]));
       else{folder.replaceChildren();rows.replaceChildren();feedback.textContent='';}
     };
@@ -256,6 +257,25 @@ function renderDrive(){
         }
         const {data}=await contents({...item,node,path});
         if(!live())return;
+        if(dr==='text'){
+          const content=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(data),c=>c.charCodeAt(0)));
+          if(content.includes('\0'))throw Error('无法作为文本打开，请下载核对。');
+          const writable=node.mode==='write',label=node.key+' · '+item.name;
+          const body=`<div class="drRemote"><label>文本内容<textarea id="drRemoteText" rows="12" name="text" ${writable?'':'readonly'}></textarea></label>
+            ${writable?`<label>另存文件名<input name="copyName" required maxlength="140" value="${esc(item.name.replace(/(\.[^.]+)$/,'-修订$1'))}"></label>
+            <small>在相同目录创建新文件。不会替换原件，保存前请核对文件名和内容。</small>`:''}</div>`;
+          if(writable)edit(label,body,'另存到当前目录',async f=>{
+            const name=f.get('copyName').trim(),text=f.get('text');
+            if(!name||!text||name===item.name||!/\.(txt|md|csv|json)$/i.test(name))throw Error('请输入新的文本文件名和正文。');
+            if(!ready())throw Error('请检查登录和网络');
+            const data=await bytes(new File([text],name,{type:'text/plain'}));
+            if(!ready())return;
+            await call(node,path,'put',{name,data});return '已另存 '+name;
+          });
+          else info(label,body);
+          $('#drRemoteText').value=content;
+          return;
+        }
         if(dr==='receive'){
           const a=document.createElement('a');
           a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/octet-stream'}));

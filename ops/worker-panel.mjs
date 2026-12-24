@@ -201,7 +201,8 @@ function manager(clock){
       if(config?.managed){
         try{
           const {localShare}=await import('../lib/worker-share.mjs');
-          share=localShare(dir,id,config.url,selected.current.env.WORKER_TOKEN).state();
+          const state=localShare(dir,id,config.url,selected.current.env.WORKER_TOKEN).state();
+          share={mode:state.mode,revision:state.revision,spaces:state.spaces?.map(s=>s.agent)||[],access:state.access||'off'};
         }catch{}
       }
       const delegation=config?.managed?await delegationView(config.id):null;
@@ -271,14 +272,24 @@ function manager(clock){
       return {message:'已保存到本机。请在下一轮探测和心跳后核对调度端的生效范围。旧版 Worker 请先排空任务再升级并重载。'};
     }
     if(action==='share'){
-      fields(body,['id','revision','shareRevision','mode','confirm']);
+      fields(body,['id','revision','shareRevision','mode','confirm','spaces','access']);
       const {config,current}=profile(body.id);
       ensure(config.managed&&body.confirm===config.id&&body.revision===config.revision,'请核对当前登记、受限管理和节点 ID。');
       try{
         const {localShare}=await import('../lib/worker-share.mjs');
-        localShare(dir,config.id,config.url,current.env.WORKER_TOKEN).save(body.shareRevision,body.mode);
-      }catch{fail('共享目录无法保存，请检查授权版本、安装目录和写入权限。');}
-      return {message:body.mode==='off'?'已关闭设备文件共享，原有文件保留。':'已开启专用目录共享，下一次心跳会自动上报。'};
+        let entries=[];
+        if(body.spaces?.length){
+          const {stdout}=await execute('openclaw',['agents','list','--json'],{...options,timeout:15000,
+            env:{...cliEnvironment(),OPENCLAW_CONFIG_READONLY:'1',NO_COLOR:'1'}});
+          const v=JSON.parse(stdout);
+          if(v?.ok===false||v?.error||v?.success===false)throw Error();
+          entries=Array.isArray(v)?v:v.agents;
+          if(!Array.isArray(entries)||!entries.every(x=>typeof x?.id==='string'))throw Error();
+          ensure(profile(body.id).config.revision===config.revision,'请刷新本机配置。');
+        }
+        localShare(dir,config.id,config.url,current.env.WORKER_TOKEN,()=>entries).save(body.shareRevision,body.mode,body.spaces,body.access);
+      }catch{fail('共享目录无法保存，请检查授权版本、安装目录和写入权限。智能体应使用独立且真实存在的工作区目录。');}
+      return {message:body.mode==='off'&&!body.spaces?.length?'已关闭设备文件共享，原有文件保留。':'已开启专用目录共享，下一次心跳会自动上报。'};
     }
     if(action==='delegation'){
       fields(body,['id','revision','delegationRevision','grants','confirm']);

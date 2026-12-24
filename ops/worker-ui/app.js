@@ -689,20 +689,32 @@ const delegationOptions={
 };
 const delegationDialog=$('delegationDialog'),delegationKeys=Object.keys(delegationOptions);
 let editingDelegation;
+$('workspaceShareMode').onchange=()=>{$('workspaceShares').hidden=$('workspaceShareMode').value==='off';};
 $('fileShareApply').onclick=()=>{
   if(!status?.config?.managed||!status.share)return;
   const {id,revision}=status.config,confirm=$('fileShareConfirm').value;
   if(confirm!==id){feedback('请核对本机节点 ID。',true);return;}
   const shareRevision=status.share.revision,mode=$('fileShareMode').value;
+  const access=$('workspaceShareMode').value,spaces=access==='off'?[]:[...$('workspaceShares').querySelectorAll('input:checked')].map(c=>c.value);
+  if(access!=='off'&&(spaces.length<1||spaces.length>16)){feedback('请勾选 1 至 16 个工作区。',true);return;}
   run('正在核对本机目录和共享授权…',async()=>{
-    const r=await api('share',{id,revision,shareRevision,mode,confirm});
+    const r=await api('share',{id,revision,shareRevision,mode,confirm,spaces,access});
     return afterWrite(id,r.message);
   });
 };
-function showDelegation({config,delegation,share}){
+function showDelegation({config,delegation,share,openclaw}){
   $('fileShareCard').hidden=!config?.managed||!share;
   if(config?.managed&&share){
     set('fileSharePath','节点 '+config.id+' · Worker 安装目录下的 ClawPool-Shared-'+config.id+' · 单个文件上限 5 MiB');
+    $('workspaceShareMode').value=share.access||'off';
+    $('workspaceShares').replaceChildren(...[...new Set([...(openclaw?.agents||[]),...(share.spaces||[])])].map(id=>{
+      const c=document.createElement('input'),label=document.createElement('label');
+      c.type='checkbox';c.value=id;c.checked=!!share.spaces?.includes(id);
+      const name=openclaw?.inventory?.find(a=>a.id===id)?.name;
+      label.append(c,document.createTextNode(' '+(name?name+' · ':'')+id+(openclaw?.agents.includes(id)?'':' · 未检测到，请取消勾选')));
+      return label;
+    }));
+    $('workspaceShareMode').onchange();
     $('fileShareMode').value=share.mode;$('fileShareConfirm').value='';
   }
   $('delegationCard').hidden=!config;

@@ -184,10 +184,16 @@ try{
   const delegated=()=>loadDelegation(join(home,'ops'),config.id);
   await p.setViewportSize({width:320,height:710});
   assert.equal(await p.inputValue('#fileShareMode'),'off');
+  await p.selectOption('#workspaceShareMode','write');
+  await p.tap('#workspaceShares input[value=main]');
   await p.selectOption('#fileShareMode','read');
   await p.fill('#fileShareConfirm',config.id);
   await p.tap('#fileShareApply');await ready();
   assert.equal(await p.inputValue('#fileShareMode'),'read');
+  assert.equal(await p.inputValue('#workspaceShareMode'),'write');
+  assert(await p.isChecked('#workspaceShares input[value=main]'));
+  if(process.argv.includes('--preview'))await p.locator('#fileShareCard').screenshot({path:join(import.meta.dirname,'../docs/images/main/workspace-share.png')});
+  await p.selectOption('#workspaceShareMode','off');
   await p.selectOption('#fileShareMode','off');
   await p.fill('#fileShareConfirm',config.id);
   await p.tap('#fileShareApply');await ready();

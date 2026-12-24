@@ -25,8 +25,10 @@ try{
   for(const id of Object.keys(workers)){
     const dir=join(temp,id,'ops');
     mkdirSync(dir,{recursive:true,mode:0o700});
-    const s=localShare(dir,id,'http://127.0.0.1:4310',workers[id]);
-    s.save('initial','write');folders.set(id,s);
+    const workspace=join(temp,id,'workspace');
+    mkdirSync(workspace,{mode:0o700});
+    const s=localShare(dir,id,'http://127.0.0.1:4310',workers[id],()=>[{id:'main',workspace}]);
+    s.save('initial','write',['main'],'write');folders.set(id,s);
     pool.transaction(()=>fleet.heartbeat(beat(id)));
   }
   server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -121,6 +123,18 @@ try{
   await p.waitForFunction(()=>document.querySelector('#drFeedback')?.textContent.includes('目标设备已确认'));
   assert.equal(readFileSync(join(temp,'mini-02','ClawPool-Shared-mini-02','main','调研提纲.md'),'utf8'),'本周先梳理同类产品');
   await press('#editor [data-action=close]');
+  await click('devices');await p.selectOption('#drNode','mini-01');
+  await click('forward');await p.waitForFunction(()=>document.querySelector('#drNode')?.value==='');
+  await p.selectOption('#drNode','mini-02/main');await click('commit');
+  await p.waitForFunction(()=>document.querySelector('#drFeedback')?.textContent.includes('目标设备已确认'));
+  await press('#editor [data-action=close]');
+  await click('devices');await p.selectOption('#drNode','mini-02/main');
+  await press('#drRemoteRows [data-dr=text]');
+  assert.equal(await p.inputValue('#drRemoteText'),'本周先梳理同类产品');
+  await p.fill('#drRemoteText','补充访谈提纲');await save();
+  const sub=join(temp,'mini-02','workspace','ClawPool-Shared-mini-02');
+  assert.equal(readFileSync(join(sub,'调研提纲-修订.md'),'utf8'),'补充访谈提纲');
+  assert.equal(readFileSync(join(sub,'调研提纲.md'),'utf8'),'本周先梳理同类产品');
   await press('article:has-text("调研提纲") [data-dr=send]');
   await p.selectOption('#fields [name=target]','mini-01/main');
   await p.fill('#fields [name=text]','按采购场景整理');

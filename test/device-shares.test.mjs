@@ -92,3 +92,27 @@ test('Authenticated heartbeat delivers a one-use file request, checks identity a
   assert.equal((await call({op:'read',name,version:items[0].version})).data,data);
   assert.ok(!JSON.stringify(pool.nodes()).includes(data));
 });
+
+test('workspace folders have separate grants, exclude unrelated agent files and withdraw on directory drift',t=>{
+  const {home,dir,token}=setup(t);
+  const workspace=join(home,'workspace'),second=join(home,'other');
+  for(const path of [workspace,second])mkdirSync(path,{mode:0o700});
+  const entries=[{id:'main',workspace},{id:'other',workspace:second}];
+  const share=localShare(dir,'mini','https://example.test',token,()=>entries);
+  writeFileSync(join(workspace,'IDENTITY.md'),'private');
+  const grant=share.save('initial','off',['main'],'write');
+  const task={revision:share.report().revision,path:[],op:'list'};
+  assert.throws(()=>share.handle(task));
+  assert.throws(()=>share.handle({...task,agent:'other'}));
+  assert.deepEqual(share.handle({...task,agent:'main'}).items,[]);
+  const put={...task,agent:'main',op:'put',name:'study.md',data:Buffer.from('report').toString('base64')};
+  share.handle(put);
+  assert.equal(readFileSync(join(workspace,'ClawPool-Shared-mini','study.md'),'utf8'),'report');
+  assert(!JSON.stringify(share.report()).includes(workspace));
+  share.save(grant.revision,'write',['main'],'read');
+  assert.throws(()=>share.handle({...put,revision:share.report().revision,name:'update.md'}));
+  entries[0].workspace=second;
+  assert.equal(share.report().spaces,undefined);
+  assert.throws(()=>share.save(share.state().revision,'off',['main'],'read'));
+  assert.throws(()=>share.handle({...task,revision:share.report().revision,agent:'main'}));
+});

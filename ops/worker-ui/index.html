@@ -192,9 +192,13 @@
         <section class="card" id="fileShareCard" hidden>
           <h2>设备文件共享</h2>
           <p id="fileSharePath"></p>
-          <p>管理员可以读取或新增文档与图片。只共享该目录，不允许覆盖、删除或控制其他路径。授权前请移走敏感文件。关闭后保留本地文件。</p>
+          <p>管理员可以读取或新增文档与图片。只共享明确授权的专用子目录，不允许覆盖、删除或控制其他路径。授权前请移走敏感文件。关闭后保留本地文件。</p>
           <label for="fileShareMode">共享权限</label>
           <select id="fileShareMode"><option value="off">关闭</option><option value="read">允许读取</option><option value="write">允许读取和新增</option></select>
+          <label for="workspaceShareMode">智能体工作区共享</label>
+          <select id="workspaceShareMode"><option value="off">关闭</option><option value="read">允许读取</option><option value="write">允许读取和新增</option></select>
+          <p>每个选中工作区仅共享其中的 ClawPool-Shared-节点ID 文件夹。最多 16 个，独立于上方设备目录。调度端不能浏览工作区根目录。</p>
+          <div id="workspaceShares" hidden></div>
           <label for="fileShareConfirm">输入本机节点 ID 确认</label><input id="fileShareConfirm" maxlength="64" autocomplete="off">
           <div class="actions"><button id="fileShareApply" type="button">保存文件共享设置</button></div>
         </section>

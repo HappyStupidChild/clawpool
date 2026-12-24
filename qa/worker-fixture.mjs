@@ -23,7 +23,7 @@ export async function workerFixture(options={}){
     rmSync(home,{recursive:true,force:true,maxRetries:5});
   }
   try{
-    for(const path of ['ops','lib','bin'])mkdirSync(join(home,path),{mode:0o700});
+    for(const path of ['ops','lib','bin','workspace'])mkdirSync(join(home,path),{mode:0o700});
     for(const name of ['ops/worker-panel','ops/worker-permission','ops/worker-preflight','ops/login-agent','lib/worker-network','lib/worker-share','lib/dispatch-settings','ops/worker-settings','ops/onboard','ops/enroll','lib/machine','lib/managed-operations','lib/worker-delegation','lib/worker-management','lib/protocol','lib/startup']){
       copyFileSync(join(root,name+'.mjs'),join(home,name+'.mjs'));
     }
@@ -36,7 +36,7 @@ case "$*" in
   '--version') echo 'OpenClaw 2026.12.14';;
   'update status --json') echo '{"releaseStatus":{"split":false,"cli":{"version":"2026.12.14"},"gateway":{"kind":"responding","version":"2026.12.14"}},"update":{"registry":{"latestVersion":"2026.12.14"}}}';;
   'agent --help') printf '%s\\n' ' --message-file <path>' ' --session-key <name>' ' --timeout <seconds>' ' --json';;
-  'agents list --json') echo '[{"id":"main","identityName":"主助理","isDefault":true},{"id":"qc","name":"质量检查","model":{"primary":"example/quality"},"workspace":"private-path"}]';;
+  'agents list --json') echo '[{"id":"main","identityName":"主助理","workspace":"${join(home,'workspace')}","isDefault":true},{"id":"qc","name":"质量检查","model":{"primary":"example/quality"},"workspace":"private-path"}]';;
   'health --timeout 5000 --json') echo '{"ok":true}';;
   *) exit 23;;
 esac
