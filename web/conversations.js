@@ -234,5 +234,6 @@ function renderConversations(){
     }
   };
   root.refreshChat=()=>{if(current()&&!loading&&!busy&&!before&&!document.hidden&&Date.now()>=next)void load();};
-  void load();
+  const desired=location.hash.split('/')[1];
+  void load(/^[a-zA-Z0-9_-]{1,64}$/.test(desired)?desired:'');
 }

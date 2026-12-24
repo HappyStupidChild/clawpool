@@ -17,7 +17,7 @@ const required=new Set([
   'integrations/examples/openclaw/clawpool/SKILL.md','integrations/examples/openclaw/mcp.example.json',
   'CHANGELOG.md','docs/acceptance.md','docs/access.md','docs/accounting.md','docs/apps.md','docs/blueprints.md',
   'docs/managed-services.md','docs/managed-backups.md','docs/device-config.md','docs/openclaw-upgrades.md','docs/worker-updates.md','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','启用远程升级.command',
-  'docs/dispatch.md','docs/ledger.md','docs/lom.md','docs/mcp.md','docs/notifications.md','docs/operations.md','docs/operations-agent.md','docs/conversations.md',
+  'docs/dispatch.md','docs/ledger.md','docs/lom.md','docs/mcp.md','docs/notifications.md','docs/operations.md','docs/operations-agent.md','docs/conversations.md','docs/drive.md',
   'docs/platforms.md','docs/recovery.md','docs/schedules.md','docs/start-and-unlock.md','docs/tracking.md','docs/worker.md',
   'docs/availability.md',
   'enterprise/Caddyfile','enterprise/Dockerfile','enterprise/Dockerfile.dockerignore','enterprise/cluster.mjs','enterprise/compose.yaml','enterprise/edge.yaml','enterprise/init.mjs','enterprise/member.yaml','enterprise/package-lock.json','enterprise/package.json','enterprise/pages.mjs','enterprise/postgres.mjs','enterprise/role.sql','enterprise/setup.mjs','enterprise/upgrade.mjs','enterprise/watch.mjs',
@@ -50,7 +50,7 @@ const optional=new Set([
     'progress-attention-mobile','results-attention-mobile','reuse','reuse-mobile','sent',
     'sent-mobile','storage-policy-mobile','target-guides','target-picker-mobile','trial-coverage','trial-coverage-mobile','worker-panel'
   ].map(name=>'docs/images/'+name+'.png'),
-  ...['conversations','oncall','oncall-model','oncall-modes','oncall-observer'].flatMap(name=>
+  ...['drive','conversations','oncall','oncall-model','oncall-modes','oncall-observer'].flatMap(name=>
     ['','-mobile'].map(suffix=>'docs/images/main/'+name+suffix+'.png')),
   '启动局域网控制台.command','配置手机提醒.command','配置远程入口.command',
   'ops/README.md','ops/Caddyfile','ops/Caddyfile.apps','ops/Caddyfile.mixed','ops/Caddyfile.wan',
