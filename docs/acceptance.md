@@ -1,5 +1,9 @@
 # 投产检查与试单验收
 
+## 自动化规则
+
+在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.95/docs/automation.md)。
+
 管理员和操作员可以在控制台逐台核查 Mac，也可以用命令行生成验收报告。两种入口共用检查规则。**查看报告、刷新和修改检查条件都不会创建任务或调用模型。** 发送试单是单独的操作，需要明确确认。
 
 ## 任务核查与故障验收

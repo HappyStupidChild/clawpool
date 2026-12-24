@@ -1,0 +1,67 @@
+#auHome { color:var(--ink); font-size:14px; line-height:1.6; overflow-wrap:anywhere; min-width:0 }
+#auHome :is(h2,h3,p,fieldset,section) { margin:0; min-width:0 }
+#auHome h2 { font-size:18px; font-weight:650 }
+#auHome h3 { font-size:15px; font-weight:630 }
+#auHome :is(p,small) { font-size:13px; color:#556883 }
+#auHome [hidden] { display:none!important }
+#auHome .auButtons:empty,#auAlert:empty,#auError:empty { display:none }
+#auHome :is(button,a) { display:inline-flex; min-width:0; max-width:100%; white-space:normal; align-items:center; justify-content:center; gap:6px; min-height:38px; font-size:14px; line-height:1.45 }
+#auHome :is(.simple,a) { color:var(--blue); font-weight:550; padding:0; text-decoration:none }
+#auHome :is(.simple,a):hover { text-decoration:underline }
+#auHome .icon { width:18px; height:18px; flex:none }
+#auHome :is(.auLine,.auButtons,.auName,.auDays) { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0 }
+#auHome .auLine { justify-content:space-between }
+#auHome .auName { flex:1; flex-wrap:nowrap; gap:12px }
+#auHome .auIcon { display:grid; place-items:center; width:36px; height:36px; flex:none; color:#2b5ece; background:#eef4ff; border-radius:11px }
+#auHome :where(.auLayout,.auCol,#auBoard,.auPair,#auForm,#auForm fieldset,.auBlock,#auPreview) { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start }
+#auHome .auLayout { grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr) }
+#auHome .auPanel { background:white; border:1px solid var(--rule); border-radius:16px; padding:20px; min-width:0; box-shadow:0 3px 10px #243f7304 }
+#auHome .auTop { background:linear-gradient(120deg,#f6faff,#edf4ff 64%,#eaf7f7); border-color:#d4e2f8 }
+#auHome .auTop p { margin-top:4px }
+#auHome #auMetrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:18px }
+#auHome #auMetrics div { display:flex; flex-direction:column; gap:3px; padding-left:22px; border-left:1px solid #d5e1f4 }
+#auHome #auMetrics div:first-child { padding-left:0; border:0 }
+#auHome #auMetrics strong { font-size:24px; line-height:1.3; color:#203d74 }
+#auHome :is(.auRule,.auLog) { padding:18px 0 0; min-width:0 }
+#auHome :is(.auRule+.auRule,.auLog+.auLog) { border-top:1px solid var(--rule); margin-top:16px }
+#auHome .auPill { flex:none; border-radius:8px; padding:3px 9px; background:#f0f3f9; color:#485970; font-size:13px }
+#auHome :is(.enabled,.started) { color:#0a735d; background:#e6f7f0 }
+#auHome .message { color:#214bb7; background:#ecf2ff }
+#auHome :is(.review,.error,.auRisk) { background:#fff3e0; color:#924300 }
+#auHome .auPath { padding:11px 14px; background:#f6f8fc; border-radius:10px; margin:12px 0 9px; display:grid; gap:7px }
+#auHome .auPath small { color:#345db2; margin-right:12px; font-weight:650 }
+#auHome .auRule .auButtons { margin-top:12px }
+#auHome .auNote { color:#41546e }
+#auHome .auLog strong { flex:1; min-width:0 }
+#auHome .auLog .auButtons { gap:14px }
+#auHome .auReason { white-space:pre-wrap; color:#243954; margin-top:5px }
+#auHome .auEmpty { margin-top:14px; padding:14px; border-radius:10px; background:#f6f8fc }
+#auHome #auPlanList button { margin:8px 5px 0 0 }
+#auHome .auLink { background:#eaf1ff; padding:8px; border-radius:12px; min-height:46px }
+#auHome #auDialog { box-sizing:border-box; width:min(620px,95vw); max-height:92dvh; overflow:auto; padding:20px; border:0; border-radius:16px; color:inherit }
+#auHome #auBody { margin-top:16px }
+#auHome #auForm fieldset { border:0; padding:0 }
+#auHome .auBlock { padding:14px; border-radius:12px; background:#f5f8fd; gap:10px }
+#auHome .auPair { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+#auHome label { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:5px; font-size:13px; color:#354e71 }
+#auHome :is(select,input,textarea) { box-sizing:border-box; width:100%; min-width:0; max-width:100%; font-size:14px; background-color:#fff }
+#auHome #auFilter { width:auto }
+#auHome .auDays { grid-column:1/-1 }
+#auHome .auDays label { display:flex; align-items:center; gap:4px; min-height:36px; padding:4px; cursor:pointer }
+#auHome .auDays input { height:17px; width:17px; min-height:0; accent-color:var(--blue) }
+#auHome #auPreview :is(pre,.auRisk) { margin:0; border-radius:10px; padding:12px }
+#auHome #auPreview pre { background:#f0f5fc; white-space:pre-wrap; font:inherit; color:#29446c }
+#auHome :is(#auAlert,#auError) { padding:10px 0; color:#904221; font-size:14px }
+@media(max-width:980px){#auHome .auLayout { grid-template-columns:minmax(0,1fr) }}
+@media(max-width:620px){
+  #auHome .auPanel,#auHome #auDialog { padding:14px }
+  #auHome :is(input,select,textarea) { font-size:16px }
+  #auHome .auPair { grid-template-columns:minmax(0,1fr) }
+  #auHome #auMetrics div { padding-left:7px }
+  #auHome #auMetrics small { font-size:12px }
+  #auHome #auMetrics strong { font-size:21px }
+  #auHome #auNew { width:100%; margin-top:6px }
+  #auHome button { min-height:44px }
+  #auHome .auButtons button { flex:1 1 40%; padding:6px }
+  #auHome .auBlock { padding:10px }
+}

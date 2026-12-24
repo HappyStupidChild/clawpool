@@ -27,7 +27,7 @@ function updateScheduleEntry(){
   scheduleSession?.syncCount();
 }
 function openSchedules(initialId='',initialDraft){
-  if(!pool || role()==='viewer' || (!initialId && !['jobs','workbench'].includes(page)))return;
+  if(!pool || role()==='viewer' || (!initialId && !['jobs','workbench','automation'].includes(page)))return;
   if(scheduleSession?.dialog.open){
     if(initialId)scheduleSession.readOne(initialId);
     return;

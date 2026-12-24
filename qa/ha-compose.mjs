@@ -40,9 +40,9 @@ try{
   dc('run','--rm','--pull','never','init');
   dc('up','-d','--pull','never','alpha','bravo','edge');
   const base='http://'+dc('port','edge','4310');
-  async function api(path,data){
+  async function api(path,data,requestId){
     const res=await fetch(base+'/api/'+path,{method:data?'POST':'GET',body:data?JSON.stringify(data):undefined,
-      headers:{authorization:'Bearer '+admin,'content-type':'application/json'},signal:AbortSignal.timeout(3500)});
+      headers:{authorization:'Bearer '+admin,'content-type':'application/json',...(requestId?{'idempotency-key':requestId}:{})},signal:AbortSignal.timeout(3500)});
     if(!res.ok)throw Error(path+' '+res.status);
     return res.json();
   }
@@ -98,6 +98,15 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   const goal=(await view()).goals[0].id;
   const proposal=(await chat('授权助手调整并发')).plan;
   assert.equal(proposal.policy,true);
+  const workflow=await api('studio/save',{name:'交接记录',nodes:[{
+    id:'n1',type:'notify',name:'记录交接',x:40,y:40,from:[]
+  }]},'qa-flow');
+  const trigger={id:'',revision:0,config:{name:'完成后交接',kind:'job.succeeded',source:'agent:main',threshold:0,
+    hold:0,calendar:null,limit:5,cooldown:0,version:workflow.id,body:'{{subject}} · {{event}}'}};
+  const {confirmation}=await api('automation/preview',trigger);
+  const issueRule=()=>api('automation/save',{...trigger,enable:true,confirmation},'qa-auto');
+  const rule=await issueRule();
+  const activity=async()=> (await api('automation/history',{id:rule.id})).items;
   const job=await api('jobs',{agent:'main',pin:'lab',prompt:'isolated takeover'});
   const calls=()=>run('docker','exec',worker,'cat','/tmp/calls').split('\n').length;
   await wait(async()=>{try{return calls()===1;}catch{return false;}},'first execution');
@@ -108,6 +117,13 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   await wait(async()=>find(await state())?.status==='succeeded','original Worker receipt');
   assert.equal(calls(),1);
   console.log('PASS Worker via Caddy TLS, one CLI invocation, takeover by',took.ha.owner);
+  const triggered=await wait(async()=>{
+    const rows=await activity();
+    return rows[0]?.runStatus==='done'&&rows[0];
+  },'workflow launched after takeover');
+  assert.equal(triggered.subject,job.id);
+  assert.equal(triggered.outcome,'started');
+  assert.equal((await activity()).length,1);
   const resumed=await view();
   assert.equal(resumed.goals[0].id,goal);
   assert.equal(resumed.notes.length,1);
@@ -167,6 +183,15 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   assert.equal(find(switched).attempts,1);
   await wait(async()=>{const v=await view();return v.checked>new Date(switched.ha.activated).getTime()&&v.goals.length===1&&v.goals[0].id===goal;},'on-call scan after handoff');
   console.log('PASS planned handoff, stale confirmation rejected and timeline persisted');
+  assert.deepEqual(await issueRule(),rule);
+  const retained=await activity();
+  assert.equal(retained.length,1);
+  assert.equal(retained[0].run,triggered.run);
+  const studio=await api('studio/list',{refresh:true});
+  assert.equal(studio.runs.length,1);
+  assert.equal(studio.inbox.length,1);
+  assert.equal(studio.inbox[0].run,triggered.run);
+  console.log('PASS one persisted automation event, workflow and inbox entry across both failovers and handoff');
 }catch(e){
   if(created){
     try{console.error(dc('logs','--tail','5','alpha','bravo').slice(-900));}catch{}

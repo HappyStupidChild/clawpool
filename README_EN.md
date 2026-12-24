@@ -40,7 +40,7 @@ Git links under `upstream/src` pin independent repositories. The [server example
 
 After enrollment, adjust a Mac's shared concurrency and eligible agents in device details. RC62 Workers read dispatch settings live from the standard local configuration. The controller can suggest higher limits or additional agents for local approval. Automatically following verified OpenClaw agents is optional and grants no additional management permissions. [Updating an existing Worker](docs/worker-quickstart.md#修改已登记的设备) preserves its registration.
 
-For real devices, run one controller. Extract the Worker to a dedicated location such as `~/ClawPool/mini-01/`, outside Desktop, Documents and Downloads. On macOS 15 or later, check Local Network access if the temporary login agent cannot connect. Open **执行机控制台.command** from the Worker archive on each Mac to inspect the local OpenClaw inventory, select agents by name or ID, check the endpoint and manage login startup. Administrators can compare the issued settings with the latest heartbeat and effective limits under **节点管理 → 接入配置**. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.94) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. Extract the Worker to a dedicated location such as `~/ClawPool/mini-01/`, outside Desktop, Documents and Downloads. On macOS 15 or later, check Local Network access if the temporary login agent cannot connect. Open **执行机控制台.command** from the Worker archive on each Mac to inspect the local OpenClaw inventory, select agents by name or ID, check the endpoint and manage login startup. Administrators can compare the issued settings with the latest heartbeat and effective limits under **节点管理 → 接入配置**. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.95) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Controller failover
 
@@ -68,6 +68,8 @@ Use [API Management](docs/api-center.md) to prepare client settings, export a ca
 
 Open [Remote Management](docs/remote-center.md) to inspect Mac and OpenClaw inventories, compare redacted settings and confirm changes per device. Each Worker must grant access locally. [Desktop](docs/images/remote-center.png) · [Mobile](docs/images/remote-center-mobile.png)
 
+[Automation Center](docs/automation.md) lets administrators and operators schedule a saved workflow or react to device health, queue depth, job outcomes and workflow events. Preview each rule before enabling it. Follow the resulting run or check the recorded reason for a skipped event. [Desktop](docs/images/automation.png) · [Mobile](docs/images/automation-mobile.png)
+
 Use [Workflow Studio](docs/studio.md) to assemble a versioned graph from 14 node types. Inspect the inputs, outputs and approvals of a saved run. Single-node tests execute real actions. Existing workflows remain available. [Desktop](docs/images/studio.png) · [Mobile](docs/images/studio-mobile.png)
 
 Open the [knowledge center](docs/knowledge-center.md) to search document versions locally, inspect citations and send selected evidence to an authorized agent or workflow.
@@ -94,7 +96,7 @@ Use [fleet diagnostics](docs/images/fleet-verification.png) to identify devices 
 
 The [OpenClaw upgrade view](docs/images/openclaw-upgrade.png) shows installed and latest versions, policy and status on [desktop and mobile](docs/images/openclaw-upgrade-mobile.png). Under stable release management, expand Advanced settings to review pinned versions. Edit the list in the [Worker panel](docs/images/worker-upgrade.png). Enrolled Workers on rc.72 or later report the changes on their next heartbeat.
 
-The [Worker update guide](docs/worker-updates.md) covers one-time approval, signed GitHub releases, automatic version checks and phased rollouts. For an older standalone installation, pause work, wait for outstanding results, then open **启用远程升级.command** from the [offline bootstrap ZIP](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.94/ClawPool-Worker-Bootstrap.zip) on that Mac. After approval, select up to 50 devices in **管理中心 → 版本与升级**. The first Mac must verify its new instance before up to three Macs can update in parallel.
+The [Worker update guide](docs/worker-updates.md) covers one-time approval, signed GitHub releases, automatic version checks and phased rollouts. For an older standalone installation, pause work, wait for outstanding results, then open **启用远程升级.command** from the [offline bootstrap ZIP](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.95/ClawPool-Worker-Bootstrap.zip) on that Mac. After approval, select up to 50 devices in **管理中心 → 版本与升级**. The first Mac must verify its new instance before up to three Macs can update in parallel.
 
 Open the [management center](http://127.0.0.1:4310/#management) on the controller as an administrator. [Dispatch settings](docs/operations.md#调整调度策略) include pressure thresholds, capacity limits, load weights and the preference window. Preview the impact before saving. [Storage settings](docs/operations.md#调整存储配额) set separate per-account limits for uploaded documents and generated files. Lowering a limit preserves existing data.
 
@@ -544,6 +546,8 @@ Thank you to the maintainers and contributors of OpenClaw, Paperclip, BullMQ, io
 [Release and verification guide](docs/releases.md)
 
 ## Release notes
+
+[v1.0.0-rc.95](CHANGELOG.md#v100-rc95) adds time, condition and event triggers for personal alerts and versioned workflows. [Release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.95) · [Screenshots](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.95/docs/screenshots.md)
 
 [v1.0.0-rc.94](CHANGELOG.md#v100-rc94) adds an employee workspace with six starter prompts, personal shortcuts, target checks and task activity. [Release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.94) · [Screenshots](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.94/docs/screenshots.md)
 
