@@ -105,6 +105,7 @@ function quickFeatures(){
   screen('apiCenter','配置各平台的应用接口与业务表单，导出绑定配置','controls','API 接入 表单 Dify n8n MCP HTTP OpenAPI 扣子 LangGraph');
   screen('apps','查看外部应用、能力与回执','plug','MCP API 第三方 Agent Dify n8n');
   screen('files','查看可用的文件与知识','file','知识库 文档');
+  screen('analytics','任务、设备与效率趋势','usage','使用分析 成本分析 员工绩效 重试 耗时 报表');
   screen('usage','按部门和设备查看统计','usage','成本 费用 Token');
   screen('events','查看控制端事件','events','日志 记录');
   screen('users','查看账号与员工派单范围','people','人员 部门 用户 管理员');

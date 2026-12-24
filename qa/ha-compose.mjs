@@ -120,6 +120,8 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   await wait(async()=>find(await state())?.status==='succeeded','original Worker receipt');
   assert.equal(calls(),1);
   console.log('PASS Worker via Caddy TLS, one CLI invocation, takeover by',took.ha.owner);
+  const finished=async()=> (await api('analytics/report',{group:'person',node:'lab'})).summary;
+  assert.equal((await finished()).success,1);
   const triggered=await wait(async()=>{
     const rows=await activity();
     return rows[0]?.runStatus==='done'&&rows[0];
@@ -203,6 +205,11 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   assert.deepEqual(await api('messages/remind',personal,'qa-personal'),personalReceipt);
   assert.equal((await pendingReminders()).count,1);
   assert.equal((await api('messages/list',{type:'studio',tab:'unread'})).count,0);
+  const performance=await finished();
+  assert.equal(performance.jobs,1);
+  assert.equal(performance.success,1);
+  assert.equal(performance.attempts,1);
+  console.log('PASS analytics retains a single execution and delivery across failover and handoff');
   console.log('PASS message receipt, personal reminder and read state persisted across takeover');
   console.log('PASS one persisted automation event, workflow and inbox entry across both failovers and handoff');
 }catch(e){

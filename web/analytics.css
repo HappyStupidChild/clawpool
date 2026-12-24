@@ -1,0 +1,84 @@
+#axHome { color:var(--ink); display:grid; grid-template-columns:minmax(0,1fr); gap:16px; min-width:0; line-height:1.55; font-size:14px; overflow-wrap:anywhere }
+#axHome :is(h2,h3,p,article,section,form,label) { margin:0; min-width:0 }
+#axHome h2 { font-size:20px; font-weight:670 }
+#axHome h3 { font-size:16px; font-weight:650 }
+#axHome :is(p,small,#axWindow,#axTip) { font-size:13px; color:#556882 }
+#axHome :is([hidden],#axWarning:empty) { display:none!important }
+#axHome #axWarning { color:#8e4715; padding:6px 0 }
+#axHome .icon { width:18px; height:18px; flex:none }
+#axHome :is(button,select,a,input) { display:inline-flex; width:auto; max-width:100%; align-items:center; justify-content:center; min-height:39px; min-width:0; font-size:14px; line-height:1.4; margin:0; white-space:normal; gap:6px }
+#axHome select { text-overflow:ellipsis; white-space:nowrap }
+#axHome :is(button.simple,a) { color:var(--blue); background:none; border:none; padding:0; border-radius:6px; font-weight:550; text-decoration:none }
+#axHome :is(button.simple,a):hover { text-decoration:underline }
+#axHome :is(.axLine,.axRow) { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-width:0 }
+#axHome .axLine { justify-content:space-between }
+#axHome .axBox,#axHome #axFilters { background:white; border:1px solid var(--rule); border-radius:16px; padding:18px 20px; box-shadow:0 3px 10px #243f7304; min-width:0 }
+#axHome :is(#axBoard,.axGrid,#axMetrics) { display:grid; min-width:0; gap:14px; grid-template-columns:minmax(0,1fr) }
+#axHome #axFilters { padding:14px 18px }
+#axHome #axFilters select { flex:1 1 125px }
+#axHome #axFilters label { display:grid; gap:6px; font-size:13px; color:#405575 }
+#axHome #axFilters .axGrid { margin-top:12px; grid-template-columns:repeat(4,minmax(0,1fr)) }
+#axHome #axFilters #axCustom { grid-template-columns:repeat(2,minmax(0,1fr)) }
+#axHome #axMetrics { grid-template-columns:repeat(4,minmax(0,1fr)) }
+#axMetrics .axLine { color:#52637c; font-weight:550 }
+#axMetrics .icon { color:#3669d5 }
+#axHome #axMetrics section:first-child { background:#214fbc; border-color:#214fbc; color:white }
+#axHome #axMetrics section:first-child :is(.axLine,small,.icon) { color:#edf5ff }
+#axMetrics strong { display:block; font-size:clamp(21px,2vw,29px); line-height:1.3; font-weight:680; font-variant-numeric:tabular-nums; margin:10px 0 6px }
+#axHome #axBoard .axPanels { grid-template-columns:minmax(0,1.85fr) minmax(296px,1fr) }
+#axHome .axFacts { display:grid; gap:12px; margin:20px 0 16px }
+#axHome .axFacts .axLine { color:#485b76; padding-bottom:8px; border-bottom:1px solid #edf1f6 }
+#axHome .axFacts b { color:var(--ink); font-size:16px }
+#axChart { margin:8px 0 10px }
+#axHome .axBars { display:flex; height:136px; align-items:stretch; background:repeating-linear-gradient(to top,#e7edf6 0 1px,transparent 1px 34px); border-bottom:1px solid #c7d6eb; margin:5px 0 }
+#axHome .axBars button { display:grid; flex:1; grid-template-columns:minmax(0,1fr); padding:0 2px; border:0; border-radius:4px; background:none; color:#88abef; box-shadow:none }
+#axHome .axBars button[aria-pressed=true] { background:#eef5ff; color:#285dc9 }
+#axHome .axBars button:hover { color:#3569ce }
+#axHome .axBars svg { width:100%; height:136px; max-width:48px; margin:auto }
+#axHome .axTable { display:grid; align-items:center; grid-template-columns:minmax(0,1.7fr) repeat(4,minmax(0,1fr)) 70px; gap:12px; padding:14px 10px; border-bottom:1px solid var(--rule) }
+#axHome .axTable :is(em,small) { display:block; font-style:normal; font-size:12px; color:#586c86; margin-top:3px }
+#axHome .axTable div:not(.axKey) small { display:none }
+#axHome .axTable b { font-variant-numeric:tabular-nums; font-weight:570 }
+#axHome .axHead { font-size:13px; font-weight:600; color:#50637d; margin-top:14px; background:#f5f8fc; border-radius:10px; border:0 }
+#axHome :is(#axPager,#axDetailPager,.axEmpty) { margin-top:14px }
+#axGuide summary { cursor:pointer; font-weight:600 }
+#axHome #axGuide p { margin-top:9px }
+#axHome #axGuide a { display:inline; margin:0 3px }
+#axHome #axDialog { width:min(600px,calc(100% - 26px)); max-height:88dvh; overflow:auto; padding:20px; border:none; border-radius:16px; color:inherit }
+#axHome #axDetail article { padding:14px 0 4px; border-bottom:1px solid var(--rule) }
+#axHome #axDetail p { margin:5px 0 }
+#axHome #axDetail .axLine small { max-width:100% }
+@media(max-width:950px){
+  #axHome #axBoard .axPanels { grid-template-columns:minmax(0,1fr) }
+  #axHome .axFacts { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #axHome #axFilters .axGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #axHome .axTable { grid-template-columns:minmax(0,1.4fr) repeat(4,minmax(0,1fr)) 54px; gap:6px }
+  #axHome .axBox { padding:15px }
+}
+@media(max-width:740px){
+  #axHome,#axHome :is(#axBoard,.axGrid,#axMetrics) { gap:11px }
+  #axHome #axMetrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #axHome :is(button,input,select,a) { min-height:44px }
+  #axHome :is(input,select) { font-size:16px }
+  #axHome #axFilters .axRow,#axHome .axTable { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+  #axHome #axFilters { padding:12px }
+  #axHome #axFilters :is(button,select) { width:100%; padding-left:8px; padding-right:8px }
+  #axHome #axFilters select { padding-right:24px }
+  #axHome #axFilters #axCustom { grid-template-columns:minmax(0,1fr) }
+  #axHome .axTable { padding:15px 0 }
+  #axHome .axTable.axHead { display:none }
+  #axHome .axTable div:not(.axKey) small { display:block }
+  #axHome .axTable .axKey { grid-column:1/-1 }
+  #axHome .axTable button { grid-column:2; grid-row:1; justify-self:end }
+  #axHome .axTable .axKey { grid-row:1; padding-right:64px }
+  #axHome .axRow:has(#axGroup) { display:grid; grid-template-columns:1fr 1.4fr; width:100% }
+  #axHome .axBars button { padding:0 1px }
+  #axHome .axLine { gap:6px }
+  #axHome #axDialog { padding:14px }
+}
+@media(max-width:374px){
+  #axHome #axFilters .axGrid { grid-template-columns:minmax(0,1fr) }
+  #axHome #axMetrics section { padding:12px }
+  #axMetrics .axLine .icon { display:none }
+  #axHome .axFacts { grid-template-columns:minmax(0,1fr) }
+}

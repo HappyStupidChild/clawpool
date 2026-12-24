@@ -1,12 +1,16 @@
 # 投产检查与试单验收
 
+## 数据分析中心
+
+在隔离环境运行 `node --test test/analytics.test.mjs`、`node qa/analytics.mjs --preview` 和 `node qa/analytics.mjs --webkit`。核对跨机重试与任务去重、已知零费用与未计价、迟到回执、调岗、导出权限和明细跳转。高可用演练还会检查故障切换后同一任务只计一次交付。现场核对时请按[指标说明](analytics.md)检查结束时间与用量入账时间的差异。
+
 ## 消息中心
 
 在隔离环境运行 `node --test test/messages.test.mjs`、`node qa/messages.mjs` 和 `node qa/messages.mjs --webkit`。用不同身份核对已读、待办、个人提醒和原审批页面。真实手机投递另按[通知设置](notifications.md)由接收人确认，隔离测试仅使用内存中的投递记录。
 
 ## 自动化规则
 
-在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.96/docs/automation.md)。
+在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.97/docs/automation.md)。
 
 管理员和操作员可以在控制台逐台核查 Mac，也可以用命令行生成验收报告。两种入口共用检查规则。**查看报告、刷新和修改检查条件都不会创建任务或调用模型。** 发送试单是单独的操作，需要明确确认。
 
