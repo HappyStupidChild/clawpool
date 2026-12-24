@@ -120,7 +120,7 @@ rc.72 起，管理员和运维员可通过 `machine.fixedUpgradeVersions` 查看
 
 [管理中心的两页设置](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#调整调度策略)由正式环境管理员维护。`GET /api/resource-policy` 返回 `dispatch` 和 `storage` 两个对象，各有独立的 `revision`、当前值 `values`、默认值 `defaults`、各字段上下限 `ranges`、最近操作人 `actor`、更新时间 `updatedAt`、采样时间 `now` 和影响估算 `impact`。初始修订号为 0，尚未保存时操作人和更新时间为空。
 
-存储报告中的 `disk` 返回数据卷总量 total、可用 free 和估算可分配 allocatable，均为字节。数据库在内存或卷信息不可用时 disk 为 null。配置宿主体检时，host 返回系统盘 total、free 和 checkedAt。宿主数据过期或缺失时 host、allocatable 均为 null。详见[配额说明](operations.md#调整存储配额)。
+存储报告中的 `disk` 返回数据卷总量 total、可用 free 和估算可分配 allocatable，均为字节。数据库在内存或卷信息不可用时 disk 为 null。配置宿主体检时，host 返回系统盘 total、free 和 checkedAt。宿主数据过期或缺失时 host、allocatable 均为 null。详见[配额说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.86/docs/operations.md#调整存储配额)。
 
 先向 `POST /api/resource-policy/preview` 发送一个分类的完整设置。检查响应中的 `impact` 后，将同一请求体发给 `POST /api/resource-policy` 保存。两者均返回相应分类对象，预览时 `values` 仍为已保存值，`impact` 使用提交的新值。预览不写库、不占用执行位置。恢复默认设置也需要提交当前 `revision` 并将 `values` 设为该分类的 `defaults`。
 

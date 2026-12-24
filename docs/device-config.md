@@ -81,7 +81,7 @@ OpenClaw 变更先在设备私有临时目录使用 `config patch --stdin --dry-
 
 ### 运行模板
 
-[桌面示例](images/runtime-create.png) · [手机示例](images/runtime-create-mobile.png)
+[桌面示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.86/docs/images/runtime-create.png) · [手机示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.86/docs/images/runtime-create-mobile.png)
 
 选择参考设备可查看已保存的参数。点「填入已上报参数」并确认后会替换草稿中的运行值，保留模板名称，不复制空备用列表、密钥、请求地址或授权。下拉选项合并了设备上报的模型、服务商配置和运行参数。标注「仅模板」的模型可提前保存，当前没有符合授权的设备。下发前请检查目标执行机是否允许调整运行参数、WORKER_MODELS 是否包含完整模型 ID，然后刷新报告。单独授权智能体切换模型不会改变运行模板的权限。
 
