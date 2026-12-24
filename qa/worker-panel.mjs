@@ -196,6 +196,15 @@ try{
       await p.setViewportSize({width:320,height:710});
     }
   }
+  // The market can be delegated by itself. Never require wider inventory access.
+  for(const enabled of [true,false]){
+    assert(await p.isEnabled(rcScope('market')));
+    await p.tap(rcScope('market'));
+    await p.fill('#localRemoteConfirm',config.id);
+    await p.tap('#localRemoteSave');await ready();
+    assert.equal(await p.isChecked(rcScope('market')),enabled);
+    assert.equal(await p.locator('#localRemoteOptions input:checked').count(),Number(enabled));
+  }
   assert.equal(await p.inputValue('#fileShareMode'),'off');
   await p.selectOption('#workspaceShareMode','write');
   await p.tap('#workspaceShares input[value=main]');

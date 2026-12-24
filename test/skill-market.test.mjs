@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {join} from 'node:path';
+import {appendFileSync,readFileSync,existsSync,mkdirSync,writeFileSync,symlinkSync,renameSync,copyFileSync} from 'node:fs';
+import {skillFixture,reportSkill as spec,first,second} from '../qa/skill-fixture.mjs';
+import {master} from '../lib/access.mjs';
+import {remoteScopes} from '../lib/remote-contract.mjs';
+import {localRemote,saveRemote} from '../lib/remote-local.mjs';
+import {remoteStore} from '../lib/worker-delegation.mjs';
+import {remoteCommand} from '../lib/remote-worker.mjs';
+import {validSkill} from '../lib/skill-bundle.mjs';
+
+function fixture(t){
+  const f=skillFixture();t.after(()=>f.close());
+  f.file=(node=first,agent='main')=>join(f.home,node,agent,'skills',spec.slug,'SKILL.md');
+  return f;
+}
+const next={...spec,changes:'新增待办事项',body:spec.body+'\n\n列出待办事项。'};
+test('administrator-only catalog and decisions, duplicate keys never publish a different version',t=>{
+  const {p,call,save,view,decide,payload}=fixture(t);
+  p.access.issue({id:'ops',role:'operator'},master);
+  const proposal={spec,base:0,confirmed:true},key=randomUUID();
+  for(const verb of ['view','dispatch','propose','release','withdraw'])
+    assert.throws(()=>call(verb,proposal,key,p.access.identity('ops')),/管理员/);
+  assert.equal(call('propose',proposal,key).version,1);
+  assert(call('propose',proposal,key).duplicate);
+  assert.throws(()=>call('propose',{...proposal,spec:next},key),/请求号/);
+  assert.throws(()=>save(next),/版本/);
+  assert.throws(()=>save(spec,1),/变化/);
+  const item=view().item;
+  assert(!Object.hasOwn(call('view',{}).catalog[0],'body'));
+  assert.throws(()=>call('dispatch',payload('install')));
+  assert.throws(()=>decide({...item,checksum:'a'.repeat(64)}));
+  decide(item);
+  assert.throws(()=>decide(item));
+  assert.equal(view().catalog[0].available,1);
+  assert.throws(()=>call('withdraw',{slug:spec.slug,version:1,expected:'released',checksum:item.checksum,confirmed:false}));
+  decide(view().item,'withdraw');
+  assert.equal(view().catalog[0].available,null);
+  assert.throws(()=>decide(view().item));
+});
+test('reject extra files, secrets, alternate metadata, conditional or path-like IDs and malformed inputs',t=>{
+  const {save}=fixture(t);
+  for(const change of [{file:'other'},{body:'---\nname: xyz\n---\ntext'},{body:'x\0'},{body:'api_key=abc'},
+    {body:'a '.repeat(20000)},{body:'<!-- clawpool:abc -->'},{body:'b\u202et'},{slug:'../x'},{slug:'cp-root/other'},{slug:'cp-a.'},
+    {slug:'cp-大写'},{slug:'cp-x--test'},{slug:'builtin'},{description:'line\n---'},{origin:''},{title:'\nabc'}])
+    assert.throws(()=>save({...spec,...change}));
+  assert(!validSkill(null));
+});
+test('multi-Mac and multi-agent distribution, exact rollback, removal, independent scopes and receipt recovery',async t=>{
+  const {call,view,publish,payload,pass,run,file}=fixture(t);
+  const ids=[first,second],agents=['main','qc'];
+  publish();
+  await pass('scan',ids,agents);
+  assert.equal(view().devices[0].report.rows.length,2);
+  const d=payload('install',ids,agents),key=randomUUID();
+  const result=call('dispatch',d,key);
+  assert.equal(result.ids.length,2);
+  assert.deepEqual(call('dispatch',d,key).ids,result.ids);
+  assert.throws(()=>call('dispatch',{...d,targets:d.targets.slice(1)},key));
+  assert((await run()).ok);assert((await run(second)).ok);
+  for(const id of ids)for(const agent of agents)assert.match(readFileSync(file(id,agent),'utf8'),/经营周报/);
+  let [n]=await pass('scan');
+  assert.equal(n.report.rows[0].phase,'ready');
+  assert.throws(()=>call('dispatch',payload('install')));
+  publish(next,1);
+  await pass('install');
+  assert.match(readFileSync(file(),'utf8'),/待办事项/);
+  assert.doesNotMatch(readFileSync(file(second),'utf8'),/待办事项/);
+  [n]=await pass('scan');assert.equal(n.report.rows[0].installed,2);
+  await pass('install',[first],['main'],spec.slug,1);
+  assert.doesNotMatch(readFileSync(file(),'utf8'),/待办事项/);
+  await pass('scan');await pass('remove');
+  assert(!existsSync(file()));
+  assert(existsSync(file(first,'qc'))&&existsSync(file(second)));
+  assert(!JSON.stringify(view().operations).includes(spec.body));
+  assert(call('dispatch',d,key).duplicate);
+});
+test('withdrawn work cancels before pickup. Unpublished, stale or undelegated work cannot bypass approval',async t=>{
+  const {p,submit,grants,beat,publish,pass,decide,call,payload,view,advance}=fixture(t);
+  const item=publish();
+  const request=payload();
+  assert.throws(()=>submit({op:'scan',topic:'market',query:{},targets:[{node:first,identity:request.targets[0].identity}]}));
+  await pass();
+  const a=payload('install');
+  const b=structuredClone(a);b.targets[0].agents=['qc'];
+  assert.throws(()=>call('dispatch',b));
+  assert.throws(()=>call('dispatch',{...a,confirmed:false}));
+  assert.throws(()=>call('dispatch',{...a,value:'bypass'}));
+  assert.throws(()=>call('dispatch',{...a,checksum:'0'.repeat(64)}));
+  assert.throws(()=>p.remote.result(master,a.targets[0].source));
+  advance(600001);beat();
+  assert.throws(()=>call('dispatch',a));
+  await pass();
+  call('dispatch',payload('install'));decide(item,'withdraw');
+  assert.equal(view().operations[0].status,'cancelled');
+  assert(!beat().command);
+  grants[second].scopes=[];beat(second);
+  assert.throws(()=>call('dispatch',payload('scan',[first,second])));
+  assert(!beat().command);
+});
+test('independent sources and local edits never become install targets',async t=>{
+  const {publish,pass,call,payload,file,groups,listed,home,contexts}=fixture(t);
+  publish();
+  const dir=join(home,first,'main','skills',spec.slug);
+  mkdirSync(dir,{recursive:true});writeFileSync(file(),'local');
+  const blocked=async phase=>{
+    const [n]=await pass();
+    assert.equal(n.report.rows[0].phase,phase);
+    for(const op of ['install','remove'])assert.throws(()=>call('dispatch',payload(op)));
+  };
+  await blocked('conflict');
+  renameSync(dir,dir+'.tmp');symlinkSync(dir+'.tmp',dir);
+  await blocked('conflict');
+  renameSync(dir,dir+'.link');
+  listed[first].skills=[{name:spec.slug,source:'openclaw-managed'}];await blocked('conflict');
+  delete listed[first].skills;
+  groups[first][1].workspace=groups[first][0].workspace;
+  await blocked('unavailable');
+  groups[first][1].workspace=join(home,first,'qc');
+  contexts[first].allowed.clear();await blocked('unavailable');
+  assert.equal(readFileSync(join(dir+'.tmp','SKILL.md'),'utf8'),'local');
+});
+test('tamper, changed grant at write and substituted payload fail before file change',async t=>{
+  const {publish,pass,call,payload,contexts,beat,grants,file,run}=fixture(t);
+  publish();await pass();
+  call('dispatch',payload('install'));
+  const {command}=beat();
+  const c=contexts[first];
+  const altered=structuredClone(command);altered.args.value.body+=' changed';
+  assert(!(await remoteCommand(altered,c)).ok);
+  const original=grants[first].revision;
+  grants[first].revision='a'.repeat(64);
+  assert(!(await remoteCommand(command,c)).ok);
+  assert(!existsSync(file()));
+  grants[first].revision=original;
+  const receipt=await remoteCommand(command,c);
+  assert(receipt.ok);beat(first,receipt);
+  await pass();
+  call('dispatch',payload('remove'));
+  appendFileSync(file(),'local edit');
+  assert(!(await run()).ok);
+  assert.match(readFileSync(file(),'utf8'),/local edit/);
+});
+test('blocked by policy, masked or copied installation is never reported ready',async t=>{
+  const {publish,pass,listed,file}=fixture(t);
+  publish();await pass();await pass('install');
+  listed[first].skills=[{name:spec.slug,source:'openclaw-workspace',eligible:true,blockedByAgentFilter:true}];
+  let [n]=await pass();assert.equal(n.report.rows[0].phase,'blocked');
+  listed[first].skills=[];
+  [n]=await pass();assert.equal(n.report.rows[0].phase,'unlisted');
+  mkdirSync(join(file(second),'..'),{recursive:true});copyFileSync(file(),file(second));
+  const [a,b]=await pass('scan',[first,second]);
+  assert.equal(b.report.rows[0].phase,'conflict');assert.equal(a.report.rows[0].phase,'unlisted');
+});
+test('existing rc.91/92 remote grants migrate read-only and market stays disabled until explicitly enabled',t=>{
+  const {home}=fixture(t),id='mini-old',dir=join(home,'ops');
+  mkdirSync(dir,{mode:0o700});
+  const path=join(dir,id+'.env'),token=randomBytes(32).toString('base64url');
+  const config=secret=>writeFileSync(path,'WORKER_ID='+id+'\nWORKER_TOKEN='+secret+'\nPOOL_URL=https://worker.example.test\nAGENTS=main\nWORKER_MANAGED=1\nSLOTS=2\n',{mode:0o600});
+  config(token);
+  const store=remoteStore(remoteScopes.filter(x=>x!=='market')),prior=store.readDelegation(dir,id);
+  store.saveDelegation(dir,id,prior.revision,{...prior.grants,claw:true});
+  const now=localRemote(dir,id);
+  assert(now.grants.claw&&!now.grants.market);
+  saveRemote(dir,id,now.revision,{...now.grants,market:true});
+  assert(localRemote(dir,id).grants.market);
+  config(randomBytes(32).toString('base64url'));
+  assert(!localRemote(dir,id).grants.market);
+});
+
+test('a partial write leads to review and does not touch the remaining workspace',async t=>{
+  const {publish,call,payload,pass,contexts,grants,file,run,view,p}=fixture(t);
+  publish();const agents=['main','qc'];
+  await pass('scan',[first],agents);
+  call('dispatch',payload('install',[first],agents));
+  const c=contexts[first];
+  c.checkCurrent=()=>{if(existsSync(file()))grants[first].scopes=[];};
+  const receipt=await run();
+  assert.equal(receipt.uncertain,true);
+  assert.equal(view().operations[0].status,'review');
+  assert(p.nodes().find(n=>n.id===first).paused);
+  assert(existsSync(file())&&!existsSync(file(first,'qc')));
+});
+test('a failed fresh check invalidates earlier reports, and unrelated administrators cannot reuse a report',async t=>{
+  const {publish,call,payload,pass,p,view,beat}=fixture(t);
+  publish();await pass();
+  const old=payload('install');
+  p.access.issue({id:'other-admin',role:'admin'},master);
+  const other=p.access.identity('other-admin');
+  assert.throws(()=>call('dispatch',old,randomUUID(),other));
+  call('dispatch',payload());
+  const {command}=beat();
+  assert.equal(command.kind,'remote.scan');
+  beat(first,{id:command.id,ok:true,inventory:{rows:[]}});
+  assert.equal(view().operations[0].status,'failed');
+  assert(!view().devices[0].report);
+  assert.throws(()=>call('dispatch',old));
+});
+test('reissuing after withdrawal creates a new version and does not revive previously approved work',t=>{
+  const {publish,decide,view}=fixture(t);
+  const old=publish();
+  decide(old,'withdraw');
+  const copy=publish(spec,1);
+  assert.equal(copy.checksum,old.checksum);
+  assert.equal(copy.version,2);
+  assert.equal(view(spec.slug,1).item.status,'withdrawn');
+});
+test('revocation before work pickup cancels a pending mutation and purges its content',async t=>{
+  const {publish,call,payload,pass,grants,beat,p,view,file}=fixture(t);
+  publish();await pass();
+  call('dispatch',payload('install'));
+  assert(p.sql('SELECT * FROM remote_writes').get());
+  grants[first].scopes=[];
+  assert(!beat().command);
+  assert(!p.sql('SELECT * FROM remote_writes').get());
+  assert.equal(view().operations[0].status,'cancelled');
+  assert(!existsSync(file()));
+});

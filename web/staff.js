@@ -36,7 +36,7 @@ function renderStaff(){
       <div class="sfMetrics">
         <div><b>${done} / ${all}</b><small>完成 / 已结束</small></div><div><b>${all?Math.round(100*done/all)+'%':'—'}</b><small>完成率</small></div>
         <div><b>${cost(s?.cost)}</b><small>已知费用</small></div><div><b>${s?.ratings?s.score.toFixed(1)+' / 5':'—'}</b><small>人工评分</small></div></div>
-      <div class="sfButtons"><a href="#nodes/${esc(x.node)}/agents/${esc(x.agent)}">设备配置</a>
+      <div class="sfButtons"><a href="#nodes/${esc(x.node)}/agents/${esc(x.agent)}">设备配置</a>${canOpen('skillMarket')?'<a href="#skillMarket">技能市场</a>':''}
         ${btn('work','成果与评价',x.identity)}${admin?btn('edit','编辑档案',x.identity):''}</div></article>`;
   }
   function draw(){

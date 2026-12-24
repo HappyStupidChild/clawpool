@@ -55,7 +55,7 @@ function renderRemoteCenter(){
       <small>${esc([device.department,device.group,device.workerVersion?'Worker '+device.workerVersion:'版本未上报'].filter(Boolean).join(' · '))}</small></div>
       <div class="rcPair">${n?.remoteId?`<button data-action="remoteQuick" data-id="${id}" data-peer="${esc(n.remoteId)}">${icon('workerIcon')}连接桌面</button>`:link('nodes/'+selected,'设置远程桌面')}
         ${btn('refresh','刷新状态')}</div></div>
-      <div id="rcLinks">${link('nodes/'+selected,'设备详情')}${link('drive','文件管理')}${link('nodes/'+selected+'/power','电源与安全')}
+      <div id="rcLinks">${link('nodes/'+selected,'设备详情')}${link('drive','文件管理')}${link('skillMarket','技能市场')}${link('nodes/'+selected+'/power','电源与安全')}
         ${link('nodes/'+selected+'/location','网络与位置')}${link('nodes/'+selected+'/agents','智能体与技能')}${link('management/configuration/'+selected,'模型与配置')}
         ${link('openclaw/templates','运行模板')}${link('openclaw/moves','迁移')}${link('nodes/'+selected+'/backups','备份与恢复')}${link('nodes','分组与批量配置')}</div>`;
     el('Device').value=selected;

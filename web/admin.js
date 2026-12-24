@@ -90,7 +90,7 @@ function canOpen(view) {
   if (view==='progress') return role()==='employee';
   if (role()==='employee') return ['jobs','files'].includes(view);
   if (role()==='viewer' && ['events','commands'].includes(view)) return false;
-  if (view==='apiCenter'||view==='remote'||view==='models'||view==='certificates'||view==='openclaw'||view==='management') return isAdmin()&&!pool.demo;
+  if (view==='skillMarket'||view==='apiCenter'||view==='remote'||view==='models'||view==='certificates'||view==='openclaw'||view==='management') return isAdmin()&&!pool.demo;
   if (['users','apps','appOrders','coverage'].includes(view)) return isAdmin();
   if (view==='operationBatches' || view==='files' || view==='workflows' || view==='agents' || view==='queue' || view==='executions' || view==='load' || view==='connections') return canOperate();
   return true;
@@ -163,7 +163,7 @@ function setupRoute() {
   $('#contextAction').innerHTML = quick ? icon(({files:'updateIcon',users:'people',commands:'controls',apps:'plug'})[page]||'add')+esc(quick[0]) : '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','chat','knowledge','drive','remote','apiCenter','models','teams','staff','studio','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','openclaw','management','coverage','files'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','chat','knowledge','drive','skillMarket','remote','apiCenter','models','teams','staff','studio','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','openclaw','management','coverage','files'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜设备或智能体',jobs:'搜索本页任务、应用或技能',apps:'搜应用、平台、负责人、能力或设备',usage:'搜索部门或智能体',

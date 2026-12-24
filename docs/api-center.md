@@ -49,7 +49,7 @@
 
 ## 各平台怎么填
 
-在 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.92/ClawPool-Apps.zip) 中查找 `integrations/`。完整接入步骤见[平台指南](platforms.md)和 [MCP 配置](mcp.md)。
+在 [ClawPool-Apps.zip](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.93/ClawPool-Apps.zip) 中查找 `integrations/`。完整接入步骤见[平台指南](platforms.md)和 [MCP 配置](mcp.md)。
 
 | 调用方 | 表单接入方式 |
 | --- | --- |

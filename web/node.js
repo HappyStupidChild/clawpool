@@ -22,6 +22,7 @@ function deviceSkills(n,a) {
   }).join('') : '';
   return `<section class="panel inset">
     <div class="tools"><h2>智能体技能</h2>
+      ${canOpen('skillMarket')?'<a href="#skillMarket">技能市场 ↗</a>':''}
       ${canOperate() && all?.some(s=>s.editable===true) ? button('editSkills',a.id,'设置技能范围') : ''}</div>
     ${all===null || all===undefined ?
       '<p>未获取该智能体的技能清单，暂不按技能派单。请刷新设备信息。</p>' :

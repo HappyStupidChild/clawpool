@@ -727,7 +727,7 @@ function showDelegation({config,delegation,share,openclaw,remote}){
     }));
     const sync=()=>{
       for(const [k,c] of rows){
-        const root=['mac','claw'].includes(k)?null:['apps','startup','updates'].includes(k)?'mac':'claw';
+        const root=['mac','claw','market'].includes(k)?null:['apps','startup','updates'].includes(k)?'mac':'claw';
         const blocked=root&&!rows.get(root).checked||k==='workspace'&&!rows.get('workspaceRead').checked;
         if(blocked)c.checked=false;
         c.disabled=!!blocked;

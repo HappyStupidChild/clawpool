@@ -1,0 +1,78 @@
+#smHome { min-width:0; overflow-wrap:anywhere }
+#smHome :is(h2,h3,p) { margin:0; min-width:0; line-height:1.55 }
+#smHome h2 { font-size:18px }
+#smHome h3 { font-size:15px }
+#smHome p { color:#51637b; font-size:14px; line-height:1.8 }
+#smHome :is(small,.smFacts,.smFoot,.smTitle>span:not(.smMark)) { color:var(--muted); font-size:13px; line-height:1.6 }
+#smHome :is(a,summary) { text-decoration:none; color:var(--blue); font-size:14px; font-weight:550; cursor:pointer }
+#smHome a:hover { text-decoration:underline }
+#smHome .panel { margin:0; min-width:0; padding:20px }
+#smHome :is(button,input,select,textarea) { min-width:0; max-width:100% }
+#smHome button { min-height:38px; justify-content:center; display:inline-flex; align-items:center; gap:6px }
+#smHome select { width:auto }
+#smHome :is(.smLine,.smTitle,.smActions,.smFacts) { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-width:0 }
+#smHome .smTitle { gap:12px }
+#smHome .smTitle div { min-width:0; flex:1 1 auto }
+#smHome .smLine { justify-content:space-between }
+#smHome :is(#smPage,.smTop,#smForm,details[open]) { display:grid; grid-template-columns:minmax(0,1fr); gap:16px }
+#smHome #smPage { gap:18px }
+#smHome details[open]>:not(summary) { margin-top:12px }
+#smAlert:empty,#smHome #smError:empty { display:none }
+#smAlert,#smHome #smError { color:#884300; font-size:14px; line-height:1.65; margin-bottom:12px }
+#smHome .smFilters { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) repeat(2,minmax(128px,180px)) }
+#smHome .smFilters label { display:flex; align-items:center; position:relative }
+#smHome .smFilters label svg { position:absolute; left:13px; color:var(--muted); pointer-events:none }
+#smHome .smFilters input { width:100%; padding-left:40px }
+#smHome .smFilters :is(input,select) { height:41px; width:100% }
+#smCards { display:grid; gap:16px; grid-template-columns:repeat(auto-fill,minmax(min(318px,100%),1fr)) }
+#smCards article.panel { display:flex; flex-direction:column; align-items:stretch; gap:15px; padding:20px; transition:border-color .16s,box-shadow .16s }
+#smCards article:hover { border-color:#b2c8f8; box-shadow:0 7px 22px #2746900c }
+#smCards p { flex:1 }
+#smHome .smFoot { border-top:1px solid var(--rule); padding-top:13px; min-height:46px }
+#smHome .smFoot button { padding:5px 12px; min-height:33px; color:var(--blue); font-size:13px }
+#smHome .smFoot a { padding:5px 0 }
+#smHome .smMark { width:44px; height:44px; border-radius:13px; display:grid; place-items:center; flex:none }
+#smHome .smMark svg { width:23px; height:23px }
+.sm-blue { background:#ecf1ff; color:#345ecb }
+.sm-sea { background:#e3f7f4; color:#0d817a }
+.sm-violet { background:#f0ebff; color:#7253b5 }
+.sm-gold { background:#fff2dc; color:#a96916 }
+.sm-plum { background:#ffebee; color:#b43d66 }
+.sm-sky { background:#e1f3ff; color:#1576a3 }
+#smHome .smBadge { display:inline-block; font-size:12px; line-height:1.5; padding:4px 9px; border-radius:7px; color:#586b86; background:#f0f4fa; font-weight:550 }
+#smHome :is(.sm-ready,.sm-released,.sm-done) { color:#046954; background:#e5f7f1 }
+#smHome :is(.sm-conflict,.sm-blocked,.sm-review,.sm-unavailable,.sm-unlisted) { color:#95570b; background:#fff3db }
+#smHome :is(.sm-withdrawn,.sm-failed) { color:#a53953; background:#fff0f2 }
+#smHome .smFacts { gap:10px 22px; padding-bottom:13px; border-bottom:1px solid var(--rule) }
+#smHome pre { white-space:pre-wrap; max-height:330px; overflow:auto; font:14px/1.7 ui-monospace,monospace; background:#f3f6fa; border-radius:9px; color:var(--ink); padding:15px; margin:0 }
+#smHome .smNote { background:#f0f5ff; border-radius:10px; padding:12px 16px; color:#335180; font-size:14px; line-height:1.7 }
+#smHome :is(.smHistory,.smTarget,.smOp) { border-top:1px solid var(--rule); padding:14px 0; font-size:14px }
+#smHome :is(.smTarget,.smOp) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; align-items:center; gap:12px }
+#smHome .smOp { grid-template-columns:minmax(110px,1fr) minmax(145px,1fr) minmax(0,1.5fr) }
+#smHome :is(.smTarget,.smOp) small { display:block; margin-top:3px }
+#smHome :is(.smTarget label,.smAgree) { display:flex; flex-direction:row; align-items:center; gap:10px; color:var(--ink); cursor:pointer }
+#smHome input[type=checkbox] { margin:0; width:18px; height:18px; flex:none }
+#smTargets { max-height:52vh; overflow:auto; border-bottom:1px solid var(--rule) }
+#smHome #smDevice { width:225px; flex:none }
+#smHome .smActions:has(#smDevice) { width:auto; max-width:100%; flex:1 }
+#smDialog { width:min(680px,94vw); max-height:90dvh; overflow:auto; padding:24px }
+#smForm label:not(.smAgree) { min-width:0; display:grid; gap:6px }
+#smForm :is(input:not([type=checkbox]),textarea) { width:100%; font-size:14px }
+#smForm .smPair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+#smForm .smActions { justify-content:end }
+@media(max-width:740px){
+  #smHome .panel,#smCards article.panel { padding:16px }
+  #smHome #smPage,#smCards { gap:13px }
+  #smHome .smFilters { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px }
+  #smHome .smFilters label,#smHome .smTarget label { grid-column:1/-1 }
+  #smHome .smActions { width:100%; gap:8px }
+  #smHome .smActions :is(button,select) { flex:1 1 auto }
+  #smHome .smActions:has(#smDevice) { flex:1 0 100% }
+  #smHome #smDevice { width:100% }
+  #smHome .smTarget { grid-template-columns:minmax(0,1fr) auto; gap:8px }
+  #smHome .smOp { grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) }
+  #smHome .smOp>:last-child { grid-column:1/-1 }
+  #smForm .smPair { grid-template-columns:minmax(0,1fr) }
+  #smDialog { padding:16px }
+  #smHome .smTitle { gap:9px }
+}
