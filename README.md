@@ -68,6 +68,8 @@
 
 ![调度主备和任期记录](docs/images/availability.png)
 
+**团队协作**　[跨设备分工、交接与验收](docs/teams.md)，支持负责人拆解任务、分层并行、顺序执行、补充委派和退回重做。[手机界面](docs/images/main/teams-mobile.png)
+
 **模型中心**　[管理业务渠道与主备路由](docs/models.md)，发现和测试模型，向授权设备下发密钥与模型，按账号、部门或设备智能体设置[月度执行限额](docs/models.md#月度执行限额)。支持[手机操作](docs/images/main/models-mobile.png)。值班助手单独配置。
 
 **文件管理**　[管理个人、部门和项目文件](docs/drive.md)，从版本记录恢复文件，或直接选择智能体处理指定版本。机主授权后可在[专用共享目录之间复制文件](docs/drive.md#设备共享目录与跨设备复制)。[手机界面](docs/images/main/drive-mobile.png)

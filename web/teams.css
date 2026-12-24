@@ -1,0 +1,39 @@
+#tmRoot,#tmData,.tmTeams,.tmForm,#tmMembers { display:grid; min-width:0; gap:16px; overflow-wrap:anywhere; }
+#tmRoot :is(h2,h3,p),.tmForm p { margin:0; }
+#tmRoot :is(p,small),.tmForm :is(p,small) { color:var(--muted); line-height:1.65; font-size:14px; }
+#tmRoot a { font-size:14px; font-weight:600; }
+.tmBar,.tmHeader,.tmBtns { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.tmBar { gap:18px; }
+.tmBar button { margin-left:auto; }
+.tmHeader { justify-content:space-between; }
+#tmError:empty { display:none; }
+#tmError { color:#a13920; }
+.tmBoard { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.tmBoard section { background:#e8eef9; padding:16px; border-radius:16px; display:grid; align-content:start; gap:12px; min-width:0; }
+#tmRoot .panel { padding:20px; display:grid; gap:12px; min-width:0; }
+#tmRoot .tmProject { padding:14px; text-decoration:none; color:#192c52; font-size:16px; }
+#tmRoot .tmProject:hover { border-color:#6383ff; }
+.tmProject progress { height:7px; width:100%; accent-color:#345cdd; }
+.tmState { color:#305bc7; background:#ecf2ff; font-size:13px; font-weight:500; padding:4px 10px; border-radius:11px; }
+.tmState:is([data-state=inspect],[data-state=review]) { color:#915012; background:#fff2dc; }
+.tmState:is([data-state=failed],[data-state=cancelled]) { color:#973734; background:#ffecea; }
+.tmState:is([data-state=succeeded],[data-state=accepted]) { color:#187555; background:#e1f6ee; }
+.tmRoster { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:10px; }
+.tmPerson,.tmForm section { display:grid; gap:6px; border:1px solid var(--rule); padding:14px; border-radius:12px; font-size:14px; min-width:0; }
+.tmPerson b { color:#254baf; }
+.tmStep { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:16px 0 4px; border-top:1px solid var(--rule); }
+.tmStep>div:first-child { min-width:min(100%,240px); flex:1; }
+.tmStep p,.tmGoal { white-space:pre-line; margin-top:8px!important; }
+#tmRoot .tmGoal { color:#172e58; background:#f3f7ff; padding:16px; border-radius:12px; }
+.tmForm { grid-column:1/-1; }
+.tmForm :is(select,input:not([type=checkbox]),textarea) { width:100%; max-width:100%; min-width:0; }
+.tmForm label:has(input[type=checkbox]) { display:flex; align-items:center; gap:10px; min-height:44px; }
+.tmForm input[type=checkbox] { width:18px; height:18px; flex-shrink:0; }
+#tmFiles { max-height:210px; overflow:auto; }
+@media(max-width:850px){
+  .tmBoard { grid-template-columns:1fr; }
+  #tmRoot .panel { padding:14px; }
+  .tmBar { gap:10px; }
+  .tmBtns { width:100%; gap:8px; }
+  .tmBtns button { flex:1 0 auto; min-height:44px; }
+}

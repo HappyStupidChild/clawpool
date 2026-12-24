@@ -1,7 +1,8 @@
 'use strict';
 function renderDrive(){
   if(page!=='drive'||!canOpen('drive'))return;
-  if($('#driveRoot')?.refreshDrive)return $('#driveRoot').refreshDrive();
+  const initialSpace=location.hash.split('/')[1]||'';
+  if($('#driveRoot')?.refreshDrive&&$('#driveRoot').dataset.from===initialSpace)return $('#driveRoot').refreshDrive();
   const host=$('#content'),owner=pool.user.id,auth=activeToken;
   views.delete(host);
   host.innerHTML=`<section id="driveRoot" class="panel">
@@ -25,7 +26,8 @@ function renderDrive(){
   const fileType=name=>name.includes('.')?name.split('.').at(-1).toUpperCase().slice(0,6):'文件';
   const scopeName=s=>({private:'本人',project:'项目',department:'部门'})[s.type];
   const roleLabel={manage:'管理',edit:'读写',read:'只读'};
-  let data,state={parent:'',trash:false,page:1,q:''},sequence=0,busy=false,next=0,loading=false;
+  root.dataset.from=initialSpace;
+  let data,state={...(initialSpace?{space:initialSpace}:{}),parent:'',trash:false,page:1,q:''},sequence=0,busy=false,next=0,loading=false;
   function draw(){
     const {space:s,spaces,quota:q,items,path,trash,total}=data;
     const write=s.role!=='read'&&!trash;

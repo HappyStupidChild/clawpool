@@ -50,6 +50,8 @@ Use the optional [PostgreSQL profile](docs/availability.md) for a single active 
 
 ## Agent conversations
 
+Use [agent teams](docs/teams.md) to plan projects, assign agents across devices, run level-by-level or sequential workflows and review deliveries. Delegation proposals need a human decision.
+
 Use the [model center](docs/models.md) to discover and test compatible models, set routing priorities, rotate encrypted channel credentials and review per-device changes before deployment. Monthly dispatch limits can apply per user, department or agent on a specific device. The on-call assistant keeps separate credentials.
 
 Use [File management](docs/drive.md) for personal, department and project files. Review versions, restore deleted items and send a specific version to an authorized agent. Administrators can copy files between explicitly authorized Worker drop folders. Sharing starts disabled.

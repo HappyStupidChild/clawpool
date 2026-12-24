@@ -6,6 +6,12 @@
 
 正式管理员通过 POST /api/device-config/read 读取最多 50 个节点的脱敏配置，POST /api/device-config/apply 仅接受按设备版本绑定的结构化变更，新密钥需要逐台封装。操作可通过运维批次与回执查询。[授权与使用指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/device-config.md)
 
+### 团队协作
+
+管理员与运维员通过 POST `/api/teams/list` 查询团队、设备智能体、可编辑空间和可见项目，`detail` 按项目 `id` 读取轮次。`files` 接受项目空间 `space`、搜索词 `q` 和从 1 开始的 `page`。
+
+写入需使用 `Idempotency-Key`。`save` 保存团队或归档，成员从 `roster` 选择，提交 `key`、`identity`、`role`、`supervisor`。`start` 提交团队 ID `team`、团队版本 `revision`、`name`、`goal`、`memory`、`mode`（`parallel` 或 `serial`）、`space` 和版本 ID 数组 `files`。`memory`、`delegate`、`return`、`rerun`、`accept`、`close` 均需项目 `id`、`flow` 和当前 `revision`。委派与退回还需已完成的 `source` 任务、接收人 `to` 和要求 `note`。验收还需 `note` 与是否发布到空间的布尔值 `publish`。详见[协作说明](teams.md)。
+
 ### 业务模型中心
 
 仅正式管理员可 POST 到 `/api/models/` 下的 `view`、`save`、`remove`、`test`、`discover`、`route` 和 `deploy`。禁止查询参数。按 `view` 返回的 `id`、`revision` 修改渠道，`devices` 每项只传 `id` 与 `identity`。保留已保存密钥时传 `keep: true` 且不要提交新值。路由首次保存用 `revision: "initial"`，`chain` 每项含 `channel` 和 `model`。
