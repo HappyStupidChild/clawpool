@@ -16,7 +16,7 @@ function renderOnCall(panel){
   let data,refreshing=false,acting=false,next=0,generation=0,mode='events';
   const allowed=()=>data.devices.filter(n=>data.policy.scope.some(s=>s.id===n.id&&s.identity===n.identity));
   const deviceList=()=>allowed().map(n=>`<option value="${esc(n.id)}">${esc(label(n))} · ${n.online?'在线':'离线'}</option>`).join('');
-  const names={events:'值班事件',goals:'持续跟踪',activity:'活动记录',notes:'个人记忆'};
+  const names={events:'值班事件',goals:'持续跟踪',jobs:'执行中',reports:'部门日报',activity:'活动记录',notes:'个人记忆'};
   panel.innerHTML=`<div id="duty">
     <section class="panel dcSection">
       <div class="dcLine"><h2>值班助手</h2><div class="dcActions">
@@ -54,7 +54,7 @@ function renderOnCall(panel){
     storage:'#management/storage',queue:'#queue',review:'#management/reliability',operation:'#commands'};
   function rows(){
     const {incidents,goals,notes,activity}=data;
-    const count={events:incidents.length,goals:goals.filter(g=>g.state!=='done').length,notes:notes.length};
+    const count={jobs:data.pending.length,events:incidents.length,goals:goals.filter(g=>g.state!=='done').length,notes:notes.length};
     update(el('Tabs'),Object.entries(names).map(([k,v])=>`<button data-tab="${k}" aria-pressed="${mode===k}">${v}${count[k]?' '+count[k]:''}</button>`).join(''));
     let body='';
     if(mode==='events')body=incidents.map(r=>`<article>
@@ -70,6 +70,14 @@ function renderOnCall(panel){
       ${g.condition&&g.observed?'<small>最近检查 '+when(g.observed)+'</small>':''}
       ${!g.condition&&g.state==='active'?'<small>下次巡检汇报时间不早于 '+when(g.next)+'</small>':''}
       ${g.state!=='done'?'<div class="dcActions">'+button('goal',g.id,g.state==='active'?'暂停':'恢复')+(g.condition?'':button('interval',g.id,'调整频率'))+button('finish',g.id,'结束')+'</div>':''}</article>`).join('');
+    if(mode==='jobs')body=data.pending.map(r=>`<article><a href="#commands/${esc(r.id)}">${esc(r.node)} · ${esc(data.rights[r.kind]||r.kind)}</a>
+      <small>${states[r.status]} · ${when(r.createdAt)}</small></article>`).join('')||'<p>本人暂无待完成操作，历史回执请查看活动记录。</p>';
+    if(mode==='reports'){
+      const {enabled,due,history,calendar:c}=data.reports;
+      body=`<div class="dcLine"><b>${!enabled?'未开启':!data.policy.enabled?'随值班暂停':c.time+' · '+esc(c.zone)}</b>${button('schedule','','汇报设置')}</div>
+        <small>${due&&data.policy.enabled?'下次预计 '+when(due)+'（浏览器时间）':'仅发送到本人总览。'}</small>`+
+        history.map((r,i)=>`<article>${esc(r.summary)}<small>${esc(r.zone)} · 送达 ${when(r.at)}</small>${button('report',String(i),'查看明细')}</article>`).join('');
+    }
     if(mode==='notes')body='<p>输入「记住 优先汇报离线设备」保存个人偏好。仅在值班开启、共享上下文且请模型分析时用于辅助回答，不能作为授权。</p>'+
       notes.map(r=>`<article>${esc(r.note)}<div class="dcLine"><small>${when(r.at)}</small>${button('forget',r.id,'忘记')}</div></article>`).join('');
     if(mode==='activity')body=activity.map(a=>`<article>
@@ -102,9 +110,46 @@ function renderOnCall(panel){
     showScope();
     rows();
   }
+  function cards(msg){
+    const names=msg.question.split(/[^\w-]+/);
+    const device=data.facts.nodes.find(x=>names.includes(x.id));
+    const list=device?[device]:data.facts.nodes;
+    const meter=(k,v)=>Number.isFinite(v)?`<label>${k}<meter min="0" max="100" value="${v}"></meter> ${Math.round(v)}%</label>`:'';
+    return list.length?`<div class="dutyCards"><small>当前设备状态 · ${when(data.now)}${list.length>4?' · 显示前 4 台':''}</small>`+
+      list.slice(0,4).map(n=>{
+        const r=data.devices.find(x=>x.id===n.id);
+        if(!r)return '';
+        return `<article><a href="#nodes/${esc(n.id)}">${esc(label(r))}</a> · ${!n.online?'离线':n.paused?'暂停接单':n.maintenance?'维护中':n.gateway?'在线':'网关异常'}
+          <small>并发 ${n.active} / ${n.slots} · 默认模型 ${esc(r.model||'未上报')}</small>${n.online?meter('CPU',r.cpu)+meter('内存',r.memory):''}
+          ${data.policy.enabled&&data.policy.grants.length?button('operate',n.id,'发起操作'):''}</article>`;
+      }).join('')+(list.length>4?'<a href="#nodes">查看全部设备</a>':'')+'</div>':'';
+  }
+  function schedule(){
+    const {calendar:c,revision,enabled}=data.reports;
+    const zones=[...new Set([c.zone,'Asia/Shanghai','UTC',Intl.DateTimeFormat().resolvedOptions().timeZone,...(Intl.supportedValuesOf?.('timeZone')||[])])];
+    edit('部门日报设置',`<div class="dutyEditor">
+      ${check('enabled','yes','开启个人汇报',enabled)}
+      <label>发送时间<input required type="time" name="time" value="${esc(c.time)}"></label>
+      <label>统计与发送时区<select name="zone">${select(zones,c.zone)}</select></label>
+      <div class="dcActions">${Array.from('一二三四五六日',(day,i)=>check('days',String(i+1),'周'+day,c.days.includes(i+1))).join('')}</div>
+      <p>按执行记录汇总各部门前一个自然日的工作。保留最近 30 份，只发到本人值班总览。巡检暂停时暂不发送，恢复时只补最近一期。</p></div>`,
+      '保存',f=>save('briefing',{revision,enabled:f.has('enabled'),calendar:{zone:f.get('zone'),time:f.get('time'),days:f.getAll('days').map(Number)}}));
+  }
+  async function report(r){
+    if(!r||busy())return;
+    try{
+      const v=await post('report',{date:r.date,zone:r.zone});
+      const max=Math.max(1,...v.details.map(d=>d.completed));
+      info('部门日报 · '+v.date,`<p>${esc(v.summary)} · ${esc(v.zone)}</p><div class="dutyReports">`+
+        v.details.map(d=>`<article><b>${esc(d.name)}${d.id&&d.name!==d.id?' · '+esc(d.id):''}</b>
+        <progress value="${d.completed}" max="${max}"></progress><small>完成 ${d.completed} 项 · 失败 ${d.failed} 次 · 结果不明 ${d.uncertain} 次</small></article>`).join('')+
+        '</div><p>柱长按完成数对比。重试按次统计，未运行的排队或取消任务不计入。</p>');
+    }catch(e){if(current())toast(e.message);}
+  }
   function conversation(messages,pending='',force=false){
     const thread=el('Thread'),end=thread.scrollHeight-thread.scrollTop-thread.clientHeight<36;
-    const history=messages.map(m=>`<div class="dutyQ" data-turn="${m.seq}">${esc(m.question)}${m.attachment?'<small>附件 · '+esc(m.attachment)+'</small>':''}</div><div class="dutyA">${esc(m.answer)}${m.source==='analysis'?'<button type="button" class="dutyRetry" data-retry="'+m.seq+'">重新生成</button>':''}${m.at?'<small>'+when(m.at)+'</small>':''}</div>`).join('');
+    const latest=messages.findLast(m=>m.source==='status');
+    const history=messages.map(m=>`<div class="dutyQ" data-turn="${m.seq}">${esc(m.question)}${m.attachment?'<small>附件 · '+esc(m.attachment)+'</small>':''}</div><div class="dutyA">${esc(m.answer)}${m===latest?cards(m):m.source==='report'?button('reports','','查看部门日报'):''}${m.source==='analysis'?'<button type="button" class="dutyRetry" data-retry="'+m.seq+'">重新生成</button>':''}${m.at?'<small>'+when(m.at)+'</small>':''}</div>`).join('');
     const waiting=pending?`<div class="dutyQ">${esc(pending)}</div><div class="dutyA" id="dutyPending" role="status">值班助手正在处理…</div>`:'';
     update(thread,history+waiting||
       '<div class="dutyA">可以说「等 mini-01 恢复接单后告诉我」，或直接说「把 mini-01 并发上限调到 3」。操作与授权变更会先显示预览。</div>');
@@ -164,6 +209,7 @@ function renderOnCall(panel){
   }
   function review(plan){
     edit(plan.policy?'核对授权与值班设置':'确认操作',`<p>${esc(plan.description)}</p>
+      ${plan.items?'<ol class="dutyBatch">'+plan.items.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ol><p>提交前逐台核验，任一项不符整批不提交。设备执行结果分别记录。</p>':''}
       <p>${plan.model?'模型提议，请核对设备和操作。':''}仅本次有效，过期时间 ${when(plan.expires)}。</p>`,
       plan.policy?'确认变更':'确认执行',async()=>save('confirm',{id:plan.id,confirmed:true}));
   }
@@ -362,14 +408,17 @@ function renderOnCall(panel){
       if(confirm('离开权限编辑并进入模型接入？当前未保存的修改会放弃。'))modelEditor();
     };
   }
-  function operation(){
+  function operation(preferred){
     const options=data.policy.grants.filter(k=>k!=='auto.probe');
     if(!data.policy.enabled||!allowed().length||!options.length)return settings();
     const devices=allowed();
-    edit('发起设备操作',`<label>设备<select name="node">${deviceList()}</select></label>
+    edit('发起设备操作',`<label>首台设备<select name="node">${deviceList()}</select></label>
+      ${devices.length>1?'<details id="dutyMore"><summary>批量选择其他设备</summary><div class="dutyChoices">'+devices.map(n=>check('also',n.id,label(n),false)).join('')+'</div></details>':''}
       <label>操作<select name="kind">${options.map(k=>`<option value="${k}">${esc(data.rights[k])}</option>`).join('')}</select></label>
       <div id="dutyParam"></div>`,'预览操作',async f=>{
-        const d=Object.fromEntries(f);
+        const d=Object.fromEntries(f),nodes=[d.node,...f.getAll('also')];
+        delete d.also;
+        if(nodes.length>1){d.nodes=nodes;delete d.node;}
         if(d.kind==='capacity')d.value=Number(d.value);
         const plan=await post('plan',d);
         review(plan);return false;
@@ -378,19 +427,33 @@ function renderOnCall(panel){
     const change=()=>{
       const kind=fields.querySelector('[name=kind]').value;
       const n=devices.find(r=>r.id===fields.querySelector('[name=node]').value);
+      const selected=[n];
+      for(const option of fields.querySelectorAll('[name=also]')){
+        option.disabled=option.value===n.id;
+        if(option.disabled)option.checked=false;
+        else if(option.checked)selected.push(devices.find(x=>x.id===option.value));
+      }
+      if($('#dutyMore'))$('#dutyMore summary').textContent='批量选择其他设备 · 共 '+selected.length+' 台';
+      const ceiling=Math.min(...selected.map(r=>r.ceiling));
       let html='';
-      if(kind==='capacity')html=`<label>并发上限（1 至 ${n.ceiling}）<input type="number" min="1" max="${n.ceiling}" name="value" required></label>`;
+      if(kind==='capacity')html=`<label>并发上限（1 至 ${ceiling}）<input type="number" min="1" max="${ceiling}" name="value" required></label>`;
       if(kind==='agent.add')html='<label>新智能体 ID<input name="value" required maxlength="64" pattern="[a-z][a-z0-9_\\-]*"></label>';
       if(kind==='model.set'||kind.startsWith('skill.')){
-        const values=kind==='model.set'?n.models:n.skills.filter(x=>x.enabled===(kind==='skill.disable')).map(x=>x.name);
+        const choices=r=>kind==='model.set'?r.models:r.skills.filter(x=>x.enabled===(kind==='skill.disable')).map(x=>x.name);
+        const values=choices(n).filter(v=>selected.every(r=>choices(r).includes(v)));
         html=`<label>${kind==='model.set'?'模型':'技能'}<select name="value" required><option value="">${values.length?'请选择':'无可选项，请核对设备清单及授权'}</option>${select(values)}</select></label>`;
       }
       $('#dutyParam').innerHTML=html;
     };
-    fields.querySelectorAll('select').forEach(e=>e.onchange=change);
+    if(preferred)fields.querySelector('[name=node]').value=preferred;
+    fields.querySelectorAll('select,[name=also]').forEach(e=>e.onchange=change);
     change();
   }
   function action(op,id){
+    if(op==='operate')return operation(id);
+    if(op==='reports'){mode='reports';rows();el('Rows').scrollIntoView({block:'nearest'});return;}
+    if(op==='schedule')return schedule();
+    if(op==='report')return report(data.reports.history[+id]);
     if(op==='track'){
       if(!data.policy.enabled||!allowed().length)return settings();
       edit('新建跟踪',`<label>设备<select name="node">${deviceList()}</select></label>

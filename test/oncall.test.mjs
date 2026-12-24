@@ -285,3 +285,69 @@ test('Pausing, manual stop, expiration and device replacement never count as suc
   assert.equal((await item()).state,'paused');
   assert.equal((await item()).hits,0);
 });
+
+test('Multi-device plans are atomic at admission and share a fleet batch at delivery',async t=>{
+  const {api,p,settings,confirm,second}=await lab(t,{workers:{mini:key(),studio:key()}});
+  p.transaction(()=>p.fleet.heartbeat({id:'studio',instance:'qa',mock:false,cpu:20,memory:15,slots:3,
+    agents:['main'],tags:[],running:[],machine:{fingerprint:'c'.repeat(64),hostname:'another-host',
+    agents:[{id:'main'}],skills:[],checkedAt:p.clock(),ready:true,managed:true,gateway:true}}));
+  await settings({grants:['probe','pause','resume','capacity']});
+  const nodes=['mini','studio'];
+  assert.deepEqual(localIntent('批量调整并发 mini、studio 到 2'),{kind:'capacity',nodes,value:2});
+  await api('plan',{kind:'pause',nodes:['mini','mini']},400);
+  await api('plan',{kind:'pause',nodes:['mini','unknown']},403);
+  const bad=await api('plan',{kind:'pause',nodes});
+  p.action('studio','pause');
+  await confirm(bad,409);
+  assert.equal(!!p.nodes().find(n=>n.id==='mini').paused,false);
+  p.action('studio','resume');
+  const a=await api('chat',{text:'批量调整并发 mini、studio 到 2'});
+  assert.equal(a.plan.items.length,2);
+  await confirm(a.plan);
+  assert.ok(p.nodes().every(n=>n.cap===2));
+  const {plan}=await api('chat',{text:'批量核验设备 mini、studio'});
+  await confirm(plan,404,second);
+  const result=await confirm(plan);
+  assert.equal(result.operations.length,2);assert.ok(result.batchId);
+  assert.deepEqual((await confirm(plan)).operations,result.operations);
+  assert.equal((await api('view')).pending.length,2);
+  assert.equal((await api('view',{},200,second)).pending.length,0);
+  assert.equal(p.sql("SELECT count(*) n FROM operations WHERE kind='probe'").get().n,2);
+});
+test('Daily reporting respects owner, civil days, pause, clock advances, private details and idempotency',async t=>{
+  const {api,p,settings,confirm,second,advance}=await lab(t);
+  await settings();
+  const question='每天上午九点汇总所有部门昨天完成的工作，并发送给我。';
+  const {plan}=await api('chat',{text:question});
+  assert.match(plan.description,/09:00/);
+  assert.equal((await api('view')).reports.enabled,false);
+  await confirm(plan);
+  const {reports}=await api('view');
+  assert.ok(reports.due>p.clock());
+  assert.equal(reports.calendar.zone,'Asia/Shanghai');
+  assert.equal(reports.calendar.time,'09:00');
+  const attempt=p.sql('INSERT INTO job_attempts(jobId,attempt,node,agent,startedAt,endedAt,outcome) VALUES(?,?,?,?,?,?,?)');
+  p.sql("INSERT INTO org_departments VALUES('sales','市场部','',0,1)").run();
+  p.sql("INSERT INTO grants VALUES('job1','user:qa',NULL,'sales')").run();
+  for(const [i,time] of [10,11,9,34].entries()){
+    const ms=reports.due-time*3600000;
+    attempt.run(i<2?'job1':'job'+i,i+1,'mini','main',ms-300,ms,i?'succeeded':'failed');
+  }
+  await settings({enabled:false});
+  advance(reports.due-p.clock());p.duty.scan();
+  assert.equal((await api('view')).reports.history.length,0);
+  await settings();advance(31000);p.duty.scan();
+  const v=await api('view');
+  assert.equal(v.reports.history.length,1);
+  assert.equal(v.messages.at(-1).source,'report');
+  const {date,zone}=v.reports.history[0];
+  await api('report',{date,zone},404,second);
+  assert.deepEqual((await api('report',{date,zone})).details,[{id:'sales',name:'市场部',completed:1,failed:1,uncertain:0}]);
+  advance(60000);p.duty.scan();
+  assert.equal((await api('view')).reports.history.length,1);
+  advance(5*86400000);p.duty.scan();
+  assert.equal((await api('view')).reports.history.length,2);
+  await api('briefing',{revision:reports.revision,calendar:reports.calendar,enabled:false});
+  await api('briefing',{revision:reports.revision,calendar:reports.calendar,enabled:true},409);
+  assert.equal((await api('view')).reports.enabled,false);
+});

@@ -26,7 +26,8 @@
 | settings | revision 与完整 policy。enabled、share、digest 为布尔值，interval 为 30、60、120、300 秒，threshold 为 1 至 10 次，grants 使用 rights 的键，scope 使用 devices 中的 id 与 identity |
 | chat | text 最长 500 字。建议携带 thread 与 threadRevision（current.revision），非默认会话必填。单次自由提问传 askModel=true、revision（view.modelAccess.revision）及 policyRevision（view.revision）。策略或模型变更返回 409，需刷新并重新确认。返回 answer 和可能需要管理员确认的 plan。记忆和跟踪指令直接创建相应记录 |
 | progress、stop | 在 chat 传 askModel=true、每次唯一的 generation 后，发送相同 generation 查询 active 和 preview 或请求终止。仅当前请求的管理员可见。终止成功时原 chat 返回 stopped=true |
-| plan、confirm | 预览提交 kind、node 和必要的 value。确认提交预览返回的 id 和 confirmed=true。相同提议成功后可在记录保留期内查回相同结果。过期或策略、设备变化后重新预览 |
+| briefing、report | view.reports 返回本人的日历与最近 30 期。保存传 revision、enabled 和 calendar（zone、time、days）。读一期传 date、zone。暂停值班时不投递 |
+| plan、confirm | 预览提交 kind、node 和必要的 value。批量以 nodes 数组代替 node，选 2 至 30 台。items 列出逐台影响，提交设备指令后返回 batchId、operations。view.pending 为本人的待处理指令。确认提交预览返回的 id 和 confirmed=true。相同提议成功后可在记录保留期内查回相同结果。过期或策略、设备变化后重新预览 |
 | track、goal | 创建传 node、hours（1 至 720 的整数）。定时汇报另传 interval（分钟），条件跟踪改传 condition（online、ready、idle、delivered）。修改传 id、revision、state（active、paused、done）。仅定时计划支持修改 interval。条件计划查看 hits、observed、reason 与 outcome（met、expired、stopped），界面忽略其定时间隔和 next 值 |
 | incident | id、revision、take（布尔值），接管或交还 |
 | forget、clear | forget 使用本人偏好 id。clear 使用 thread、revision（current.revision）、confirm=true，清空本人指定会话与该会话待确认提议 |
