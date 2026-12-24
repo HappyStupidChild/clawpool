@@ -1,0 +1,77 @@
+#msgBadge { background:#e2edff; color:#234991; border-radius:12px; padding:1px 6px; font-size:12px; font-weight:650 }
+#msgHome { color:var(--ink); font-size:14px; line-height:1.55; overflow-wrap:anywhere; min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:18px }
+#msgHome :is(h2,h3,p,form,fieldset,article) { margin:0; min-width:0 }
+#msgHome h2 { font-size:20px; font-weight:660 }
+#msgHome h3 { font-size:16px; font-weight:630; margin:4px 0 }
+#msgHome p { color:#526580 }
+#msgHome small { font-size:13px; color:#566984 }
+#msgHome [hidden],#msgAlert:empty,#msgError:empty,#msgFoot:empty { display:none!important }
+#msgHome :is(button,a) { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:0; max-width:100%; min-height:38px; white-space:normal; font-size:14px; line-height:1.4; margin:0 }
+#msgHome :is(button.simple,a) { color:var(--blue); font-weight:550; padding:0; text-decoration:none; background:none; border:0 }
+#msgHome :is(button.simple,a):hover { text-decoration:underline }
+#msgHome .icon { width:18px; height:18px; flex:none }
+#msgHome :is(.msgFlex,.msgBar,#msgTabs button) { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
+#msgHome .msgBar { justify-content:space-between }
+#msgBoard { display:grid; grid-template-columns:minmax(0,1fr); gap:14px }
+#msgTabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+#msgHome #msgTabs button { justify-content:space-between; padding:14px 18px; background:white; border:1px solid var(--rule); color:#475b78; border-radius:13px }
+#msgTabs strong { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums }
+#msgHome #msgTabs button[aria-pressed=true] { background:#2258c5; color:white; border-color:#2258c5 }
+#msgHome #msgTabs button:hover { border-color:var(--blue) }
+#msgHome .msgPanel { background:white; border:1px solid var(--rule); border-radius:16px; box-shadow:0 3px 10px #243f7304; min-width:0 }
+#msgHome #msgFilters,#msgHome .msgPanel>.msgBar { padding:16px 20px }
+#msgHome #msgFilters :is(input,select) { font-size:14px; min-width:0; width:auto; margin:0; max-width:100%; height:40px }
+#msgHome #msgSearch { flex:1; max-width:390px }
+#msgHome #msgRead { margin-left:auto }
+#msgList { border-bottom:1px solid var(--rule) }
+#msgHome .msgRow { display:grid; grid-template-columns:40px minmax(0,1fr) auto; gap:14px; border-top:1px solid var(--rule); padding:18px 20px; align-items:start }
+#msgHome .msgFresh { background:#fafcff }
+#msgHome .msgSymbol { display:grid; place-items:center; width:40px; height:40px; background:#edf2ff; color:#335dc6; border-radius:13px }
+#msgHome [data-source=approval] .msgSymbol { background:#fff2dd; color:#986011 }
+#msgHome [data-source=studio] .msgSymbol,#msgHome [data-source=team] .msgSymbol { background:#e4f6f3; color:#147369 }
+#msgHome [data-source=reminder] .msgSymbol { color:#7752b3; background:#f4edff }
+#msgHome .msgMeta { gap:8px; font-size:12px }
+#msgHome .msgDot { color:#2458bf; font-weight:600 }
+#msgHome .msgTodo { color:#854918; background:#fff0d4; border-radius:6px; padding:1px 7px }
+#msgHome .msgActions { align-self:center; column-gap:18px; row-gap:0 }
+#msgHome .msgActions :is(a,button) { min-height:40px }
+#msgHome .msgEmpty { text-align:center; padding:44px 12px; border-top:1px solid var(--rule) }
+#msgHome .msgEmpty .icon { width:30px; height:30px; color:#607ca6 }
+#msgHome .msgTip p { font-size:13px }
+#msgHome #msgDialog { width:min(460px,calc(100% - 24px)); padding:22px; border:0; border-radius:18px; color:inherit; max-height:88dvh; overflow:auto }
+#msgHome :is(#msgBody,#msgForm,fieldset,label) { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); min-width:0 }
+#msgHome #msgForm { margin-top:16px }
+#msgHome fieldset { border:1px solid var(--rule); border-radius:10px; padding:14px }
+#msgHome fieldset label { display:flex; align-items:center }
+#msgHome input { width:100%; min-width:0; max-width:100%; margin:0; font-size:16px }
+#msgHome input[type=checkbox] { width:18px; height:18px; accent-color:var(--blue) }
+#msgHome #msgError,#msgHome #msgAlert { color:#a93525 }
+#msgHome #msgFoot { justify-content:flex-end }
+@media(max-width:900px){
+  #msgHome .msgRow { grid-template-columns:38px minmax(0,1fr); row-gap:4px }
+  #msgHome .msgActions { grid-column:2 }
+  #msgHome #msgTabs button { padding:11px }
+}
+@media(max-width:620px){
+  #msgHome,#msgBoard { gap:12px }
+  #msgTabs { grid-template-columns:1fr 1fr; gap:8px }
+  #msgHome #msgTabs button { padding:8px 12px; gap:4px }
+  #msgTabs strong { font-size:19px }
+  #msgHome .msgBar>.msgFlex { flex:1 0 100% }
+  #msgHome :is(.msgBar,.msgFlex) button { min-height:44px }
+  #msgHome .msgBar>.msgFlex button { flex:1; padding:6px }
+  #msgHome .msgRow,#msgHome #msgFilters,#msgHome .msgPanel>.msgBar { padding:14px }
+  #msgHome .msgRow { grid-template-columns:32px minmax(0,1fr); column-gap:10px }
+  #msgHome .msgSymbol { width:32px; height:32px; border-radius:10px }
+  #msgHome .msgActions { grid-column:1/-1; justify-content:flex-end; gap:0 14px }
+  #msgHome #msgFilters { display:grid; grid-template-columns:minmax(0,1fr) auto }
+  #msgHome #msgFilters :is(input,select) { width:100%; font-size:16px; height:44px }
+  #msgHome #msgSearch { grid-row:2; max-width:none }
+  #msgHome #msgFilters #msgRead { grid-row:1; grid-column:2; width:100% }
+  #msgHome #msgFilters #msgType { grid-row:1; grid-column:1 }
+  #msgHome #msgFilters button[type=submit] { grid-row:2; grid-column:2 }
+  #msgHome #msgDialog { padding:15px }
+  #msgHome #msgDialog button { padding:6px 10px }
+  #msgHome .msgMeta { gap:5px }
+  #msgHome small { font-size:12px }
+}

@@ -90,6 +90,7 @@ function quickFeatures(){
     add('ledger','usage','用量月报','按部门、设备或模型核对用量','usage','账单 成本 费用 token 导出 应用月报 能力月报 执行明细',()=>openLedger());
     add('budgets','usage','部门预算','查看本月费用和预警','usage','成本 额度 用量',()=>openBudgets());
   }
+  screen('messages','未读、待办、稍后提醒与推送','bell','消息中心 审批 通知 个人提醒');
   screen('workbench','常用任务、草稿、会话与计划','home','员工工作台 我的工作');
   screen('overview','查看集群状态和待处理事项','home','首页 仪表盘');
   screen('nodes','查看 Mac、设备状态和智能体','server',staff?'设备列表 维护检查 接单 OpenClaw':'设备列表 OpenClaw');

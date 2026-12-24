@@ -59,6 +59,8 @@
   <script defer src="/skill-market.js"></script>
   <link rel="stylesheet" href="/remote.css">
   <script defer src="/remote.js"></script>
+  <link rel="stylesheet" href="/messages.css">
+  <script defer src="/messages.js"></script>
   <link rel="stylesheet" href="/automation.css">
   <script defer src="/automation.js"></script>
   <link rel="stylesheet" href="/studio.css">
@@ -265,6 +267,7 @@
       <div class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>ClawPool</div>
       <div id="moduleBar" role="group" aria-label="功能模块"></div>
       <nav id="destinations" aria-label="主导航">
+        <a href="#messages"><svg class="icon"><use href="#bell"/></svg><span class="navFull">消息中心</span><span class="navShort" aria-hidden="true">消息</span><span id="msgBadge" hidden></span></a>
         <a href="#workbench"><svg class="icon"><use href="#home"/></svg><span class="navFull">我的工作</span><span class="navShort" aria-hidden="true">工作台</span></a>
         <a href="#overview"><svg class="icon"><use href="#home"/></svg><span class="navFull">集群概览</span><span class="navShort" aria-hidden="true">概览</span></a>
         <a href="#nodes"><svg class="icon"><use href="#server"/></svg><span class="navFull">节点管理</span><span class="navShort" aria-hidden="true">节点</span></a>

@@ -4,7 +4,7 @@
 
 ![自动化中心电脑界面](images/automation.png)
 
-[手机界面](images/automation-mobile.png) · [工作流画布](studio.md) · [定时派单](schedules.md)
+[手机界面](images/automation-mobile.png) · [消息中心](messages.md) · [工作流画布](studio.md) · [定时派单](schedules.md)
 
 ## 从一条内存提醒开始
 

@@ -2,7 +2,7 @@
 
 每个计划由唯一的调度器按指定时区运行。提交后可以关闭网页或让手机离线。执行仍需调度器可用、网络连通，并有符合条件的 Mac 在线接单。升级不会替你创建计划，预览不会调用模型。
 
-管理员和运维员也可以从[自动化中心](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.95/docs/automation.md)进入「管理计划」。如需定时运行多节点画布，请创建日历触发规则。
+管理员和运维员也可以从[自动化中心](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.96/docs/automation.md)进入「管理计划」。如需定时运行多节点画布，请创建日历触发规则。
 
 ## 先试一次
 

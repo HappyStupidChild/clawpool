@@ -106,6 +106,9 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   const {confirmation}=await api('automation/preview',trigger);
   const issueRule=()=>api('automation/save',{...trigger,enable:true,confirmation},'qa-auto');
   const rule=await issueRule();
+  const personal={title:'交接后复核',at:Date.now()+3600000};
+  const personalReceipt=await api('messages/remind',personal,'qa-personal');
+  const pendingReminders=()=>api('messages/list',{tab:'future',type:'reminder'});
   const activity=async()=> (await api('automation/history',{id:rule.id})).items;
   const job=await api('jobs',{agent:'main',pin:'lab',prompt:'isolated takeover'});
   const calls=()=>run('docker','exec',worker,'cat','/tmp/calls').split('\n').length;
@@ -124,6 +127,11 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   assert.equal(triggered.subject,job.id);
   assert.equal(triggered.outcome,'started');
   assert.equal((await activity()).length,1);
+  assert.equal((await pendingReminders()).items[0].id,personalReceipt.id);
+  const inbox=(await api('messages/list',{type:'studio'})).items;
+  assert.equal(inbox.length,1);
+  const {item,revision}=inbox[0];
+  await api('messages/seen',{items:[{item,revision}]},'qa-read');
   const resumed=await view();
   assert.equal(resumed.goals[0].id,goal);
   assert.equal(resumed.notes.length,1);
@@ -191,6 +199,11 @@ startWorker({url,id:'lab',agents:['main'],slots:1,token:process.env.WORKER_TOKEN
   assert.equal(studio.runs.length,1);
   assert.equal(studio.inbox.length,1);
   assert.equal(studio.inbox[0].run,triggered.run);
+  assert.equal(studio.inbox[0].seen,1);
+  assert.deepEqual(await api('messages/remind',personal,'qa-personal'),personalReceipt);
+  assert.equal((await pendingReminders()).count,1);
+  assert.equal((await api('messages/list',{type:'studio',tab:'unread'})).count,0);
+  console.log('PASS message receipt, personal reminder and read state persisted across takeover');
   console.log('PASS one persisted automation event, workflow and inbox entry across both failovers and handoff');
 }catch(e){
   if(created){

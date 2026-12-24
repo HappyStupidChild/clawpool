@@ -4,7 +4,7 @@ const $ = selector => document.querySelector(selector);
 const tokenKey = 'clawpoolToken';
 let activeToken=null;
 const titles = {
-  workbench:'我的工作', overview:'集群概览', nodes:'节点管理', certificates:'证书管理', openclaw:'OpenClaw 管理', management:'管理中心', connections:'接入诊断', coverage:'授权覆盖', chat:'统一对话', agents:'智能体目录', commands:'运维审批', operationBatches:'运维批次', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
+  messages:'消息中心', workbench:'我的工作', overview:'集群概览', nodes:'节点管理', certificates:'证书管理', openclaw:'OpenClaw 管理', management:'管理中心', connections:'接入诊断', coverage:'授权覆盖', chat:'统一对话', agents:'智能体目录', commands:'运维审批', operationBatches:'运维批次', jobs:'任务队列', sent:'我的派单', following:'我的关注', results:'结果中心', executions:'执行记录', load:'负载分析', progress:'任务进度', queue:'排队诊断', workflows:'工作流',
   skillMarket:'技能市场', apiCenter:'API 管理', remote:'远程管理', automation:'自动化中心', studio:'工作流画布', staff:'员工档案', teams:'团队协作', models:'模型中心', knowledge:'企业知识库', drive:'文件管理', files:'资料库', usage:'用量统计', events:'操作日志', users:'用户权限', apps:'应用接入', appOrders:'应用工单'
 };
 const states = { pending:'待审批', queued: '排队中', running: '执行中', review: '待核查', succeeded: '已完成', failed: '失败', cancelled: '已取消' };
@@ -117,6 +117,7 @@ async function request(path, body, requestId) {
     throw Error('登录状态已改变');
   }
   const headers = token ? { Authorization: 'Bearer ' + token } : {};
+  if(path==='state')headers['X-ClawPool-Messages']='badge';
   if(path==='state')headers['X-ClawPool-Files']='recent-knowledge';
   if(pool&&isAdmin()&&/^(?:jobs\/[\w-]+|apps\/[\w-]+\/receipts)$/.test(path)&&
     (path.startsWith('apps/')||!body&&validRef(path.slice(5))))headers['X-ClawPool-App-Status']='effective';
@@ -448,6 +449,7 @@ function render(force=false) {
   memberRoster.clear();
   let html;
   switch (page) {
+    case 'messages': return renderMessages(force===true);
     case 'workbench': return renderWorkbench(force===true);
     case 'overview': html = overview(); break;
     case 'staff': return renderStaff();

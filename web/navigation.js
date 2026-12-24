@@ -3,7 +3,7 @@
 // Existing anchors retain their badges, accessible names and deep links.
 const moduleNavigation=(()=>{
   const catalog=[
-    ['work','工作台','home',['overview','workbench','sent','following','results','progress']],
+    ['work','工作台','home',['overview','workbench','messages','sent','following','results','progress']],
     ['assist','AI 助手','ocIcon',['chat','management/oncall']],
     ['staff','AI 员工','people',['staff','agents','teams','users/positions','skillMarket']],
     ['tasks','任务协作','flow',['jobs','queue','workflows','studio','automation']],
@@ -62,7 +62,7 @@ const moduleNavigation=(()=>{
     for(const [group,b] of buttons){
       const links=list(group);
       b.hidden=links.length===0;
-      const alerts=links.map(a=>a.querySelector('#cmBadge:not([hidden]),#pendingCount:not([hidden]),#appCount:not([hidden]),#followBadge:not([hidden])'))
+      const alerts=links.map(a=>a.querySelector('#cmBadge:not([hidden]),#pendingCount:not([hidden]),#appCount:not([hidden]),#followBadge:not([hidden]),#msgBadge:not([hidden])'))
         .filter(Boolean).map(n=>n.textContent);
       b.classList.toggle('hasAlert',alerts.length>0);
       b.setAttribute('aria-label',labels.get(group)+(alerts.length?'，有待处理事项':''));

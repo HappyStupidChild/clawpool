@@ -110,17 +110,23 @@ function renderAutomation(force=false){
     el.textContent=e.status?e.message:'请求未确认，请先刷新并核对记录。';
     if(dialog.open)el.scrollIntoView({block:'nearest'});
   }
+  let linked=true;
   async function load(full=false){
     if(!here()||busy||dialog.open||!operationOnline()||loading)return;
     loading=true;
     const n=++seq;
     try{
-      const [next,history]=await Promise.all([request('automation/list',{refresh:!full&&!!data}),request('automation/history',{})]);
+      const [next,recent]=await Promise.all([request('automation/list',{refresh:!full&&!!data}),request('automation/history',{})]);
       if(!here()||seq!==n||dialog.open)return;
-      data={...data,...next,recent:history.items};
+      data={...data,...next,recent:recent.items};
       last=Date.now();
       $('#auAlert').textContent='';
       paint();
+      if(linked){
+        linked=false;
+        const [,rule,record]=location.hash.split('/');
+        if(itemId.test(rule||'')&&Number.isSafeInteger(+record)&&+record>0)history(rule,false,+record+1);
+      }
     }catch(e){if(here()&&seq===n)fail(e);}
     finally{if(seq===n)loading=false;}
   }
@@ -165,8 +171,8 @@ function renderAutomation(force=false){
     last=0;
     toast('规则已更新');
   }
-  function history(id,more=false){
-    call('history',{id,before:more?cursor:0},res=>{
+  function history(id,more=false,before=0){
+    call('history',{id,before:more?cursor:before},res=>{
       historyId=id;
       historyItems=more?[...historyItems,...res.items]:res.items;
       cursor=historyItems.at(-1)?.seq||0;

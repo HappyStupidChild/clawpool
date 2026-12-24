@@ -85,7 +85,7 @@ function clearWorkspace() {
 function canOpen(view) {
   if (!Object.hasOwn(titles,view)) return false;
   if (view==='staff'||view==='teams'||view==='studio'||view==='automation')return !pool.demo&&canOperate();
-  if (view==='chat'||view==='drive'||view==='knowledge') return !pool.demo&&(canOperate()||role()==='employee');
+  if (view==='messages'||view==='chat'||view==='drive'||view==='knowledge') return !pool.demo&&(canOperate()||role()==='employee');
   if (view==='results'||view==='sent'||view==='following') return canOperate() || role()==='employee';
   if (view==='workbench') return role()==='employee'&&!pool.demo;
   if (view==='progress') return role()==='employee';
@@ -108,6 +108,7 @@ function configureSession() {
   $('#appCount').textContent = isAdmin() ? approvalCount() || '' : '';
   $('#navJobsLabel').textContent=role()==='employee'?'我的任务':'任务队列';
   syncFollowBadge();
+  syncMessageBadge();
   moduleNavigation.configure();
   $('#mode').title = [pool.user?.id,pool.user?.department].filter(Boolean).join(' · ');
 }
@@ -164,7 +165,7 @@ function setupRoute() {
   $('#contextAction').innerHTML = quick ? icon(({files:'updateIcon',users:'people',commands:'controls',apps:'plug'})[page]||'add')+esc(quick[0]) : '';
   $('#contextAction').onclick = quick?.[1] || null;
   $('#openAudit').hidden = !isAdmin() || page!=='events';
-  $('#filters').hidden = ['overview','workbench','chat','knowledge','drive','skillMarket','remote','apiCenter','models','teams','staff','studio','automation','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','openclaw','management','coverage','files'].includes(page) || !!deviceId;
+  $('#filters').hidden = ['overview','workbench','messages','chat','knowledge','drive','skillMarket','remote','apiCenter','models','teams','staff','studio','automation','agents','workflows','commands','operationBatches','appOrders','queue','progress','sent','following','results','executions','load','connections','certificates','openclaw','management','coverage','files'].includes(page) || !!deviceId;
   $('#search').value = '';
   $('#search').placeholder = ({
     nodes:'搜设备或智能体',jobs:'搜索本页任务、应用或技能',apps:'搜应用、平台、负责人、能力或设备',usage:'搜索部门或智能体',
