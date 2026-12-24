@@ -197,9 +197,16 @@ function manager(clock){
         catch{remoteUpdate={available:false,enabled:false,reason:'请检查本机升级授权文件和目录权限。'};}
       }
       const policy=config?.managed?await policyView(config.id):null;
+      let share;
+      if(config?.managed){
+        try{
+          const {localShare}=await import('../lib/worker-share.mjs');
+          share=localShare(dir,id,config.url,selected.current.env.WORKER_TOKEN).state();
+        }catch{}
+      }
       const delegation=config?.managed?await delegationView(config.id):null;
       const upgrade=delegation?.grants.upgrades?await upgradeReport(openclaw):null;
-      return {version:releaseVersion,remoteUpdate,policy,delegation,upgrade,network,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
+      return {version:releaseVersion,remoteUpdate,policy,delegation,upgrade,network,share,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='location'){
@@ -262,6 +269,16 @@ function manager(clock){
       saveConfig(dir,config.id,current,{AGENTS:agents.join(','),TAGS:tags.join(','),SLOTS:String(slots),
         WORKER_FOLLOW_AGENTS:options.followAgents?'1':'0',WORKER_SLOT_CEILING:String(options.slotCeiling??'')});
       return {message:'已保存到本机。请在下一轮探测和心跳后核对调度端的生效范围。旧版 Worker 请先排空任务再升级并重载。'};
+    }
+    if(action==='share'){
+      fields(body,['id','revision','shareRevision','mode','confirm']);
+      const {config,current}=profile(body.id);
+      ensure(config.managed&&body.confirm===config.id&&body.revision===config.revision,'请核对当前登记、受限管理和节点 ID。');
+      try{
+        const {localShare}=await import('../lib/worker-share.mjs');
+        localShare(dir,config.id,config.url,current.env.WORKER_TOKEN).save(body.shareRevision,body.mode);
+      }catch{fail('共享目录无法保存，请检查授权版本、安装目录和写入权限。');}
+      return {message:body.mode==='off'?'已关闭设备文件共享，原有文件保留。':'已开启专用目录共享，下一次心跳会自动上报。'};
     }
     if(action==='delegation'){
       fields(body,['id','revision','delegationRevision','grants','confirm']);
@@ -374,7 +391,7 @@ export async function startPanel({clock=Date.now,idleMs=1800000}={}){
         const [file,type]=assets.get(req.url);
         return send(200,readFileSync(join(dir,'worker-ui',file)),type);
       }
-      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|location|upgrades|policy|delegation|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
+      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|location|upgrades|policy|delegation|share|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
       if(req.headers.origin!==origin||req.headers.authorization!=='Bearer '+key||
          !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||
          (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();

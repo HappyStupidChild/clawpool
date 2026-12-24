@@ -68,7 +68,7 @@
 
 ![调度主备和任期记录](docs/images/availability.png)
 
-**文件管理**　[管理个人、部门和项目文件](docs/drive.md)，从版本记录恢复文件，或直接选择智能体处理指定版本。[手机界面](docs/images/main/drive-mobile.png)
+**文件管理**　[管理个人、部门和项目文件](docs/drive.md)，从版本记录恢复文件，或直接选择智能体处理指定版本。机主授权后可在[专用共享目录之间复制文件](docs/drive.md#设备共享目录与跨设备复制)。[手机界面](docs/images/main/drive-mobile.png)
 
 **统一对话**　打开[统一对话中心](http://127.0.0.1:4310/#chat)，可选择多台设备上同名的智能体进行群聊，指定回复成员，交接资料，将已完成的答复转成任务或工作流。查看[操作说明](docs/conversations.md)和[手机界面](docs/images/main/conversations-mobile.png)。此功能在 main 开发版中提供。
 

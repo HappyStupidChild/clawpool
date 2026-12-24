@@ -82,7 +82,7 @@ async function verify(template){
       }
       assert.ok(ready,template+' '+host+' '+last+'\n'+log);
       const hello='/api/worker/hello';
-      const authPaths=['/api/enroll','/api/worker/heartbeat','/api/worker/claim','/api/worker/finish'];
+      const authPaths=['/api/enroll','/api/worker/heartbeat','/api/worker/claim','/api/worker/finish','/api/worker/drive'];
       const response=await send('POST',hello);
       assert.equal(response.status,200);
       assert.deepEqual(JSON.parse(response.data),{service:'ClawPool',purpose:'worker',version:releaseVersion});

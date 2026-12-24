@@ -689,7 +689,22 @@ const delegationOptions={
 };
 const delegationDialog=$('delegationDialog'),delegationKeys=Object.keys(delegationOptions);
 let editingDelegation;
-function showDelegation({config,delegation}){
+$('fileShareApply').onclick=()=>{
+  if(!status?.config?.managed||!status.share)return;
+  const {id,revision}=status.config,confirm=$('fileShareConfirm').value;
+  if(confirm!==id){feedback('请核对本机节点 ID。',true);return;}
+  const shareRevision=status.share.revision,mode=$('fileShareMode').value;
+  run('正在核对本机目录和共享授权…',async()=>{
+    const r=await api('share',{id,revision,shareRevision,mode,confirm});
+    return afterWrite(id,r.message);
+  });
+};
+function showDelegation({config,delegation,share}){
+  $('fileShareCard').hidden=!config?.managed||!share;
+  if(config?.managed&&share){
+    set('fileSharePath','节点 '+config.id+' · Worker 安装目录下的 ClawPool-Shared-'+config.id+' · 单个文件上限 5 MiB');
+    $('fileShareMode').value=share.mode;$('fileShareConfirm').value='';
+  }
   $('delegationCard').hidden=!config;
   $('delegationActions').hidden=!config?.managed||!delegation;
   const selected=delegationKeys.filter(k=>delegation?.grants[k]);

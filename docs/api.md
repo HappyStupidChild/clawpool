@@ -23,6 +23,7 @@
 | replace、revert、prune | id、revision。新版本传 data，恢复或永久删除传 version，永久删除还要 confirm=true |
 | trash、restore、purge | id、revision。永久删除需 confirm=true |
 | members、project | 管理员管理项目空间。传 name、grants（id、department、role），修改另传 id、revision |
+| device | 管理员使用 op=devices 读取已授权设备。list、read、put、mkdir 传 node、identity、path 分段数组。读取文件需 name 和 version，写入新文件需 name 和 data。Worker 心跳领取一次性编号，POST /api/worker/drive 取任务及返回结果 |
 | targets、send | targets 列出已授权接收者。send 传文件 id、revision、target、device 和 text，返回 room 及 jobs |
 
 ### 统一对话

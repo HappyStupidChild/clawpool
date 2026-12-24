@@ -160,7 +160,7 @@ export function applyBootstrap(folder,id,bundle,reload,verify=verifyWorkerBundle
   const previous=runtime(dir,id,bundle,verify);
   const ui=join(dir,'worker-ui'),createUI=!stat(ui);
   if(!createUI)owned(ui,true);
-  const files=panelOnly?['lib/worker-network.mjs','ops/worker-ui/style.css','ops/worker-ui/app.js',
+  const files=panelOnly?['lib/worker-network.mjs','lib/worker-share.mjs','ops/worker-ui/style.css','ops/worker-ui/app.js',
     'ops/worker-ui/index.html','ops/worker-panel.mjs']:
     [...entries.keys()].sort((a,b)=>Number(a==='worker.mjs')-Number(b==='worker.mjs'));
   if(panelOnly){

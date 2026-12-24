@@ -53,3 +53,11 @@
   #drList .drActions button { flex:auto; }
   #driveRoot #drSearch button { padding:6px 12px; }
 }
+#drDevice { width:100%; margin-top:12px; }
+.drRemote p,.drRemote small { font-size:14px; line-height:1.65; color:var(--muted); }
+.drRemote { min-width:0; overflow-wrap:anywhere; }
+.drRemote[aria-busy=true] .drActions { pointer-events:none; opacity:.55; }
+#drFolder .drActions { margin:12px 0; }
+#drRemoteRows article { display:grid; gap:6px; padding:14px 0; border-top:1px solid var(--rule); }
+#drFeedback:not(:empty) { padding:10px; border-radius:10px; color:#234281; background:#edf3ff; }
+#drLocalFile[hidden] { display:none; }

@@ -11,7 +11,7 @@ export function packWorker(revision=execFileSync('git',['rev-parse','HEAD'],{cwd
     '--output='+output,revision,'--','LICENSE','NOTICE','worker.mjs','lib/worker.mjs',
     '.gitignore','ops/.gitignore','ops/worker.env.example',
     'lib/worker-installer.mjs','lib/worker-release.mjs','lib/worker-catalog.mjs','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','启用远程升级.command','docs/worker-updates.md',
-    'lib/managed-operations.mjs','lib/worker-management.mjs','lib/worker-delegation.mjs',
+    'lib/managed-operations.mjs','lib/worker-management.mjs','lib/worker-share.mjs','lib/worker-delegation.mjs',
     'lib/claw-config.mjs','lib/device-settings.mjs','lib/device-policy.mjs','lib/device-apply.mjs','lib/mac-settings.mjs','docs/device-config.md',
     'lib/startup.mjs','lib/protocol.mjs','lib/accounting.mjs','lib/outbox.mjs','lib/return-queue.mjs','lib/machine.mjs','lib/power.mjs','ops/power-policy.mjs','docs/delivery.md','docs/power.md','docs/worker-management.md','docs/openclaw-upgrades.md','ops/enroll.mjs','ops/check-worker-lan.mjs','ops/onboard.mjs','ops/launchd.mjs','ops/login-agent.mjs','ops/worker-service.mjs','管理自启.command','docs/worker-quickstart.md',
     '接入或启动执行机.command','配置执行机.command','ops/worker-settings.mjs',

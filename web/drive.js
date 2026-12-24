@@ -8,6 +8,7 @@ function renderDrive(){
     <aside><h3>文件空间</h3><div id="drSpaces"></div>
       <div id="drStorage"></div>
       <div class="drActions"><button data-dr="bin">回收站</button>${isAdmin()?'<button data-dr="project">新建项目</button>':''}</div>
+      ${isAdmin()?'<button type="button" id="drDevice" data-dr="devices">设备共享目录</button>':''}
       <a href="#files">资料库与知识检索 ↗</a></aside>
     <div class="drMain">
       <div id="drTools"></div>
@@ -179,7 +180,99 @@ function renderDrive(){
         '确认',()=>[dr,{...ref(v.item),version:id,confirm:true}]);
     };
   }
+  async function remote(source){
+    const {devices}=await read('device',{op:'devices'});
+    if(!current())return;
+    const options=source?devices.filter(n=>n.mode==='write'):devices;
+    info(source?'复制到设备 · '+source.name:'设备共享目录',`<div class="drRemote">
+      <p>在执行机控制台开启「设备文件共享」。只显示授权目录内的文档、图片和子目录，不覆盖已有文件。每次操作需要等待心跳。</p>
+      <label>${source?'可写设备':'已授权设备'}<select id="drNode"><option value="">${options.length?'请选择设备':'暂无可用设备'}</option>
+      ${options.map(n=>`<option value="${esc(n.id)}" ${n.online?'':'disabled'}>${esc(n.name||n.id)} · ${esc(n.id)} · ${n.mode==='read'?'只读':'可新增'}${!n.online?' · 离线':''}</option>`).join('')}</select></label>
+      <div id="drFolder"></div><p role="status" id="drFeedback"></p>
+      <div id="drRemoteRows"></div></div>`);
+    const box=$('#fields .drRemote'),select=$('#drNode'),folder=$('#drFolder'),feedback=$('#drFeedback'),rows=$('#drRemoteRows');
+    const live=()=>current()&&box.isConnected&&$('#editor').open;
+    let node,path=[],items=[],running=false;
+    const call=(target,route,op,other={})=>read('device',{node:target.id,identity:target.identity,path:route,op,...other});
+    const contents=src=>src.node?call(src.node,src.path,'read',{name:src.name,version:src.version}):read('read',{version:src.version});
+    const perform=async fn=>{
+      if(running||!live())return;
+      box.setAttribute('aria-busy','true');
+      select.disabled=running=true;
+      feedback.textContent='正在等待执行机响应…';
+      try{const message=await fn();if(live())feedback.textContent=message||'';}
+      catch(e){if(live())feedback.textContent=e.message;}
+      finally{select.disabled=running=false;box.removeAttribute('aria-busy');}
+    };
+    async function list(parts){
+      rows.replaceChildren();folder.replaceChildren();items=[];
+      const result=await call(node,parts,'list');
+      if(!live())return;
+      path=parts;items=result.items;
+      folder.innerHTML=`<div class="drActions">${btn('dir','共享根目录','0')}${path.map((part,i)=>btn('dir',esc(part),String(i+1))).join(' / ')}</div>
+        ${node.mode==='write'?`<label>新目录名称<input id="drNewName" maxlength="140" list="drAgentFolders" placeholder="输入名称或选择智能体编号"></label>
+        <datalist id="drAgentFolders">${node.agents.map(a=>`<option value="${esc(a.id)}">${esc(a.name||a.id)}</option>`).join('')}</datalist>
+        <div class="drActions">${btn('newdir','新建文件夹')}${source?btn('commit','确认复制到此目录','','class="primary"'):btn('put','从电脑上传')}<input type="file" id="drLocalFile" hidden></div>`:''}`;
+      rows.innerHTML=items.map((r,i)=>`<article><b>${esc(r.name)}</b> <small>${r.folder?'文件夹':formatSize(r.size)+' · '+date(r.updated)}</small>
+        <div class="drActions">${r.folder?btn('enter','进入',String(i)):source?'':btn('receive','下载',String(i))+btn('keep','存到个人文件',String(i))+btn('forward','复制到设备',String(i))}</div></article>`).join('')||'<p>目录中没有可显示的文件。</p>';
+      const f=$('#drLocalFile');
+      if(f)f.onchange=()=>{
+        const file=f.files[0];
+        if(!file)return;
+        void perform(async()=>{
+          const data=await bytes(file);
+          if(!live())return;
+          await call(node,path,'put',{name:file.name,data});
+          await list(path);
+          return '已上传到设备共享目录。';
+        });
+      };
+    }
+    select.onchange=()=>{
+      node=options.find(a=>a.id===select.value);
+      if(node)void perform(()=>list([]));
+      else{folder.replaceChildren();rows.replaceChildren();feedback.textContent='';}
+    };
+    box.onclick=e=>{
+      const b=e.target.closest('button[data-dr]');
+      if(!b||!node||running)return;
+      const {dr,id}=b.dataset,item=items[+id];
+      if(dr==='put')return $('#drLocalFile').click();
+      if(dr==='forward')return void perform(()=>remote({...item,node,path}));
+      void perform(async()=>{
+        if(dr==='dir')return list(path.slice(0,+id));
+        if(dr==='enter')return list([...path,item.name]);
+        if(dr==='newdir'){
+          await call(node,path,'mkdir',{name:$('#drNewName').value});
+          await list(path);return '已在设备上创建目录。';
+        }
+        if(dr==='commit'){
+          const {data}=await contents(source);
+          if(!live())return;
+          await call(node,path,'put',{name:source.name,data});
+          await list(path);return '目标设备已确认写入 '+source.name;
+        }
+        const {data}=await contents({...item,node,path});
+        if(!live())return;
+        if(dr==='receive'){
+          const a=document.createElement('a');
+          a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'application/octet-stream'}));
+          a.download=item.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),20000);
+          return '已开始下载。';
+        }
+        if(dr==='keep'){
+          const space=await read('list',{});
+          if(!live())return;
+          const key=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+          await request('drive/upload',{space:space.space.id,name:item.name,data},key);
+          await load();return '已存到个人文件根目录，可从那里发给智能体。';
+        }
+      });
+    };
+  }
   async function act(op,id,r){
+    if(op==='devices')return remote();
+    if(op==='export')return remote({name:r.name,version:r.head,size:r.size});
     if(op==='reload')return load();
     if(op==='space')return jump({space:id});
     if(op==='open')return jump({parent:id});
@@ -214,7 +307,7 @@ function renderDrive(){
     }
     if(op==='more'){
       const file=r.kind==='file';
-      info(r.name,'<div class="drActions">'+(file?btn('history','版本记录')+btn('copy','复制到'):'')+
+      info(r.name,'<div class="drActions">'+(file?btn('history','版本记录')+btn('copy','复制到')+(isAdmin()?btn('export','复制到设备'):''):'')+
         (r.canEdit?(file?btn('replace','上传新版'):'')+btn('move','移动或重命名')+btn('trash','移到回收站'):'')+'</div>');
       $('#fields .drActions').onclick=e=>{
         const b=e.target.closest('button');if(!b)return;

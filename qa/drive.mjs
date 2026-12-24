@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
+import {localShare} from '../lib/worker-share.mjs';
+import {mkdirSync,mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
 import {launchPhone} from './phone-browser.mjs';
@@ -12,16 +13,22 @@ const temp=mkdtempSync(join(root,'qa-drive-'));
 const key=()=>randomBytes(32).toString('base64url'),admin=key(),workers={'mini-01':key(),'mini-02':key()};
 const now=Date.now();
 const {server,pool,fleet}=createPoolServer({file:':memory:',admin,workers,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
-function beat(id){
-  pool.transaction(()=>fleet.heartbeat({id,instance:'qa',mock:false,cpu:12,memory:25,slots:3,agents:['main'],tags:[],running:[],acceptsAttachments:true,chatProtocol:1,
+const folders=new Map();
+let pulse;
+const beat=id=>({id,share:folders.get(id)?.report(),instance:'qa',mock:false,cpu:12,memory:25,slots:3,agents:['main'],tags:[],running:[],acceptsAttachments:true,chatProtocol:1,
     machine:{fingerprint:createHash('sha256').update(id).digest('hex'),hostname:id,agents:[{id:'main',name:id==='mini-01'?'市场调研员':'质量审核员'}],
       checkedAt:now,skills:[],ready:true,gateway:true,managed:true,model:'internal/research',
       delegation:{create:false,agents:false,slots:false,models:false,skills:false,upgrades:false,allowedAgents:['main'],
-        allowedSkills:[],removable:[],availableModels:[],allowedModels:['internal/research']}}}));
-}
+        allowedSkills:[],removable:[],availableModels:[],allowedModels:['internal/research']}}});
 let browser;
 try{
-  for(const id of Object.keys(workers))beat(id);
+  for(const id of Object.keys(workers)){
+    const dir=join(temp,id,'ops');
+    mkdirSync(dir,{recursive:true,mode:0o700});
+    const s=localShare(dir,id,'http://127.0.0.1:4310',workers[id]);
+    s.save('initial','write');folders.set(id,s);
+    pool.transaction(()=>fleet.heartbeat(beat(id)));
+  }
   server.listen(0,'127.0.0.1');await once(server,'listening');
   browser=await launchPhone(temp);
   const touch=process.argv.includes('--webkit');
@@ -31,6 +38,25 @@ try{
   p.on('pageerror',e=>errors.push(e.message));
   p.setDefaultTimeout(7500);
   const origin='http://127.0.0.1:'+server.address().port;
+  let active=false;
+  pulse=setInterval(async()=>{
+    if(active)return;
+    active=true;
+    try{
+      for(const [id,share] of folders){
+        const post=async (endpoint,body)=>{
+          const res=await fetch(origin+'/api/worker/'+endpoint,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+workers[id]},
+            body:JSON.stringify({id,instance:'qa',...body})});
+          const v=await res.json();assert.ok(res.ok,v.error);return v;
+        };
+        const {shareTicket:ticket}=await post('heartbeat',beat(id));
+        if(!ticket)continue;
+        const {task}=await post('drive',{ticket,step:'take'});
+        await post('drive',{ticket,step:'finish',result:share.handle(task)});
+      }
+    }catch(e){errors.push(e.message);}
+    finally{active=false;}
+  },200);
   await p.goto(origin+'/#drive');await p.fill('#login [name=token]',admin);await press('#login [type=submit]');
   const click=action=>press('[data-dr="'+action+'"]');
   const save=async()=>{await press('#save');await p.waitForSelector('#editor',{state:'hidden'});};
@@ -76,6 +102,25 @@ try{
       await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/drive'+(width===390?'-mobile':'')+'.png')});
     }
   }
+  await press('article:has-text("调研提纲") [data-dr=more]');
+  await click('export');
+  await p.selectOption('#drNode','mini-01');await click('commit');
+  await p.waitForFunction(()=>document.querySelector('#drFeedback')?.textContent.includes('目标设备已确认'));
+  await press('#editor [data-action=close]');
+  await click('devices');await p.selectOption('#drNode','mini-01');
+  await p.waitForSelector('#drRemoteRows [data-dr=forward]');
+  if(process.argv.includes('--preview')){
+    await p.waitForSelector('#toast',{state:'hidden'});
+    await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/drive-devices.png')});
+  }
+  await click('forward');await p.waitForFunction(()=>document.querySelector('#drNode')?.value==='');
+  await p.selectOption('#drNode','mini-02');
+  await p.fill('#drNewName','main');await click('newdir');
+  await click('enter');await p.waitForSelector('#drFolder button:has-text("main")');
+  await click('commit');
+  await p.waitForFunction(()=>document.querySelector('#drFeedback')?.textContent.includes('目标设备已确认'));
+  assert.equal(readFileSync(join(temp,'mini-02','ClawPool-Shared-mini-02','main','调研提纲.md'),'utf8'),'本周先梳理同类产品');
+  await press('#editor [data-action=close]');
   await press('article:has-text("调研提纲") [data-dr=send]');
   await p.selectOption('#fields [name=target]','mini-01/main');
   await p.fill('#fields [name=text]','按采购场景整理');
@@ -84,5 +129,5 @@ try{
   assert.deepEqual(errors,[]);
   console.log('PASS drive project, folder, versions, preview, rename, trash, agent handoff and responsive layout');
 }finally{
-  await browser?.close();server.close();rmSync(temp,{recursive:true,force:true});
+  clearInterval(pulse);await browser?.close();server.close();rmSync(temp,{recursive:true,force:true});
 }

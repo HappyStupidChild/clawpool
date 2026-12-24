@@ -1,4 +1,14 @@
 https://{$CLAWPOOL_DOMAIN} {
+	@share {
+		method POST
+		path /api/worker/drive
+	}
+	handle @share {
+		request_body {
+			max_size 7340032
+		}
+		reverse_proxy pool:4310
+	}
 	@worker {
 		method POST
 		path /api/enroll /api/worker/hello /api/worker/heartbeat /api/worker/claim /api/worker/finish

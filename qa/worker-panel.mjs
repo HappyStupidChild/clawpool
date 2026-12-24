@@ -183,6 +183,15 @@ try{
   // Real local permission storage and panel. No actual Mac or fleet changes.
   const delegated=()=>loadDelegation(join(home,'ops'),config.id);
   await p.setViewportSize({width:320,height:710});
+  assert.equal(await p.inputValue('#fileShareMode'),'off');
+  await p.selectOption('#fileShareMode','read');
+  await p.fill('#fileShareConfirm',config.id);
+  await p.tap('#fileShareApply');await ready();
+  assert.equal(await p.inputValue('#fileShareMode'),'read');
+  await p.selectOption('#fileShareMode','off');
+  await p.fill('#fileShareConfirm',config.id);
+  await p.tap('#fileShareApply');await ready();
+  assert.equal(await p.inputValue('#fileShareMode'),'off');
   await p.tap('#stableAccess');
   assert.equal(await p.locator('#delegationOptions input:checked').count(),1);
   assert.equal(await p.isChecked('#delegation-upgrades'),true);
