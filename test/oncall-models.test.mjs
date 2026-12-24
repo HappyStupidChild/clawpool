@@ -27,6 +27,7 @@ async function setup(t,mobile=false,environment=false){
     calls.push({path:req.url,model:b.model,key:req.headers.authorization,payload:raw});
     if(control.wait)await control.wait;
     if(req.url==='/v1/models')return res.end(JSON.stringify({data:control.models||[{id:'local/a'},{id:'local/b'},{id:'local/a'}]}));
+    if(control.stream&&b.stream)return control.stream(res);
     if(control.status&&b.model==='local/a'){
       res.writeHead(control.status,{location:'/other'});return res.end(secret);
     }
@@ -267,4 +268,107 @@ test('A gateway sharing agents or losing the dedicated observer never receives a
   assert.equal(response.model,false);
   assert.equal(calls.filter(x=>x.model).length,1);
   assert.equal(calls.at(-1).path,'/v1/models');
+});
+
+test('Topics isolate history and plans, keep the main inbox and discard stale replies',async t=>{
+  const {api,config,manage,stamp,allow,calls,operator,control,restart}=await setup(t);
+  await manage('apply',config);await allow();
+  const {id}=await api('thread',{title:'巡检交接',pinned:true,persona:'coach',prompt:'列举风险'});
+  await api('thread',{title:'越权'},403,operator);
+  await api('chat',{text:'总览的私有问题'});
+  const v=await api('view',{thread:id}),topic={thread:id,threadRevision:v.current.revision};
+  assert.equal(v.threads[0].id,id);assert.equal(v.messages.length,0);
+  await api('chat',{...topic,text:'查看值班情况'});
+  const ask={...topic,text:'整理交接内容',askModel:true,...await stamp()};
+  await api('chat',ask);
+  assert.doesNotMatch(calls.at(-1).payload,/总览的私有问题/);
+  assert.match(calls.at(-1).payload,/查看值班情况/);
+  assert.match(calls.at(-1).payload,/列举风险/);
+  const results=await api('view',{q:'交接内容'});
+  assert.equal(results.threads.length,1);assert.ok(results.threads[0].hit);
+  assert.equal(results.messages.length,1);
+  const a=await api('chat',{text:'授权助手调整并发'});
+  const b=await api('chat',{...topic,text:'授权助手调整并发'});
+  assert.ok(a.plan.id&&b.plan.id);
+  const gate=Promise.withResolvers();
+  control.wait=gate.promise;
+  const n=calls.length;
+  const delayed=api('chat',ask,409);
+  for(let i=0;i<100&&calls.length===n;i++)await new Promise(r=>setTimeout(r,5));
+  assert.ok(calls.length>n);
+  await api('clear',{thread:id,confirm:true,revision:'stale'},409);
+  await api('clear',{thread:id,confirm:true,revision:topic.threadRevision});
+  gate.resolve();await delayed;
+  await api('chat',ask,409);
+  await api('confirm',{id:b.plan.id,confirmed:true},404);
+  await api('confirm',{id:a.plan.id,confirmed:true});
+  await restart();
+  const latest=await api('view',{thread:id});
+  assert.equal(latest.messages.length,0);
+  assert.equal(latest.current.prompt,'列举风险');
+  await api('thread',{id,revision:latest.current.revision,remove:true});
+  await api('view',{thread:id},404);
+  await api('thread',{id:'main',revision:'initial',remove:true},400);
+});
+test('Model analysis receives one validated ephemeral document or image, never interprets it as an operation',async t=>{
+  const {api,config,manage,stamp,allow,calls,control}=await setup(t,true);
+  await manage('apply',config);
+  const file={name:'值班.md',data:Buffer.from('仅此文档内容').toString('base64')};
+  const ask={text:'分析附件',file,askModel:true,...await stamp()};
+  calls.length=0;
+  await api('chat',{...ask,askModel:false},400);
+  for(const f of [{...file,name:'../sample.md'},{...file,name:'fake.png'},{...file,data:Buffer.from('token=hidden').toString('base64')}]){
+    await api('chat',{...ask,file:f},400);
+  }
+  assert.equal(calls.length,0);
+  assert.equal((await api('chat',ask)).answer,'检查完成');
+  assert.match(calls[0].payload,/仅此文档内容/);
+  const v=await api('view');
+  assert.equal(v.messages.at(-1).attachment,file.name);
+  assert.doesNotMatch(JSON.stringify(v),/仅此文档内容/);
+  await allow();
+  control.reply=JSON.stringify({answer:'图片已分析',intent:{kind:'capacity',node:'mini-00',value:3}});
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aV0AAAAASUVORK5CYII=';
+  const r=await api('chat',{...ask,...await stamp(),file:{name:'设备.png',data:png}});
+  assert.equal(r.answer,'图片已分析');assert.equal(r.plan,undefined);
+  assert.equal(JSON.parse(calls.at(-1).payload).messages[1].content[1].image_url.url,'data:image/png;base64,'+png);
+  assert.ok(!JSON.stringify(await api('view')).includes(png));
+});
+test('SSE transmits just the answer, cancellation aborts the request and stores no partial response',async t=>{
+  const {api,config,manage,stamp,operator,control,pool}=await setup(t);
+  await manage('apply',config);
+  const second=pool().access.issue({id:'another',role:'admin'},master).token;
+  const ask={text:'总结本次值班',askModel:true,...await stamp()};
+  const chunk=content=>'data: '+JSON.stringify({choices:[{delta:{content,reasoning_content:'隐藏内容'}}]})+'\r\n\r\n';
+  const gate=Promise.withResolvers();
+  control.stream=res=>{
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    const bytes=Buffer.from(chunk('{"answer":"正在分析'));
+    res.write(bytes.subarray(0,bytes.indexOf('在')+1));
+    res.write(bytes.subarray(bytes.indexOf('在')+1));
+    gate.resolve();
+  };
+  const d={generation:'first'};
+  const chat=api('chat',{...ask,...d});
+  await gate.promise;
+  await api('stop',d,403,operator);
+  assert.deepEqual(await api('stop',d,200,second),{active:false});
+  assert.equal((await api('progress',d)).preview,'正在分析');
+  assert.equal((await api('view')).messages.length,0);
+  await api('stop',d);
+  assert.deepEqual(await chat,{stopped:true});
+  assert.equal((await api('view')).messages.length,0);
+  control.stream=res=>{
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    res.end(chunk('{"answer":"生成完毕",')+chunk('"intent":{"kind":"pause"}}')+'data: [DONE]\n\n');
+  };
+  const r=await api('chat',{...ask,generation:'second'});
+  assert.equal(r.answer,'生成完毕');assert.equal(r.plan,undefined);
+  assert.deepEqual(await api('progress',{generation:'second'}),{active:false});
+  control.stream=res=>{
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    res.end(chunk('{"answer":"没有结束'));
+  };
+  assert.equal((await api('chat',{...ask,generation:'third'})).model,false);
+  assert.doesNotMatch(JSON.stringify((await api('view')).messages),/隐藏内容|没有结束/);
 });

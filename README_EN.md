@@ -54,7 +54,7 @@ On the main branch, open [Unified chat](docs/conversations.md) to talk to one or
 
 ## On-call assistant
 
-Administrators can choose devices and actions in Management → 值班助手. Start periodic checks, track individual devices, preview changes and take over incidents. Local Chinese commands work without an LLM. On the main branch, configure a [model API, local Ollama or a dedicated OpenClaw observer](docs/operations-agent.md#模型接入). LiteLLM uses the custom compatible API entry. Select analysis per question, even with monitoring paused. Context sharing and automatic incident analysis require separate approval.
+Administrators can choose devices and actions in Management → 值班助手. Start periodic checks, track individual devices, preview changes and take over incidents. Local Chinese commands work without an LLM. On the main branch, configure a [model API, local Ollama or a dedicated OpenClaw observer](docs/operations-agent.md#模型接入). LiteLLM uses the custom compatible API entry. Select analysis per question, even with monitoring paused. Context sharing and automatic incident analysis require separate approval. [Manage threads](docs/operations-agent.md#管理值班会话), pin and search past exchanges, customize the assistant’s voice, attach a document or image, and stop a streaming response.
 
 ![On-call assistant](docs/images/main/oncall.png)
 

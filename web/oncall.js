@@ -11,6 +11,8 @@ function renderOnCall(panel){
   const label=n=>agentWithId(n.name,n.id);
   const select=(values,chosen)=>values.map(v=>`<option ${v===chosen?'selected':''}>${esc(String(v))}</option>`).join('');
   const check=(name,value,text,on)=>`<label class="dutyBox"><input type="checkbox" name="${name}" value="${esc(value)}" ${on?'checked':''}>${esc(text)}</label>`;
+  let topic='main',run,switching=false;
+  const drafts=new Map();
   let data,refreshing=false,acting=false,next=0,generation=0,mode='events';
   const allowed=()=>data.devices.filter(n=>data.policy.scope.some(s=>s.id===n.id&&s.identity===n.identity));
   const deviceList=()=>allowed().map(n=>`<option value="${esc(n.id)}">${esc(label(n))} · ${n.online?'在线':'离线'}</option>`).join('');
@@ -26,12 +28,18 @@ function renderOnCall(panel){
     <div class="dutyGrid">
       <section class="panel dcSection">
         <div class="dcLine"><h3>值班对话</h3><div class="dcActions"><button id="dutyAction">发起操作</button><button id="dutyClear">清空对话</button></div></div>
+        <div id="dutyTopicBar"><select id="dutyTopics" aria-label="当前值班会话"></select>
+          <button id="dutyNew">新建</button><button id="dutyEdit">设置</button><button id="dutyFind">搜索</button></div>
         <div id="dutyThread" aria-live="polite"></div>
         <div id="dutyFailed" role="alert"></div>
         <div id="dutyPrompt" class="dcActions"></div>
         <form id="dutyForm"><textarea name="text" rows="3" maxlength="500" required aria-label="发给值班助手" placeholder="描述要跟踪的设备、配置或操作，请勿输入密码或令牌"></textarea>
           <div class="dcLine"><label class="dutyBox"><input type="checkbox" name="model" autocomplete="off" aria-describedby="dutyPrivacy">本次请模型分析</label>
-          <button type="submit" class="primary">发送</button></div>
+          <div class="dcActions">
+          <input type="file" id="dutyFile" accept=".png,.jpg,.jpeg,.csv,.txt,.md,.json" hidden>
+          <button type="button" id="dutyAttach">附件</button><button type="button" id="dutyStop" hidden>停止生成</button>
+          <button type="submit" class="primary">发送</button></div></div>
+          <div id="dutyFileInfo" hidden><span></span> <button type="button" id="dutyRemove">移除</button></div>
           <small id="dutyPrivacy" aria-live="polite"></small></form>
       </section>
       <section class="panel dcSection">
@@ -88,13 +96,15 @@ function renderOnCall(panel){
     const first=allowed()[0]?.id||devices[0]?.id;
     const prompts=['查看值班情况','查看权限',...(first?[count?'跟踪 '+first+' 每15分钟 持续24小时':'纳入值班 '+first]:[]), '授权助手调整并发'];
     update(el('Prompt'),prompts.map(q=>`<button type="button" data-prompt="${esc(q)}">${esc(q)}</button>`).join(''));
+    update(el('Topics'),data.threads.map(t=>`<option value="${esc(t.id)}" ${t.id===topic?'selected':''}>${t.pinned?'置顶 · ':''}${esc(t.title)} · ${t.count}</option>`).join(''));
+    el('Topics').value=topic;
     conversation(messages);
     showScope();
     rows();
   }
   function conversation(messages,pending='',force=false){
     const thread=el('Thread'),end=thread.scrollHeight-thread.scrollTop-thread.clientHeight<36;
-    const history=messages.map(m=>`<div class="dutyQ">${esc(m.question)}</div><div class="dutyA">${esc(m.answer)}${m.at?'<small>'+when(m.at)+'</small>':''}</div>`).join('');
+    const history=messages.map(m=>`<div class="dutyQ" data-turn="${m.seq}">${esc(m.question)}${m.attachment?'<small>附件 · '+esc(m.attachment)+'</small>':''}</div><div class="dutyA">${esc(m.answer)}${m.source==='analysis'?'<button type="button" class="dutyRetry" data-retry="'+m.seq+'">重新生成</button>':''}${m.at?'<small>'+when(m.at)+'</small>':''}</div>`).join('');
     const waiting=pending?`<div class="dutyQ">${esc(pending)}</div><div class="dutyA" id="dutyPending" role="status">值班助手正在处理…</div>`:'';
     update(thread,history+waiting||
       '<div class="dutyA">可以说「等 mini-01 恢复接单后告诉我」，或直接说「把 mini-01 并发上限调到 3」。操作与授权变更会先显示预览。</div>');
@@ -113,22 +123,29 @@ function renderOnCall(panel){
       '本次发给 '+m.current.model+(m.current.backup?'（备用 '+m.current.backup+'）':'')+
       (s.enabled&&s.share?'，附带设备摘要、权限、最近 4 轮对话和最多 10 条偏好。':'，只发送当前问题，不附带设备信息、对话或偏好。')+
       '明确指令仍在本地处理。';
+    if(ask.checked&&connected&&(data.current.prompt||data.current.persona!=='default'))
+      el('Privacy').textContent+=' 同时发送「'+data.personas[data.current.persona].name+'」的表达偏好与本会话自定义提示。';
+    const file=el('File').files[0];
+    el('FileInfo').hidden=!file;
+    el('FileInfo').querySelector('span').textContent=file?.name||'';
+    if(file)el('Privacy').textContent=(!ask.checked?'请先勾选本次模型分析。':el('Privacy').textContent)+
+      ' 附件内容会发给所选模型，仅做分析。历史保留文件名、问题和回答，回答可能引用原文。请移除隐私或敏感信息。';
   }
   ask.onchange=showScope;
   async function load(){
-    if(!live()||refreshing||acting)return;
+    if(!live()||refreshing||acting||switching||submit.disabled)return;
     refreshing=true;
     const n=++generation;
     try{
-      const v=await request('oncall/view',{});
+      const v=await request('oncall/view',{thread:topic});
       if(current()&&n===generation){
-        const changed=data&&(data.revision!==v.revision||data.modelAccess.revision!==v.modelAccess.revision);
+        const changed=data&&(data.revision!==v.revision||data.modelAccess.revision!==v.modelAccess.revision||data.current.revision!==v.current.revision);
         const reset=ask.checked&&changed;
         if(reset)ask.checked=false;
         data=v;draw();
-        if(reset)el('Status').textContent='值班策略或模型已变更，请核对后重新勾选。';
+        if(reset)el('Status').textContent='会话、值班策略或模型已变更，请核对后重新勾选。';
       }
-    }catch(e){if(current())el('Status').textContent=e.message;}
+    }catch(e){if(current()){el('Status').textContent=e.message;if(e.status===404&&topic!=='main')await switchTo('main');}}
     finally{refreshing=false;next=Date.now()+10000;}
   }
   async function post(verb,body){
@@ -407,8 +424,8 @@ function renderOnCall(panel){
   el('Model').onclick=()=>live()&&data&&modelEditor();
   el('Settings').onclick=()=>live()&&data&&settings();
   el('Action').onclick=()=>live()&&data&&operation();
-  el('Clear').onclick=()=>live()&&!acting&&edit('清空本人对话','<p>未确认的提议会一起清除。保留个人记忆、跟踪计划和运维审计。</p>',
-    '确认清空',async()=>{const result=await save('clear',{confirm:true});el('Failed').replaceChildren();return result;});
+  el('Clear').onclick=()=>live()&&data&&!acting&&!submit.disabled&&edit('清空当前会话 · '+data.current.title,'<p>未确认的提议会一起清除。保留个人记忆、跟踪计划和运维审计。</p>',
+    '确认清空',async()=>{const result=await save('clear',{confirm:true,thread:topic,revision:data.current.revision});el('Failed').replaceChildren();return result;});
   panel.addEventListener('click',e=>{
     const b=e.target.closest('button');
     if(!b||!data||!live())return;
@@ -419,28 +436,150 @@ function renderOnCall(panel){
       settings(b.dataset.preset);
     }
     if(duty)action(duty,id);
+    if(b.dataset.retry&&!submit.disabled){
+      const msg=data.messages.find(m=>m.seq===+b.dataset.retry);
+      if(!msg||msg.source!=='analysis')return;
+      if(form.elements.text.value.trim()||el('File').files.length)return toast('请先保存或清空当前草稿和附件');
+      form.elements.text.value=msg.question;
+      ask.checked=false;showScope();form.elements.text.focus();
+      el('Failed').textContent=(msg.attachment?'请重新选择附件「'+msg.attachment+'」。':'')+'请核对问题与共享范围，勾选模型分析后发送。不会重复执行操作。';
+    }
     if(prompt){form.elements.text.value=prompt;form.elements.text.focus();}
   });
+  const busy=()=>!live()||!data||acting||switching||submit.disabled;
+  async function switchTo(id,seq){
+    if(busy()){el('Topics').value=topic;return;}
+    switching=true;generation++;
+    const input=form.elements.text;
+    el('Attach').disabled=el('Topics').disabled=true;
+    try{
+      const v=await request('oncall/view',{thread:id});
+      if(!current())return;
+      if(id!==topic){
+        drafts.set(topic,input.value);
+        input.value=drafts.get(id)||'';
+        el('File').value='';
+        el('Failed').replaceChildren();
+      }
+      ask.checked=false;
+      data=v;topic=id;draw();
+      const list=el('Thread'),turn=seq&&list.querySelector('[data-turn="'+seq+'"]');
+      if(turn){turn.scrollIntoView({block:'center'});turn.classList.add('dutyHit');}
+      else list.scrollTop=list.scrollHeight;
+    }catch(e){el('Topics').value=topic;toast(e.message);}
+    finally{switching=false;el('Attach').disabled=el('Topics').disabled=false;}
+  }
+  function topicEditor(create){
+    if(busy())return;
+    const r=create?{}:data.current;
+    edit(create?'新建值班会话':'会话设置',`<div class="dutyEditor">
+      <label>会话名称<input name="title" maxlength="48" required value="${esc(r.title||'')}"></label>
+      ${check('pinned','pin','置顶会话',r.pinned)}
+      <label>助手人格<select name="persona">${Object.entries(data.personas).map(([k,v])=>
+        `<option value="${k}" ${k===r.persona?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
+      <p id="dutyStyle"></p>
+      <label>自定义提示（选填）<textarea name="prompt" rows="4" maxlength="600" placeholder="例如，按设备分组，列出下一步操作">${esc(r.prompt||'')}</textarea></label>
+      <p>请勿输入凭据。人格与提示随本会话的模型问题发送，不会授予权限。每个会话保留最近 50 轮，主动汇报发到总览。</p>
+      ${r.id&&r.id!=='main'?'<button type="button" id="dutyDelete">删除此会话</button>':''}</div>`,
+      create?'创建':'保存',async f=>{
+        const result=await post('thread',{...(r.id?{id:r.id,revision:r.revision}:{}),title:f.get('title'),pinned:f.has('pinned'),persona:f.get('persona'),prompt:f.get('prompt')});
+        await switchTo(result.id);return result.note;
+      });
+    const style=$('#fields [name=persona]');
+    style.onchange=()=>{$('#dutyStyle').textContent=data.personas[style.value].prompt||'按值班事实提供简短建议。';};
+    style.onchange();
+    const del=$('#dutyDelete');
+    if(del)del.onclick=()=>edit('删除会话 · '+r.title,'<p>将删除所有对话和未确认的提议，保留个人记忆和审计记录。此操作不可撤销。</p>','确认删除',async()=>{
+      const result=await post('thread',{id:r.id,revision:r.revision,remove:true});
+      await switchTo('main');drafts.delete(r.id);return result.note;
+    });
+  }
+  el('Topics').onchange=e=>switchTo(e.target.value);
+  el('New').onclick=()=>topicEditor(true);
+  el('Edit').onclick=()=>topicEditor(false);
+  el('Find').onclick=()=>{
+    if(busy())return;
+    edit('搜索值班历史','<label>会话名称、问题或回答<input name="term" maxlength="100"></label><div id="dutyMatches"></div>','查找',async f=>{
+      const {threads}=await request('oncall/view',{thread:topic,q:f.get('term').trim()});
+      if(!current()||!$('#dutyMatches'))return false;
+      $('#dutyMatches').innerHTML=threads.map(t=>`<button type="button" data-topic="${esc(t.id)}" data-hit="${t.hit||0}">${esc(t.title)} · ${t.count} 轮${t.preview?'<small>'+esc(t.preview)+'</small>':''}</button>`).join('')||'<p>未找到匹配的会话</p>';
+      return false;
+    });
+    $('#dutyMatches').onclick=e=>{
+      const item=e.target.closest('[data-topic]');
+      if(!item||busy())return;
+      $('#editor').close();void switchTo(item.dataset.topic,+item.dataset.hit);
+    };
+  };
+  el('Attach').onclick=()=>{if(!busy())el('File').click();};
+  el('Attach').title='UTF-8 的 TXT、MD、CSV、JSON 限 12000 字，PNG 或 JPEG 图片限 1 MiB';
+  el('Remove').onclick=()=>{el('File').value='';showScope();};
+  el('File').onchange=()=>{
+    const f=el('File').files[0];
+    if(f&&(!f.size||f.size>1048576||!/[.](txt|md|csv|json|png|jpe?g)$/i.test(f.name))){
+      el('File').value='';toast(el('Attach').title);
+    }
+    showScope();
+  };
+  async function progress(item){
+    if(item!==run||!current())return;
+    const stopping=item.stop;
+    try{
+      const v=await request('oncall/'+(item.stop?'stop':'progress'),{generation:item.id});
+      if(!current()||item!==run)return;
+      if(v.active&&v.preview&&!item.stop){
+        const list=el('Thread'),end=list.scrollHeight-list.clientHeight-list.scrollTop<36;
+        el('Pending').textContent=v.preview;
+        if(end)list.scrollTop=list.scrollHeight;
+      }
+    }catch{
+      if(current()&&item===run)el('Status').textContent='暂时无法读取生成进度，正在重试。';
+    }
+    if(item===run&&current()&&stopping===item.stop)item.timer=setTimeout(()=>progress(item),400);
+  }
+  el('Stop').onclick=()=>{
+    if(!run||run.stop)return;
+    run.stop=true;clearTimeout(run.timer);
+    el('Stop').disabled=true;el('Stop').textContent='正在停止…';
+    void progress(run);
+  };
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(!live()||!data||acting||submit.disabled)return;
-    const input=form.elements.text,text=input.value;
+    if(busy())return;
+    const input=form.elements.text,text=input.value,file=el('File').files[0];
+    if(file&&!ask.checked){ask.focus();return toast('分析附件请先勾选本次模型分析');}
     if(ask.checked&&!data.connected){modelEditor();return;}
     if(!text.trim()){input.focus();return;}
-    const body=ask.checked?{text,askModel:true,policyRevision:data.revision,revision:data.modelAccess.revision}:{text};
-    ask.checked=false;ask.disabled=true;
+    const body={text,thread:topic,threadRevision:data.current.revision};
+    if(ask.checked)Object.assign(body,{askModel:true,policyRevision:data.revision,revision:data.modelAccess.revision,
+      generation:Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('')});
+    generation++;ask.checked=false;ask.disabled=true;
     const failed=el('Failed');
-    input.value='';
+    failed.replaceChildren();input.value='';
     conversation(data.messages,text,true);
-    showScope();
-    submit.disabled=true;submit.textContent='处理中…';
+    submit.disabled=el('Attach').disabled=el('Remove').disabled=true;submit.textContent='处理中…';
+    if(body.generation){
+      run={id:body.generation};const item=run;
+      el('Stop').hidden=false;el('Stop').disabled=false;el('Stop').textContent='停止生成';
+      item.timer=setTimeout(()=>progress(item),250);
+    }
     try{
-      const r=await post('chat',body);
-      data.messages.push({question:text,answer:r.answer});
-      conversation(data.messages);
-      failed.replaceChildren();
-      await load();
+      if(file)body.file={name:file.name,data:await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(Error('无法读取附件'));
+        reader.readAsDataURL(file);
+      })};
       if(!current())return;
+      const r=run?.stop?{stopped:true}:await post('chat',body);
+      if(r.stopped){
+        conversation(data.messages);failed.textContent='已停止生成，未保存部分回答。';
+        if(!input.value)input.value=text;
+        else failed.textContent+=' 原问题：'+text;
+        return;
+      }
+      el('File').value='';
+      data.messages.push({question:text,answer:r.answer,attachment:file?.name});
+      conversation(data.messages);
       if(r.plan)review(r.plan);
     }catch(e){
       if(!current())return;
@@ -453,7 +592,12 @@ function renderOnCall(panel){
         failed.append(original);
       }
     }
-    finally{submit.disabled=false;ask.disabled=false;showScope();}
+    finally{
+      if(run)clearTimeout(run.timer);
+      run=null;el('Stop').hidden=true;
+      submit.disabled=ask.disabled=el('Attach').disabled=el('Remove').disabled=false;
+      showScope();await load();
+    }
   };
   panel.refreshDuty=()=>{
     if(!live())el('Status').textContent='已离线，操作已暂停。';

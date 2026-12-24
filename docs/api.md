@@ -20,16 +20,20 @@
 
 | 路径 | 请求与行为 |
 | --- | --- |
-| view | 空对象。返回策略、版本、设备身份摘要、可选操作、事件、计划、活动、本人偏好和最近 50 轮对话 |
+| view | 可传 thread（默认 main）、q（搜索标题或消息，最多 100 字）。返回策略、版本、设备身份摘要、可选操作、事件、计划、活动、本人偏好、会话列表 threads、current、personas 和当前会话最近 50 轮 messages |
+| thread | 新建传 title、pinned、persona、prompt，修改另传 id、revision。删除传 id、revision、remove=true。总览不可删除 |
 | model | 管理员传 action、revision（modelAccess.revision）、policyRevision（view.revision）。list、test、apply 另传 config，verify 核验当前配置，remove 停用，inherit 恢复环境变量。apply、remove、inherit 还需 confirmed=true。变更时关闭共享和自动研判 |
 | settings | revision 与完整 policy。enabled、share、digest 为布尔值，interval 为 30、60、120、300 秒，threshold 为 1 至 10 次，grants 使用 rights 的键，scope 使用 devices 中的 id 与 identity |
-| chat | text 最长 500 字。单次自由提问传 askModel=true、revision（view.modelAccess.revision）及 policyRevision（view.revision）。策略或模型变更返回 409，需刷新并重新确认。返回 answer 和可能需要管理员确认的 plan。记忆和跟踪指令直接创建相应记录 |
+| chat | text 最长 500 字。建议携带 thread 与 threadRevision（current.revision），非默认会话必填。单次自由提问传 askModel=true、revision（view.modelAccess.revision）及 policyRevision（view.revision）。策略或模型变更返回 409，需刷新并重新确认。返回 answer 和可能需要管理员确认的 plan。记忆和跟踪指令直接创建相应记录 |
+| progress、stop | 在 chat 传 askModel=true、每次唯一的 generation 后，发送相同 generation 查询 active 和 preview 或请求终止。仅当前请求的管理员可见。终止成功时原 chat 返回 stopped=true |
 | plan、confirm | 预览提交 kind、node 和必要的 value。确认提交预览返回的 id 和 confirmed=true。相同提议成功后可在记录保留期内查回相同结果。过期或策略、设备变化后重新预览 |
 | track、goal | 创建传 node、hours（1 至 720 的整数）。定时汇报另传 interval（分钟），条件跟踪改传 condition（online、ready、idle、delivered）。修改传 id、revision、state（active、paused、done）。仅定时计划支持修改 interval。条件计划查看 hits、observed、reason 与 outcome（met、expired、stopped），界面忽略其定时间隔和 next 值 |
 | incident | id、revision、take（布尔值），接管或交还 |
-| forget、clear | forget 使用本人偏好 id。clear 使用 confirm=true，清空本人对话与待确认提议 |
+| forget、clear | forget 使用本人偏好 id。clear 使用 thread、revision（current.revision）、confirm=true，清空本人指定会话与该会话待确认提议 |
 
-未勾选时省略 askModel 或传 false，明确本地指令始终优先。停巡或 share=false 时，单次分析只发送 question，不采用模型的操作提议。巡检开启且 share=true 时才附带上下文。旧客户端缺少两个版本字段时，仅在巡检和共享均开启时保留原行为。digest 只用于自动研判。
+chat 可附带 file 对象，name 为文件名，data 为标准 Base64，限制见[附件说明](operations-agent.md#管理值班会话)。要求勾选模型分析且不会产生提议。单次模型问题还会携带会话表达偏好。
+
+未勾选时省略 askModel 或传 false，明确本地指令始终优先。停巡或 share=false 时，单次分析不发送平台上下文，不采用模型的操作提议。巡检开启且 share=true 时才附带上下文。旧客户端缺少两个版本字段时，仅在巡检和共享均开启时保留原行为。digest 只用于自动研判。
 
 model 的 config 含 kind（openclaw、openai、deepseek、ollama、compatible，旧 litellm 仍接受并在 view 中归为 compatible）、base、model、backup（可空）、timeout（5 到 60 秒）和 secret。原服务和地址下可传 keep=true 沿用后台保存的凭据并省略 secret。view.modelAccess 返回脱敏配置及本轮统计。view.modes 提供预置模式。plan 可传 kind=preset 与模式 ID value，返回确认预览。
 

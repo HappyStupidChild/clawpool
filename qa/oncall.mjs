@@ -25,9 +25,14 @@ const workerReleases={get:()=>target,current:()=>target,status:()=>({...target,s
 const {server,pool,fleet}=createPoolServer({admin,observerKey:randomBytes(32).toString('hex'),workers,workerReleases,file:':memory:',
   clock:()=>now,accountingEnv:{},recoveryEnv:{}});
 const modelKey=key();
+let hold=false;
 const service=createServer(async(req,res)=>{
   assert.equal(req.headers.authorization,'Bearer '+modelKey);
-  for await(const _ of req){}
+  let raw='';for await(const chunk of req)raw+=chunk;
+  if(hold&&raw&&JSON.parse(raw).stream){
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    res.write('data: '+JSON.stringify({choices:[{delta:{content:'{"answer":"正在核对备份'}}]})+'\n\n');return;
+  }
   res.end(JSON.stringify(req.url==='/v1/models'?{data:[{id:'local/a'},{id:'local/b'}]}:
     {choices:[{message:{content:'收到隔离检查'}}]}));
 });
@@ -210,6 +215,44 @@ try{
   assert.match(await p.innerText('#dutyPrivacy'),/最近 4 轮/);
   await chat('请总结管理风险');
   await p.waitForFunction(()=>document.querySelector('#dutyThread').innerText.includes('收到隔离检查'));
+  await p.waitForFunction(()=>!document.querySelector('#dutyForm [type=submit]').disabled);
+  await press('#dutyNew');
+  await p.fill('#fields [name=title]','交接与备份');
+  await p.selectOption('#fields [name=persona]','lead');
+  await press('#fields [name=pinned]');
+  await press('#save');await p.waitForSelector('#editor',{state:'hidden'});
+  assert.match(await p.innerText('#dutyTopics'),/置顶 · 交接与备份/);
+  assert.equal(await p.locator('#dutyThread .dutyQ').count(),0);
+  await p.setInputFiles('#dutyFile',{name:'日报.md',mimeType:'text/markdown',buffer:Buffer.from('今日值班顺利')});
+  await p.fill(question,'查看日报');
+  await press('#dutyForm [type=submit]');
+  assert.equal(await p.inputValue(question),'查看日报');
+  await press(modelBox);
+  assert.match(await p.innerText('#dutyPrivacy'),/部门主管/);
+  await press('#dutyForm [type=submit]');
+  await p.waitForSelector('#dutyThread .dutyRetry');
+  assert.match(await p.innerText('#dutyThread'),/日报.md/);
+  await press('.dutyRetry');
+  assert.equal(await p.inputValue(question),'查看日报');
+  assert.match(await p.innerText('#dutyFailed'),/重新选择附件/);
+  await p.fill(question,'汇总今日备份');
+  hold=true;
+  await press(modelBox);await press('#dutyForm [type=submit]');
+  await p.waitForFunction(()=>document.querySelector('#dutyPending')?.innerText.includes('正在核对备份'));
+  await press('#dutyStop');
+  await p.waitForFunction(()=>document.querySelector('#dutyFailed').innerText.includes('已停止'));
+  hold=false;
+  assert.equal(await p.inputValue(question),'汇总今日备份');
+  await p.selectOption('#dutyTopics','main');
+  await p.waitForFunction(()=>document.querySelector('#dutyThread').innerText.includes('请总结管理风险'));
+  assert.equal(await p.inputValue(question),'');
+  await press('#dutyFind');await p.fill('#fields [name=term]','查看日报');
+  await press('#save');await press('#dutyMatches button');
+  await p.waitForSelector('.dutyHit');
+  assert.equal(await p.inputValue(question),'汇总今日备份');
+  await press('#dutyEdit');await press('#dutyDelete');await press('#save');
+  await p.waitForSelector('#editor',{state:'hidden'});
+  assert.equal(await p.inputValue('#dutyTopics'),'main');
   await press('#dutyModel');
   assert.equal(await p.inputValue('[name=secret]'),'');
   assert.equal(await p.evaluate(s=>document.documentElement.innerHTML.includes(s),modelKey),false);
