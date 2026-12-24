@@ -1,4 +1,12 @@
-FROM node:24-bookworm-slim
+ARG BASE_IMAGE=node:24-bookworm-slim
+FROM ${BASE_IMAGE}
+ARG CLAWPOOL_DOCUMENT_TOOLS=1
+RUN if [ "$CLAWPOOL_DOCUMENT_TOOLS" = "1" ]; then \
+      apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=120 update -o APT::Update::Error-Mode=any && \
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        poppler-utils tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-chi-tra && \
+      rm -rf /var/lib/apt/lists/*; \
+    fi
 WORKDIR /app
 RUN mkdir /app/data && chown node:node /app/data && chmod 700 /app/data
 COPY package.json LICENSE NOTICE THIRD_PARTY_NOTICES.md server.mjs ./

@@ -11,6 +11,13 @@ COPY enterprise/node_modules/ /deps/node_modules/
 
 FROM ${DEPENDENCIES} AS dependencies
 FROM ${BASE_IMAGE}
+ARG CLAWPOOL_DOCUMENT_TOOLS=1
+RUN if [ "$CLAWPOOL_DOCUMENT_TOOLS" = "1" ]; then \
+      apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=120 update -o APT::Update::Error-Mode=any && \
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        poppler-utils tesseract-ocr tesseract-ocr-chi-sim tesseract-ocr-chi-tra && \
+      rm -rf /var/lib/apt/lists/*; \
+    fi
 WORKDIR /app
 COPY --from=dependencies /deps/node_modules/ enterprise/node_modules/
 COPY enterprise/*.mjs enterprise/package*.json enterprise/

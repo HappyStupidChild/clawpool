@@ -6,11 +6,13 @@ ClawPool 原创代码见 [Apache-2.0](LICENSE) 与 [NOTICE](NOTICE)。以下第�
 
 **随控制台交付的代码**　[web/qrcode.js](web/qrcode.js) 改编自 Project Nayuki 的 QR Code generator v1.8.0。保留源文件头中的 MIT 版权、授权和免责声明。ClawPool 只保留接入二维码需要的功能，未将本项目的许可套用到这段上游代码。
 
+**知识库解析**　默认 Docker 构建从 Debian 安装 [Tesseract OCR](https://github.com/tesseract-ocr/tesseract)、中英文语言包和 [Poppler](https://poppler.freedesktop.org/) 命令行工具。Tesseract 由 Hewlett Packard、Google 等贡献，采用 Apache-2.0。Poppler 及组件包含 GPL 授权的代码。各软件包完整署名、许可和适用文件范围见镜像内 `/usr/share/doc/<包名>/copyright`。源码可按镜像中的包版本在 [Debian Sources](https://sources.debian.org/) 查找。ClawPool 通过独立命令调用这些工具。感谢相关项目及 Debian 维护者。
+
 **调度主备**　[pg 与 node-postgres](https://github.com/brianc/node-postgres) 8.23.1 采用 MIT 许可证，Copyright (c) 2010 - 2021 Brian Carlson。直接及间接依赖按 [enterprise/package-lock.json](https://github.com/HappyStupidChild/clawpool/blob/befc9592f1d46b88953dd07c675461d9f5135778/enterprise/package-lock.json) 固定。构建的主备镜像保留各依赖自带的许可证文件。感谢 PostgreSQL、SQLite、node-postgres 和 Caddy 的维护者。
 
 **按需安装或单独运行的项目**　克隆目录、node_modules 和外部服务镜像不随 ClawPool 的 ZIP 或私有 npm 包一起分发。安装包附带依赖清单、连接器和部署配置。实际安装的间接依赖、镜像内的软件与商标分别遵循其权利人的条款。分发自建镜像或修改后的组件时，另行核对对应版本的源码提供、许可证、NOTICE 和修改标注要求。Redis 7.4.12 为源码可用版本，LiteLLM 企业目录、Bitwarden 特定目录有单独授权。
 
-**开发工具与参考**　感谢 [Node.js](https://github.com/nodejs/node/blob/main/LICENSE)、[npm CLI](https://github.com/npm/cli/blob/latest/LICENSE)、[Docker Compose](https://github.com/docker/compose/blob/main/LICENSE) 和 [Shields.io](https://github.com/badges/shields) 社区。WeKnora 仅提供主页编排参考。Dify 源码仅用于界面设计参考，ClawPool 不分发其前端代码或素材。对接 Dify 的示例通过独立的 HTTP 接口运行。提及项目名称不表示原作者为 ClawPool 背书。
+**开发工具与参考**　感谢 [Node.js](https://github.com/nodejs/node/blob/main/LICENSE)、[npm CLI](https://github.com/npm/cli/blob/latest/LICENSE)、[Docker Compose](https://github.com/docker/compose/blob/main/LICENSE) 和 [Shields.io](https://github.com/badges/shields) 社区。WeKnora 提供主页编排与知识管理设计参考。Dify 源码仅用于界面设计参考，ClawPool 不分发其前端代码或素材。对接 Dify 的示例通过独立的 HTTP 接口运行。提及项目名称不表示原作者为 ClawPool 背书。
 
 ClawPool adapts Project Nayuki’s QR Code generator under the MIT license. Its original notice and permission text are preserved in the distributed file and reproduced below. Other entries identify optional integrations, separately installed packages, testing tools and design references. Their licenses remain independent. Review the actual distribution, including any third-party notices and file-specific exceptions.
 

@@ -31,7 +31,8 @@ function renderStaff(){
       <b class="sfState" data-mode="${r.state}">${esc(x.status)}</b></div>
       <div><strong>${esc(pos(x).join('、')||'未分配岗位')}</strong><p>${esc(r.duties||'未填写职责')}</p></div>
       <div class="sfMeta"><p>主管　${leader?esc(leader.name+' · '+leader.key):r.supervisor?'归属已变更，请重新指定':'未设置'}</p>
-        <p>班次　${esc(schedule(r.shift))}</p><p>模型　${esc(x.model||'未上报')}</p><p>技能　${esc(x.skills.slice(0,3).join('、')||'暂无可用技能报告')}${x.skills.length>3?' 等 '+x.skills.length+' 项':''}</p></div>
+        <p>班次　${esc(schedule(r.shift))}</p><p>模型　${esc(x.model||'未上报')}</p><p>技能　${esc(x.skills.slice(0,3).join('、')||'暂无可用技能报告')}${x.skills.length>3?' 等 '+x.skills.length+' 项':''}</p>
+        ${x.libraries?.length?`<p>绑定知识库　${x.libraries.map(k=>`<a href="#knowledge/${esc(k.id)}">${esc(k.title)}</a>`).join('、')}</p>`:''}</div>
       <div class="sfMetrics">
         <div><b>${done} / ${all}</b><small>完成 / 已结束</small></div><div><b>${all?Math.round(100*done/all)+'%':'—'}</b><small>完成率</small></div>
         <div><b>${cost(s?.cost)}</b><small>已知费用</small></div><div><b>${s?.ratings?s.score.toFixed(1)+' / 5':'—'}</b><small>人工评分</small></div></div>
@@ -41,7 +42,7 @@ function renderStaff(){
   function draw(){
     const query=$('#sfSearch').value.trim().toLowerCase(),state=$('#sfState').value,department=$('#sfDept').value;
     const items=data.items.filter(x=>(!department||x.department===department)&&(!state||x.profile.state===state)&&
-      [x.key,x.name,x.model,x.sourceName,x.profile.duties,...pos(x),...x.roles,...x.skills].some(s=>s?.toLowerCase().includes(query)));
+      [x.key,x.name,x.model,x.sourceName,x.profile.duties,...pos(x),...x.roles,...x.skills,...(x.libraries||[]).map(k=>k.title)].some(s=>s?.toLowerCase().includes(query)));
     const pages=Math.max(1,Math.ceil(items.length/24));
     index=Math.max(1,Math.min(index,pages));
     update($('#sfList'),items.slice((index-1)*24,index*24).map(card).join('')||'<p>未找到匹配的智能体，请检查筛选条件与设备接入状态。</p>');

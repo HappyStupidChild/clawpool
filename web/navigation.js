@@ -8,13 +8,13 @@ const moduleNavigation=(()=>{
     ['staff','AI 员工','people',['staff','agents','teams','users/positions']],
     ['tasks','任务协作','flow',['jobs','queue','workflows']],
     ['resources','资源中心','server',['nodes','openclaw','commands','connections','models','drive']],
-    ['knowledge','知识中心','file',['files']],
+    ['knowledge','知识中心','file',['knowledge','files']],
     ['business','应用中心','plug',['apps','appOrders']],
     ['metrics','数据中心','usage',['usage','load','executions']],
     ['system','系统管理','settingsGear',['management','users','users/departments','management/backups','certificates','events']]
   ];
   const extra={
-    staff:['员工档案','people'],sent:['我的派单','jobs'],following:['我的关注','bell'],results:['结果中心','check'],progress:['任务进度','clock'],
+    knowledge:['企业知识库','roleIcon'],staff:['员工档案','people'],sent:['我的派单','jobs'],following:['我的关注','bell'],results:['结果中心','check'],progress:['任务进度','clock'],
     'management/oncall':['值班助手','bell'],teams:['团队协作','people'],'users/positions':['岗位管理','roleIcon'],
     connections:['接入诊断','controls'],appOrders:['应用工单','jobs'],load:['负载分析','usage'],executions:['执行记录','clock'],
     'users/departments':['部门管理','orgIcon'],'management/backups':['备份管理','backupIcon']

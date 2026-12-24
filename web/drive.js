@@ -10,7 +10,7 @@ function renderDrive(){
       <div id="drStorage"></div>
       <div class="drActions"><button data-dr="bin">回收站</button>${isAdmin()?'<button data-dr="project">新建项目</button>':''}</div>
       ${isAdmin()?'<button type="button" id="drDevice" data-dr="devices">设备与工作区</button>':''}
-      <a href="#files">资料库与知识检索 ↗</a></aside>
+      <a href="#knowledge">企业知识库与问答 ↗</a><a href="#files">资料库 ↗</a></aside>
     <div class="drMain">
       <div id="drTools"></div>
       <form id="drSearch"><input type="search" placeholder="按名称搜索当前空间" maxlength="120" aria-label="搜索当前空间"><button>搜索</button><button type="button" data-dr="reload" aria-label="刷新">${icon('refresh')}</button></form>
