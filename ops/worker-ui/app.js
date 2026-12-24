@@ -112,8 +112,8 @@ function showHealth(data) {
   set('deviceName',h.hostname || '本机');
   set('chip',[h.chip,h.cores && h.cores+' 核',h.arch].filter(Boolean).join(' · '));
   rows('resources',[
-    ['物理内存',h.ramGB!=null?h.ramGB+' GiB':null],
-    ['可用磁盘',h.diskFreeGB!=null?h.diskFreeGB+' GiB':null],
+    ['物理内存',gibText(h.ramGB)],
+    ['可用磁盘',gibText(h.diskFreeGB)],
     ['轻量任务建议',h.suggestedSlots ? '从 '+h.suggestedSlots+' 并发起测' : null]
   ]);
   const risk = data.startupRisk || '';
@@ -1067,3 +1067,5 @@ window.addEventListener('pagehide',()=>{$('code').value='';});
 token = readSession();
 if(!/^[a-f0-9]{64}$/i.test(token || '')) finish('本页面缺少有效的本机访问凭据。');
 else run('正在检测本机硬件、OpenClaw 和登录服务…',()=>load());
+
+function gibText(n){return !Number.isFinite(n)?null:n>=1024?Math.floor(n/1024*1000)/1000+' TiB':n+' GiB';}

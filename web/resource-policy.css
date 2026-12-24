@@ -54,3 +54,17 @@
 #rpDisk .rpStats { margin-bottom:8px; }
 #rpDisk .rpStats>div { align-content:space-between; }
 #rpDisk .rpStats>div:first-child { border-color:#c7dafc; background:#f1f6ff; color:#174aab; }
+#rpFields:has(.rpQuota) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#rpFields .rpQuota { display:grid; align-content:start; gap:8px; }
+#rpFields .rpQuota label { display:block; }
+#rpFields .rpAmount { display:grid; grid-template-columns:minmax(0,1fr) 90px; gap:8px; }
+#rpFields .rpAmount select { min-width:0; min-height:44px; padding:6px 10px; font-size:16px; }
+#rpFields .rpQuota small { line-height:1.7; }
+#rpForm .rpLine>div { display:grid; grid-template-columns:repeat(2,minmax(108px,1fr)); gap:8px; }
+#rpForm .rpLine button { width:100%; margin:0; }
+@container (max-width:650px) {
+  #rpFields:has(.rpQuota) { grid-template-columns:minmax(0,1fr); gap:16px; }
+  #rpForm .rpLine>div { width:100%; grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+#rpFields .rpQuotaHead { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+#rpFields .rpQuotaHead button { flex:none; font-size:13px; padding:5px 9px; color:var(--blue); }

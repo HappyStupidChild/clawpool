@@ -356,8 +356,8 @@ function nodeManagement() {
     <div class="machineReadings">
       <div><p>芯片与核心</p><b>${val(m.chip)}${m.cores ? ' · '+esc(m.cores)+' 核' : ''}</b></div>
       <div><p>CPU 负载</p>${spark(n,'cpu','CPU')}</div>
-      <div><p>内存占用${m.ramGB ? ' / '+esc(m.ramGB)+' GB' : ''}</p>${spark(n,'memory','内存')}</div>
-      <div><p>磁盘可用</p><b>${val(m.diskFreeGB,' GB')}</b></div>
+      <div><p>内存占用${m.ramGB ? ' / '+formatDisk(m.ramGB) : ''}</p>${spark(n,'memory','内存')}</div>
+      <div><p>磁盘可用</p><b>${formatDisk(m.diskFreeGB)}</b></div>
       <div><p>执行中 / 整机并发上限</p><b>${n.active} / ${n.slots}</b></div>
     </div>
     ${n.setupPending&&showEnrollment()?setupBanner(n):dispatchPending(n)}
@@ -595,7 +595,7 @@ function commissionEditor(n){
     return option(v,v+' 个任务'+note);
   });
   edit('勾选接单设置',`<div class="setupIdentity"><strong>${esc(n.name||id)}</strong>
-    <small>${esc([n.name&&id,n.machine.hostname,n.machine.chip,n.machine.ramGB&&n.machine.ramGB+' GB'].filter(Boolean).join(' · '))}</small></div>
+    <small>${esc([n.name&&id,n.machine.hostname,n.machine.chip,n.machine.ramGB&&formatDisk(n.machine.ramGB)].filter(Boolean).join(' · '))}</small></div>
     <div class="setupSection">
       <div class="setupCount"><strong>本机智能体</strong><span id="setupCount"></span></div>
       <input type="search" id="setupFilter" placeholder="搜索名称、ID 或模型" aria-label="搜索本机智能体" autocomplete="off">
@@ -1422,15 +1422,22 @@ function addStep() {
   stepLabels();
 }
 
-const formatSize = size=> size>=1048576 ? (size/1048576).toFixed(2)+' MiB' :
-  size>=1024 ? (size/1024).toFixed(1)+' KiB' : Number(size)+' B';
+function formatSize(bytes){
+  if(!Number.isFinite(bytes)||bytes<0)return '未读取';
+  const units=['B','KiB','MiB','GiB','TiB','PiB'];
+  let i=0;
+  while(bytes>=1024&&i<units.length-1){bytes/=1024;i++;}
+  // Do not round remaining disk space up across a unit boundary.
+  return Math.floor(bytes*1000)/1000+' '+units[i];
+}
+const formatDisk=gib=>Number.isFinite(gib)?formatSize(gib*1024**3):'未上报';
 function uploadEditor() {
   const library=librarySession;
   if(!library?.current())return toast('请在连接恢复后再上传。');
   edit('上传资料',`<label>资料类型<select name="kind">${option('file','共享文件')}${option('knowledge','知识资料')}</select></label>
     <label>所属部门<input name="department" list="orgDepartmentChoices" maxlength="64" value="${esc(pool.user?.department)}" ${role()==='employee'?'readonly':''}></label>${departmentChoices()}
     <label>选择文件<input type="file" name="document" required></label>
-    <p>共享文件最大 5 MiB。知识资料限 512 KiB 以内的 UTF-8 编码 txt、md、csv 或 json 文件。每位用户可保存 ${esc(pool.storageLimits?.documentsMiB??512)} MiB 资料。</p>`,'上传',async d=>{
+    <p>共享文件最大 5 MiB。知识资料限 512 KiB 以内的 UTF-8 编码 txt、md、csv 或 json 文件。每位用户可保存 ${formatSize((pool.storageLimits?.documentsMiB??512)*1048576)} 资料。</p>`,'上传',async d=>{
       const file = d.get('document'), kind=d.get('kind');
       if (!file.size || file.size>5242880) throw Error('请选择大小在 1 字节至 5 MiB 之间的文件');
       if (kind==='knowledge') {

@@ -64,7 +64,7 @@ function rsRow(j,personal){
       <div class="rsSource">${rsSources[j.source]}${!personal&&j.appId?`<small>${rsApp(j)}</small>`:''}</div>
       ${personal?'':`<div class="rsWorker">${icon('server')}<div>${esc(j.node||'未记录')}<small>${esc(j.assignedAgent||'未记录智能体')}</small></div></div>`}
       <div class="rsTime">${esc(date(j.updatedAt))}<small>执行 ${rsNumber(j.attempts)} 次</small></div>
-      <div class="rsSize">${warn?`<span>${warn}</span>`:''}${rsNumber(j.bytes)} 字节</div>
+      <div class="rsSize">${warn?`<span>${warn}</span>`:''}${formatSize(j.bytes)}</div>
       ${rsStar(j.starred)}
       <button type="button" class="rsOpen">查看结果${icon('next')}</button>
     </article>`;

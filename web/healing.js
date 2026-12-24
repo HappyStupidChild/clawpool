@@ -7,7 +7,7 @@ function renderHealing(panel){
     sessionStorage.getItem(tokenKey)===token&&location.hash.split('/')[1]==='healing';
   const live=()=>current()&&operationOnline();
   const names={interval:'探测间隔（秒）',failures:'连续异常次数',cooldown:'重启冷却（秒）',attempts:'每小时重启上限',
-    memory:'内存保护线（%）',disk:'可用磁盘下限（GB）',cpu:'CPU 降载线（%）',retain:'降载后保留并发（%）'};
+    memory:'内存保护线（%）',disk:'可用磁盘下限（GiB）',cpu:'CPU 降载线（%）',retain:'降载后保留并发（%）'};
   const flags={enabled:'启用设备保护',restart:'允许在本机管理授权内重启 Gateway',quarantine:'重启次数耗尽后隔离，健康恢复后解除',notify:'在控制台显示策略告警'};
   const label=id=>agentWithId(findNode(id)?.name,id);
   let data,error='',busy=false,next=0;
@@ -69,7 +69,7 @@ function renderHealing(panel){
       <div class="dcActions"><a href="#nodes/${esc(r.node)}/commands">查看运维记录</a>
         <a href="#nodes/${esc(r.node)}/backups">核对配置备份</a></div>
       <h3>最近记录</h3>${r.events.map(e=>`<p>${date(e.at)} · ${esc(e.kind)}
-        ${e.report.cpu!=null?`<br>CPU ${e.report.cpu}% · 内存 ${e.report.memory}% · 磁盘可用 ${e.report.diskGB??'未知'} GB`:''}
+        ${e.report.cpu!=null?`<br>CPU ${e.report.cpu}% · 内存 ${e.report.memory}% · 磁盘可用 ${formatDisk(e.report.diskGB)}`:''}
         ${e.report.actor?' · '+esc(e.report.actor):''}${e.operation?'<br>操作号 '+esc(e.operation):''}</p>`).join('')||'<p>暂无记录</p>'}</div>`);
   }
   function configure(rows){

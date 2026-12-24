@@ -7,7 +7,7 @@ import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
-import {storageDisk,diskCapacity,storageUsage} from '../lib/resource-policy.mjs';
+import {quotaRanges,quotaText,storageDisk,diskCapacity,storageUsage} from '../lib/resource-policy.mjs';
 
 const key=()=>randomBytes(32).toString('base64url');
 const preference={slotWeight:60,cpuWeight:20,memoryWeight:20,preferenceMs:4500};
@@ -57,7 +57,7 @@ test('policy edits are admin-only, separate, revision checked and durable. Previ
   for(const bad of [{}, {...edit,actor:'other'},form('storage',{...storage,artifactsMiB:0}),form('dispatch',{...dispatch,cpu:0}),
     form('dispatch',{...dispatch,memory:101}),form('dispatch',{...dispatch,retain:100}),form('dispatch',{...dispatch,diskGB:1.1}),
     form('dispatch',{...dispatch,preferenceMs:20001}),form('dispatch',{...dispatch,slotWeight:61}),
-    form('storage',{...storage,documentsMiB:'2'}),form('storage',{...storage,documentsMiB:10241}),form('storage',{...storage,name:'extra'}),
+    form('storage',{...storage,documentsMiB:'2'}),form('storage',{...storage,documentsMiB:Number.MAX_SAFE_INTEGER}),form('storage',{...storage,name:'extra'}),
     form('constructor',{}),{...edit,revision:null}]){
     await api(preview,bad,400);
     await api(policy,bad,400);
@@ -101,7 +101,7 @@ test('policy preview and real claims share layered capacity, alert thresholds an
   const state=await api('state');
   assert.equal(state.nodes.find(n=>n.id==='b').slots,8);
   assert.ok(state.nodes.every(n=>n.pressure&&n.lowDisk));
-  assert.ok(state.alerts.some(a=>a.message.includes('25 GB')));
+  assert.ok(state.alerts.some(a=>a.message.includes('25 GiB')));
   assert.ok(state.alerts.some(a=>a.message==='设备资源紧张'));
   mac('a',74,20);
   assert.ok(pool.claim('a').job);
@@ -205,4 +205,35 @@ test('quota disk follows the database volume and never double-counts reserved by
   assert.equal(storageDisk(live.db,0,{}).allocatable,null);
   const current=(await api(policy)).storage.disk;
   assert.ok(current.total>0&&current.free<=current.total&&current.allocatable===current.free);
+});
+
+test('live quota ranges replace the 10 GiB cap without forcing reductions or trusting a stale host',async t=>{
+  const old={documentsMiB:1024,artifactsMiB:25000};
+  assert.deepEqual(quotaRanges(old,{allocatable:18*1024**3+512}),{documentsMiB:[1,18432],artifactsMiB:[1,25000]});
+  for(const disk of [null,{allocatable:null},{allocatable:0}])
+    assert.deepEqual(quotaRanges(old,disk),{documentsMiB:[1,1024],artifactsMiB:[1,25000]});
+  assert.equal(quotaText(1024),'1 GiB');
+  assert.equal(quotaText(1536),'1.5 GiB');
+  assert.equal(quotaText(1048576),'1 TiB');
+  const dir=mkdtempSync(join(import.meta.dirname,'../.local/tmp/limit-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const {pool,api}=await fixture(t,join(dir,'data.db'));
+  const max=(await api(policy)).storage.ranges.documentsMiB[1];
+  if(max>10240){
+    const request=form('storage',{documentsMiB:10241,artifactsMiB:512});
+    await api(preview,request);
+    assert.equal((await api(policy,request)).values.documentsMiB,10241);
+  }
+  pool.ha=true;
+  try{
+    const report=pool.resourcePolicy.overview().storage;
+    assert.ok(report.disk.haRemaining<2**31);
+    assert.ok(report.ranges.artifactsMiB[1]<=2048);
+  }finally{pool.ha=null;}
+  pool.resourcePolicy.statusFile=join(dir,'absent');
+  const current=(await api(policy)).storage;
+  const edit=form('storage',{...current.values,documentsMiB:current.values.documentsMiB+1},current.revision);
+  await api(preview,edit,409);
+  await api(policy,edit,409);
+  await api(policy,form('storage',storage,current.revision));
 });

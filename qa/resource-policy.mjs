@@ -40,6 +40,9 @@ try{
         '.mgTabs,#rpPage,#rpFields,#rpPage label,.rpLine,.rpStats,.rpRow,#rpPage button')].filter(
         e=>e.scrollWidth>e.clientWidth+2).map(e=>[e.id||e.className,e.scrollWidth,e.clientWidth]));
       assert.deepEqual(clipped,[],width+'px '+JSON.stringify(clipped));
+      const groups=await p.locator('#rpForm .rpLine>div').evaluateAll(groups=>groups.map(g=>
+        [...g.children].map(b=>{const {top,width,height}=b.getBoundingClientRect();return {top,width,height};})));
+      for(const [a,b] of groups)assert.ok(a.top===b.top&&a.height===b.height&&a.height>=44&&Math.abs(a.width-b.width)<1);
     }
   };
   await p.goto(base+'/#management');
@@ -81,6 +84,22 @@ try{
   await wait('#rpDisk strong');
   assert.match(await p.innerText('#rpDisk'),/当前最大可分配空间/);
   assert.equal(await p.locator('#rpDisk strong').count(),4);
+  assert.deepEqual(await p.evaluate(()=>[0,512*2**20,2**30,1.5*2**30,2**40].map(formatSize)),
+    ['0 B','512 MiB','1 GiB','1.5 GiB','1 TiB']);
+  await tap('[data-limit=documentsMiB]');
+  assert.ok(await p.isEnabled('#rpPreview'));
+  assert.ok(await p.isDisabled('#rpSave'));
+  assert.ok(await p.isDisabled('[data-limit=documentsMiB]'));
+  await tap('#rpUndo');
+  await p.fill('#rp-documentsMiB','1024');
+  await p.locator('#rp-artifactsMiB').focus();
+  assert.equal(await p.inputValue('#rp-documentsMiB'),'1');
+  assert.equal(await p.inputValue('#rpUnit-documentsMiB'),'1024');
+  await p.fill('#rp-documentsMiB','1.5');
+  await p.selectOption('#rpUnit-documentsMiB','1');
+  assert.equal(await p.inputValue('#rp-documentsMiB'),'1536');
+  await p.fill('#rp-documentsMiB','2048.5');
+  assert.ok(await p.isDisabled('#rpPreview'));
   await p.fill('#rp-documentsMiB','256');
   assert.equal(await p.inputValue('#rp-artifactsMiB'),'512');
   const nextDisk=p.waitForResponse(r=>r.url().endsWith('/api/resource-policy')&&r.request().method()==='GET');
@@ -94,10 +113,6 @@ try{
   await tap('#rpPreview');
   await wait('#rpSave:enabled');
   assert.match(await p.innerText('#rpRows'),/admin/);
-  if(process.argv.includes('--screenshots')){
-    await p.setViewportSize({width:390,height:860});
-    await p.screenshot({path:join(root,'storage-policy-mobile.png'),fullPage:true,animations:'disabled'});
-  }
   await widths();
   pool.resourcePolicy.change(master,{section:'storage',revision:0,values:{documentsMiB:128,artifactsMiB:32}},false);
   await tap('#rpSave');
@@ -116,12 +131,30 @@ try{
   await tap('#rpSave:enabled');
   await saved();
   assert.equal(pool.resourcePolicy.read('storage').values.documentsMiB,256);
+  await p.fill('#rp-documentsMiB','1024');
+  await p.fill('#rp-artifactsMiB','1536');
+  await tap('#rpPreview');
+  await wait('#rpSave:enabled');
+  await tap('#rpSave');
+  await saved();
+  assert.equal(pool.resourcePolicy.read('storage').values.artifactsMiB,1536);
+  assert.equal(await p.inputValue('#rp-artifactsMiB'),'1.5');
+  assert.match(await p.innerText('#rpHint-documentsMiB'),/当前 1 GiB · 默认 512 MiB/);
+  if(process.argv.includes('--screenshots')){
+    await p.setViewportSize({width:390,height:860});
+    await p.screenshot({path:join(root,'storage-policy-mobile.png'),fullPage:true,animations:'disabled'});
+  }
+  await tap('#rpDefault');
+  assert.equal(await p.inputValue('#rp-documentsMiB'),'512');
+  assert.equal(await p.inputValue('#rpUnit-documentsMiB'),'1');
+  await tap('#rpUndo');
+  assert.equal(await p.inputValue('#rp-documentsMiB'),'1');
   await p.evaluate(()=>{location.hash='nodes';});
   await wait('#nfList');
-  assert.match(await p.textContent('#nfLimits'),/70%.*20 GB/);
+  assert.match(await p.textContent('#nfLimits'),/70%.*20 GiB/);
   await p.evaluate(()=>{location.hash='files';});
   await wait('#libUsage progress');
-  assert.equal(await p.getAttribute('#libUsage progress','max'),String(256*1048576));
+  assert.equal(await p.getAttribute('#libUsage progress','max'),String(1024*1048576));
   assert.deepEqual(errors,[]);
   console.log('PASS management pages, live resource policy preview, quotas, concurrent edits, offline handling and mobile layouts');
 }finally{

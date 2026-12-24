@@ -356,3 +356,21 @@ button.danger:hover { background:#fff4f5; }
 .devicePresence .tools { justify-content:space-between; }
 .devicePresence .presenceActions { justify-content:flex-start; flex-wrap:wrap; margin-top:14px; }
 .deviceBody > .devicePresence { max-width:880px; margin:auto; }
+
+/* Mixed navigation links and command buttons share the same alignment and tap area. */
+#content :is(.tools,.toolbar,.mgControls,.dcActions,.exNodeLinks,.wuTools,.mbTools,.mbRowActions,.rpLinks) > :is(a,button):not([hidden]) {
+  display:inline-flex; align-items:center; justify-content:center; vertical-align:middle;
+  box-sizing:border-box; min-height:44px; max-width:100%; margin-block:0; line-height:1.4;
+  text-align:center; font-size:13px; gap:6px;
+}
+#content :is(.tools,.toolbar,.mgControls,.dcActions,.exNodeLinks,.wuTools,.mbTools,.mbRowActions,.rpLinks) > :is(a,button) > .icon {
+  width:16px; height:16px; flex:0 0 16px;
+}
+#content :is(.mgControls,.dcActions,.mbTools,.wuTools,.exNodeLinks) {
+  align-items:center; flex-wrap:wrap; row-gap:8px;
+}
+@media(max-width:560px) {
+  #content :is(.mgControls,.dcActions,.mbTools,.exNodeLinks):has(> :is(button,a):nth-child(2)) > :is(button,a) {
+    flex:1 1 auto; padding-inline:8px; white-space:normal;
+  }
+}

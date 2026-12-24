@@ -283,7 +283,7 @@ const nodeList=(()=>{
   function render(){
     if(!get('List'))mount();
     const {cpu=92,memory=88,diskGB=10}=pool.dispatchLimits||{};
-    get('Limits').textContent=`资源紧张指在线设备 CPU 达到 ${cpu}% 或内存达到 ${memory}%。磁盘不足指可用空间低于 ${diskGB} GB。`;
+    get('Limits').textContent=`资源紧张指在线设备 CPU 达到 ${cpu}% 或内存达到 ${memory}%。磁盘不足指可用空间低于 ${formatDisk(diskGB)}。`;
     if((query.q||'')!==$('#search').value||(query.status||'')!==$('#status').value)index=1;
     query.q=$('#search').value;query.status=$('#status').value;
     update(get('Tools'),nodeTools());
@@ -379,8 +379,8 @@ const nodeList=(()=>{
       ${counts?`<span data-detected>${n.online?'发现':'上次发现'} ${counts.total} 个智能体 · 可接单 ${counts.ready}</span>`:''}
       <span>空闲 ${nodeFilter.free(n)}</span>
       ${query.sort==='seen'?`<span>最近心跳 ${n.lastSeen?esc(date(n.lastSeen)):'未上报'}</span>`:''}
-      ${query.sort==='disk'&&n.online&&!n.lowDisk?`<span>可用磁盘 ${Number.isFinite(n.machine?.diskFreeGB)?esc(n.machine.diskFreeGB)+' GB':'未上报'}</span>`:''}
-      ${n.online&&(n.lowDisk??(n.machine?.diskFreeGB!=null&&n.machine.diskFreeGB<10))?`<span class="nfDifferent">磁盘可用 ${esc(n.machine.diskFreeGB)} GB</span>`:''}
+      ${query.sort==='disk'&&n.online&&!n.lowDisk?`<span>可用磁盘 ${formatDisk(n.machine?.diskFreeGB)}</span>`:''}
+      ${n.online&&(n.lowDisk??(n.machine?.diskFreeGB!=null&&n.machine.diskFreeGB<10))?`<span class="nfDifferent">磁盘可用 ${formatDisk(n.machine.diskFreeGB)}</span>`:''}
     </div>`;
   }
   return {reset,route,render,visible:()=>shown,sync,info};

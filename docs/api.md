@@ -8,11 +8,11 @@
 
 ### 调度主备
 
-仅在启用主备的调度端，正式管理员的 GET /api/state 返回 ha。包含当前主节点 owner、任期 epoch（十进制字符串）、持久化批次 revision、报到记录 members 及任期历史 history。POST /api/ha/handoff 提交三个字符串 epoch、target 和 confirm，后两项均填写在线备用节点名称。202 代表已提交切换申请。最终结果以新任期、健康检查和心跳为准。过期任期、错误确认、目标失联或未排空时拒绝。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.86/docs/availability.md)。
+仅在启用主备的调度端，正式管理员的 GET /api/state 返回 ha。包含当前主节点 owner、任期 epoch（十进制字符串）、持久化批次 revision、报到记录 members 及任期历史 history。POST /api/ha/handoff 提交三个字符串 epoch、target 和 confirm，后两项均填写在线备用节点名称。202 代表已提交切换申请。最终结果以新任期、健康检查和心跳为准。过期任期、错误确认、目标失联或未排空时拒绝。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.87/docs/availability.md)。
 
 ### 值班助手
 
-正式管理员使用 POST /api/oncall/ 下列路径，发送 JSON。接口拒绝查询参数。读取不触发模型请求。[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.86/docs/operations-agent.md)
+正式管理员使用 POST /api/oncall/ 下列路径，发送 JSON。接口拒绝查询参数。读取不触发模型请求。[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.87/docs/operations-agent.md)
 
 | 路径 | 请求与行为 |
 | --- | --- |
@@ -120,7 +120,7 @@ rc.72 起，管理员和运维员可通过 `machine.fixedUpgradeVersions` 查看
 
 [管理中心的两页设置](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#调整调度策略)由正式环境管理员维护。`GET /api/resource-policy` 返回 `dispatch` 和 `storage` 两个对象，各有独立的 `revision`、当前值 `values`、默认值 `defaults`、各字段上下限 `ranges`、最近操作人 `actor`、更新时间 `updatedAt`、采样时间 `now` 和影响估算 `impact`。初始修订号为 0，尚未保存时操作人和更新时间为空。
 
-存储报告中的 `disk` 返回数据卷总量 total、可用 free 和估算可分配 allocatable，均为字节。数据库在内存或卷信息不可用时 disk 为 null。配置宿主体检时，host 返回系统盘 total、free 和 checkedAt。宿主数据过期或缺失时 host、allocatable 均为 null。详见[配额说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.86/docs/operations.md#调整存储配额)。
+存储报告中的 `disk` 返回数据卷总量 total、可用 free 和估算可分配 allocatable，均为字节。数据库在内存或卷信息不可用时 disk 为 null。配置宿主体检时，host 返回系统盘 total、free 和 checkedAt。宿主数据过期或缺失时 host、allocatable 均为 null。主备模式还会返回工作库剩余容量 haRemaining，allocatable 取较小值。详见[配额说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.87/docs/operations.md#调整存储配额)。
 
 先向 `POST /api/resource-policy/preview` 发送一个分类的完整设置。检查响应中的 `impact` 后，将同一请求体发给 `POST /api/resource-policy` 保存。两者均返回相应分类对象，预览时 `values` 仍为已保存值，`impact` 使用提交的新值。预览不写库、不占用执行位置。恢复默认设置也需要提交当前 `revision` 并将 `values` 设为该分类的 `defaults`。
 
@@ -143,7 +143,7 @@ rc.72 起，管理员和运维员可通过 `machine.fixedUpgradeVersions` 查看
 {"section":"storage","revision":0,"values":{"documentsMiB":1024,"artifactsMiB":512}}
 ```
 
-- `documentsMiB` 为上传资料配额，`artifactsMiB` 为产出文件配额，两者各为 1 至 10,240 的整数，默认均为 512。按账号分别计量。下调不删除文件，也不影响已预留产出空间。后续上传超限返回 413，新增产出或手动重试无法预留空间时返回 422。
+- `documentsMiB` 为上传资料配额，`artifactsMiB` 为产出文件配额，两个字段均以整数 MiB 表示，默认 512，最小 1。读取 storage.ranges 对应字段的上下限。上限取原配额与当前可分配整数 MiB 中的较大值，体检缺失时仅可保留或下调。预览与保存均会重新核对，超出动态范围返回 409。按账号分别计量。下调不删除文件，也不影响已预留产出空间。后续上传超限返回 413，新增产出或手动重试无法预留空间时返回 422。
 - 此分类的 `impact` 包括有占用的账号数 `accounts`、已用资料 `documents`、已用产出 `artifacts`、已预留空间 `reserved`、资料已满账号数 `documentFull`、不足以预留下一份产出的账号数 `artifactFull` 和使用比例最高的 30 个账号的 `rows`。所有用量均为字节，不返回文件内容或名称。
 - 两类 POST 请求只接受上述字段，最大 1,024 字节。参数无效或保存值未改变返回 400，非管理员或演示环境返回 403，修订号冲突返回 409。收到冲突或未能确认写入结果时重新读取设置，不要直接重发。成功保存后修订号加一，并记入审计。
 
@@ -1422,7 +1422,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.86`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.87`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1439,7 +1439,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.86"
+  "version": "1.0.0-rc.87"
 }
 ```
 
@@ -1787,7 +1787,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.86"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.87"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。
 
@@ -1803,7 +1803,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 ```json
 {
   "kind": "worker.update",
-  "version": "1.0.0-rc.86",
+  "version": "1.0.0-rc.87",
   "nodes": ["pilot", "office-a", "office-b"],
   "phases": [{"count": 1, "minutes": 30}, {"count": 2, "minutes": 60}],
   "cpu": 95, "memory": 92, "minSuccess": 95
@@ -1831,7 +1831,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 {"enabled":true,"min":1,"base":2,"max":4,"cpu":70,"memory":85,"browser":1,"profiles":[{"agent":"research","kind":"browser"}]}
 ```
 
-类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.86/docs/dispatch.md#动态并发与资源画像)。
+类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.87/docs/dispatch.md#动态并发与资源画像)。
 
 ## OpenClaw 模板与迁移
 

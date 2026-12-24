@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {chmodSync,copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
+import {readdirSync,chmodSync,copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {releaseVersion} from '../lib/protocol.mjs';
@@ -229,4 +229,35 @@ test('real polling loop drains on a signed update and waits for an accepted new 
     await worker?.stop();
     await new Promise(done=>server.close(done));
   }
+});
+
+test('successive signed upgrades keep one runtime, reclaim aborted writes and isolate foreground runs',async t=>{
+  const f=fixture(t),slots=join(f.updates,'mini-01.runtime');
+  mkdirSync(slots,{mode:0o700});
+  const temp=join(slots,'state.json.'+randomUUID()),other=join(slots,'state.json.notes');
+  for(const path of [temp,other])writeFileSync(path,'keep unless private scratch',{mode:0o600});
+  const link=join(slots,'state.json.'+randomUUID());
+  symlinkSync(f.config,link);
+  await f.make({service:async()=>false}).start();
+  assert.ok(existsSync(temp));
+  const count=()=>readdirSync(slots).filter(name=>name.startsWith('code-')).length;
+  for(let i=1;i<=5;i++){
+    const version='91.0.'+i;
+    await stage(f,f.update(version));
+    const next=f.make();
+    assert.equal((await next.start())().version,version);
+    next.confirm();
+    const state=JSON.parse(readFileSync(join(slots,'state.json')));
+    assert.equal(state.active.version,version);
+    assert.equal(state.pending,undefined);
+    assert.equal(count(),1);
+  }
+  let exit;
+  const manual=f.make({service:async()=>false,onExit:fn=>{exit=fn;}});
+  assert.equal((await manual.start())().version,'91.0.5');
+  assert.equal(count(),2);
+  exit();
+  assert.equal(count(),1);
+  assert.ok(!existsSync(temp)&&existsSync(other)&&existsSync(link));
+  assert.equal(readFileSync(f.config,'utf8'),'local-only');
 });

@@ -370,9 +370,10 @@ function workerReleaseControls(host){
     <div class="mgControls"><a href="#operationBatches">运维批次 ${icon('next')}</a>
       <button type="button" id="wuRefresh">${icon('refresh')}检查更新</button></div></div>
     <div class="wuSource" role="status"></div>
+    <p>独立安装的 Worker 升级时暂存新包，核验成功后替换旧包。原始启动文件保留，正常升级不会逐版累积。手动下载的安装包、日志和备份另行管理。</p>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.86/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.87/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
       <p>原安装目录为 rc.67 及以上的独立包升级到 rc.70 后会同步本机控制台。若设备提示面板未同步，请按以上步骤修复。原有权限保持不变。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>
@@ -511,7 +512,7 @@ function renderAvailability(panel){
       <div><small>当前主节点</small><strong>${esc(ha.owner)}</strong></div>
       <div><small>主节点任期</small><strong>第 ${esc(ha.epoch)} 任</strong></div>
       <div><small>上批提交用时</small><strong>${esc(ha.latency)} ms</strong></div>
-      <div><small>共享工作库</small><strong>${(ha.size/1048576).toFixed(1)} MiB</strong></div>
+      <div><small>共享工作库</small><strong>${formatSize(ha.size)}</strong></div>
     </div>
     <p>最近提交 #${esc(ha.revision)} · ${seen(ha.committed)}</p>
     <h3>调度节点</h3>

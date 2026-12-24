@@ -146,7 +146,7 @@ function deviceConfigView(panel){
       <div class="dcActions"><a href="#nodes/${esc(n.id)}/power">开关机、定时和来电自启 ${icon('next')}</a></div>
     </section><section class="panel dcSection"><h2>系统与安全</h2>
       ${cells({'macOS':value(m.macOS),'架构':value(m.arch),'运行时长':value(m.uptimeMinutes,' 分钟'),'活动网口':value(m.networkInterfaces),
-        '磁盘总量':value(m.diskTotalGB,' GB'),'磁盘可用':value(m.diskFreeGB,' GB'),'系统防火墙':onOff(m.firewall),
+        '磁盘总量':formatDisk(m.diskTotalGB),'磁盘可用':formatDisk(m.diskFreeGB),'系统防火墙':onOff(m.firewall),
         '自动检查更新':onOff(m.automaticChecks),'FileVault':({on:'已启用',off:'已关闭'})[power?.fileVault]||'未上报'})}
     </section>`;
   }

@@ -22,7 +22,7 @@ function handoffBudget(sources,contextUnits=0,upstream=0){
   const problem=count>6?'合并后将交接 '+count+' 份附件，最多 6 份。请减少资料或含文件的前序结果。':
     bytes+upstream>5*1024*1024?'合并后附件将超过 5 MiB，请减少资料或含文件的前序结果。':
     units>128000?'已知文本超过 128,000 字符，请减少来源或先生成摘要。':'';
-  const detail=[count?'附件 '+count+' / 6 份':'',bytes?'已知大小 '+bytes.toLocaleString('zh-CN')+' 字节':'',
+  const detail=[count?'附件 '+count+' / 6 份':'',bytes?'已知大小 '+formatSize(bytes):'',
     units?'已知文本 '+units.toLocaleString('zh-CN')+' 字符':''].filter(Boolean).join(' · ');
   return {problem,detail:detail+(incomplete?'，部分附件大小待确认。':'')};
 }
@@ -106,9 +106,9 @@ function createHandoffPicker({root,mode,onChange,initial={},expanded=false}){
   }
   function entry(row){
     const meta=kind==='jobs'?[row.source==='workflow'?'流程步骤':'普通任务',row.byRole?'岗位 '+row.agent:row.agent,
-      date(row.updatedAt),row.units+' 字符',row.id.slice(0,8),row.artifact&&'含 '+row.artifact.name+'（'+row.artifact.size+' 字节）']:
+      date(row.updatedAt),row.units+' 字符',row.id.slice(0,8),row.artifact&&'含 '+row.artifact.name+'（'+formatSize(row.artifact.size)+'）']:
       [row.kind==='knowledge'?'知识库':'共享文件',row.department,row.mode==='text'?'全文':'附件',
-        row.size<1024?row.size+' B':Math.ceil(row.size/1024)+' KiB',row.id.slice(0,8)];
+        formatSize(row.size),row.id.slice(0,8)];
     return `<button type="button" class="handoffRow" data-handoff-id="${esc(row.id)}" title="${esc(row.id)}">
       <span><strong>${esc(label(row))}</strong><small>${esc(meta.filter(Boolean).join(' · '))}</small></span>
       <span aria-hidden="true" class="handoffCheck">✓</span></button>`;
@@ -244,7 +244,7 @@ function handoffDetail(job){
     ${row('流程步骤',steps.join('、'))}
     ${data.includeShared?'<p>包含工作流共享资料</p>':''}
     ${row('交接文本',data.units?data.units+' 字符':'')}
-    ${row('附件总量',data.attachmentBytes?data.attachmentBytes+' 字节':'')}
+    ${row('附件总量',data.attachmentBytes?formatSize(data.attachmentBytes):'')}
     ${row('要求交付',data.publish)}
     ${data.error?'<p role="alert">'+esc(data.error)+'</p>':''}
   </section>`+artifactPanel(job);
@@ -256,10 +256,10 @@ function artifactPanel(job){
   const file=job.artifact;
   if(!file||!validArtifactName(file.name)||!Number.isSafeInteger(file.size)||file.size<=0||file.size>1024*1024)return '';
   return `<section class="artifactPanel" data-job="${esc(job.id)}" data-name="${esc(file.name)}" data-size="${file.size}">
-    <div><strong>${esc(file.name)}</strong><p>产出文件 · ${file.size.toLocaleString('zh-CN')} 字节</p></div>
+    <div><strong>${esc(file.name)}</strong><p>产出文件 · ${formatSize(file.size)}</p></div>
     <div><button type="button" data-artifact-download>下载文件</button>
       <button type="button" data-artifact-delete>移除文件</button></div>
-    <p role="status">请核实来源后再打开下载的文件。个人产出文件总容量为 ${pool?.storageLimits?.artifactsMiB??512} MiB。</p>
+    <p role="status">请核实来源后再打开下载的文件。个人产出文件总容量为 ${formatSize((pool?.storageLimits?.artifactsMiB??512)*1048576)}。</p>
   </section>`;
 }
 
@@ -368,7 +368,7 @@ function renderArtifactFiles(){
     get('Progress').value=0;
     clearList(dirty?'筛选条件已修改，请点击查询。':message);
   }
-  const quantity=v=>v<1024?v+' B':v<1024**2?(v/1024).toFixed(1)+' KiB':+(v/1024**2).toFixed(2)+' MiB';
+  const quantity=formatSize;
   async function load(){
     if(!ready())return;
     clearList('正在读取文件清单…');

@@ -132,11 +132,7 @@ function managedBackupView(root){
   const online=()=>current()&&$('#warning').hidden;
   let data=null,requestSeq=0,reading=false,writing=false,decision=null,timer,previousRows='',readFailed=false;
   let basePlan=null,blockedUntilRead=false,requestedPage=1,notice='';
-  const bytes=n=>{
-    if(n==null)return '未读取';
-    const i=n>0?Math.min(4,Math.floor(Math.log(n)/Math.log(1024))):0;
-    return (n/1024**i).toLocaleString('zh-CN',{maximumFractionDigits:1})+' '+['B','KiB','MiB','GiB','TiB'][i];
-  };
+  const bytes=formatSize;
   const when=ms=>ms==null?'暂无记录':date(ms);
   const checkOf=item=>item.failedAt!=null?'failed':item.verifiedAt!=null?'passed':'pending';
   // The API returns at most 50 records. Never infer global verification

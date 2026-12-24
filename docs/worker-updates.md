@@ -9,7 +9,7 @@
 旧程序只能升级 OpenClaw，无法处理 Worker 自更新。先更新调度端，然后每台旧 Mac 只需完成一次引导。
 
 1. 在调度端暂停目标设备接单。等待运行任务、运维操作和补传全部结束，保留原 Worker 登录服务运行。
-2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.86/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.86)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
+2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.87/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.87)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
 3. 用原来运行 OpenClaw 的普通用户双击新包里的 `启用远程升级.command`。工具从 `local.clawpool.worker` 登录项识别原目录、节点和版本。核对后输入本机节点 ID，例如 `mini-01`。它使用随包提供的已签名程序，在原位置更新代码并请求登录服务重启。发生写入或请求重载错误时会尝试恢复旧文件。保留原登记、证书、密钥和补传目录。
 4. 等待管理页显示新版本、远程升级已授权或与目标版本一致。检查心跳、Gateway 与任务状态后恢复接单。引导结束时的终端提示只代表已请求重载。若没有新心跳，先从原目录检查登录项、日志和本地网络权限。
 
@@ -51,6 +51,14 @@ rc.70 起，原安装目录为 rc.67 或更高版本且允许远程升级的独�
 设置调度端环境变量 `CLAWPOOL_WORKER_RELEASE_OFFLINE=1` 可关闭自动联网检查，仍能手动检查。隔离网络可先在联网机器下载发布页的同一签名文件，与 SHA256SUMS 核对后放到调度器数据库所在目录。Docker 默认路径为 `/app/data/ClawPool-Worker.update.json`，应位于持久化数据卷中且应用账号可读写。重启调度端载入缓存。设备只需连通调度器。中转时不需要分发签名私钥。
 
 远程升级更新后台运行模块。原目录保留启动引导、授权和本机配置工具，实际运行版本看管理页心跳。请保留 `ops/.worker-updates/`，其中含本机授权与已验证的运行版本。若需要更新引导程序、签名信任或图形工具，请按新版发布说明在本机维护。
+
+## 远程升级的磁盘占用
+
+独立 Worker 的升级状态位于原安装目录的 `ops/.worker-updates/<节点ID>.runtime/`。正常升级期间，state.json 暂存已确认的运行包和待验证的新包。启动试用前先写回回退状态，心跳核验通过后只保留新包及操作结果。登录服务启动时清理旧 code 目录并重新解包，原始启动程序继续保留。不要手工删除这个目录。
+
+rc.87 引导程序在已登记的登录服务启动时还会清理中断写入遗留的私有临时状态文件，手动启动正常退出时只清理自己解包的临时目录。已有设备远程推送只更新运行模块，沿用原引导程序，增强的清理逻辑须在本机更新引导程序后生效。原版正常升级也会替换旧包。
+
+手工下载的 ZIP、日志、配置备份、补传数据和调度端发布归档分别管理。检查单台设备可在安装目录运行 `du -sh ops/.worker-updates`，该命令只统计占用，不读取凭据或删除文件。
 
 ## 管理接口
 
