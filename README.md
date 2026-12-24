@@ -86,6 +86,8 @@
 
 **员工档案**　[按设备管理同名智能体](docs/staff.md)，设置岗位、主管和班次，查看成果与评价。批量创建先预览分配结果。[手机界面](docs/images/main/staff-mobile.png)
 
+**原生会话**　[按话题管理各成员的上下文](docs/conversations.md#原生会话与上下文)，支持命名、切换和续接。
+
 **团队协作**　[跨设备分工、交接与验收](docs/teams.md)，支持负责人拆解任务、分层并行、顺序执行、补充委派和退回重做。[手机界面](docs/images/main/teams-mobile.png)
 
 **模型中心**　[管理业务渠道与主备路由](docs/models.md)，发现和测试模型，向授权设备下发密钥与模型，按账号、部门或设备智能体设置[月度执行限额](docs/models.md#月度执行限额)。支持[手机操作](docs/images/main/models-mobile.png)。值班助手单独配置。

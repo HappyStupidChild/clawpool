@@ -48,7 +48,9 @@ POST `/api/models/limits` 返回当前月、可选对象、用量和已达上限
 
 ### 统一对话
 
-正式账号使用 `POST /api/chat/{view,create,edit,star,send,convert}`，写入需要独立的 `Idempotency-Key`。账号与部门由登录身份决定。view 可接收 room、q、archive 和 before，返回 roster、stars、recent、rooms 和当前会话。create 接收 title 与 members，star 接收 target 和布尔值 star。edit 使用 room、revision、title、pinned、archived，按需提交 members 或 reset。send 使用 room、revision、text、targets 和可选的 files、model。convert 使用 room、revision、job、kind（task 或 flow）、targets 和 prompt。群聊同轮原子提交，重复请求复用原回执。会话变动后须重新读取 revision。
+正式账号使用 `POST /api/chat/{view,create,edit,star,send,convert,topics,topic}`，写入需要独立的 `Idempotency-Key`。账号与部门由登录身份决定。view 可接收 room、q、archive 和 before，返回 roster、stars、recent、rooms 和当前会话。create 接收 title 与 members，star 接收 target 和布尔值 star。edit 使用 room、revision、title、pinned、archived，按需提交 members 或 reset。send 使用 room、revision、text、targets 和可选的 files、model。convert 使用 room、revision、job、kind（task 或 flow）、targets 和 prompt。群聊同轮原子提交，重复请求复用原回执。会话变动后须重新读取 revision。
+
+`topics` 根据 `room` 和 `page` 列出当前话题及每页 10 个历史话题。`topic` 需要 `room`、`revision` 和 `action`。新建 `new` 和改名 `rename` 填写 `title`，续接 `resume` 使用本会话列表中的话题 ID `topic`。不接受客户端提供 OpenClaw 会话键。
 
 ### 值班助手
 

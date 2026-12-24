@@ -80,6 +80,11 @@ try{
       await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/conversations'+(width===390?'-mobile':'')+'.png')});
     }
   }
+  await press('#ccTopics');await press('[data-topic=new]');
+  await p.fill('[name=topicTitle]','交付方案');await press('#save');
+  await p.waitForSelector('#ccHeading:has-text("交付方案")');
+  await press('#ccTopics');await press('[data-topic=resume]');await press('#save');
+  await p.waitForSelector('#ccHeading:has-text("初始话题")');
   await press('[data-c=attach]');
   await p.setInputFiles('[name=upload]',{name:'提纲.txt',mimeType:'text/plain',buffer:Buffer.from('三条问题')});
   await press('#save');

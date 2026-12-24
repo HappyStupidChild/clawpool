@@ -13,6 +13,7 @@ function renderConversations(){
     </aside>
     <div class="ccMain">
       <div class="ccLine"><button type="button" class="ccMobile" data-c="back">‹ 会话</button><div id="ccHeading"></div>
+      <button id="ccTopics" data-c="topics" hidden>话题</button>
       <button id="ccSettings" data-c="edit" hidden>会话设置</button></div>
       <div id="ccError" role="alert"></div>
       <div id="ccThread" role="log" aria-live="polite"></div>
@@ -65,12 +66,12 @@ function renderConversations(){
     const waiting=r.turns.some(t=>t.current&&t.answers.some(x=>['queued','running','review'].includes(x.status)));
     const missing=targets.some(k=>!r.members.includes(k)||!find(k))||draft.verify;
     submit.disabled=!!(busy||waiting||missing||stale);
-    get('#ccHint').textContent=missing?'成员已变化，请重新点选回复者。':stale?'模型或路由不可用，请重新选择。':waiting?'等待本轮完成。如有待核查结果，请先核查。':
+    get('#ccHint').textContent=missing?'成员或话题已变化，请重新点选回复者。':stale?'模型或路由不可用，请重新选择。':waiting?'等待本轮完成。如有待核查结果，请先核查。':
       '发送给 '+targets.length+' 位成员。'+(targets.every(k=>find(k)?.native)?'续接各自的 OpenClaw 会话。':'通过近期消息节选续聊。')+
       (r.members.length>1?'群内已完成的答复将用于后续交接。':'')+(choices.length?'':'临时选模型需新版 Worker 和模型授权。');
   }
   function renderAnswers(t){
-    return `<section class="ccTurn"><div class="ccAsk">${esc(t.body)}${t.files.length?'<small>附件 '+t.files.length+' 份</small>':''}</div>`+
+    return `<section class="ccTurn">${t.current?'':'<small class="ccOld">其他话题 · '+esc(t.topic||'历史记录')+'</small>'}<div class="ccAsk">${esc(t.body)}${t.files.length?'<small>附件 '+t.files.length+' 份</small>':''}</div>`+
       t.answers.map(a=>`<article><div class="ccFrom"><b>${esc(a.label)}</b> · ${esc(states[a.status]||a.status)} · ${when(a.updatedAt)}</div>
       <div class="ccAnswer">${esc(a.output||({queued:'等待执行机领取…',running:'智能体正在处理…'}[a.status]||'暂无文本答复'))}</div>
       <details><summary>执行过程</summary><p>${when(a.createdAt)} 提交 · 已执行 ${a.attempts} 次 · ${a.native?'原生会话':'任务交接'} · ${esc(a.model||'默认模型')}</p>
@@ -82,8 +83,8 @@ function renderConversations(){
     update(get('#ccList'),data.rooms.map(x=>`<button data-c="room" class="ccRow" data-id="${x.id}" aria-pressed="${x.id===room}"><strong>${x.pinned?'置顶 · ':''}${esc(x.title)}</strong>
       <small>${x.size>1?x.size+' 人群聊':'单聊'} · ${x.working?x.working+' 项处理中':when(x.updated)}</small></button>`).join('')||'<p>暂无会话</p>');
     roster();
-    get('#ccSettings').hidden=!r;
-    update(get('#ccHeading'),`<h2>${esc(r?.title||'与智能体协作')}</h2><p>${r?(r.archived?'已归档 · 可在设置中恢复':r.members.length+' 位成员 · '+(r.members.length>1?'群聊':'单聊')):'选择智能体开始单聊，或新建跨设备群聊。'}</p>`);
+    get('#ccTopics').hidden=get('#ccSettings').hidden=!r;
+    update(get('#ccHeading'),`<h2>${esc(r?.title||'与智能体协作')}</h2><p>${r?(r.archived?'已归档 · 可在设置中恢复':r.members.length+' 位 · '+esc(r.topic.title)):'选择智能体开始单聊，或新建跨设备群聊。'}</p>`);
     const end=thread.scrollHeight-thread.scrollTop-thread.clientHeight<64;
     const html=r?(r.before?btn('older','更早消息'):'')+r.turns.map(renderAnswers).join('')+(before?btn('latest','回到最新消息'):''):'';
     update(thread,html||`<div class="ccEmpty">${icon('agentsIcon')}<h2>${r?'开始协作':'从一个问题开始'}</h2><p>${r?'每条消息按实际派单执行，会产生正常的模型费用。':'可选择多台设备上的智能体，指定回复者，共享近期对话和附件。'}</p>${r?'':btn('create','新建对话','','primary')}</div>`);
@@ -104,7 +105,7 @@ function renderConversations(){
       }
       data=value;room=id;before=cursor;
       if(data.room){
-        const members=JSON.stringify(data.room.members);
+        const members=JSON.stringify([data.room.members,data.room.topic.id]);
         if(draft.members&&draft.members!==members&&(draft.text||draft.files.length||draft.targets.length))draft.verify=true;
         draft.members=members;
       }
@@ -140,6 +141,37 @@ function renderConversations(){
       await load(result.room,0);
       root.classList.add('ccOpened');
     });
+  }
+  async function topics(r,page=1){
+    const view=await request('chat/topics',{room:r.id,page});
+    if(!current()||room!==r.id||editor.open&&!$('#ccTopicList'))return;
+    if(view.revision!==r.revision)throw Error('会话已更新，请重新打开');
+    const controls=(x,i)=>r.archived?'':x.current?
+      '<button type="button" data-topic="new">新话题</button><button type="button" data-topic="rename">重命名</button>':
+      x.compatible?`<button type="button" data-topic="resume" data-index="${i}">续接此话题</button>`:'成员或设备已变化';
+    info('话题与 OpenClaw 原生会话',`<div id="ccTopicList">
+      <p>每个话题独立保留各成员的会话。原生领取次数来自平台记录。设备清理或重置后可能无法找回原上下文。</p>
+      ${view.items.map((x,i)=>`<section><b>${x.current?'当前 · ':''}${esc(x.title)}</b>
+        <small>${when(x.updated)}</small>
+        ${x.agents.map(a=>`<p>${esc(a.target)} · 完成 ${a.done} / ${a.requests} · 原生领取 ${a.nativeRuns}</p>`).join('')||'<p>尚无对话任务</p>'}
+        <div>${controls(x,i)}</div></section>`).join('')}
+      <div><button type="button" data-page="${page-1}" ${page===1?'disabled':''}>上一页</button>${page}<button type="button" data-page="${page+1}" ${view.more?'':'disabled'}>下一页</button></div></div>`);
+    $('#ccTopicList').onclick=e=>{
+      const {topic:action,index,page}=e.target.dataset;
+      if(page)return void topics(r,Number(page)).catch(e=>error(e.message));
+      if(!action)return;
+      const x=view.items[index||0],resume=action==='resume',rename=action==='rename';
+      edit(resume?'续接话题':rename?'重命名当前话题':'开始新话题',
+        resume?`<p>续接「${esc(x.title)}」及其中各成员的原生会话。下次交接仅使用该话题的消息。</p>`:
+        `<label>话题名称<input required maxlength="64" name="topicTitle" value="${rename?esc(x.title):''}"></label>${rename?'':'<p>从空白上下文开始，原话题可在此处续接。</p>'}`,
+        resume?'确认续接':rename?'保存':'创建话题',async f=>{
+          await mutate('topic',{action,room:r.id,revision:r.revision,...(resume?{topic:x.id}:{title:f.get('topicTitle')})});
+          if(!current()||room!==r.id)return;
+          if(!rename){draft.targets=[];draft.model='';draft.retry=null;}
+          await load(room,0);
+          thread.scrollTop=thread.scrollHeight;
+        });
+    };
   }
   function convert(job){
     const r=data.room;
@@ -198,6 +230,7 @@ function renderConversations(){
       if(c==='back')root.classList.remove('ccOpened');
       if(c==='create'||c==='new')configure(null,id);
       if(c==='edit')configure(data.room);
+      if(c==='topics')await topics(data.room);
       if(c==='room'){root.classList.add('ccOpened');await load(id,0);}
       if(c==='older')await load(room,data.room.before);
       if(c==='latest')await load(room,0);

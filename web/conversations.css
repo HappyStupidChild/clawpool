@@ -59,3 +59,15 @@
   #ccModel { flex:1; }
   #ccThread { padding:14px; }
 }
+#ccTopicList,#ccTopicList section { display:grid; min-width:0; gap:10px; overflow-wrap:anywhere; grid-column:1/-1; }
+#ccTopicList section { padding:16px; border-radius:14px; border:1px solid var(--rule); }
+#ccTopicList section:first-of-type { background:#f2f6ff; border-color:#c1d2ff; }
+#ccTopicList p,.ccOld { font-size:14px; margin:0; line-height:1.6; color:var(--muted); }
+#ccTopicList div { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.ccOld { display:block; text-align:right; }
+#ccHeading :is(h2,p) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@media(max-width:600px){
+  #chatCenter .ccMain>.ccLine { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:6px; }
+  #ccHeading { grid-row:1; grid-column:1/-1; }
+  #chatCenter .ccMain>.ccLine button { padding-inline:9px; }
+}
