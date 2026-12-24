@@ -1,0 +1,61 @@
+#chatCenter { display:grid; grid-template-columns: minmax(245px,24%) minmax(0,1fr); overflow:hidden; height:clamp(548px,calc(100dvh - 224px),1000px); }
+#chatCenter aside { display:flex; flex-direction:column; gap:10px; background:#f8faff; border-right:1px solid var(--rule); padding:18px 14px; min-width:0; overflow:auto; }
+#chatCenter button { justify-content:center; min-height:38px; font-size:13px; padding:7px 11px; }
+#chatCenter aside input { width:100%; padding:9px 10px; }
+#chatCenter small,.ccChoices small { display:block; color:var(--muted); margin-top:3px; font-size:12px; }
+#chatCenter .ccTabs { display:flex; gap:4px; }
+#chatCenter .ccTabs button { flex:1; border:0; color:var(--muted); background:transparent; padding:6px 4px; }
+#chatCenter #ccRoster,#chatCenter #ccList { overflow:auto; min-height:74px; flex:1; }
+#chatCenter #ccList { flex:1.3; border-bottom:1px solid var(--rule); }
+#chatCenter .ccRow,#chatCenter .ccPerson button { width:100%; text-align:left; margin-bottom:4px; border:0; background:transparent; color:var(--ink); justify-content:flex-start; overflow-wrap:anywhere; }
+#chatCenter .ccRow { display:block; }
+#chatCenter .ccPerson { display:grid; grid-template-columns:minmax(0,1fr) 38px; }
+#chatCenter .ccPerson span { min-width:0; }
+#chatCenter .ccPerson [data-c=star] { color:#a76604; font-size:19px; justify-content:center; }
+#chatCenter .ccPerson i { flex:none; width:8px; height:8px; background:#abb9cd; border-radius:100%; }
+#chatCenter .ccPerson i.ccReady { background:#15a87a; }
+#chatCenter .ccRow:hover,#chatCenter .ccPerson button:hover { background:#f0f4fb; }
+#chatCenter button[aria-pressed=true] { color:#194cc4; background:#e7efff; border-color:#baccf6; }
+#chatCenter .ccMain { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.ccLine { display:flex; align-items:center; gap:9px; justify-content:space-between; }
+#chatCenter .ccMain>.ccLine { padding:15px 22px; border-bottom:1px solid var(--rule); }
+#ccHeading { flex:1; min-width:0; overflow-wrap:anywhere; }
+#ccError:not(:empty) { background:#fff5eb; color:#92421b; padding:10px 18px; overflow-wrap:anywhere; }
+#ccThread { flex:1; min-height:100px; padding:18px 5%; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; }
+#ccThread .ccEmpty { display:grid; gap:10px; justify-items:center; text-align:center; align-content:center; min-height:100%; }
+#ccThread .ccEmpty .icon { width:44px; height:44px; background:#ecf2ff; color:var(--blue); padding:10px; border-radius:14px; }
+.ccAsk,.ccAnswer { white-space:pre-wrap; line-height:1.8; font-size:15px; }
+.ccAsk { max-width:85%; width:fit-content; background:#eaf1ff; padding:12px 18px; color:#153f95; border-radius:16px 16px 4px; margin:8px 0 18px auto; }
+#ccThread article { padding:6px 0 18px; }
+#ccThread article+article { border-top:1px dashed var(--rule); padding-top:16px; }
+.ccFrom { font-size:12px; color:var(--muted); margin-bottom:6px; }
+.ccFrom b { font-size:14px; color:#0b735f; }
+#ccThread details { font-size:12px; color:var(--muted); margin-top:8px; }
+#ccThread [data-c=convert] { border:0; background:none; padding:0; font-size:12px; color:var(--blue); }
+#ccForm { display:grid; min-width:0; gap:8px; margin:0 3% 17px; padding:14px; border-radius:16px; border:1px solid #c9d7f0; box-shadow:0 4px 14px #2148820b; }
+#ccForm:focus-within { border-color:#739cf5; }
+#ccPeers,#ccFiles { display:flex; gap:5px; flex-wrap:wrap; max-height:85px; overflow:auto; }
+#ccFiles:empty { display:none; }
+#ccFiles button,#ccPeers button { min-height:30px; padding:4px 9px; font-size:12px; overflow-wrap:anywhere; }
+#ccForm textarea { width:100%; min-height:54px; max-height:170px; resize:vertical; padding:4px; border:0; outline:none; box-shadow:none; }
+#ccModel { min-width:0; max-width:50%; margin-right:auto; font-size:13px; height:38px; padding:6px; }
+#ccForm button.primary { min-width:76px; }
+#fields .ccChoices { display:grid; max-height:280px; overflow:auto; gap:5px; }
+#fields .ccChoices label { display:flex; gap:10px; align-items:center; margin:0; min-height:44px; padding:9px; background:var(--wash); border-radius:9px; overflow-wrap:anywhere; }
+#fields .ccChoices input { width:18px; height:18px; flex:none; }
+#chatCenter .ccMobile { display:none; }
+@media(max-width:760px){
+  #chatCenter { display:flex; flex-direction:column; height:calc(100dvh - 220px - env(safe-area-inset-bottom)); min-height:515px; }
+  #chatCenter .ccMain,#chatCenter.ccOpened aside { display:none; }
+  #chatCenter aside,#chatCenter.ccOpened .ccMain { display:flex; flex:1; border:none; }
+  #chatCenter .ccMobile { display:inline-flex; }
+  #chatCenter .ccMain>.ccLine { padding:11px; }
+  #chatCenter h2 { font-size:15px; }
+  #ccForm { margin:0 8px 10px; padding:9px; }
+  #ccForm .ccLine { gap:5px; }
+  #ccForm button.primary { min-width:56px; }
+  #ccForm textarea,#chatCenter input { font-size:16px; }
+  #ccPeers,#ccFiles { max-height:72px; }
+  #ccModel { flex:1; }
+  #ccThread { padding:14px; }
+}

@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import {randomBytes,createHash} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {createPoolServer} from '../lib/http.mjs';
+import {launchPhone} from './phone-browser.mjs';
+
+const root=join(import.meta.dirname,'../.local/tmp');
+mkdirSync(root,{recursive:true,mode:0o700});
+const temp=mkdtempSync(join(root,'qa-chat-'));
+const key=()=>randomBytes(32).toString('base64url'),admin=key(),workers={'mini-01':key(),'mini-02':key()};
+const now=Date.now();
+const {server,pool,fleet}=createPoolServer({file:':memory:',admin,workers,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
+function beat(id){
+  pool.transaction(()=>fleet.heartbeat({id,instance:'qa',mock:false,cpu:12,memory:25,slots:3,agents:['main'],tags:[],running:[],acceptsAttachments:true,chatProtocol:1,
+    machine:{fingerprint:createHash('sha256').update(id).digest('hex'),hostname:id,agents:[{id:'main',name:id==='mini-01'?'市场调研员':'质量审核员'}],
+      checkedAt:now,skills:[],ready:true,gateway:true,managed:true,model:'internal/research',
+      delegation:{create:false,agents:false,slots:false,models:false,skills:false,upgrades:false,allowedAgents:['main'],
+        allowedSkills:[],removable:[],availableModels:[],allowedModels:['internal/research']}}}));
+}
+let browser;
+try{
+  for(const id of Object.keys(workers))beat(id);
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  browser=await launchPhone(temp);
+  const touch=process.argv.includes('--webkit');
+  const p=await browser.newPage({hasTouch:touch,viewport:{width:1400,height:960},serviceWorkers:'block'});
+  const press=s=>touch?p.tap(s):p.click(s);
+  const errors=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  p.setDefaultTimeout(7500);
+  const origin='http://127.0.0.1:'+server.address().port;
+  await p.goto(origin+'/#chat');
+  await p.fill('#login [name=token]',admin);
+  await press('#login [type=submit]');
+  await p.waitForSelector('#ccRoster .ccPerson');
+  await press('[data-c=star][data-id="mini-01/main"]');
+  await p.waitForSelector('[aria-label^="取消收藏"]');
+  await press('aside [data-c=create]');
+  await p.fill('[name=roomTitle]','产品调研小组');
+  for(const id of Object.keys(workers))await press('[name=member][value="'+id+'/main"]');
+  await press('#save');
+  const input='#ccForm textarea';
+  await p.waitForSelector(input);
+  await press('[data-c=mention][data-id="mini-01/main"]');
+  await p.selectOption('#ccModel','internal/research');
+  await p.fill(input,'整理企业客户访谈的核心问题，列出三点。');
+  await press('#ccForm [type=submit]');
+  await p.waitForSelector('.ccTurn');
+  assert.equal(await p.locator('.ccTurn article').count(),1);
+  assert.equal(pool.claim('mini-02',[],true,true).job,null);
+  const first=pool.claim('mini-01',[],true,true).job;
+  assert.equal(first.chat.model,'internal/research');
+  const finish=async(id,j,output)=>{
+    const r=await fetch(origin+'/api/worker/finish',{method:'POST',headers:{authorization:'Bearer '+workers[id],'content-type':'application/json'},
+      body:JSON.stringify({jobId:j.id,id,instance:'qa',lease:j.lease,ok:true,output,tools:['read']})});
+    assert.equal(r.status,200);
+  };
+  await finish('mini-01',first,'建议从三个方面访谈。\n1. 目前哪些环节最耗时？\n2. 谁参与购买决策？\n3. 如何衡量试点效果？');
+  await p.waitForSelector('#ccForm [type=submit]:enabled',{timeout:12000});
+  await press('[data-c=everyone]');
+  await press('[data-c=mention][data-id="mini-02/main"]');
+  await p.fill(input,'请复核上面的访谈提纲，提出修改建议。');
+  await press('#ccForm [type=submit]');
+  await p.waitForFunction(()=>document.querySelectorAll('.ccTurn').length===2);
+  const second=pool.claim('mini-02',[],true,true).job;
+  assert.match(second.prompt,/试点效果/);
+  await finish('mini-02',second,'建议补充可量化的追问，例如每周投入多少工时、试点前后的平均处理时间分别是多少。');
+  await p.waitForSelector('#ccForm [type=submit]:enabled',{timeout:12000});
+  await press('#ccThread section:first-of-type details summary');
+  assert.match(await p.innerText('#ccThread'),/工具调用 · read/);
+  for(const [width,height] of [[320,660],[390,844],[768,940],[1440,980]]){
+    await p.setViewportSize({width,height});
+    await p.evaluate(()=>{window.scrollTo(0,0);const list=document.querySelector('#ccThread');list.scrollTop=innerWidth===390?list.querySelector('section:last-of-type').getBoundingClientRect().top-list.getBoundingClientRect().top+list.scrollTop-6:list.scrollHeight;});
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&
+      document.querySelector('#ccForm').getBoundingClientRect().right<=innerWidth+1),'layout '+width);
+    if(process.argv.includes('--preview')&&[390,1440].includes(width)){
+      await p.waitForSelector('#toast',{state:'hidden'});
+      await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/conversations'+(width===390?'-mobile':'')+'.png')});
+    }
+  }
+  await press('[data-c=attach]');
+  await p.setInputFiles('[name=upload]',{name:'提纲.txt',mimeType:'text/plain',buffer:Buffer.from('三条问题')});
+  await press('#save');
+  await p.waitForSelector('#ccFiles [data-c=detach]');
+  await press('#ccFiles [data-c=detach]');
+  await press('#ccSettings');
+  await press('[name=pinned]');await press('#save');
+  await p.waitForSelector('.ccRow:has-text("置顶")');
+  await p.setViewportSize({width:390,height:844});
+  await press('[data-c=back]');await press('.ccRow');
+  await p.waitForSelector('#ccForm');
+  assert.deepEqual(errors,[]);
+  console.log('PASS chat group, @, model, job delivery, handoff, tools, attachment, pin, mobile');
+}finally{
+  if(browser)await browser.close();
+  server.close();rmSync(temp,{recursive:true,force:true});
+}

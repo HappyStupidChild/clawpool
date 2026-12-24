@@ -10,6 +10,10 @@
 
 仅在启用主备的调度端，正式管理员的 GET /api/state 返回 ha。包含当前主节点 owner、任期 epoch（十进制字符串）、持久化批次 revision、报到记录 members 及任期历史 history。POST /api/ha/handoff 提交三个字符串 epoch、target 和 confirm，后两项均填写在线备用节点名称。202 代表已提交切换申请。最终结果以新任期、健康检查和心跳为准。过期任期、错误确认、目标失联或未排空时拒绝。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.87/docs/availability.md)。
 
+### 统一对话
+
+正式账号使用 `POST /api/chat/{view,create,edit,star,send,convert}`，写入需要独立的 `Idempotency-Key`。账号与部门由登录身份决定。view 可接收 room、q、archive 和 before，返回 roster、stars、recent、rooms 和当前会话。create 接收 title 与 members，star 接收 target 和布尔值 star。edit 使用 room、revision、title、pinned、archived，按需提交 members 或 reset。send 使用 room、revision、text、targets 和可选的 files、model。convert 使用 room、revision、job、kind（task 或 flow）、targets 和 prompt。群聊同轮原子提交，重复请求复用原回执。会话变动后须重新读取 revision。
+
 ### 值班助手
 
 正式管理员使用 POST /api/oncall/ 下列路径，发送 JSON。接口拒绝查询参数。读取不触发模型请求。[main 操作说明](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations-agent.md#模型接入)

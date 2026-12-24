@@ -41,6 +41,7 @@ function quickFeatures(){
   }
   if(followAvailable())add('followNotices','following','手机提醒','设置关注任务的结果与异常提醒','bell',
     '关注提醒 任务提醒 任务通知 消息推送 ntfy',()=>$('#fwNotices')?.click());
+  screen('chat','与已授权的智能体单聊或群聊','agentsIcon','智能体 对话 会话 群聊 chat');
   screen('following','跨设备跟进个人任务状态','bell','任务关注 关注任务 状态变化 提醒 未读 新动态');
   screen('sent','找回自己提交的手动任务和任务编号','jobs','我的派单 个人标题 最近提交 发出 手动派单');
   screen('results','查找、收藏、复制和下载已完成的任务结果','file','执行结果 成果 产物 保存 收藏 下载 TXT');

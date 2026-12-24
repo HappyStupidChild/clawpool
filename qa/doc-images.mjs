@@ -17,7 +17,7 @@ assert.deepEqual(listed,current,'每张当前截图应恰好收录一次');
 
 // Development previews are separate from the immutable release gallery.
 const previews=new Set();
-for(const file of ['README.md','README_EN.md','docs/operations-agent.md']){
+for(const file of ['README.md','README_EN.md','docs/operations-agent.md','docs/conversations.md']){
   for(const [,name] of read(file).matchAll(/\]\((?:docs\/)?images\/main\/([\w.-]+\.png)\)/g)){
     const image=readFileSync(join(root,'docs/images/main',name));
     assert.equal(image.subarray(1,4).toString(),'PNG',name);

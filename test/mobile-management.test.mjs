@@ -12,11 +12,11 @@ import {createMobileListener,mobileManagementPath} from '../lib/listeners.mjs';
 import {master} from '../lib/access.mjs';
 
 test('Only console operations reach the phone listener, including the controller-only certificate request',()=>{
-  for(const path of ['certificate-actions','snapshots/backup','snapshots/drill-policy','device-config/reconcile',
+  for(const path of ['chat/view','chat/create','chat/edit','chat/send','chat/convert','chat/star','certificate-actions','snapshots/backup','snapshots/drill-policy','device-config/reconcile',
     'organization/positions/targets','agent-transfers/advance','runtime-templates/adjust','worker-releases/check',
     'rollouts/create','ha/handoff','handoff/files','network-regions','reliability/resume','resource-policy/preview'])
     assert.equal(mobileManagementPath('/api/'+path),true,path);
-  for(const path of ['integration/jobs','worker/claim','worker/hello','worker-releases/install','v1/jobs','enroll','mcp',
+  for(const path of ['chat/admin','integration/jobs','worker/claim','worker/hello','worker-releases/install','v1/jobs','enroll','mcp',
     'certificate-actions/claim','certificate-actions/finish','snapshots/restore','resource-policy/other','agent-transfers/../list'])
     assert.equal(mobileManagementPath('/api/'+path),false,path);
 });

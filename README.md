@@ -68,6 +68,10 @@
 
 ![调度主备和任期记录](docs/images/availability.png)
 
+**统一对话**　打开[统一对话中心](http://127.0.0.1:4310/#chat)，可选择多台设备上同名的智能体进行群聊，指定回复成员，交接资料，将已完成的答复转成任务或工作流。查看[操作说明](docs/conversations.md)和[手机界面](docs/images/main/conversations-mobile.png)。此功能在 main 开发版中提供。
+
+![统一对话与跨设备交接](docs/images/main/conversations.png)
+
 **值班助手**　管理员打开[管理中心 → 值班助手](http://127.0.0.1:4310/#management/oncall)，勾选设备与权限，启用巡检。试试「等 mini-01 恢复接单后告诉我，最多 2 小时」或「授权助手调整并发」。本地指令可独立运行。当前 main 分支支持[按次请模型分析](docs/operations-agent.md#模型接入)。接入模型 API 即可问答和研判，LiteLLM 与其他兼容服务共用自定义地址。独立 OpenClaw 和本地 Ollama 可选。巡检、上下文共享及自动研判分别设置。六种常用模式可在页面选择或对话中预览。
 
 ![持续跟踪与交接](docs/images/main/oncall.png)

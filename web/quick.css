@@ -216,7 +216,7 @@
 }
 @media(min-width:1081px) and (max-width:1479px) {
   .topbar nav:has(a[href="#management"]:not([hidden])) {
-    grid-template-columns:repeat(15,minmax(0,1fr)); gap:0;
+    grid-template-columns:repeat(16,minmax(0,1fr)); gap:0;
   }
   .topbar nav:has(a[href="#management"]:not([hidden])) a {
     flex-direction:column; min-height:61px; padding:6px 0 9px; font-size:13px; gap:4px;

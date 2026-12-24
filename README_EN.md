@@ -48,6 +48,10 @@ Use the optional [PostgreSQL profile](docs/availability.md) for a single active 
 
 ![Controller failover and history](docs/images/availability.png)
 
+## Agent conversations
+
+On the main branch, open [Unified chat](docs/conversations.md) to talk to one or more authorized agents, target a member, share files and use a completed response as input to a task or workflow. Existing Workers can use bounded text handoff. Native continuation and per-turn model selection require Worker support.
+
 ## On-call assistant
 
 Administrators can choose devices and actions in Management → 值班助手. Start periodic checks, track individual devices, preview changes and take over incidents. Local Chinese commands work without an LLM. On the main branch, configure a [model API, local Ollama or a dedicated OpenClaw observer](docs/operations-agent.md#模型接入). LiteLLM uses the custom compatible API entry. Select analysis per question, even with monitoring paused. Context sharing and automatic incident analysis require separate approval.

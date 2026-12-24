@@ -159,3 +159,15 @@ test('OpenClaw warns on omitted media and invalid characters without returning f
   assert.equal(await run([{text:'甲\0乙'}]),'甲�乙\n[文本含无效字符，已替换]');
   await assert.rejects(run([{mediaUrl}]),/未返回文本结果/);
 });
+
+test('a native chat overrides only the current model, scopes session key and reports tool names without inputs',async t=>{
+  const command=await cli(t,`
+    require('node:fs').readFileSync(0,'utf8');
+    const text=JSON.stringify(process.argv.slice(2));
+    console.log(JSON.stringify({status:'ok',result:{payloads:[{text}],meta:{toolSummary:{calls:2,tools:['read','web_search','invalid/path']}}}}));`);
+  const item={...task,chat:{session:'a'.repeat(40),model:'provider/chat'}};
+  const result=JSON.parse(await executeOpenClaw(item,new AbortController().signal,command));
+  assert.equal(result[result.indexOf('--session-key')+1],'agent:ops:clawpool:chat-'+'a'.repeat(40));
+  assert.equal(result[result.indexOf('--model')+1],'provider/chat');
+  assert.deepEqual(item.tools,['read','web_search']);
+});
