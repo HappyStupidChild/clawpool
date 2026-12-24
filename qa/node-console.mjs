@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // Runs only against a loopback server, a simulated worker and injected recovery client.
 // Use --screenshots to refresh the two node console examples in docs/images.
 
@@ -85,7 +86,7 @@ try{
  const fill=(sel,text)=>p.locator(sel).fill(text);
  const wait=sel=>p.waitForSelector(sel,{state:'visible'});
  const signIn=async key=>{await fill('#login [name=token]',key);await click('#login [type=submit]');await wait('#shell')};
- const goto=async key=>{await click(`nav [href="#${key}"]`);await wait(`nav [href="#${key}"][aria-current]`)};
+ const goto=async key=>{await click(await navTarget(p,`nav [href="#${key}"]`));await wait(`nav [href="#${key}"][aria-current]`)};
  const submit=async (path,keep=false,btn='#save')=>{
    const result=p.waitForResponse(r=>r.url()===base+'/api/'+path&&r.request().method()==='POST');
    await click(btn);

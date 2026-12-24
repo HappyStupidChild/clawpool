@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // End-to-end queue diagnostics, using real controller routes, isolated synthetic
 // workers and a controllable server clock. No model, CLI or desktop is invoked.
 import {launchPhone} from './phone-browser.mjs';
@@ -429,7 +430,7 @@ async function exercise(mobile){
   if(mobile){
     await click('#more');await wait('#moreMenu');
     await query('#moreLinks a[href="#queue"]');await hidden('#moreMenu');
-  }else await query('nav a[href="#queue"]');
+  }else await query(await navTarget(p,'nav a[href="#queue"]'));
   await query(()=>switchTo(operator));
   assert.deepEqual(marker(),queued);
   const manual=await search({source:'manual',cause:'skill'});

@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // The first-run page must survive the enrollment dialog going away, device
 // disconnection and multiple identically named machines. No real Worker runs.
 import assert from 'node:assert/strict';
@@ -64,7 +65,7 @@ try{
   await fit();
   await p.tap('.firstSteps a[href="#nodes"]');
   await wait('#nfHealth');
-  await p.tap('nav a[href="#overview"]');
+  await p.tap(await navTarget(p,'nav a[href="#overview"]'));
   await wait('.welcome');
 
   const ids=['mac-a','mac-b'],name='华东质检站';
@@ -102,7 +103,7 @@ try{
   const [receipt]=await Promise.all([p.waitForResponse(base+'/api/nodes/mac-b/commission'),p.tap('#save')]);
   assert.equal(receipt.status(),200);
   await p.waitForSelector('#editor',{state:'hidden'});
-  await p.tap('nav a[href="#overview"]');
+  await p.tap(await navTarget(p,'nav a[href="#overview"]'));
   await wait('#firstSetup a[href="#nodes/mac-a/enrollment"]');
   await p.tap('[data-action="firstJob"][data-id="mac-b"]');
   await wait('#testNote');

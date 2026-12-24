@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // Run against a disposable controller. All usage comes from synthetic worker
 // claims and receipts, so the monthly ledger and the budget see the same data.
 import {launchPhone} from './phone-browser.mjs';
@@ -133,7 +134,7 @@ try{
     const usage=async()=>{
       if(!(await p.isVisible('#openBudgets'))){
         if(await p.isVisible('#more')){await click('#more');await click('#moreLinks a[href="#usage"]');}
-        else await click('nav a[href="#usage"]');
+        else await click(await navTarget(p,'nav a[href="#usage"]'));
       }
       await wait('#openBudgets');
     };

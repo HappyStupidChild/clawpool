@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // Real in-memory controller and browser, with only local fixture users, Macs and work.
 import {launchPhone} from './phone-browser.mjs';
 import {createPoolServer} from '../lib/http.mjs';
@@ -76,7 +77,7 @@ async function session(origin,mobile=false){
     }
     await wait('#shell');
     if(mobile){await click('#more');await click('#moreLinks a[href="#users"]');}
-    else await click('nav a[href="#users"]');
+    else await click(await navTarget(p,'nav a[href="#users"]'));
     await wait('#contextAction');
   }
   async function fit(){

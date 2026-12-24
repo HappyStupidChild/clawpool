@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // Real loopback controller, in-memory data and a fixed clock. No system commands,
 // real Workers or remote services. Only synthetic device IDs receive test writes.
 import {launchPhone} from './phone-browser.mjs';
@@ -471,7 +472,7 @@ async function exercise(mobile){
     await holdPreview(()=>click(single(1)),async()=>{await p.evaluate(()=>signOut());await login(viewer);});
     await p.waitForTimeout(150);
     assert.equal(await count('#maintenanceDialog,#mtReport,[data-action=maintenance]'),0);
-    await click('nav a[href="#nodes"]');await wait('.rack');
+    await click(await navTarget(p,'nav a[href="#nodes"]'));await wait('.rack');
     assert.equal(await count('[data-action=maintenance]'),0);
     await click('#logout');await login(employee);
     assert.equal(await count('#maintenanceDialog,#mtReport,[data-action=maintenance]'),0);

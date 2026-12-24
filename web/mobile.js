@@ -5,13 +5,13 @@
   const narrow=matchMedia('(max-width:740px)');
   function arrange() {
     const visible=links.filter(a=>!a.hidden);
-    const primary=visible.length<=5 ? visible : visible.filter(a=>['#overview','#nodes','#jobs','#apps'].includes(a.hash));
+    const primary=visible.length<=5 ? visible : visible.filter(a=>(visible.some(x=>x.hash==='#overview')?['#overview','#nodes','#jobs','#apps']:['#jobs','#chat','#drive','#results']).includes(a.hash));
     for(const a of links) a.classList.toggle('pocket',primary.includes(a));
     const others=visible.filter(a=>!primary.includes(a));
     more.hidden=!others.length;
     const current=others.find(a=>a.getAttribute('aria-current')==='page');
     more.classList.toggle('current',!!current);
-    more.setAttribute('aria-label',(current?'更多，当前为'+titles[current.hash.slice(1)]:'更多')+
+    more.setAttribute('aria-label',(current?'更多，当前为'+(current.dataset.title||titles[current.hash.slice(1)]):'更多')+
       ($('#pendingCount').hidden?'':'，'+$('#pendingCount').textContent+' 条待审批'));
     const count=$('#pendingCount');
     $('#moreCount').hidden=count.hidden;
@@ -20,11 +20,7 @@
     return others;
   }
   more.addEventListener('click',()=>{
-    const items=arrange().map(link=>{
-      const copy=link.cloneNode(true);
-      for(const e of copy.querySelectorAll('[id]'))e.removeAttribute('id');
-      return copy;
-    });
+    const items=moduleNavigation.menu(arrange());
     $('#moreLinks').replaceChildren(...items);
     if(items.length){
       menu.showModal();

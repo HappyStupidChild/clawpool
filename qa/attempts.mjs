@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // Use the production HTTP router on loopback. All nodes, credentials and usage are synthetic.
 import {chromium} from 'playwright-core';
 import {createPoolServer} from '../lib/http.mjs';
@@ -187,7 +188,7 @@ try{
   await open(routed);await wait('[data-run="3"]');await close();
   for(const token of [viewer.token,employee.token]){
     await click('#logout');await login(token);
-    await click('nav [href="#jobs"]');
+    await click(await navTarget(p,'nav [href="#jobs"]'));
     await click(detail(own));await wait('#detail[open]');
     assert.equal(await p.locator('#detail [data-action=attempts]').count(),0);
     await p.evaluate(id=>openAttempts(id),own);

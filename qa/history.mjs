@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // Run against an authenticated loopback controller and an in-memory queue.
 // Chromium, temporary profiles and caches stay inside this project's .local/tmp.
 import {chromium} from 'playwright-core';
@@ -94,7 +95,7 @@ try {
     await p.fill('#login [name=token]',token);
     await p.press('#login [name=token]','Enter');
     await wait('#shell');
-    if(await p.evaluate(()=>page!=='jobs'))await click('nav [href="#jobs"]');
+    if(await p.evaluate(()=>page!=='jobs'))await click(await navTarget(p,'nav [href="#jobs"]'));
     await wait('#search');
     await p.waitForFunction(()=>page==='jobs');
   };
@@ -264,7 +265,7 @@ try {
   await p.fill('#search','main');
   assert.ok(await count()>0);
   assert.equal(requests,before);
-  await click('nav [href="#nodes"]');
+  await click(await navTarget(p,'nav [href="#nodes"]'));
   await wait('nav [href="#nodes"][aria-current]');
   assert.equal(await p.inputValue('#search'),'');
   assert.equal(await p.getAttribute('#search','maxlength'),null);

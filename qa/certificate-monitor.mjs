@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // Disposable loopback controller. TLS evidence comes from a fixture health
 // report only. Never open a real gateway, Docker socket or deployment file.
 import assert from 'node:assert/strict';
@@ -213,7 +214,7 @@ try{
   report();
   await refresh();
   await verdict('自动续签正常');
-  await p.tap('nav a[href="#overview"]');
+  await p.tap(await navTarget(p,'nav a[href="#overview"]'));
   await wait('nav a[href="#overview"][aria-current]');
   assert.equal(await p.locator(alert).count(),0);
   report('expiring');
@@ -285,7 +286,7 @@ try{
   assert.ok(!Object.hasOwn(nonAdmin,'certificateAction')&&!Object.hasOwn(nonAdmin,'certificateControlAvailable'));
   console.log('PASS cancellation, changed evidence, pause, failed retry, resume, immediate renewal, rate limit and queue expiry');
 
-  await p.tap('nav a[href="#nodes"]');
+  await p.tap(await navTarget(p,'nav a[href="#nodes"]'));
   await wait('#nfCertificates');
   await p.tap('#more');
   await p.tap('#moreLinks a[href="#certificates"]');
@@ -300,7 +301,7 @@ try{
   await wait('nav a[href="#overview"][aria-current]');
   assert.ok(await p.isHidden(nav));
   assert.equal(await p.locator('#cmPage,'+alert).count(),0);
-  await p.tap('nav a[href="#nodes"]');
+  await p.tap(await navTarget(p,'nav a[href="#nodes"]'));
   await wait('#nfList');
   assert.equal(await p.locator('#nfCertificates').count(),0);
   assert.deepEqual(errors,[]);

@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // Browser checks use an isolated SQLite catalog, a loopback controller and
 // a synthetic Worker. Nothing from a real account or library is needed.
 import assert from 'node:assert/strict';
@@ -455,7 +456,7 @@ async function exercise(mobile){
   await hold(search,()=>click('#libRefresh'),()=>go('jobs'));
   await hidden('#libPage');
   assert.ok(!(await read('body')).includes(longName.name));
-  await click('nav [href="#files"]');await wait(row(named));
+  await click(await navTarget(p,'nav [href="#files"]'));await wait(row(named));
   await filter(rare,[twin,oldest]);
   await hold(ref(oldest),()=>click(oldPreview),()=>login(other));
   await wait(row(privateDoc));await hidden('#libReference');await hidden(row(oldest));

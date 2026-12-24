@@ -50,6 +50,8 @@ Use the optional [PostgreSQL profile](docs/availability.md) for a single active 
 
 ## Agent conversations
 
+The main branch groups desktop navigation into nine modules, with a second row of role-specific links. On phones, open More to see the same groups. Existing bookmarks work. Press Command-K or Ctrl-K to search for a screen.
+
 Use [agent teams](docs/teams.md) to plan projects, assign agents across devices, run level-by-level or sequential workflows and review deliveries. Delegation proposals need a human decision.
 
 Use the [model center](docs/models.md) to discover and test compatible models, set routing priorities, rotate encrypted channel credentials and review per-device changes before deployment. Monthly dispatch limits can apply per user, department or agent on a specific device. The on-call assistant keeps separate credentials.

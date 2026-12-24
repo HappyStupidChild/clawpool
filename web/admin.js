@@ -98,7 +98,6 @@ function canOpen(view) {
 
 function configureSession() {
   for(const el of document.querySelectorAll('[data-outage-minutes]'))el.textContent=pool.outagePolicy?.minutes??2;
-  for (const link of document.querySelectorAll('nav a')) link.hidden = !canOpen(link.hash.slice(1));
   const badge=$('#cmBadge');
   badge.hidden=!certificateAlert()&&!(isAdmin()&&!pool.demo&&pool.tlsCertificates?.some(c=>c.status!=='ok'||c.nameMatches===false));
   const pending = pool.commandCounts?.pending ?? pool.commands.filter(c=>c.status==='pending').length;
@@ -108,6 +107,7 @@ function configureSession() {
   $('#appCount').textContent = isAdmin() ? approvalCount() || '' : '';
   $('#navJobsLabel').textContent=role()==='employee'?'我的任务':'任务队列';
   syncFollowBadge();
+  moduleNavigation.configure();
   $('#mode').title = [pool.user?.id,pool.user?.department].filter(Boolean).join(' · ');
 }
 
@@ -152,12 +152,7 @@ function setupRoute() {
   const title = deviceId ? '设备详情' : role()==='employee' && page==='jobs' ? '我的任务' : titles[page];
   $('#title').textContent = title;
   document.title = [deviceId,title,'ClawPool'].filter(Boolean).join(' · ');
-  for (const link of document.querySelectorAll('nav a')) {
-    if (link.hash === '#' + page || (page==='teams'&&link.hash==='#workflows') || (page==='appOrders'&&link.hash==='#apps') || (page==='operationBatches'&&link.hash==='#commands') || (page==='coverage' && link.hash==='#'+coverageOrigin) || (['connections','load'].includes(page) && link.hash==='#nodes') || (['progress','sent','following','results','executions'].includes(page)&&link.hash==='#jobs')) {
-      link.setAttribute('aria-current','page');
-      link.scrollIntoView?.({block:'nearest',inline:'nearest'});
-    } else link.removeAttribute('aria-current');
-  }
+  moduleNavigation.sync();
   $('#teamLink').hidden=!canOpen('teams')||!['workflows','agents','chat'].includes(page);
   $('#addDevice').hidden = !isAdmin() || !['overview','nodes'].includes(page) || !!deviceId;
   $('#create').hidden = role()==='viewer' || !['overview','nodes','jobs','sent','following'].includes(page);

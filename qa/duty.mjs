@@ -1,3 +1,4 @@
+import {navTarget} from './nav-target.mjs';
 // A synthetic shift with an old queue, a disconnected worker and a second operator.
 // Only the loopback controller is real. The laptop's OpenClaw and user profile are unused.
 import {chromium} from 'playwright-core';
@@ -82,7 +83,7 @@ try{
   await click('.duty a[href="#jobs/review"]');
   await wait('[data-action=resolveJob]');
   assert.equal(await p.inputValue('#status'),'review');
-  await click('nav a[href="#overview"]');
+  await click(await navTarget(p,'nav a[href="#overview"]'));
   await wait('.duty');
   console.log('PASS shift dashboard uses agent limits, links to review and flags backups and expiring keys');
 
@@ -117,7 +118,7 @@ try{
   console.log('PASS paged long waits, per-node diagnostics, recheck, stale claim and phone layout');
 
   pool.finish({id:nodes[0],jobId:claimed.id,lease:claimed.lease,ok:false,output:'retry fixture'});
-  await click('nav a[href="#jobs"]');
+  await click(await navTarget(p,'nav a[href="#jobs"]'));
   const retry='button[data-action=retry][data-id="'+claimed.id+'"]';
   await wait(retry);
   const redraw=await p.evaluateHandle(()=>document.querySelector('button[data-action=retry][data-attempt="1"]'));

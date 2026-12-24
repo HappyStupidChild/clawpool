@@ -50,6 +50,26 @@ try{
     },links);
     assert.deepEqual(invalid,[],links);
   }
+  for(const width of [1920,1440,1366,1220,1081,990,986,860,741]){
+    await p.setViewportSize({width,height:950});
+    const groups=await p.locator('#moduleBar button:visible').evaluateAll(bs=>bs.map(b=>b.dataset.module));
+    assert.equal(groups.length,9);
+    await verify('#moduleBar button');
+    for(const group of groups){
+      await tap('#moduleBar [data-module="'+group+'"]');
+      await verify('nav a');
+      assert.equal(await p.locator('nav a:visible:not([data-section="'+group+'"])').count(),0);
+    }
+    await p.focus('#moduleBar [data-module="work"]');
+    await p.keyboard.press('ArrowRight');await p.keyboard.press('ArrowDown');
+    assert.equal(await p.evaluate(()=>document.activeElement.hash),'#chat');
+    await p.keyboard.press('Escape');
+    assert.equal(await p.getAttribute('nav a[aria-current]','href'),'#management');
+  }
+  await tap('[data-module="staff"]');await tap('nav a[href="#teams"]');
+  await wait('#tmRoot');
+  await tap('[data-module="resources"]');await tap('nav a[href="#models"]');
+  await wait('#mcRoot');
   for(const width of [1366,1081,860,741,390,320]){
     await p.setViewportSize({width,height:950});
     await go('management','.mgTabs');
@@ -58,6 +78,7 @@ try{
     await go('nodes/mini-0','.deviceTabs');await verify('.deviceTabs a');
   }
   await tap('#more');await verify('#moreLinks a');
+  assert.equal(await p.locator('#moreLinks h3').count(),9);
   await tap('#moreLinks [href="#management"]');await tap('[data-manage=workerConsole]');
   await wait('#editor[open]');
   assert.match(await p.innerText('#fields'),/执行机控制台\.command/);
