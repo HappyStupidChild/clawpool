@@ -180,3 +180,22 @@ test('parallel workflow gate requires a fresh administrator decision and passes 
   assert.match(job.prompt,/分析意见/);assert.match(job.prompt,/复核意见/);
   assert.deepEqual(detail(r.id).results,['最终报告']);
 });
+test('after-hours jobs remain queued, start on the authorized shift and cannot bypass a denied roster',t=>{
+  const {p,publish,launch,detail,finish,m}=lab(t);
+  const a=publish();
+  const shift=on=>{
+    const item=p.staff.list(master).items.find(x=>x.key==='mini/main');
+    const {version,...profile}=item.profile;
+    p.staff.handle(master,'save',{identity:item.identity,revision:item.revision,roles:[],
+      profile:{...profile,shift:on?null:{zone:'UTC',days:[1,2,3,4,5,6,7],
+        start:new Date(p.clock()+120000).toISOString().slice(11,16),end:new Date(p.clock()+300000).toISOString().slice(11,16)}}},randomUUID());
+  };
+  shift(false);
+  const r=launch(a);
+  assert.ok(!p.claim('mini').job);m.tick();
+  assert.equal(detail(r.id).status,'active');
+  shift(true);finish();assert.equal(detail(r.id).status,'done');
+  shift(false);
+  p.fleet.settings('mini',{department:'市场部',allowedAgents:[]});
+  assert.throws(()=>launch(a),/授权范围/);
+});

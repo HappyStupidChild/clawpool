@@ -204,3 +204,54 @@ test('duty model differences use scoped approved aliases without sending keys or
   assert(!answer.includes('right')&&!answer.includes(base));
   assert.equal(pool.sql('SELECT count(*) n FROM operations').get().n,0);
 });
+
+test('on-call alignment lists the entire roster and rejects stale scopes, substituted targets and baseline removal',async t=>{
+  const {api,channel,operator,pool,admin}=await lab(t);
+  const row=await api('save',channel);
+  await api('route',{id:'general',revision:'initial',chain:[{channel:row.id,model:'two'}]});
+  const scope=channel.devices;
+  const select=async devices=>{
+    const {policy,revision}=await api('oncall/view');
+    return api('oncall/settings',{revision,policy:{...policy,scope:devices}});
+  };
+  await select(scope);
+  const reply=await api('oncall/chat',{text:'找出所有没有使用最新模型配置的智能体，生成统一修改方案。'});
+  assert.match(reply.answer,/建议调整 2/);
+  assert.equal((await api('oncall/view')).messages.at(-1).source,'alignment');
+  await api('alignment',{},403,operator);
+  const report=await api('alignment');
+  assert.equal(report.total,2);
+  assert.equal(report.expected,'work/two');
+  assert.equal((await api('alignment',{q:'left',mode:'change'})).items.length,1);
+  const {id,revision,model,baseline}=report;
+  const d={id,revision,model,baseline,agent:'main',nodes:['left','right']};
+  const {preview}=await api('deploy',d);
+  assert.equal(pool.sql("SELECT count(*) n FROM operations WHERE kind='model.set'").get().n,0);
+  await api('deploy',{...d,model:'one'},409);
+  await api('deploy',{...d,baseline:undefined,confirmed:true,preview},409);
+  await select(scope.slice(0,1));
+  await api('deploy',{...d,preview,confirmed:true},409);
+  await select(scope);
+  const k=randomUUID(),batch=await api('deploy',{...d,preview,confirmed:true},200,admin,k);
+  assert.equal(batch.ids.length,2);
+  assert.equal((await api('deploy',{...d,preview,confirmed:true},200,admin,k)).duplicate,true);
+  assert.equal(pool.sql("SELECT count(*) n FROM operations WHERE kind='model.set'").get().n,2);
+});
+test('alignment pages include every reported agent above the previous sixty row summary',async t=>{
+  const {api,pool,channel}=await lab(t);
+  const row=await api('save',channel);
+  await api('route',{id:'general',revision:'initial',chain:[{channel:row.id,model:'two'}]});
+  const {policy,revision}=await api('oncall/view');
+  await api('oncall/settings',{revision,policy:{...policy,scope:channel.devices}});
+  const names=Array.from({length:80},(_,i)=>'acct'+String(i+1).padStart(2,'0'));
+  const agents=names.map(id=>({id,model:'work/one'}));
+  pool.transaction(()=>pool.fleet.heartbeat({id:'left',instance:'qa',mock:false,cpu:12,memory:32,slots:2,agents:names,tags:[],running:[],
+    machine:{fingerprint:'b'.repeat(64),hostname:'left',agents,ready:true,checkedAt:Date.now(),skills:[],gateway:true,managed:false}}));
+  const a=await api('alignment'),b=await api('alignment',{page:2});
+  assert.equal(a.total,81);assert.equal(a.items.length,50);assert.equal(b.items.length,31);
+  assert.equal(new Set([...a.items,...b.items].map(x=>x.node+'/'+x.agent)).size,81);
+  assert.equal((await api('alignment',{mode:'blocked',q:'acct80'})).matches,1);
+  const reply=await api('oncall/chat',{text:'检查模型配置差异'});
+  assert.match(reply.answer,/完整方案/);
+  assert.equal(pool.sql('SELECT count(*) n FROM operations').get().n,0);
+});

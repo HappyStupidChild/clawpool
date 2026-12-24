@@ -34,3 +34,14 @@
   #sfFilters input { flex-basis:100%; }
   .sfPair { grid-template-columns:minmax(0,1fr); }
 }
+#sfList .sfActions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr)); gap:8px }
+#sfList .sfActions :is(button,a) { width:100%; box-sizing:border-box; min-height:40px; margin:0; padding:6px; white-space:normal; text-align:center }
+#sfList .sfActions a { border:1px solid #dce5f1; border-radius:9px; background:#f7faff; text-decoration:none }
+#sfList .sfActions a:hover { background:#e7f0ff }
+#sfTransfer { gap:10px }
+#sfTransfer section { padding:10px }
+#sfTransfer [hidden] { display:none }
+#sfTransfer .sfOrigin { background:#f2f6fd; color:#24406d }
+#sfTransferPreview { background:#edf8f6; border-color:#ccede6; color:#116550 }
+#sfTransfer :is(select,input) { box-sizing:border-box }
+#sfTransfer label.ocChoice { margin:0; min-height:36px }

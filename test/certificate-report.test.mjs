@@ -13,7 +13,8 @@ const data={version:releaseVersion,checkedAt:now,
   checks:components.map(id=>({id,state:'ok',detail:'正常'})),certificateMonitor:row};
 
 test('collector upgrades preserve verified chains across compatible releases only',()=>{
-  const mixed={...data,format:reportFormat,version:'1.0.0-rc.99'};
+  assert.equal(reportOf({...data,format:reportFormat},now).collectorVersion,undefined);
+  const mixed={...data,format:reportFormat,version:releaseVersion==='1.0.0-rc.98'?'1.0.0-rc.97':'1.0.0-rc.98'};
   const report=reportOf(mixed,now);
   assert.equal(report.collectorVersion,mixed.version);
   assert.equal(report.certificateMonitor.reason,'healthy');

@@ -149,7 +149,7 @@ function renderOnCall(panel){
   function conversation(messages,pending='',force=false){
     const thread=el('Thread'),end=thread.scrollHeight-thread.scrollTop-thread.clientHeight<36;
     const latest=messages.findLast(m=>m.source==='status');
-    const history=messages.map(m=>`<div class="dutyQ" data-turn="${m.seq}">${esc(m.question)}${m.attachment?'<small>附件 · '+esc(m.attachment)+'</small>':''}</div><div class="dutyA">${esc(m.answer)}${m===latest?cards(m):m.source==='report'?button('reports','','查看部门日报'):''}${m.source==='analysis'?'<button type="button" class="dutyRetry" data-retry="'+m.seq+'">重新生成</button>':''}${m.at?'<small>'+when(m.at)+'</small>':''}</div>`).join('');
+    const history=messages.map(m=>`<div class="dutyQ" data-turn="${m.seq}">${esc(m.question)}${m.attachment?'<small>附件 · '+esc(m.attachment)+'</small>':''}</div><div class="dutyA">${esc(m.answer)}${m===latest?cards(m):m.source==='alignment'?'<a href="#models/alignment">查看完整修改方案与批量预览</a>':m.source==='report'?button('reports','','查看部门日报'):''}${m.source==='analysis'?'<button type="button" class="dutyRetry" data-retry="'+m.seq+'">重新生成</button>':''}${m.at?'<small>'+when(m.at)+'</small>':''}</div>`).join('');
     const waiting=pending?`<div class="dutyQ">${esc(pending)}</div><div class="dutyA" id="dutyPending" role="status">值班助手正在处理…</div>`:'';
     update(thread,history+waiting||
       '<div class="dutyA">可以说「等 mini-01 恢复接单后告诉我」，或直接说「把 mini-01 并发上限调到 3」。操作与授权变更会先显示预览。</div>');

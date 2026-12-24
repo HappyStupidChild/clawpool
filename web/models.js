@@ -1,6 +1,7 @@
 'use strict';
 function renderModels(){
   if(page!=='models'||!canOpen('models'))return;
+  if(location.hash==='#models/alignment')return renderAlignment();
   if($('#mcRoot')?.refreshModels)return $('#mcRoot').refreshModels();
   const host=$('#content'),auth=activeToken,owner=pool.user.id;
   views.delete(host);
@@ -33,7 +34,7 @@ function renderModels(){
     const {channels,routes,groups,usage}=data;
     update(body,`${data.keyAvailable?'':'<p class="mcAlert">调度端未配置存储密钥。暂时无法保存或使用渠道密钥。</p>'}
       <div class="mcGrid">${channels.map(card).join('')||'<div class="panel mcEmpty"><h3>添加第一个兼容渠道</h3><p>先登记 API 地址和设备，再发现模型、测试并预览下发。支持 OpenAI 兼容服务和 LiteLLM。</p></div>'}</div>
-      <section class="panel mcSection"><h3>路由与备用顺序</h3>
+      <section class="panel mcSection"><div class="mcRow"><h3>路由与备用顺序</h3><a href="#models/alignment">值班范围模型差异</a></div>
       <p>对话中可按用途选路由。设置通用组后可自动分类。选取设备上首个已登记且获准的模型。运行时故障切换需另行下发设备主备配置。</p>
       ${Object.entries(groups).map(([id,label])=>{
         const chain=routes.find(r=>r.id===id)?.chain||[];
@@ -133,18 +134,7 @@ function renderModels(){
         const nodes=f.getAll('nodes');
         if(!nodes.length)throw Error('请选择目标设备');
         const args={nodes,...(c?{...ref(c),model:f.get('model'),agent:f.get('agent')}:{route:r.id,routeRevision:r.revision})};
-        const {preview,targets,change}=await call('deploy',args,crypto.randomUUID());
-        const id=crypto.randomUUID();
-        const target=change.type==='provider'?change.baseUrl+' · '+change.id+'/'+change.model.id+(change.keyAction==='rotate'?' · 同步轮换密钥':' · 保留设备密钥'):
-          change.type==='runtime'?[change.model,...change.fallbacks].join(' → '):change.agent+' → '+change.model;
-        edit('确认下发 · '+nodes.length+' 台',`<div class="mcForm"><b>${esc(target)}</b>
-          ${targets.map(x=>`<p>${esc(x.node)} · 当前 ${esc(x.before||'未指定')}</p>`).join('')}
-          <small>确认后创建运维批次，各台独立执行。请在操作记录核对结果。</small></div>`,'确认下发',async()=>{
-            const result=await call('deploy',{...args,confirmed:true,preview},id);
-            info('已提交运维批次',`<p>${result.ids.length} 台已排队。</p><a href="#commands" id="mcHistory">查看运维记录</a><p>批次号 ${esc(result.batchId)}</p>`);
-            $('#mcHistory').onclick=()=>editor.close();
-            return false;
-          });
+        await reviewModelDeployment(args,call);
         return false;
       });
   }
@@ -241,6 +231,107 @@ function renderModels(){
   };
   root.refreshModels=()=>{
     if(!busy&&current()&&!document.hidden&&!editor.open&&Date.now()>=next){next=Date.now()+12000;void load();}
+  };
+  void load();
+}
+
+async function reviewModelDeployment(args,call){
+  const {nodes}=args;
+  const {preview,targets,change}=await call('deploy',args,crypto.randomUUID());
+  const id=crypto.randomUUID();
+  const target=change.type==='provider'?change.baseUrl+' · '+change.id+'/'+change.model.id+(change.keyAction==='rotate'?' · 同步轮换密钥':' · 保留设备密钥'):
+    change.type==='runtime'?[change.model,...change.fallbacks].join(' → '):change.agent+' → '+change.model;
+  edit('确认下发 · '+nodes.length+' 台',`<div class="mcForm"><b>${esc(target)}</b>
+    ${targets.map(x=>`<p>${esc(x.node)} · 当前 ${esc(x.before||'未指定')}</p>`).join('')}
+    <small>确认后创建运维批次，各台独立执行。请在操作记录核对结果。</small></div>`,'确认下发',async()=>{
+      const result=await call('deploy',{...args,confirmed:true,preview},id);
+      info('已提交运维批次',`<p>${result.ids.length} 台已排队。</p><a href="#commands" id="mcHistory">查看运维记录</a><p>批次号 ${esc(result.batchId)}</p>`);
+      $('#mcHistory').onclick=()=>editor.close();
+      return false;
+    });
+}
+
+function renderAlignment(){
+  if($('#mcAlign')?.ready)return;
+  const owner=pool.user.id,auth=activeToken,host=$('#content');
+  views.delete(host);
+  host.innerHTML=`<section id="mcAlign">
+    <div class="panel mcSection"><div class="mcRow"><h2>值班范围模型差异</h2><a href="#models">返回模型中心</a></div>
+      <p>对照「通用」首选模型，检查设备清单、渠道和授权。只调整选中的智能体。确认后由管理员在模型中心提交运维批次。</p>
+      <div id="maSummary" aria-live="polite"></div>
+      <form class="mcActions" id="maFilters"><input type="search" name="q" maxlength="80" aria-label="搜索设备与智能体" placeholder="设备、智能体或当前模型">
+        <select name="mode" aria-label="显示范围">
+          ${[['difference','全部差异'],['change','建议调整'],['blocked','需核查'],['same','一致'],['all','全部智能体']].map(([v,n])=>option(v,n)).join('')}
+        </select><button type="submit">查询</button><button type="button" id="maRefresh">刷新</button>
+      </form></div>
+    <p id="maError" role="alert"></p><div id="maList"></div>
+    <div class="mcRow"><div class="mcActions"><button id="maPrev">上一页</button><span id="maPage"></span><button id="maNext">下一页</button></div>
+      <button id="maDeploy" class="primary" disabled>检查并预览</button></div>
+    <small>同一批可勾选本页最多 50 台设备上的同 ID 智能体。换页或查询会清空勾选。每批结束后刷新查看新清单。</small></section>`;
+  const root=$('#mcAlign'),filters=$('#maFilters'),body=$('#maList'),error=$('#maError');
+  const here=()=>root.isConnected&&location.hash==='#models/alignment'&&owner===pool?.user.id&&canOpen('models')&&
+    auth===activeToken&&auth===sessionStorage.getItem(tokenKey);
+  root.ready=true;
+  let data,busy=false,seq=0;
+  const chosen=()=>[...body.querySelectorAll('input:checked')].map(x=>data.items[Number(x.value)]);
+  function selection(){
+    const selected=chosen();
+    for(const input of body.querySelectorAll('input')){
+      input.disabled=busy||!!selected.length&&data.items[Number(input.value)].agent!==selected[0].agent;
+    }
+    $('#maDeploy').disabled=busy||!selected.length;
+    $('#maDeploy').textContent='检查并预览'+(selected.length?' · '+selected.length+' 台':'');
+  }
+  async function load(page=1){
+    if(!here()||busy)return;
+    const ticket=++seq;
+    body.replaceChildren();error.textContent='';
+    $('#maSummary').textContent='正在读取值班设备…';
+    $('#maPrev').disabled=$('#maNext').disabled=$('#maDeploy').disabled=true;
+    $('#maPage').textContent='';
+    try{
+      const result=await request('models/alignment',{...Object.fromEntries(new FormData(filters)),page});
+      if(!here()||ticket!==seq)return;
+      data=result;
+      if(data.reason){$('#maSummary').textContent=data.reason;return;}
+      const {counts,expected,devices,missing,total,items,pages}=data;
+      $('#maSummary').innerHTML=`<strong>目标 · ${esc(expected)}</strong>
+        <p>${devices} 台设备 · ${total} 个智能体 · 建议调整 ${counts.change} · 需核查 ${counts.blocked} · 一致 ${counts.same}</p>
+        ${missing?`<p>另有 ${missing} 台设备身份未核实，请检查值班范围。</p>`:''}`;
+      const labels={change:'建议调整',same:'一致',blocked:'需核查'};
+      body.innerHTML=items.map((x,i)=>`<article class="panel maRow"><label>
+        ${x.status==='change'?`<input type="checkbox" value="${i}">`:''}
+        <span><b>${esc(x.name||x.agent)}</b><small>${esc(x.node+'/'+x.agent)}</small></span></label>
+        <span>${esc(x.current||'未上报')}${x.status==='change'?' → '+esc(expected):''}</span>
+        <span data-state="${x.status}">${labels[x.status]}${x.issue?' · '+esc(x.issue):''}</span></article>`).join('')||'<p class="panel">暂无匹配记录。</p>';
+      $('#maPage').textContent=String(data.page)+' / '+pages+' · '+data.matches+' 项';
+      $('#maPrev').disabled=data.page<=1;$('#maNext').disabled=data.page>=pages;
+      selection();
+    }catch(e){if(here()&&ticket===seq){$('#maSummary').textContent='';error.textContent=e.message;}}
+  }
+  async function call(op,d,key){
+    if(!here()||busy||!operationOnline())throw Error('请核对连接和登录身份');
+    busy=true;selection();
+    try{
+      const result=await request('models/'+op,d,key);
+      if(!here())throw Error('页面已变化，请核对运维记录');
+      return result;
+    }finally{busy=false;if(here())selection();}
+  }
+  filters.onsubmit=e=>{e.preventDefault();void load();};
+  filters.elements.mode.onchange=()=>load();
+  $('#maRefresh').onclick=()=>load();
+  $('#maPrev').onclick=()=>load(data.page-1);
+  $('#maNext').onclick=()=>load(data.page+1);
+  body.onchange=selection;
+  $('#maDeploy').onclick=async()=>{
+    const rows=chosen();
+    if(!rows.length)return;
+    error.textContent='';
+    const {id,revision,baseline,model}=data;
+    try{
+      await reviewModelDeployment({id,revision,baseline,model,nodes:rows.map(x=>x.node),agent:rows[0].agent},call);
+    }catch(e){if(here()){error.textContent=e.message;error.scrollIntoView({block:'nearest'});}}
   };
   void load();
 }

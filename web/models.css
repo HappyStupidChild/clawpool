@@ -29,3 +29,25 @@
 }
 .mcCap { display:grid; gap:8px; padding-top:14px; border-top:1px solid var(--rule); }
 .mcCap strong { color:#a54824; }
+#mcAlign,#maList { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; overflow-wrap:anywhere }
+#mcAlign .mcSection { padding:clamp(14px,2vw,24px) }
+#mcAlign :is(h2,p,form) { margin:0 }
+#mcAlign :is(p,small) { color:var(--muted); font-size:14px; line-height:1.6 }
+#mcAlign small { display:block }
+#mcAlign #maError { color:#a44718 }
+#maError:empty { display:none }
+#maFilters :is(input,select) { width:auto; max-width:100%; min-width:0; min-height:40px }
+#maFilters input { flex:1 1 176px }
+#maFilters select { flex:1 0 112px }
+#maFilters button { flex:1 0 66px; max-width:160px }
+#maSummary { padding:14px; background:#edf4fe; border-radius:12px; color:#21447b }
+#maList .maRow { display:grid; gap:12px; align-items:center; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr); padding:16px }
+#maList label { min-width:0; display:flex; align-items:center; margin:0; gap:10px; min-height:40px }
+#maList input { flex:none; width:18px; height:18px; margin:0 }
+#maList [data-state=change] { color:#1958bd }
+#maList [data-state=blocked] { color:#95440d }
+#maList [data-state=same] { color:#096753 }
+@media(max-width:740px){
+ #maList .maRow { grid-template-columns:minmax(0,1fr); gap:6px }
+ #mcAlign :is(button,a) { min-height:42px; display:inline-flex; align-items:center }
+}

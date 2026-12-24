@@ -1,4 +1,4 @@
-# ClawPool v1.0.0-rc.98 界面图册
+# ClawPool v1.0.0-rc.99 界面图册
 
 按功能选择电脑或手机截图。表中的「—」表示本页未收录该尺寸的截图。可用按钮随账号角色、设备状态和本机授权变化。
 
@@ -44,7 +44,7 @@
 
 ## 接入与投产
 
-「接入诊断」刻意让一台旧版 Worker 与 rc.98 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
+「接入诊断」刻意让一台旧版 Worker 与 rc.99 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
 
 | 功能 | 电脑 | 手机 |
 | --- | --- | --- |
@@ -76,10 +76,12 @@
 | 维护检查 | [电脑](images/maintenance.png) | [手机](images/maintenance-mobile.png) |
 | PostgreSQL 调度主备 | [电脑](images/availability.png) | [手机](images/availability-mobile.png) |
 | 统一对话 | [电脑](images/conversations.png) | [手机](images/conversations-mobile.png) |
+| 值班范围模型差异 | [电脑](images/model-alignment.png) | [手机](images/model-alignment-mobile.png) |
 | 业务模型中心 | [电脑](images/models.png) | [手机](images/models-mobile.png) |
 | 工作流画布 | [电脑](images/studio.png) | [手机](images/studio-mobile.png) |
 | 企业知识库 | [电脑](images/knowledge-center.png) | [手机](images/knowledge-center-mobile.png) |
 | 文件管理 | [电脑](images/drive.png) | [手机](images/drive-mobile.png) |
+| 员工交接预览 | [电脑](images/staff-transfer.png) | [手机](images/staff-transfer-mobile.png) |
 | 员工档案 | [电脑](images/staff.png) | [手机](images/staff-mobile.png) |
 | 团队协作 | [电脑](images/teams.png) | [手机](images/teams-mobile.png) |
 | 独立值班实例 | [电脑](images/oncall-observer.png) | [手机](images/oncall-observer-mobile.png) |

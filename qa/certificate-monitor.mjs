@@ -196,10 +196,13 @@ try{
   await refresh();
   await verdict('无法读取续签记录');
   assert.equal(await p.locator('#cmHistory li').count(),0);
-  report('healthy',now,{version:'1.0.0-rc.99',format:reportFormat});
+  const priorCollector=releaseVersion==='1.0.0-rc.98'?'1.0.0-rc.97':'1.0.0-rc.98';
+  report('healthy',now,{version:priorCollector,format:reportFormat});
   await refresh();
   await verdict('自动续签正常');
-  assert.match(await p.innerText('#cmPage'),/采集端 1\.0\.0-rc\.99 .*报告格式兼容/);
+  const compatible=await p.innerText('#cmPage');
+  assert.ok(compatible.includes('采集端 '+priorCollector+' '));
+  assert.match(compatible,/报告格式兼容/);
   assert.equal(await p.locator('#cmHistory li').count(),3);
   for(const [producer,title] of [
     [{format:'unsupported'},'报告格式不兼容'],

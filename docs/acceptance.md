@@ -1,5 +1,9 @@
 # 投产检查与试单验收
 
+## 员工交接与模型核对
+
+隔离环境运行 `node --test test/staff-transfer.test.mjs test/model-center.test.mjs test/marketplace.test.mjs`。用 `node qa/staff.mjs` 和 `node qa/models.mjs` 核对电脑端，再分别加 `--webkit` 检查触屏。核对班次外、休假、同名智能体、直属员工、历史费用归属以及交接中途权限变化。用超过 60 位智能体的样例核对分页。模型预览后修改值班范围，旧确认应被拒绝。模型差异核查无需实际调用模型。
+
 ## 企业应用市场
 
 在隔离环境以管理员从[业务模板](marketplace.md)发布应用，限制可见部门并指定同名智能体所在的设备。验证其他部门不可见，员工只能用本人授权的目标和个人文件，重复请求号只产生一条记录。检查审批、并行交接、结果、撤权、设备替换、下架和灾备隔离。在主备切换后检查应用目录和发布回执。用真实模型处理合同或表格前，另用获准的脱敏文件验收解析与输出质量。
@@ -14,7 +18,7 @@
 
 ## 自动化规则
 
-在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.98/docs/automation.md)。
+在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.99/docs/automation.md)。
 
 管理员和操作员可以在控制台逐台核查 Mac，也可以用命令行生成验收报告。两种入口共用检查规则。**查看报告、刷新和修改检查条件都不会创建任务或调用模型。** 发送试单是单独的操作，需要明确确认。
 

@@ -5,7 +5,7 @@ function renderStaff(){
   const host=$('#content'),owner=pool.user.id,auth=activeToken,admin=isAdmin();
   views.delete(host);
   host.innerHTML=`<section id="staffRoot"><div class="panel sfHeading"><div><h2>AI 员工</h2><p>按设备与智能体分别建档，工作量统计近 30 天已记录的执行尝试。</p></div>
-    <div class="sfButtons"><a href="#teams">团队协作</a>${admin?'<a href="#openclaw/moves">复制与迁移</a><button data-sf="plans">创建记录</button><button data-sf="batch" class="primary">批量创建</button>':''}</div></div>
+    <div class="sfButtons"><a href="#teams">团队协作</a>${admin?'<a href="#openclaw/moves">交接记录</a><button data-sf="plans">创建记录</button><button data-sf="batch" class="primary">批量创建</button>':''}</div></div>
     <div id="sfFilters"><input id="sfSearch" type="search" aria-label="搜索员工" placeholder="搜索员工、岗位或技能">
       <select id="sfDept" aria-label="所属部门"></select><select aria-label="员工状态" id="sfState"><option value="">所有状态</option><option value="active">在职</option><option value="leave">休假</option><option value="inactive">停用</option></select>
       <button data-sf="reload">刷新</button></div>
@@ -36,8 +36,8 @@ function renderStaff(){
       <div class="sfMetrics">
         <div><b>${done} / ${all}</b><small>完成 / 已结束</small></div><div><b>${all?Math.round(100*done/all)+'%':'—'}</b><small>完成率</small></div>
         <div><b>${cost(s?.cost)}</b><small>已知费用</small></div><div><b>${s?.ratings?s.score.toFixed(1)+' / 5':'—'}</b><small>人工评分</small></div></div>
-      <div class="sfButtons"><a href="#nodes/${esc(x.node)}/agents/${esc(x.agent)}">设备配置</a>${canOpen('skillMarket')?'<a href="#skillMarket">技能市场</a>':''}
-        ${btn('work','成果与评价',x.identity)}${admin?btn('edit','编辑档案',x.identity):''}</div></article>`;
+      <div class="sfButtons sfActions"><a href="#nodes/${esc(x.node)}/agents/${esc(x.agent)}">设备配置</a>${canOpen('skillMarket')?'<a href="#skillMarket">技能市场</a>':''}
+        ${btn('work','成果与评价',x.identity)}${admin?btn('edit','编辑与调岗',x.identity)+btn('copy','复制员工',x.identity)+btn('move','迁移员工',x.identity):''}</div></article>`;
   }
   function draw(){
     const query=$('#sfSearch').value.trim().toLowerCase(),state=$('#sfState').value,department=$('#sfDept').value;
@@ -100,20 +100,95 @@ function renderStaff(){
       }));
     $('#sfShift').onchange=e=>{$('#sfHours').hidden=!e.target.checked;};
   }
+  function handoff(x,move){
+    const source=pool.nodes.find(n=>n.id===x.node);
+    const from=source?.machine?.agents?.find(a=>a.id===x.agent);
+    const allowed=(source?.agents.includes(x.agent)||from?.scheduleHold)&&source.online&&!source.paused;
+    const targets=pool.nodes.filter(n=>n.online&&!n.paused&&!n.mock&&!n.setupPending&&n.department===x.department&&
+      (!move||n.id!==x.node)&&n.machine?.managed&&n.machine.delegation).sort((a,b)=>Number(b.id===x.node)-Number(a.id===x.node));
+    const title=(move?'迁移员工':'复制员工')+' · '+x.name;
+    if(!allowed||!targets.length){
+      info(title,`<div class="sfForm"><p>${!allowed?'请检查来源设备是否在线、是否暂停，以及智能体的接单授权。':
+        '请先接入同部门可管理的在线设备。迁移时目标须为另一台设备。'}</p><a href="#nodes">查看节点管理</a></div>`);
+      return;
+    }
+    const suggest=n=>{
+      const id=x.agent.toLowerCase().replace(/^[^a-z]/,'a');
+      const free=s=>!['main','default','prototype','constructor'].includes(s)&&!n.machine.agents.some(a=>a.id.toLowerCase()===s);
+      if(move&&free(id))return id;
+      const base=id.slice(0,52);
+      for(let i=1;i<=512;i++){
+        const next=base+'-copy'+(i===1?'':'-'+i);
+        if(free(next))return next;
+      }
+      return '';
+    };
+    const presets=targets.map(n=>option(n.id,(n.name||n.id)+(n.name?' · '+n.id:'')+(n.id===x.node?' · 当前设备':''))).join('');
+    const name=move?x.name:x.name+' 副本';
+    let preview;
+    const action='检查并预览';
+    edit(title,`<div class="sfForm" id="sfTransfer">
+      <section class="sfOrigin"><b>${esc(x.key)} · ${esc(x.department||'未分部门')}</b>
+      <p>${esc(pos(x).join('、')||'未分配岗位')} · ${esc(x.model||'未报告模型')}</p>
+      <small>${names[x.profile.state]} · ${esc(schedule(x.profile.shift))}</small></section>
+      <label>目标设备<select name="target" required>${presets}</select></label>
+      <div class="sfPair"><label>新智能体 ID<input name="member" maxlength="64" required pattern="[a-z][a-z0-9_\\-]*" value="${esc(suggest(targets[0]))}"></label>
+      <label>目标员工姓名<input name="name" maxlength="64" required value="${esc(name.length<=64?name:x.name)}"></label></div>
+      <label class="ocChoice"><input type="checkbox" name="skills" ${from?.skills?'checked':''} ${from?.skills?'':'disabled'}>同步两端已安装技能的启用范围</label>
+      ${from?.skills?'':'<small>来源未上报技能明细，无法核对技能。</small>'}
+      <p>保留头像、职责、班次、主管、状态与岗位策略。${move?'交接后停用来源档案，现有直属员工改向新档案汇报。':'原档案及直属员工保持不变。'}</p>
+      <small>原任务、评价、费用及知识库授权归属不变。不会复制工作区、登录信息或原生会话。</small>
+      <section id="sfTransferPreview" hidden aria-live="polite"></section></div>`,action,async f=>{
+      if(!current()||!operationOnline())throw Error('登录或连接已变化');
+      const spec={source:x.node,agent:x.agent,target:f.get('target'),member:f.get('member'),skills:f.has('skills'),move,
+        staff:{identity:x.identity,revision:x.revision,name:f.get('name').trim()}};
+      const raw=JSON.stringify(spec);
+      if(preview?.raw!==raw){
+        const {plan,revision}=await request('agent-transfers/preview',spec);
+        if(!current()||!$('#sfTransfer'))return false;
+        const el=$('#sfTransferPreview'),r=plan.profile;
+        el.hidden=false;
+        el.innerHTML=`<b>${esc(x.key)} → ${esc(plan.target+'/'+plan.member)}</b>
+          <p>${esc(r.name)} · ${esc(plan.model)} · ${plan.skills?'同步技能 '+plan.names.length+' 项':'保留目标技能设置'}</p>
+          <p>主管 · ${esc(r.supervisor||'未设置')}${move?' · 转交直属员工 '+r.reports+' 位':''}</p>
+          ${r.reports?`<small>${r.reportKeys.map(esc).join('、')}${r.reports>20?' 等':''}</small>`:''}
+          <small>目标创建后暂不接单。等待运维回执，再到「交接记录」确认。</small>`;
+        preview={raw,requestId:crypto.randomUUID(),revision};
+        $('#save').textContent='确认创建目标';
+        el.scrollIntoView({block:'nearest'});return false;
+      }
+      await request('agent-transfers/start',{spec,requestId:preview.requestId,revision:preview.revision});
+      if(current())location.hash='openclaw/moves';
+      return '已提交创建，请核对交接记录';
+    });
+    $('#sfTransfer [name=target]').onchange=e=>{
+      $('#sfTransfer [name=member]').value=suggest(targets.find(n=>n.id===e.target.value));
+    };
+    $('#sfTransfer').oninput=()=>{
+      preview=null;$('#sfTransferPreview').hidden=true;$('#save').textContent=action;
+    };
+  }
   async function work(x,page=1){
-    const {items,more,item}=await read('work',{identity:x.identity,page});
+    const {items,more,item,links=[]}=await read('work',{identity:x.identity,page});
     if(editor.open&&!$('#sfWork'))return;
     const v=item.stats;
     info('成果与评价 · '+x.key,`<div class="sfForm" id="sfWork"><small>近 30 天 · ${v?.attempts||0} 次领取，执行中 ${v?.running||0} 次。
       已知 ${v?.tokens||0} Token，含用量 ${v?.metered||0} 次，已计价 ${v?.priced||0} 次。平均已结束耗时 ${v?.duration==null?'—':(v.duration/1000).toFixed(1)+' 秒'}。</small>
-      <p>可用技能 · ${esc(x.skills.join('、')||'暂无报告')}</p><b>全部已记录的执行</b>
+      <p>可用技能 · ${esc(x.skills.join('、')||'暂无报告')}</p>
+      ${links.length?`<section><b>档案交接 · 历史统计各自保留</b>${links.map(l=>{
+        const other=member(l.origin===x.identity?l.destination:l.origin);
+        return `<p>${l.moved?'迁移':'复制'} · ${esc(l.source)} → ${esc(l.target)} · ${when(l.at)}</p>
+          ${other?`<button type="button" data-link="${other.identity}">查看 ${esc(other.name)} 的成果</button>`:''}`;
+      }).join('')}</section>`:''}
+      <b>全部已记录的执行</b>
       ${items.map((a,i)=>`<section><b>${outcomes[a.outcome]} · 第 ${a.attempt} 次</b>
         <small>${when(a.startedAt)} · ${a.tokens??'未知'} Token · ${cost(a.costUsd)}</small><p>${esc(a.excerpt)}</p>
         ${a.score?`<p>${a.score} 分 · ${esc(a.actor)} · ${esc(a.note)}</p>`:''}
         <div class="sfButtons"><button type="button" data-job="${i}">任务详情</button>${admin&&['failed','succeeded'].includes(a.outcome)?`<button type="button" data-rate="${i}">${a.score?'更新评价':'评价'}</button>`:''}</div></section>`).join('')||'<p>暂无记录。只统计启用档案功能后领取的任务。</p>'}
       <div class="sfButtons"><button type="button" id="sfEarlier" ${page===1?'disabled':''}>上一页</button>${page}<button type="button" id="sfLater" ${more?'':'disabled'}>下一页</button></div></div>`);
     $('#sfWork').onclick=e=>{
-      const {job,rate}=e.target.dataset;
+      const {job,rate,link}=e.target.dataset;
+      if(link&&member(link))void work(member(link)).catch(report);
       if(job!==undefined){editor.close();void openScopedDetail(items[job].jobId,{fromQuick:true});}
       if(rate!==undefined){
         const a=items[rate];
@@ -203,6 +278,7 @@ function renderStaff(){
     const {sf,key}=control.dataset,x=member(key);
     if(sf==='reload')void load();
     if(sf==='prev'||sf==='next'){index+=sf==='prev'?-1:1;draw();root.scrollIntoView();}
+    if(x&&admin&&['move','copy'].includes(sf))handoff(x,sf==='move');
     if(x&&sf==='edit')profile(x);
     if(x&&sf==='work')void work(x).catch(report);
     if(sf==='plans')void plansView();

@@ -16,7 +16,7 @@ function renderOpenClaw(){
       <div class="dcActions"><button id="ocRefresh">${icon('refresh')} 刷新</button>
       ${tab==='templates'?'<button type="button" class="primary" id="ocNew">新建模板</button>':
         tab==='moves'?'<button type="button" class="primary" id="ocNew">新建迁移</button>':''}</div></div>
-      <p id="ocIntro"></p><p id="ocState" role="status"></p>
+      <p id="ocIntro"></p>${tab==='moves'?'<a href="#staff">前往员工档案</a>':''}<p id="ocState" role="status"></p>
       <label>筛选<input id="ocQuery" type="search" placeholder="设备名称、编号或模板名"></label>
       <div id="ocList"></div></section></div>`;
   const panel=$('#ocCenter');
@@ -33,7 +33,7 @@ function renderOpenClaw(){
   const act=(verb,i,text)=>`<button data-oc="${verb}" data-index="${i}">${text}</button>`;
   const title={instances:'配置来自设备最近一次上报。模板比较保存值，实际运行状态请在配置核验中查看。',
     templates:'按设备预览每个字段的实际差异。旧版本可重新应用，不包含密钥、服务商地址或本机授权。',
-    moves:'仅在同部门设备间创建并交接模型、技能范围和岗位策略。目标确认前暂停接单。不会复制会话、文件、登录状态，也不删除原智能体。'};
+    moves:'新建迁移可跨设备交接模型、技能范围和岗位策略。需要同时复制档案、班次和主管关系时，请从「员工档案」发起。目标确认前暂停接单。不会复制会话、文件、登录状态，也不删除原智能体。'};
   $('#ocIntro').textContent=title[tab]||title.instances;
   let data,next=0,busy=false,error='';
   function draw(){
@@ -49,7 +49,7 @@ function renderOpenClaw(){
     if(tab==='moves')rows=data.items.map((r,i)=>{
       if(!match(label(r.source),label(r.target),r.agent,r.member))return '';
       return `<article class="suRow"><div>${esc(label(r.source))} / ${esc(r.agent)}<small>→ ${esc(label(r.target))} / ${esc(r.member)}</small></div>
-        <div>${esc(r.reason)}<small>${date(r.updatedAt)}</small></div>
+        <div>${r.profile?`<b>${r.move?'迁移员工':'复制员工'} · ${esc(r.profile.name)}</b><br>`:''}${esc(r.reason)}<small>${date(r.updatedAt)}</small></div>
         <a href="#nodes/${esc(r.target)}/commands">运维记录 · ${esc(commandStates[r.status]||'待核对')}</a>
         <div class="dcActions">${r.next?act(r.next,i,r.next==='complete'?'确认交接':'同步技能'):''}
         ${!['done','stopped'].includes(r.stage)?act('stop',i,'结束迁移'):''}</div></article>`;
@@ -288,7 +288,7 @@ function renderOpenClaw(){
       if(action==='apply')return deploy(data.templates[i]);
       const r=data.items[i];
       if(!confirm(b.textContent+' · '+r.source+'/'+r.agent+' → '+r.target+'/'+r.member+'？'+
-        (action==='stop'?'结束后，清单中已有的目标智能体将暂停接单，保留本机数据。':r.reason)))return;
+        (action==='stop'?'结束后，清单中已有的目标智能体将暂停接单，保留本机数据。':r.reason+(action==='complete'&&r.profile?' · 目标员工 '+r.profile.name+' · 主管 '+(r.profile.supervisor||'未设置')+' · 历史统计与授权各自保留。':''))))return;
       ensure();b.disabled=true;await moves('advance',{id:r.id,operation:r.operation,action});await load();
     }catch(error){if(current()){toast(error.message);b.disabled=false;}}
   };
