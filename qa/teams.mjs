@@ -73,6 +73,26 @@ try{
   await p.waitForSelector('[data-state="accepted"]');
   await press('#tmRoot a[href="#teams"]');await p.waitForSelector('.tmProject');
   assert.match(await p.innerText('.tmBoard'),/已交付/);
+  await press('#more');await press('#moreLinks a[href="#teams/projects"]');
+  await p.waitForSelector('#tmProjectSearch');await p.waitForSelector('.tmProject');
+  await p.selectOption('#tmOwner','self');await p.fill('#tmProjectSearch','市场研究');
+  assert.equal(await p.locator('.tmProject').count(),1);
+  await p.selectOption('#tmStatus','running');assert.equal(await p.locator('.tmProject').count(),0);
+  await press('#tmReset');await p.waitForSelector('.tmProject');
+  assert.equal(await p.locator('.tmTeams').count(),0);
+    for(const width of [320,390,741,1440]){
+      await p.setViewportSize({width,height:width<741?844:980});
+      await p.evaluate(()=>scrollTo(0,0));
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow '+width);
+      if(process.argv.includes('--preview')&&[390,1440].includes(width)){
+        await p.waitForSelector('#toast',{state:'hidden'});
+        await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/projects'+(width===390?'-mobile':'')+'.png')});
+      }
+    }
+  await press('.tmProject');await p.waitForSelector('.tmGoal');
+  assert.match(p.url(),/#teams\/projects\//);
+  assert.equal(await p.getAttribute('nav [aria-current]','href'),'#teams/projects');
+  await press('#tmRoot a[href="#teams/projects"]');await p.waitForSelector('#tmProjectSearch');
   assert.deepEqual(errors,[]);
   console.log('PASS team editor, lead planning, board, delegation, handoff and review on desktop and mobile');
 }finally{

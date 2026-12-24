@@ -28,7 +28,7 @@ function dir(t){
 }
 const release=v=>({tag_name:'v'+v,published_at:'2026-01-01T00:00:00Z',assets:[{name:workerBundleName,state:'uploaded'}]});
 test('Worker version order handles RC transitions, malformed and equal tags',()=>{
-  for(const [a,b] of [['1.0.0-rc.9','1.0.0-rc.10'],['1.0.0-rc.99','1.0.0'],['1.0.0','1.1.0-rc.1']]){
+  for(const [a,b] of [['1.0.0-rc.9','1.0.0-rc.10'],['1.0.0-rc.99','1.0.0-rc.100'],['1.0.0-rc.100','1.0.0'],['1.0.0','1.1.0-rc.1']]){
     assert(newerWorker(a,b));assert(!newerWorker(b,a));assert(!newerWorker(a,a));
   }
   for(const v of ['1.1','v1.1.0','01.2.3','1.1.0/dev','latest',null,{}])assert(!newerWorker('0.1.0',v));

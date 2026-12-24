@@ -32,8 +32,16 @@
 #tmFiles { max-height:210px; overflow:auto; }
 @media(max-width:850px){
   .tmBoard { grid-template-columns:1fr; }
+  .tmBoard:has(.tmProject) section:not(:has(.tmProject)) { display:none; }
   #tmRoot .panel { padding:14px; }
   .tmBar { gap:10px; }
   .tmBtns { width:100%; gap:8px; }
   .tmBtns button { flex:1 0 auto; min-height:44px; }
+}
+.tmFilters { display:grid; grid-template-columns:minmax(0,1fr) minmax(135px,18%) minmax(135px,18%) auto; gap:10px; }
+.tmFilters :is(select,input,button) { min-width:0; width:100%; min-height:42px; }
+@media(max-width:740px) {
+  .tmFilters { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .tmFilters :is(input,button) { grid-column:1/-1; }
+  .tmFilters select { padding-left:8px; }
 }

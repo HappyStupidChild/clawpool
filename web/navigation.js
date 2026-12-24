@@ -4,9 +4,9 @@
 const moduleNavigation=(()=>{
   const catalog=[
     ['work','工作台','home',['overview','workbench','messages','sent','following','results','progress']],
-    ['assist','AI 助手','ocIcon',['chat','management/oncall']],
+    ['assist','AI 助手','ocIcon',['chat','chat/groups','management/oncall']],
     ['staff','AI 员工','people',['staff','agents','teams','users/positions','skillMarket']],
-    ['tasks','任务协作','flow',['jobs','queue','workflows','studio','automation']],
+    ['tasks','任务协作','flow',['jobs','queue','teams/projects','workflows','studio','automation']],
     ['resources','资源中心','server',['nodes','openclaw','remote','commands','connections','models','drive']],
     ['knowledge','知识中心','file',['knowledge','files']],
     ['business','应用中心','plug',['marketplace','apps','apiCenter','appOrders']],
@@ -14,6 +14,7 @@ const moduleNavigation=(()=>{
     ['system','系统管理','settingsGear',['management','users','users/departments','management/backups','certificates','events']]
   ];
   const extra={
+    'chat/groups':['智能体群聊','people'],'teams/projects':['项目管理','flow'],
     marketplace:['应用市场','plug'],analytics:['使用分析','usage'],'analytics/cost':['成本分析','file'],'analytics/staff':['员工绩效','people'],
     skillMarket:['技能市场','plug'],apiCenter:['API 管理','controls'],remote:['远程管理','workerIcon'],automation:['自动化中心','clock'],studio:['工作流画布','flow'],knowledge:['企业知识库','roleIcon'],staff:['员工档案','people'],sent:['我的派单','jobs'],following:['我的关注','bell'],results:['结果中心','check'],progress:['任务进度','clock'],
     'management/oncall':['值班助手','bell'],teams:['团队协作','people'],'users/positions':['岗位管理','roleIcon'],

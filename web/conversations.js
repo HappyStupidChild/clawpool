@@ -2,12 +2,15 @@
 function renderConversations(){
   if(page!=='chat'||!canOpen('chat'))return;
   const host=$('#content');
-  if($('#chatCenter')?.refreshChat)return $('#chatCenter').refreshChat();
+  const old=$('#chatCenter'),path=location.hash,groupsOnly=path==='#chat/groups';
+  if(old?.refreshChat&&old.dataset.route===path)return old.refreshChat();
+  const drafts=old?.carryDrafts?.()||new Map();
+  const createLabel=groupsOnly?'新建群聊':'新建对话';
   views.delete(host);
   host.innerHTML=`<section id="chatCenter" class="panel">
-    <aside><button type="button" class="primary" data-c="create">${icon('add')} 新建对话</button>
+    <aside><button type="button" class="primary" data-c="create">${icon('add')} ${createLabel}</button>
       <input type="search" id="ccSearch" placeholder="搜索标题、提问和答复" aria-label="搜索会话">
-      <div class="ccTabs"><button data-c="rooms" aria-pressed="true">我的会话</button><button data-c="archive">已归档</button></div>
+      <div class="ccTabs"><button data-c="rooms" aria-pressed="true">${groupsOnly?'我的群聊':'我的会话'}</button><button data-c="archive">已归档</button></div>
       <div id="ccList"></div><div class="ccTabs"><button data-c="favorites">收藏</button><button data-c="recent">最近</button><button data-c="all" aria-pressed="true">全部</button></div>
       <input type="search" id="ccAgent" placeholder="设备、智能体或岗位" aria-label="搜索智能体"><div id="ccRoster"></div>
     </aside>
@@ -31,7 +34,14 @@ function renderConversations(){
   const get=s=>root.querySelector(s);
   const form=get('#ccForm'),input=get('textarea'),thread=get('#ccThread'),submit=get('[type=submit]'),model=get('#ccModel');
   let data,room='',archive=false,mode='all',ticket=0,next=0,busy=false,loading=false,queryTimer,before;
-  const drafts=new Map(),freshDraft=()=>({text:'',files:[],targets:[],model:'',retry:null});
+  root.dataset.route=path;
+  root.carryDrafts=()=>{
+    if(!current())return;
+    clearTimeout(queryTimer);
+    if(room)drafts.set(room,draft);
+    return drafts;
+  };
+  const freshDraft=()=>({text:'',files:[],targets:[],model:'',retry:null});
   let draft=freshDraft();
   function error(message){if(current())get('#ccError').textContent=message;}
   function btn(c,label,id='',cls=''){
@@ -80,14 +90,14 @@ function renderConversations(){
   }
   function draw(switched=false){
     const r=data.room;
-    update(get('#ccList'),data.rooms.map(x=>`<button data-c="room" class="ccRow" data-id="${x.id}" aria-pressed="${x.id===room}"><strong>${x.pinned?'置顶 · ':''}${esc(x.title)}</strong>
-      <small>${x.size>1?x.size+' 人群聊':'单聊'} · ${x.working?x.working+' 项处理中':when(x.updated)}</small></button>`).join('')||'<p>暂无会话</p>');
+    update(get('#ccList'),data.rooms.filter(x=>!groupsOnly||x.size>=2).map(x=>`<button data-c="room" class="ccRow" data-id="${x.id}" aria-pressed="${x.id===room}"><strong>${x.pinned?'置顶 · ':''}${esc(x.title)}</strong>
+      <small>${x.size>1?x.size+' 人群聊':'单聊'} · ${x.working?x.working+' 项处理中':when(x.updated)}</small></button>`).join('')||(groupsOnly?'<p>暂无匹配的群聊</p>':'<p>暂无会话</p>'));
     roster();
     get('#ccTopics').hidden=get('#ccSettings').hidden=!r;
     update(get('#ccHeading'),`<h2>${esc(r?.title||'与智能体协作')}</h2><p>${r?(r.archived?'已归档 · 可在设置中恢复':r.members.length+' 位 · '+esc(r.topic.title)):'选择智能体开始单聊，或新建跨设备群聊。'}</p>`);
     const end=thread.scrollHeight-thread.scrollTop-thread.clientHeight<64;
     const html=r?(r.before?btn('older','更早消息'):'')+r.turns.map(renderAnswers).join('')+(before?btn('latest','回到最新消息'):''):'';
-    update(thread,html||`<div class="ccEmpty">${icon('agentsIcon')}<h2>${r?'开始协作':'从一个问题开始'}</h2><p>${r?'每条消息按实际派单执行，会产生正常的模型费用。':'可选择多台设备上的智能体，指定回复者，共享近期对话和附件。'}</p>${r?'':btn('create','新建对话','','primary')}</div>`);
+    update(thread,html||`<div class="ccEmpty">${icon('agentsIcon')}<h2>${r?'开始协作':'从一个问题开始'}</h2><p>${r?'每条消息按实际派单执行，会产生正常的模型费用。':'可选择多台设备上的智能体，指定回复者，共享近期对话和附件。'}</p>${r?'':btn('create',createLabel,'','primary')}</div>`);
     if(switched||end)thread.scrollTop=before?0:thread.scrollHeight;
     if(switched)input.value=draft.text;
     drawComposer();
@@ -127,11 +137,12 @@ function renderConversations(){
   function configure(r,first){
     const selected=r?.members||[first].filter(Boolean);
     const revision=r?.revision;
-    edit(r?'会话设置':'新建对话',`<label>会话名称<input name="roomTitle" maxlength="64" required value="${esc(r?.title||(first?name(first).slice(0,64):''))}" placeholder="例如 市场调研组"></label>
+    edit(r?'会话设置':createLabel,`<label>会话名称<input name="roomTitle" maxlength="64" required value="${esc(r?.title||(first?name(first).slice(0,64):''))}" placeholder="例如 市场调研组"></label>
       ${r?`<div class="ccChoices"><label><input name="pinned" type="checkbox" ${r.pinned?'checked':''}>置顶</label><label><input name="archived" type="checkbox" ${r.archived?'checked':''}>归档</label>
       <label><input name="reset" type="checkbox">开始新话题，停止续接原生会话</label></div><p>变更成员或开始新话题会保留记录，后续消息不会自动交接旧内容。</p>`:''}
-      <h3>成员 · 最多 12 位</h3>${memberBoxes(selected)}`,'保存',async f=>{
+      <h3>成员 · ${groupsOnly?'选择 2 至 12 位':'最多 12 位'}</h3>${memberBoxes(selected)}`,'保存',async f=>{
       const members=f.getAll('member'),title=f.get('roomTitle');
+      if(groupsOnly&&members.length<2)throw Error('群聊至少需要两位成员。如需转为单聊，请在统一对话中编辑。');
       const changed=members.length!==selected.length||members.some(k=>!selected.includes(k));
       const result=r?await mutate('edit',{room:r.id,revision,title,pinned:f.has('pinned'),archived:f.has('archived'),
         reset:f.has('reset'),...(changed?{members}:{})}):await mutate('create',{title,members});
@@ -267,12 +278,15 @@ function renderConversations(){
       draft.files=[];draft.retry=null;
       await load();
     }catch(e){
-      if(!current())return;
+      if(!current()){
+        if(!draft.text)draft.text=text;
+        return;
+      }
       if(!input.value)input.value=draft.text=text;
       pending.remove();drawComposer();error(e.message+' 请核对记录后再试。');
     }
   };
   root.refreshChat=()=>{if(current()&&!loading&&!busy&&!before&&!document.hidden&&Date.now()>=next)void load();};
   const desired=location.hash.split('/')[1];
-  void load(/^[a-zA-Z0-9_-]{1,64}$/.test(desired)?desired:'');
+  void load(!groupsOnly&&/^[a-zA-Z0-9_-]{1,64}$/.test(desired)?desired:'');
 }

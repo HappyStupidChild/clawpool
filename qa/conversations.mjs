@@ -96,6 +96,34 @@ try{
   await p.setViewportSize({width:390,height:844});
   await press('[data-c=back]');await press('.ccRow');
   await p.waitForSelector('#ccForm');
+  await p.fill(input,'保留群聊草稿');
+  await press('[data-c=back]');await press('[data-c=new][data-id="mini-01/main"]');
+  await p.fill('[name=roomTitle]','单聊对照');await press('#save');
+  await p.waitForSelector('#ccHeading:has-text("单聊对照")');
+  await press('#more');await press('#moreLinks a[href="#chat/groups"]');
+  await p.waitForSelector('.ccRow:has-text("产品调研小组")');
+  assert.equal(await p.locator('#ccList .ccRow').count(),1);
+  await press('aside [data-c=create]');await p.fill('[name=roomTitle]','备用评审组');
+  await press('[name=member][value="mini-01/main"]');await press('#save');
+  await p.waitForSelector('#editError:has-text("至少")');
+  await press('[name=member][value="mini-02/main"]');await press('#save');
+  await p.waitForSelector('#ccHeading:has-text("备用评审组")');
+  await press('[data-c=back]');
+  await press('.ccRow:has-text("产品调研小组")');await p.waitForSelector('#ccHeading:has-text("产品调研小组")');
+  assert.equal(await p.inputValue(input),'保留群聊草稿');await p.fill(input,'');
+  await press('[data-c=back]');
+    for(const width of [320,390,741,1440]){
+      await p.setViewportSize({width,height:width<741?844:980});
+      await p.evaluate(()=>scrollTo(0,0));
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow '+width);
+      if(process.argv.includes('--preview')&&[390,1440].includes(width)){
+        await p.waitForSelector('#toast',{state:'hidden'});
+        await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/group-chat'+(width===390?'-mobile':'')+'.png')});
+      }
+    }
+  await press('nav a[href="#chat"]');
+  await p.waitForSelector('.ccRow:has-text("单聊对照")');
+  assert.equal(await p.locator('#ccList .ccRow').count(),3);
   assert.deepEqual(errors,[]);
   console.log('PASS chat group, @, model, job delivery, handoff, tools, attachment, pin, mobile');
 }finally{

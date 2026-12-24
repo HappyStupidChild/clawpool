@@ -59,7 +59,7 @@ const optional=new Set([
   'lib/skill-bundle.mjs','lib/skill-worker.mjs','lib/skill-market.mjs','web/skill-market.js','web/skill-market.css','docs/skill-market.md',
   'docs/remote-center.md','docs/images/remote-permissions.png','web/remote.js','web/remote.css','lib/remote-center.mjs',
   'docs/api-center.md','web/api-center.js','web/api-center.css','lib/app-forms.mjs',
-  ...['marketplace','marketplace-form','analytics','analytics-cost','analytics-staff','messages','automation','workbench','skill-market','skill-distribution','api-center','api-center-form','remote-center','studio','knowledge-center','staff','staff-transfer','teams','models','model-alignment','drive','conversations','oncall','oncall-model','oncall-modes','oncall-observer'].flatMap(name=>
+  ...['marketplace','marketplace-form','analytics','analytics-cost','analytics-staff','messages','automation','workbench','skill-market','skill-distribution','api-center','api-center-form','remote-center','studio','knowledge-center','staff','staff-transfer','group-chat','projects','teams','models','model-alignment','drive','conversations','oncall','oncall-model','oncall-modes','oncall-observer'].flatMap(name=>
     ['','-mobile'].map(suffix=>'docs/images/'+name+suffix+'.png')),
   '启动局域网控制台.command','配置手机提醒.command','配置远程入口.command',
   'ops/README.md','ops/Caddyfile','ops/Caddyfile.apps','ops/Caddyfile.mixed','ops/Caddyfile.wan',

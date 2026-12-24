@@ -1,15 +1,21 @@
 'use strict';
 function renderTeams(){
   if(page!=='teams'||!canOpen('teams'))return;
-  const id=location.hash.split('/')[1]||'';
-  if($('#tmRoot')?.refreshTeams&&$('#tmRoot').dataset.project===id)return $('#tmRoot').refreshTeams();
+  const [,part,project]=location.hash.split('/'),projectsOnly=part==='projects';
+  const id=(projectsOnly?project:part)||'',route=projectsOnly?'teams/projects':'teams';
+  if($('#tmRoot')?.refreshTeams&&$('#tmRoot').dataset.project===route+'/'+id)return $('#tmRoot').refreshTeams();
   const host=$('#content'),owner=pool.user.id,auth=activeToken;
   views.delete(host);
-  host.innerHTML=`<section id="tmRoot"><div class="tmBar"><a href="#teams">项目看板</a><a href="#agents">智能体目录</a>
+  host.innerHTML=`<section id="tmRoot"><div class="tmBar"><a href="#teams">团队协作</a>${projectsOnly&&!id?'':'<a href="#teams/projects">项目管理</a>'}<a href="#agents">智能体目录</a>
     <a href="#workflows">工作流</a><a href="#drive">文件管理</a><button type="button" data-tm="reload">刷新</button></div>
+    ${projectsOnly&&!id?`<div class="tmFilters">
+      <input type="search" id="tmProjectSearch" placeholder="搜索项目、团队或发起人" aria-label="搜索项目">
+      <select id="tmOwner" aria-label="项目范围"><option value="">全部项目</option><option value="self">我发起的</option></select>
+      <select id="tmStatus" aria-label="项目状态"><option value="">所有状态</option></select>
+      <button type="button" id="tmReset">清除筛选</button></div>`:''}
     <div id="tmError" role="alert"></div><div id="tmData">正在读取协作项目…</div></section>`;
   const root=$('#tmRoot'),body=$('#tmData'),error=$('#tmError');
-  root.dataset.project=id;
+  root.dataset.project=route+'/'+id;
   const current=()=>root.isConnected&&page==='teams'&&canOpen('teams')&&owner===pool?.user.id&&auth===activeToken&&auth===sessionStorage.getItem(tokenKey);
   let data,next=0,seq=0,busy=false;
   const statuses={...states,pending:'未开始',inspect:'待验收',closed:'已终止',accepted:'已交付'};
@@ -20,18 +26,29 @@ function renderTeams(){
   const stamp=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
   const tree=members=>members.map(x=>`<div class="tmPerson"><b>${esc(x.role)}</b><span>${esc(x.key)}</span><small>${x.supervisor?'上级 '+esc(x.supervisor):'团队负责人'}</small></div>`).join('');
   function board(){
-    const {projects,teams}=data;
+    const {teams}=data;
+    const q=$('#tmProjectSearch')?.value.trim().toLowerCase(),state=$('#tmStatus')?.value;
+    const projects=!projectsOnly?data.projects:data.projects.filter(r=>
+      (!q||[r.name,r.team,r.owner].some(v=>v.toLowerCase().includes(q)))&&
+      (!$('#tmOwner').value||r.owner===owner)&&(!state||r.status===state));
     return `<div class="tmHeader"><div><h2>协作项目</h2><p>负责人拆解目标，成员按层级分工。每轮由负责人汇总，发起人验收。</p></div>
       <div class="tmBtns">${btn('create','新建团队')}${teams.some(t=>!t.archived)?btn('start','发起项目','','class="primary"'):''}</div></div>
       <div class="tmBoard">${[['进行中',['running','review']],['待处理',['inspect','failed','cancelled']],['已结束',['closed','accepted']]].map(([title,kinds])=>{
         const rows=projects.filter(r=>kinds.includes(r.status));
-        return `<section><h3>${title} · ${rows.length}</h3>${rows.map(r=>`<a class="panel tmProject" href="#teams/${esc(r.id)}"><div class="tmHeader"><b>${esc(r.name)}</b>${badge(r.status)}</div>
+        return `<section><h3>${title} · ${rows.length}</h3>${rows.map(r=>`<a class="panel tmProject" href="#${route}/${esc(r.id)}"><div class="tmHeader"><b>${esc(r.name)}</b>${badge(r.status)}</div>
           <p>${esc(r.team)} · ${r.mode==='parallel'?'分层并行':'顺序协作'}</p>
           <progress max="${r.total}" value="${r.done}"></progress><small>${r.done} / ${r.total} 步完成 · ${esc(r.owner)}</small></a>`).join('')||'<p>暂无项目</p>'}</section>`;
-      }).join('')}</div><h2>智能体团队</h2>
+      }).join('')}</div>`+(projectsOnly?'':`<h2>智能体团队</h2>
       <div class="tmTeams">${teams.map(t=>`<article class="panel"><div class="tmHeader"><h3>${esc(t.name)}${t.archived?' · 已归档':''}</h3>
         <div class="tmBtns">${isAdmin()||t.owner===owner?btn('edit','设置',t.id)+btn('archive',t.archived?'恢复':'归档',t.id):''}${t.archived?'':btn('start','发起项目',t.id)}</div></div>
-        <div class="tmRoster">${tree(t.members)}</div><p>${esc(t.memory||'未设置团队约定')}</p></article>`).join('')||'<p>先选择一位负责人和至少一位成员。可以跨设备组合不同岗位。</p>'}</div>`;
+        <div class="tmRoster">${tree(t.members)}</div><p>${esc(t.memory||'未设置团队约定')}</p></article>`).join('')||'<p>先选择一位负责人和至少一位成员。可以跨设备组合不同岗位。</p>'}</div>`);
+  }
+  if(projectsOnly&&!id){
+    const search=$('#tmProjectSearch'),filter=$('#tmStatus'),scope=$('#tmOwner');
+    filter.insertAdjacentHTML('beforeend',['running','review','inspect','failed','cancelled','accepted','closed'].map(k=>option(k,label(k))).join(''));
+    const redraw=()=>{if(current()&&data)update(body,board());};
+    search.oninput=scope.onchange=filter.onchange=redraw;
+    $('#tmReset').onclick=()=>{search.value=scope.value=filter.value='';redraw();};
   }
   function detail(){
     const r=data,own=owner===r.owner;
@@ -73,7 +90,7 @@ function renderTeams(){
       try{
         const result=await request('teams/'+op,d,retry.key);
         if(!current())return;
-        if(op==='start')location.hash='teams/'+result.id;
+        if(op==='start')location.hash=route+'/'+result.id;
         else await load();
         return result.flow?'已创建新一轮协作任务':'已保存';
       }finally{busy=false;}

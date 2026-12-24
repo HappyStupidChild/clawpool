@@ -151,7 +151,7 @@ function setupRoute() {
   batch.clear();
   selected = null;
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  const title = deviceId ? '设备详情' : page==='analytics' ? (id==='cost'?'成本分析':id==='staff'?'员工绩效':'使用分析') : role()==='employee' && page==='jobs' ? '我的任务' : titles[page];
+  const title = page==='chat'&&id==='groups'?'智能体群聊':page==='teams'&&id==='projects'?'项目管理':deviceId ? '设备详情' : page==='analytics' ? (id==='cost'?'成本分析':id==='staff'?'员工绩效':'使用分析') : role()==='employee' && page==='jobs' ? '我的任务' : titles[page];
   $('#title').textContent = title;
   document.title = [deviceId,title,'ClawPool'].filter(Boolean).join(' · ');
   moduleNavigation.sync();
