@@ -1,0 +1,55 @@
+#wbHome { min-width:0; overflow-wrap:anywhere; font-size:14px; color:var(--ink) }
+#wbHome .wbLayout { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(290px,1fr); gap:18px; align-items:start }
+#wbHome [hidden], #wbAlert:empty, #wbError:empty { display:none }
+#wbAlert,#wbError { color:#964719; line-height:1.6; margin-bottom:10px }
+#wbAlert button { margin-left:12px }
+#wbHome .wbCol,#wbForm { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); min-width:0 }
+#wbHome .wbCard { margin:0; background:#fff; border:1px solid var(--rule); padding:20px; border-radius:16px; box-shadow:0 3px 12px #203a6a05; min-width:0 }
+#wbHome .wbStart { background:linear-gradient(115deg,#eff5ff,#f6fbff 70%,#ecf9f7); border-color:#d2e2fa }
+#wbHome h2 { margin:0; line-height:1.5; font-size:17px; font-weight:650 }
+#wbHome .wbStart h2 { font-size:21px; letter-spacing:.02em }
+#wbHome :is(small,p,.wbHead>span,#wbHint) { font-size:13px; line-height:1.6; color:#566882; margin:0 }
+#wbHome :is(a,button) { display:inline-flex; gap:6px; align-items:center; justify-content:center; text-decoration:none; min-width:0; max-width:100%; min-height:38px; font-size:14px; white-space:normal; line-height:1.5 }
+#wbHome :is(a,button.simple) { color:var(--blue) }
+#wbHome :is(a,button.simple):hover { text-decoration:underline }
+#wbHome .wbHead,#wbHome .wbButtons { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+#wbHome .wbHead { justify-content:space-between }
+#wbHome .wbHead button.simple { padding:0; color:var(--blue); font-weight:500 }
+#wbHome .wbButtons { margin-top:13px }
+#wbHome #wbTabs button { min-height:34px; padding:4px 14px; background:#f4f6fa; border:1px solid transparent; box-shadow:none }
+#wbHome #wbTabs button[aria-pressed=true] { background:#e8f0ff; color:#214cb9; border-color:#c0d6fd }
+#wbHome :is(.wbPair,.wbLinks,#wbShortcuts) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px }
+#wbHome .wbPair { grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); margin-bottom:10px }
+#wbHome label { min-width:0; color:#435779; display:grid; gap:7px; font-size:13px }
+#wbHome :is(select,input) { min-width:0; max-width:100%; width:100%; background-color:white; font-size:14px; min-height:42px; text-overflow:ellipsis }
+#wbHome .wbLinks a { padding:10px; border-radius:10px; background:#f3f7fd; color:#294c88; font-weight:550 }
+#wbHome .wbLinks a:hover { background:#ebf1fc }
+#wbHome .wbRow { display:flex; width:100%; text-align:left; justify-content:space-between; font-weight:450; border:0; box-shadow:none; padding:12px 4px; border-radius:0; background:none; color:var(--ink) }
+#wbHome .wbRow+.wbRow { border-top:1px solid #ebeff6 }
+#wbHome .wbRow:hover { background:#f7faff; text-decoration:none; color:var(--blue) }
+#wbHome .wbRow>span,#wbHome .wbTile button:first-child { display:grid; grid-template-columns:minmax(0,1fr); gap:3px; min-width:0; flex:1; text-align:left; font-weight:450; justify-content:start }
+#wbHome strong { font-weight:600 }
+#wbHome .wbTile { display:flex; border-radius:11px; border:1px solid #dfe6f3; background:white }
+#wbHome .wbTile button { border:0; background:transparent; padding:12px; box-shadow:none }
+#wbHome .wbTile button:hover { background:#f5f8fe; color:var(--blue) }
+#wbHome .wbTile button:last-child { flex:none; width:42px; color:#536e96 }
+#wbHome .wbEmpty { padding-top:10px; grid-column:1/-1 }
+#wbHome .wbFlag { border-radius:8px; background:#ebf1ff; color:#2c5ab2; padding:3px 8px; flex:none }
+#wbHome .wbFlag.done { color:#11705a; background:#e6f7f3 }
+#wbHome .wbFlag.attention { background:#fff1db; color:#924800 }
+#wbHome svg { flex:none; width:17px; height:17px }
+#wbHome #wbDialog { width:min(460px,94vw); padding:20px; border:0; border-radius:16px; max-height:90dvh; overflow:auto }
+#wbForm .wbButtons { justify-content:flex-end }
+@media(max-width:1000px){
+  #wbHome .wbLayout { grid-template-columns:minmax(0,1fr) }
+}
+@media(max-width:620px){
+  #wbHome :is(.wbPair,#wbShortcuts) { grid-template-columns:minmax(0,1fr) }
+  #wbHome .wbCard,#wbHome #wbDialog { padding:14px }
+  #wbHome :is(select,input) { font-size:16px }
+  #wbHome .wbButtons button { flex:1 1 40%; min-height:44px; padding:6px }
+  #wbHome #wbTabs button { flex:1; min-height:42px; padding:4px }
+  #wbHome .wbLinks a { padding:8px 2px; min-height:44px }
+  #wbHome .wbStart h2 { font-size:18px }
+  #wbHome .wbHead { gap:4px }
+}

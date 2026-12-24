@@ -310,7 +310,7 @@ function initializeDrafts(){
     };
     draw();
   }
-  async function open(){
+  async function open(resumeId){
     if(!ordinary()||submitting||screen?.busy)return;
     if(!online())return showError('连接中断，恢复后再读取草稿。');
     const t=show('我的草稿','<p role="status">正在读取草稿…</p>');
@@ -320,6 +320,11 @@ function initializeDrafts(){
       if(!data||data.limit!==20||!Array.isArray(data.items)||data.items.length>data.limit||
          !data.items.every(validMeta)||new Set(data.items.map(i=>i.id)).size!==data.items.length)throw Error();
       rows(t,data.items,data.limit);
+      if(typeof resumeId==='string'){
+        const row=data.items.find(item=>item.id===resumeId);
+        if(row)await select(t,row);
+        else failure(t,new Error(),'这份草稿已变化，请重新选择。');
+      }
     }catch(e){
       if(!current(t))return;
       content.innerHTML=button('draftRetry','重新读取');

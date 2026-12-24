@@ -5,7 +5,7 @@
   const narrow=matchMedia('(max-width:740px)');
   function arrange() {
     const visible=links.filter(a=>!a.hidden);
-    const primary=visible.length<=5 ? visible : visible.filter(a=>(visible.some(x=>x.hash==='#overview')?['#overview','#nodes','#jobs','#apps']:['#jobs','#chat','#drive','#results']).includes(a.hash));
+    const primary=visible.length<=5 ? visible : visible.filter(a=>(visible.some(x=>x.hash==='#overview')?['#overview','#nodes','#jobs','#apps']:visible.some(x=>x.hash==='#workbench')?['#workbench','#jobs','#chat','#results']:['#jobs','#chat','#drive','#results']).includes(a.hash));
     for(const a of links) a.classList.toggle('pocket',primary.includes(a));
     const others=visible.filter(a=>!primary.includes(a));
     more.hidden=!others.length;

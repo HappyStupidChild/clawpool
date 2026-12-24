@@ -1,10 +1,10 @@
 # 手机管理与第三方应用的独立 HTTPS 入口
 
-手机控制台的[远程管理](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.93/docs/remote-center.md)通过原管理入口访问。选择设备后，使用功能下拉框切换清单。执行机继续通过已有心跳上报，无需为管理清单开放新端口。
+手机控制台的[远程管理](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.94/docs/remote-center.md)通过原管理入口访问。选择设备后，使用功能下拉框切换清单。执行机继续通过已有心跳上报，无需为管理清单开放新端口。
 
 手机入口沿用控制台的角色和来源检查。管理员可管理设备配置、版本核验、升级批次、备份、证书操作申请、工作流模板和交接资料。手机入口不接收 Worker 领单或证书服务的执行回执。
 
-设备文件共享增加 Worker 专用 POST /api/worker/drive，入口请求体限制为 7 MiB，文件本身上限为 5 MiB。局域网、外网或混合部署需一同更新相应 Caddy 配置。管理端使用 POST /api/drive/device，不向 Worker 入口暴露该接口。参见[设备共享目录](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.93/docs/drive.md#设备共享目录与跨设备复制)。
+设备文件共享增加 Worker 专用 POST /api/worker/drive，入口请求体限制为 7 MiB，文件本身上限为 5 MiB。局域网、外网或混合部署需一同更新相应 Caddy 配置。管理端使用 POST /api/drive/device，不向 Worker 入口暴露该接口。参见[设备共享目录](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.94/docs/drive.md#设备共享目录与跨设备复制)。
 
 一台调度器可以同时提供管理、手机、应用和 Worker 入口。管理页面和任务仍使用同一数据库。原生模式默认不开通手机和应用的额外端口。下面以调度器固定内网 IP `192.168.1.50` 为例，请替换为实际地址。
 
@@ -33,7 +33,7 @@
 
 1. 管理员先按[下方步骤](#在-mac-上双击启用)启用手机入口并向受管终端部署经过核验的证书。电脑上打开「节点管理 → 接入地址 → 扫码打开手机控制台」，也可在顶部搜索「二维码」。
 2. 手机连入获准的内网或 VPN。用相机扫码，先核对屏幕上的 HTTPS 地址与端口，再打开登录页。出现证书警告时停止登录，按[证书核验](#证书核验)排查。
-3. 用管理员单独交付的个人令牌登录。员工从「我的任务」开始，管理员可以查看「概览 → 待处理」。二维码不授予权限。更换网络或调度器地址后请重新确认入口。
+3. 用管理员单独交付的个人令牌登录。员工从「工作台 → 我的工作」开始，管理员可以查看「概览 → 待处理」。二维码不授予权限。更换网络或调度器地址后请重新确认入口。
 
 二维码在本地浏览器中生成，仅编码原生手机入口的 HTTPS 根地址。实现基于 [Nayuki QR Code generator v1.8.0](https://github.com/nayuki/QR-Code-generator/blob/v1.8.0/typescript-javascript/qrcodegen.ts)，[项目内源码和 MIT 许可](https://github.com/HappyStupidChild/clawpool/blob/main/web/qrcode.js)随控制端分发。无须手机安装额外的 ClawPool 软件。请使用本机显示的二维码，文档截图使用测试地址。
 

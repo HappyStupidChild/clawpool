@@ -173,7 +173,7 @@ async function exercise(mobile){
   const navigate=async hash=>{
     await page.evaluate(hash=>{location.hash=hash;},hash);
     await page.waitForFunction(()=>!syncing&&page===(canOpen(location.hash.slice(1).split('/')[0])?
-      location.hash.slice(1).split('/')[0]:role()==='employee'?'jobs':'overview'));
+      location.hash.slice(1).split('/')[0]:role()==='employee'?(location.hash==='#overview'?'workbench':'jobs'):'overview'));
   };
   const fit=async label=>{
     const issues=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll(

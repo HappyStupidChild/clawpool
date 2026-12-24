@@ -26,8 +26,8 @@ function updateScheduleEntry(){
   entry.setAttribute('aria-label',entry.title);
   scheduleSession?.syncCount();
 }
-function openSchedules(initialId=''){
-  if(!pool || role()==='viewer' || (!initialId && page!=='jobs'))return;
+function openSchedules(initialId='',initialDraft){
+  if(!pool || role()==='viewer' || (!initialId && !['jobs','workbench'].includes(page)))return;
   if(scheduleSession?.dialog.open){
     if(initialId)scheduleSession.readOne(initialId);
     return;
@@ -661,5 +661,6 @@ function openSchedules(initialId=''){
   }
   if(initialId)readOne(initialId);
   else if(pending())lookup();
+  else if(initialDraft&&employee&&page==='workbench')composeSchedule(initialDraft);
   else showList();
 }

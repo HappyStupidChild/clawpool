@@ -44,6 +44,7 @@
   #destinations a { font-size:13px; gap:4px; padding:7px 3px; }
 }
 @media(max-width:740px) {
+  #destinations a[href="#workbench"],
   #destinations a[href="#overview"] { order:1; }
   #destinations a[href="#nodes"],#destinations a[href="#chat"] { order:2; }
   #destinations a[href="#jobs"] { order:3; }

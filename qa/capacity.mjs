@@ -75,7 +75,7 @@ async function test(mobile){
     const navigate=async hash=>{
       await p.evaluate(hash=>{location.hash=hash;},hash);
       await p.waitForFunction(()=>page===(canOpen(location.hash.slice(1).split('/')[0])?
-        location.hash.slice(1).split('/')[0]:role()==='employee'?'jobs':'overview'));
+        location.hash.slice(1).split('/')[0]:role()==='employee'?(location.hash==='#overview'?'workbench':'jobs'):'overview'));
     };
     const fit=async()=>{
       const failed=await p.evaluate(()=>[document.documentElement,...document.querySelectorAll(

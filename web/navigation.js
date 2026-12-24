@@ -3,7 +3,7 @@
 // Existing anchors retain their badges, accessible names and deep links.
 const moduleNavigation=(()=>{
   const catalog=[
-    ['work','工作台','home',['overview','sent','following','results','progress']],
+    ['work','工作台','home',['overview','workbench','sent','following','results','progress']],
     ['assist','AI 助手','ocIcon',['chat','management/oncall']],
     ['staff','AI 员工','people',['staff','agents','teams','users/positions','skillMarket']],
     ['tasks','任务协作','flow',['jobs','queue','workflows','studio']],
