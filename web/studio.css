@@ -85,3 +85,66 @@
   #stCanvas header>div:first-child {flex-basis:100%}
   #studio #stDialog section>div>span {flex-basis:120px}
 }
+
+/* Keep full device and agent IDs readable even in the narrow inspector. */
+#studio .stTargetPicker {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin:0;padding:11px;
+  border:1px solid #d6e0f2;border-radius:10px;background:#f7faff
+}
+#studio .stTargetPicker legend {font-weight:600;font-size:13px;color:#25467e;padding:0 4px}
+#studio .stTargetPicker :is(input,select) {min-height:var(--control-height);text-overflow:ellipsis}
+#studio .stTargetActions {display:flex;justify-content:space-between;align-items:center;gap:6px}
+#studio .stTargetActions button {flex:none;min-height:var(--control-height);padding-inline:8px}
+#studio .stDestination {
+  display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;
+  margin:0;padding:11px 0 0;border-top:1px solid #dee6f4;line-height:1.5;font-size:13px
+}
+#studio .stDestination dt {color:var(--muted)}
+#studio .stDestination dd {margin:0;color:var(--ink);overflow-wrap:anywhere}
+#studio .stDestination .stTargetReady {color:#106750}
+#studio .stDestination .stTargetWait {color:#904313}
+/* Workflow editing controls live outside the scrollable board. */
+#studio #stEdit {display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:7px 10px;background:#fbfcfe;border-bottom:1px solid var(--rule)}
+#studio #stEdit[hidden]{display:none}
+#studio #stEdit button {min-height:34px;border:1px solid transparent;padding:5px 8px;background:transparent;color:#354e73;font-weight:550}
+#studio #stEdit button:hover:not(:disabled),#studio #stEdit [aria-pressed=true] {color:#1649b8;background:#e7efff}
+#studio #stEdit [data-st=check]{margin-left:auto;color:#2658b9}
+#studio #stEdit [data-st=deleteNodes]:enabled {color:#ac3c42}
+#studio #stView {cursor:grab;overscroll-behavior:contain;scrollbar-width:thin}
+#studio #stView.stMoving {cursor:grabbing;user-select:none}
+#studio #stView.stMoving [data-node]:hover {border-color:#1b9b85;box-shadow:0 0 0 3px #1b9b8530}
+#studio #stPlane button:is(.stPort,.stInsert) {position:absolute;transform:translate(-50%,-50%);z-index:2;
+  width:22px;height:22px;min-height:22px;border-radius:50%;line-height:1;padding:0;
+  border:1px solid #a3bbeb;background:#f9fbff;color:#2250b7;font-weight:700;justify-content:center;
+  font-size:16px;box-shadow:0 2px 4px #233c680a;cursor:crosshair;touch-action:none;user-select:none}
+#studio #stPlane button.stPort[data-branch=yes] {color:#03654e;background:#d7f9ef;border-color:#60bda7;font-size:12px}
+#studio #stPlane button.stPort[data-branch=no] {color:#92450c;background:#fff0da;border-color:#edb372;font-size:12px}
+#studio #stPlane button.stInsert {width:19px;height:19px;min-height:19px;cursor:pointer;background:#fff;border-color:#c3d1e6;color:#5875a2;z-index:0;font-size:14px}
+#studio #stPlane button:is(.stPort,.stInsert):is(:hover,:focus-visible,[aria-pressed=true]) {background:#2857cc;color:white;border-color:#2857cc;box-shadow:0 0 0 4px #2857cc21;z-index:4}
+#studio [data-node]{z-index:1;padding-right:15px}
+#studio #stDialog .stChooser {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#studio .stChooser button {display:flex;justify-content:start;min-height:44px;text-align:left;padding:6px}
+#studio .stGuide p{margin:0 0 10px;line-height:1.7;color:#40577c}
+#studio #stHint>div {gap:4px}
+#studio #stHint button{min-width:32px;padding-inline:9px}
+#studio.stWide {position:fixed;inset:0;z-index:500;padding:14px;background:#f6f8fd;overflow:auto;--stH:calc(100dvh - 88px)}
+body:has(#studio.stWide){overflow:hidden}
+#studio.stWide #stBody{border:1px solid var(--rule)}
+#studio #stAlert:empty {display:none}
+@media(max-width:1100px){
+  #studio.stWide {--stH:calc(100dvh - 155px)}
+}
+@media(max-width:760px){
+  #studio #stCanvas {height:clamp(515px,65dvh,620px)}
+  #studio.stWide #stCanvas {height:70dvh}
+  #studio.stWide {padding:8px}
+  #studio #stCanvas > #stEdit {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:5px 6px}
+  #studio #stEdit [data-st=check] {margin-left:0}
+  #studio #stEdit button {min-height:40px;font-size:13px;padding:5px 6px}
+  #studio #stHint {gap:4px}
+  #studio #stHint>span{font-size:11px;flex-basis:82px}
+  #studio #stHint button[data-st=resetZoom]{font-size:12px}
+  #studio #stHint button{padding:5px 7px;min-height:40px}
+  #studio #stDialog .stChooser {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #studio #stView {overscroll-behavior:auto}
+}

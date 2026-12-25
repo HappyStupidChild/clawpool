@@ -40,6 +40,7 @@ try{
   const check=async width=>{
     await p.setViewportSize({width,height:width>600?1030:920});
     await act('fit');
+    if(width<=390)await act('resetZoom');
     await p.evaluate(()=>{document.activeElement?.blur();scrollTo(0,0);});
     await p.waitForTimeout(280);
     const bad=await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('#studio,#stBody,#stProps,#stTop,#stCanvas,#stTools,#stProps button,#stDialog')].filter(el=>el.clientWidth&&el.scrollWidth>el.clientWidth+2).map(el=>el.className||el.id||el.tagName));

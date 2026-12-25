@@ -4,7 +4,7 @@
 
 断线重连会重新读取报告。提交前已打开的旧配置窗口需要关闭后重新核对。集群核验会保留搜索词和筛选状态，待确认接单设置或所有智能体被暂停时会显示原因。前者可从设备配置提示进入「接入配置」，后者到「智能体与技能」核对接单范围。
 
-通过「资源中心 → [远程管理](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.104/docs/remote-center.md)」读取主配置的脱敏结构、比较备份、管理插件和消息渠道。需要 rc.91 或更新兼容 Worker 的单独授权。
+通过「资源中心 → [远程管理](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.105/docs/remote-center.md)」读取主配置的脱敏结构、比较备份、管理插件和消息渠道。需要 rc.91 或更新兼容 Worker 的单独授权。
 
 使用调度端管理员账号，进入[管理中心 → 设备配置](http://127.0.0.1:4310/#management/configuration)，选择目标设备。也可以从设备详情进入。此处链接供调度端本机访问。远程管理请使用受信任的 HTTPS 入口。页面支持桌面及手机。
 
@@ -87,7 +87,7 @@ OpenClaw 变更先在设备私有临时目录使用 `config patch --stdin --dry-
 
 ### 运行模板
 
-[桌面示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.104/docs/images/runtime-create.png) · [手机示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.104/docs/images/runtime-create-mobile.png)
+[桌面示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.105/docs/images/runtime-create.png) · [手机示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.105/docs/images/runtime-create-mobile.png)
 
 选择参考设备可查看已保存的参数。点「填入已上报参数」并确认后会替换草稿中的运行值，保留模板名称，不复制空备用列表、密钥、请求地址或授权。下拉选项合并了设备上报的模型、服务商配置和运行参数。标注「仅模板」的模型可提前保存，当前没有符合授权的设备。下发前请检查目标执行机是否允许调整运行参数、WORKER_MODELS 是否包含完整模型 ID，然后刷新报告。单独授权智能体切换模型不会改变运行模板的权限。
 
@@ -101,7 +101,7 @@ OpenClaw 变更先在设备私有临时目录使用 `config patch --stdin --dry-
 
 ### 智能体迁移
 
-需要保留员工姓名、职责、班次和汇报关系时，从[员工档案](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.104/docs/staff.md#复制员工与迁移员工)的「复制员工」或「迁移员工」进入。复制可选择同一台 Mac。两种入口共用目标授权、预览、回执及最终交接检查。
+需要保留员工姓名、职责、班次和汇报关系时，从[员工档案](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.105/docs/staff.md#复制员工与迁移员工)的「复制员工」或「迁移员工」进入。复制可选择同一台 Mac。两种入口共用目标授权、预览、回执及最终交接检查。
 
 在[智能体迁移](http://127.0.0.1:4310/#openclaw/moves)中选择同部门的不同设备和来源智能体，填写目标新 ID。目标须允许创建，并已配置相同模型引用和所需技能。启用技能同步前请核对目标本地可用性。调度端不会替设备授予权限。
 

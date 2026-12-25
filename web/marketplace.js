@@ -185,7 +185,7 @@ function renderMarketplace(force=false){
         <label>分类<select id="mpCategory">${choices(Object.fromEntries(options.categories.map(v=>[v,v])),draft.category)}</select></label></div>
       <label>应用简介<textarea id="mpDescription" rows="2" required maxlength="180">${esc(draft.description)}</textarea></label>
       <label>执行目标<select id="mpTarget" required>${choices(targets,draft.target)}</select></label>
-      <small>同名智能体可按设备固定。流程在发布时保存快照。支持智能体、条件、审批、并行、汇合、定时与通知画布节点。指令会进入原任务，请勿填写凭据。</small>
+      <small>同名智能体可按设备固定。流程在发布时保存快照。支持智能体、文本处理、条件、审批、并行、汇合、定时与通知画布节点。指令会进入原任务，请勿填写凭据。</small>
       <label>应用指令<textarea id="mpInstructions" rows="3" maxlength="2400" required>${esc(draft.instructions)}</textarea></label>
       <label>附件设置<select id="mpAttachments">${choices(attachments,draft.attachments)}</select></label>
       <div><strong>可见部门</strong><p>不勾选表示全部部门可见。员工仍需具备相应派单权限。</p>

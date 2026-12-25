@@ -5,7 +5,7 @@ function renderStudio(){
   views.delete(host);
   host.innerHTML=`<div id="studio"><p id="stAlert" role="alert">正在读取画布…</p><div id="stTop"></div>
     <div id="stBody" class="panel"><aside id="stShelf"></aside><section id="stCanvas">
-      <header id="stTools"></header><div id="stView" tabindex="0" aria-label="工作流画布，拖动节点调整位置">
+      <header id="stTools"></header><div id="stEdit" role="group" aria-label="画布编辑"></div><div id="stView" tabindex="0" aria-label="工作流画布，拖动节点调整位置">
         <div id="stSize"><div id="stPlane"></div></div></div><footer id="stHint"></footer></section><section id="stProps"></section></div>
     <dialog id="stDialog" aria-labelledby="stHeading"></dialog></div>`;
   const root=$('#studio'),el=id=>root.querySelector('#st'+id),dlg=el('Dialog');
@@ -14,16 +14,17 @@ function renderStudio(){
   root.here=here;
   const categories=[
     ['调用能力',['agent','model','knowledge','browser','http']],
+    ['数据处理',['transform']],
     ['流程控制',['condition','loop','parallel','join','timer','subflow']],
     ['交付与审核',['approval','file','notify']]
   ];
-  const kinds={agent:['智能体','agentsIcon',0],model:['模型直连','ocIcon',0],knowledge:['知识检索','roleIcon',1],
+  const kinds={transform:['文本处理','file',1],agent:['智能体','agentsIcon',0],model:['模型直连','ocIcon',0],knowledge:['知识检索','roleIcon',1],
     browser:['浏览器','searchIcon',1],http:['HTTP 接口','plug',1],condition:['条件分支','controls',2],loop:['循环处理','refresh',2],
     parallel:['并行','flow',2],join:['汇合','orgIcon',2],timer:['定时','clock',2],subflow:['子工作流','copy',2],
     approval:['人工审批','people',3],file:['文件','file',1],notify:['站内通知','bell',0]};
   const statuses={active:'执行中',pending:'未开始',job:'等待回执',timer:'等待时间',children:'子流程执行中',sending:'发送中',
     approval:'等待审批',skipped:'已跳过',done:'已完成',failed:'需处理',stopped:'已停止'};
-  const tips={agent:'按设备和智能体 ID 派单。任务回执可在任务中心查看。',model:'由调度端直连模型中心，计入发起人额度。仅管理员可选。',
+  const tips={transform:'先展开输入模板，再按所选方式处理。只使用本地数据，不调用模型。',agent:'按设备和智能体 ID 派单。任务回执可在任务中心查看。',model:'由调度端直连模型中心，计入发起人额度。仅管理员可选。',
     knowledge:'按关键词检索前五条资料并保留版本。限 600 字，未命中返回空文本。',browser:'需已启用浏览器技能、支持工具记录的 Worker。独占桌面，未收到工具回执将暂停。',
     http:'以 POST 发送输入，限管理员选用已配置的接口。接口在调度端 CLAWPOOL_STUDIO_ENDPOINTS 设置。',
     condition:'按条件将原文传给命中或未命中分支。在下游设置连线。',loop:'每行创建一个子流程，最多 10 行。按输入顺序汇总返回值。',
@@ -40,7 +41,8 @@ function renderStudio(){
   const current=()=>node(selected);
   const err=e=>{if(here())(dlg.open?el('Error'):el('Alert')).textContent=e?.message||'';};
   const runLabel=r=>r.name+' · v'+r.version+(r.single?' · 单节点 '+r.single:'');
-  const label=n=>choices[n.type]?.find(x=>x.id===n.target&&x.guard===n.guard)?.label;
+  const selectedResource=n=>choices[n.type]?.find(x=>x.id===n.target&&x.guard===n.guard);
+  const label=n=>selectedResource(n)?.label;
   async function call(op,d={},id){
     if(!here()||!operationOnline())throw Error('连接或账号已变化，请核对登录状态');
     const result=await request('studio/'+op,d,id);
@@ -75,7 +77,8 @@ function renderStudio(){
   }
   function openDraft(value,changed){
     clearTimeout(poll);serial++;run=null;draft=value;dirty=changed;selected=draft.nodes[0]?.id||'';link='';
-    draw();fit();
+    clearEditHistory();
+    draw();fit(true);
   }
   function draw(){
     const target=run||draft;
@@ -89,41 +92,120 @@ function renderStudio(){
       <small id="stVersion">${run?statuses[run.status]:draft.version?'v'+draft.version:'草稿'}</small></div><div>${run?`
         ${run.parent?btn('detail','返回主流程',run.parent):''}${btn('back','返回编辑')}${!run.parent&&['active','failed'].includes(run.status)?btn('stop','停止'):''}`:
         btn('save','保存版本')+btn('run','运行流程','','primary')}</div>`;
-    el('Hint').innerHTML=`<span id="stHelp"></span><div>${btn('minus','−')}${btn('fit','适应')}${btn('plus','＋')}</div>`;
+    el('Edit').hidden=!!run;
+    el('Edit').innerHTML=run?'':`${btn('undo','↶ 撤销')}${btn('redo','↷ 重做')}${btn('arrange','自动排版')}${btn('multi','多选')}${btn('copyNodes','复制')}${btn('deleteNodes','删除')}${btn('check','检查')}${btn('help','指南')}`;
+    el('Hint').innerHTML=`<span id="stHelp"></span><div>${btn('minus','−')}${btn('resetZoom','100%')}${btn('fit','适应')}${btn('plus','＋')}${btn('expand',root.classList.contains('stWide')?'退出专注':'专注')}</div>`;
     graph();props();
   }
-  function graph(){
+  const chosen=new Set();
+  let multiple=false,branch='',insertion=null,position=-1,savedGraph='',lastTyped='',lastAt=0;
+  const edits=[];
+  const serialize=()=>JSON.stringify({name:draft.name,nodes:draft.nodes});
+  function clearEditHistory(){
+    chosen.clear();multiple=false;link='';branch='';drag=null;insertion=null;
+    savedGraph=dirty?'':serialize();lastTyped='';edits.length=0;position=-1;
+  }
+  function record(field){
+    if(run||drag?.moved)return;
+    const data=serialize(),now=Date.now(),prior=edits[position];
+    if(prior?.data!==data){
+      const tail=field&&field===lastTyped&&now-lastAt<850&&prior&&position===edits.length-1;
+      if(!tail){edits.splice(position+1);position++;}
+      edits[position]={data,selected};
+      if(edits.length>60){edits.shift();position--;}
+      lastTyped=field;lastAt=now;
+    }else prior.selected=selected;
+    dirty=data!==savedGraph;
+  }
+  function rewind(delta){
+    const state=edits[position+delta];
+    if(!state||run)return;
+    position+=delta;
+    Object.assign(draft,JSON.parse(state.data));
+    selected=state.selected;link='';branch='';multiple=false;chosen.clear();lastTyped='';
+    draw();reveal(current());
+  }
+  function selection(){return chosen.size?chosen:new Set(selected?[selected]:[]);}
+  function toggleNode(id){
+    if(!chosen.size&&selected)chosen.add(selected);
+    if(chosen.has(id))chosen.delete(id);else chosen.add(id);
+    selected=[...chosen].at(-1)||'';
+    graph();props();
+  }
+  function startLink(id,when){
+    if(run||!node(id))return;
+    const cancel=link===id&&branch===when;
+    chosen.clear();selected=id;multiple=false;
+    link=cancel?'':id;branch=cancel?'':when;
+    graph();props();
+  }
+  const exitY=(n,when)=>n.y+(when==='yes'?25:when==='no'?65:45);
+  const curve=(x,y,b,t)=>{
+    const k=Math.max(32,Math.abs(b-x)/2);
+    return 'M'+x+','+y+' C'+(x+k)+','+y+' '+(b-k)+','+t+' '+b+','+t;
+  };
+  function graph(field=''){
+    record(field);
     const all=draft.nodes,plane=el('Plane'),view=el('View');
-    const w=Math.max(view.clientWidth/zoom,...all.map(n=>n.x+212));
-    const h=Math.max(view.clientHeight/zoom,...all.map(n=>n.y+124));
+    const w=Math.max(view.clientWidth/zoom+200,...all.map(n=>n.x+435));
+    const h=Math.max(view.clientHeight/zoom+150,...all.map(n=>n.y+280));
     Object.assign(el('Size').style,{width:Math.floor(w*zoom)+'px',height:Math.floor(h*zoom)+'px'});
     Object.assign(plane.style,{width:w+'px',height:h+'px',transform:'scale('+zoom+')'});
+    const inserts=[];
     const paths=all.flatMap(n=>n.from.map(e=>{
       const a=node(e.id);if(!a)return '';
-      const x=a.x+182,y=a.y+45,b=n.x,t=n.y+45,k=Math.max(32,Math.abs(b-x)/2);
+      const x=a.x+182,y=exitY(a,e.when),b=n.x,t=n.y+45;
       const color=e.when==='yes'?'#17866b':e.when==='no'?'#b25c24':'#758fbf';
-      return `<path d="M${x},${y} C${x+k},${y} ${b-k},${t} ${b-5},${t}" fill="none" stroke="${color}" stroke-width="2"/>
-        <path d="M${b-12},${t-5} l10 5 -10 5Z" fill="${color}"/>
-        ${e.when?`<text x="${(x+b)/2}" y="${(y+t)/2-8}" fill="${color}" stroke="#f6f9fe" stroke-width="5" paint-order="stroke" font-size="14" text-anchor="middle">${e.when==='yes'?'是':'否'}</text>`:''}`;
+      if(!run)inserts.push(`<button type="button" data-st="insert" data-key="${e.id}:${n.id}" class="stInsert"
+        data-left="${(x+b)/2}" data-top="${(y+t)/2}" aria-label="${e.id} 到 ${n.id} 插入节点或断开连线" title="插入节点或断开连线">+</button>`);
+      return `<path d="${curve(x,y,b-5,t)}" fill="none" stroke="${color}" stroke-width="2"/>
+        <path d="M${b-12},${t-5} l10 5 -10 5Z" fill="${color}"/>`;
     })).join('');
-    plane.innerHTML=`<svg class="stWires" width="${w}" height="${h}" aria-hidden="true">${paths}</svg>`+all.map(n=>{
+    const active=selection();
+    plane.innerHTML=`<svg class="stWires" width="${w}" height="${h}" aria-hidden="true">${paths}<path id="stGhost" fill="none" stroke="#3266de" stroke-dasharray="6 4" stroke-width="2"/></svg>`+inserts.join('')+all.map(n=>{
       const state=run?.states[n.id],desc=run?statuses[state?.status]||'本次未运行':label(n)||n.target&&'需重新选择资源'||
-        (n.type==='condition'?n.value:n.type==='file'?n.filename:n.type==='timer'?n.mode==='at'?times(+n.value):n.value+' 秒':'');
-      return `<button data-node="${n.id}" type="button" aria-pressed="${selected===n.id}" data-state="${state?.status||''}">
+        (n.type==='condition'?n.value:n.type==='file'?n.filename:n.type==='timer'?n.mode==='at'?times(+n.value):n.value+' 秒':
+          n.type==='transform'?({trim:'移除首尾空白',json:'提取 '+(n.value||'JSON'),replace:'替换文字',template:'模板拼接'})[n.mode]:'');
+      const ports=run?'':(n.type==='condition'?['yes','no']:['']).map(dir=>{
+        const caption=dir==='yes'?'是':dir==='no'?'否':'+';
+        return `<button type="button" class="stPort" data-port="${n.id}" data-branch="${dir}" data-st="connect" data-key="${n.id}:${dir}"
+          aria-pressed="${link===n.id&&branch===dir}" aria-label="从 ${n.id} ${dir?caption+'分支':''}连接下游" title="点击或拖出连线"
+          data-left="${n.x+182}" data-top="${exitY(n,dir)}">${caption}</button>`;
+      }).join('');
+      return `<button data-node="${n.id}" type="button" title="${esc(label(n)||n.name)}" aria-pressed="${active.has(n.id)}" data-state="${state?.status||''}">
         <span>${glyph(n.type)}${kinds[n.type][0]}<small>${n.id}</small></span><strong>${esc(n.name)}</strong>
-        <small>${esc(desc||(n.from.length?n.from.map(e=>e.id).join(' + '):'流程输入'))}</small></button>`;
+        <small>${esc(desc||(n.from.length?n.from.map(e=>e.id).join(' + '):'流程输入'))}</small></button>${ports}`;
     }).join('')+(!all.length?`<div class="stEmpty"><b>添加第一个节点</b><p>点选节点或拖到画布上，也可以从模板开始。</p>${btn('market','浏览模板')}</div>`:'');
+    for(const b of plane.querySelectorAll('[data-left]')){
+      b.style.left=b.dataset.left+'px';b.style.top=b.dataset.top+'px';
+    }
     for(const b of plane.querySelectorAll('[data-node]')){
       const n=node(b.dataset.node);b.style.left=n.x+'px';b.style.top=n.y+'px';
     }
-    el('Help').textContent=link?'请选择下游节点 · 再点原节点取消':Math.round(zoom*100)+'% · '+all.length+' 个节点 · '+(run?'点击查看变量':'点击配置，拖动排列');
-    if(!run)el('Version').textContent=(draft.version?'v'+draft.version:'草稿')+(dirty?' · 未保存':'');
+    el('Help').textContent=link?'选择下游 · Esc 取消':Math.round(zoom*100)+'% · '+all.length+' 个节点 · '+
+      (run?'点击查看变量':active.size>1||multiple?'已选 '+active.size+' 个':'拖动圆点连线');
+    if(!run){
+      el('Version').textContent=(draft.version?'v'+draft.version:'草稿')+(dirty?' · 未保存':'');
+      const tool=k=>el('Edit').querySelector('[data-st="'+k+'"]');
+      tool('undo').disabled=position<=0;tool('redo').disabled=position===edits.length-1;
+      tool('multi').setAttribute('aria-pressed',String(multiple));
+      tool('arrange').disabled=!all.length;
+      tool('copyNodes').disabled=tool('deleteNodes').disabled=!active.size;
+    }
   }
-  function fit(){
+  function scale(factor,x,y){
     const v=el('View');
-    zoom=narrow()?0.86:Math.min(1,Math.max(0.52,Math.min(v.clientWidth/Math.max(1,...draft.nodes.map(n=>n.x+210)),
-      v.clientHeight/Math.max(1,...draft.nodes.map(n=>n.y+110)))));
+    x??=v.clientWidth/2;y??=v.clientHeight/2;
+    const before=zoom,px=(v.scrollLeft+x)/before,py=(v.scrollTop+y)/before;
+    zoom=Math.min(1.8,Math.max(0.12,factor));graph();
+    v.scrollTo(px*zoom-x,py*zoom-y);
+  }
+  function fit(editing=false){
+    const v=el('View'),all=draft.nodes;
+    const width=Math.max(...all.map(n=>n.x+208),1),height=Math.max(...all.map(n=>n.y+112),1);
+    zoom=Math.min(1,Math.max(narrow()&&editing?0.88:0.06,Math.min(v.clientWidth/width,v.clientHeight/height)));
     graph();v.scrollTo(0,0);
+    if(narrow()&&editing)reveal(current());
   }
   const opt=(value,name,on)=>`<option value="${esc(value)}"${on?' selected':''}>${esc(name)}</option>`;
   const field=(n,k,name,options,empty)=>`<label>${name}<select data-field="${k}">${empty?option('',empty):''}
@@ -131,10 +213,80 @@ function renderStudio(){
   const textField=(n,k,name,len=120)=>`<label>${name}<input type="text" data-field="${k}" value="${esc(n[k]||'')}" maxlength="${len}"></label>`;
   const modes=(n,rows)=>field(n,'mode','操作',Object.entries(rows).map(([id,label])=>({id,label})));
   const block=(title,s)=>`<h4>${title}</h4><pre>${esc(s||'（空）')}</pre>`;
+  // Filters are local to a node and never become part of a version or request.
+  const targetFilters=new WeakMap();
+  const isStudioTarget=n=>n.type==='agent'||n.type==='browser';
+  const displayId=(name,id)=>name&&name!==id?name+'（'+id+'）':id;
+  const targetDevice=x=>displayId(x.deviceName,x.pin);
+  function studioTargetSummary(n){
+    if(!n.target||run?.redacted)return '';
+    const x=selectedResource(n);
+    if(!x)return `<p class="stWarn">${esc(n.target)} · ${run?'原设备或授权已变化。':'目标已变化，请重新选择。'}</p>`;
+    return `<dl class="stDestination">
+      <dt>设备</dt><dd>${esc(targetDevice(x))}</dd>
+      <dt>智能体</dt><dd>${esc(displayId(x.agentName,x.agent))}</dd>
+      ${x.skill?`<dt>技能</dt><dd>${esc(x.skill)}</dd>`:''}
+      ${run?'':`<dt>状态</dt><dd class="${x.ready?'stTargetReady':'stTargetWait'}">${esc(x.state)}${x.ready?'':'，暂不能接单'}</dd>`}
+    </dl>`;
+  }
+  function studioTargetOptions(n){
+    const {pin,q}=targetFilters.get(n),words=q.trim().toLowerCase().split(/\s+/);
+    const all=choices[n.type],picked=selectedResource(n);
+    const matches=all.filter(x=>(!pin||pin===x.pin)&&words.every(w=>x.label.toLowerCase().includes(w)));
+    const outside=picked&&!matches.includes(picked);
+    const row=x=>opt(x.id,[x.pin+'/'+x.agent,x.agentName!==x.agent&&x.agentName,x.skill,x.state].filter(Boolean).join(' · '),x===picked);
+    const groups=new Map();
+    for(const x of matches){
+      if(!groups.has(x.pin))groups.set(x.pin,[]);
+      groups.get(x.pin).push(x);
+    }
+    const placeholder=opt('',picked?'取消当前选择':matches.length?'请选择目标':'暂无匹配目标',!picked);
+    const options=[...groups.values()].map(rows=>`<optgroup label="${esc(targetDevice(rows[0]))}">${rows.map(row).join('')}</optgroup>`).join('');
+    const kept=outside?`<optgroup label="已选目标 · 不在筛选内">${row(picked)}</optgroup>`:'';
+    return {html:placeholder+options+kept,
+      note:all.length?'匹配 '+matches.length+' 项'+(outside?'，原目标仍保留':''):
+        n.type==='browser'?'暂无获准的浏览器技能，请核对技能与工具回执支持。':'暂无已授权的智能体，请核对设备接入与接单范围。'};
+  }
+  function studioTargetPicker(n){
+    const devices=new Map(choices[n.type].map(x=>[x.pin,targetDevice(x)]));
+    if(!targetFilters.has(n))targetFilters.set(n,{pin:'',q:''});
+    const filters=targetFilters.get(n);
+    if(!devices.has(filters.pin))filters.pin='';
+    const {html,note}=studioTargetOptions(n);
+    return `<fieldset class="stTargetPicker">
+      <legend>${n.type==='browser'?'浏览器执行目标':'智能体执行目标'}</legend>
+      <label>设备筛选<select id="stTargetDevice">${opt('','全部设备 · '+devices.size,!filters.pin)}
+        ${[...devices].map(([id,name])=>opt(id,name,id===filters.pin)).join('')}</select></label>
+      <input id="stTargetQuery" type="search" aria-label="搜索执行目标" placeholder="搜设备、智能体、ID 或技能" autocomplete="off" maxlength="100" value="${esc(filters.q)}">
+      <div class="stTargetActions"><small id="stTargetCount" role="status">${esc(note)}</small>${btn('refreshTargets','刷新名单')}</div>
+      <label>${n.type==='browser'?'智能体与技能':'接收智能体'}<select data-field="target">${html}</select></label>
+      ${studioTargetSummary(n)}
+    </fieldset>`;
+  }
+  function filterStudioTargets(n){
+    targetFilters.set(n,{pin:el('TargetDevice').value,q:el('TargetQuery').value});
+    const {html,note}=studioTargetOptions(n);
+    el('Props').querySelector('[data-field="target"]').innerHTML=html;
+    el('TargetCount').textContent=note;
+  }
+  async function refreshStudioTargets(){
+    const n=current();
+    if(run||!n||!isStudioTarget(n))return;
+    const fresh=await call('list');
+    if(run||current()!==n)return;
+    choices.agent=fresh.choices.agent;
+    choices.browser=fresh.choices.browser;
+    graph();props();
+    el('TargetCount').textContent='已刷新 · '+el('TargetCount').textContent;
+  }
   function config(n){
+    if(isStudioTarget(n))return studioTargetPicker(n);
     let extra='';
-    if(n.type==='condition')extra=modes(n,{contains:'包含文字',equals:'完全等于',above:'数值大于',missing:'内容为空'})+
-      (n.mode==='missing'?'':textField(n,'value',n.mode==='above'?'数值':'匹配文字'));
+    if(n.type==='condition')extra=modes(n,{contains:'包含文字',notContains:'不包含文字',equals:'完全等于',startsWith:'开头是',endsWith:'结尾是',above:'数值大于',below:'数值小于',atLeast:'大于等于',atMost:'小于等于',missing:'内容为空'})+
+      (n.mode==='missing'?'':textField(n,'value',['above','below','atLeast','atMost'].includes(n.mode)?'数值':'匹配文字'));
+    if(n.type==='transform')extra=modes(n,{template:'模板拼接',trim:'移除首尾空白',replace:'查找替换',json:'提取 JSON 字段'})+
+      (n.mode==='replace'?textField(n,'value','查找文字',512)+textField(n,'replacement','替换为（留空即删除）',512):
+       n.mode==='json'?textField(n,'value','字段路径',512)+'<small>例如 items.0.title 表示第一项的 title。数组从 0 开始。</small>':'');
     if(n.type==='timer'){
       const date=new Date(+n.value||0);
       extra=modes(n,{delay:'延迟执行',at:'指定时刻'})+(n.mode==='delay'?textField(n,'value','延迟秒数'):
@@ -142,7 +294,7 @@ function renderStudio(){
     }
     if(n.type==='file')extra=modes(n,{read:'读取文本',copy:'跨目录复制',save:'保存文本'});
     if(choices[n.type]&&!(n.type==='file'&&n.mode==='save')){
-      extra+=field(n,'target',{knowledge:'检索知识库',agent:'接收智能体',model:'渠道与模型',browser:'设备、智能体与技能',http:'业务接口',
+      extra+=field(n,'target',{knowledge:'检索知识库',model:'渠道与模型',http:'业务接口',
         loop:'每行执行的流程',subflow:'子流程版本',file:'来源文件 · 固定版本'}[n.type],choices[n.type],
         choices[n.type].length?'请选择':'暂无可用选项');
       if(n.target&&!label(n))extra+='<p>原资源已变更，请刷新后重新选择。</p>';
@@ -154,8 +306,9 @@ function renderStudio(){
   }
   function report(n){
     const s=run.states[n.id];
-    if(!s)return '<p>单节点调试未运行此节点。</p>';
-    return `<b class="stStatus">${statuses[s.status]}${s.branch?' · '+(s.branch==='yes'?'是':'否'):''}</b>
+    const summary=isStudioTarget(n)?studioTargetSummary(n):'';
+    if(!s)return summary+'<p>单节点调试未运行此节点。</p>';
+    return `${summary}<b class="stStatus">${statuses[s.status]}${s.branch?' · '+(s.branch==='yes'?'是':'否'):''}</b>
       ${s.due?`<small>到时继续 · ${times(s.due)}</small>`:''}
       ${s.error?`<p class="stWarn">${esc(s.error)}</p>`:''}
       ${s.job?`<a href="#jobs/${s.job}">任务回执 ↗</a>`:''}
@@ -174,6 +327,11 @@ function renderStudio(){
   function props(){
     const n=current(),p=el('Props');
     if(!n){p.innerHTML='<h3>节点设置</h3><p>选中节点后，在这里设置输入、接收人和下游连线。</p>';return;}
+    if(!run&&chosen.size>1){
+      p.innerHTML=`<h3>已选 ${chosen.size} 个节点</h3><p>拖动选中的任意卡片一起移动。复制会保留组内连线和组外的输入来源。</p>
+        <section>${draft.nodes.filter(x=>chosen.has(x.id)).map(x=>`<div>${glyph(x.type)}<span>${esc(x.name)} · ${x.id}</span></div>`).join('')}</section>${btn('clearGroup','退出多选')}`;
+      return;
+    }
     const sources=draft.nodes.filter(x=>x!==n&&!n.from.some(e=>e.id===x.id));
     p.innerHTML=`<header>${glyph(n.type)}<b>${kinds[n.type][0]}</b><small>${n.id}</small></header>
       ${run?`<h3>${esc(n.name)}</h3>${report(n)}`:`
@@ -185,41 +343,162 @@ function renderStudio(){
       ${sources.length?`<select id="stSource" aria-label="添加上游"><option value="">＋ 添加上游</option>${sources.map(x=>option(x.id,x.id+' · '+x.name)).join('')}</select>`:''}
       ${n.type==='file'&&n.mode!=='save'?'':`<label>输入模板<textarea rows="3" maxlength="4000" data-field="template" placeholder="{{data}}">${esc(n.template||'')}</textarea></label>
       <small>{{input}} 原始输入　{{data}} 上游结果</small>
-      <div>${['input','data',...n.from.map(e=>e.id)].map(k=>btn('var','{{'+k+'}}',k)).join('')}</div>`}
-      <div>${btn('link',link?'取消连线':'连接下游')}${btn('single','调试此节点')}${btn('remove','删除')}</div>`}`;
+      <div>${['input','data',...n.from.map(e=>e.id)].map(k=>btn('var','{{'+k+'}}'+(node(k)?' · '+node(k).name:''),k)).join('')}</div>`}
+      <div>${btn('link',link?'取消连线':'连接下游')}${btn('single','调试此节点')}</div>`}`;
   }
-  function add(type,x,y){
+  function inspectGraph(){
+    const issues=[];
+    const matches=k=>/^(?:input|data)$/.test(k);
+    for(const n of draft.nodes){
+      const problem=message=>issues.push({n,message});
+      const outgoing=draft.nodes.flatMap(v=>v.from.filter(e=>e.id===n.id));
+      if(!n.name.trim())problem('填写节点名称');
+      const target=selectedResource(n);
+      if(choices[n.type]&&!(n.type==='file'&&n.mode==='save')&&!target)problem('选择有效的目标或资源');
+      if(isStudioTarget(n)&&target&&!target.ready)problem('当前目标暂不能接单，确认是否等待');
+      if(n.type==='condition'){
+        if(n.mode!=='missing'&&!n.value?.trim())problem('补充匹配条件');
+        if(!['yes','no'].every(k=>outgoing.some(e=>e.when===k)))problem('有条件出口未接线，核对是否应在此结束');
+      }
+      if(n.type==='join'&&n.from.length<2)problem('汇合需要至少两个上游');
+      if(n.type==='parallel'&&outgoing.length<2)problem('并行分发需要至少两个下游');
+      if(n.type==='transform'&&(n.mode==='json'||n.mode==='replace')&&!n.value)problem(n.mode==='json'?'填写字段路径':'填写查找文字');
+      if(n.type==='timer'&&!(Number(n.value)>0))problem('指定等待时间');
+      if(n.type==='file'&&n.mode!=='read'&&(!n.space||!n.filename?.trim()))problem('指定文件空间和文件名');
+      const left=(n.template||'').replace(/\{\{\s*([^{}]*?)\s*\}\}/g,(_,id)=>{
+        if(!matches(id)&&!n.from.some(e=>e.id===id))problem('模板中的 {{'+id+'}} 缺少直接上游');
+        return '';
+      });
+      if(/[{}]{2}/.test(left))problem('检查模板中的变量括号');
+    }
+    modal('检查画布',`<p>${!draft.nodes.length?'请先添加节点。':issues.length?'有 '+issues.length+' 项需要核对。点「定位」编辑相应节点。':'当前节点、连线与资源初检通过。'}这里只核对当前画布，不会运行任务。保存与执行时调度端将再次校验。</p>
+      <section>${issues.map(({n,message})=>`<div><span>${n.id} · ${esc(n.name)}<small>${esc(message)}</small></span>${btn('locate','定位',n.id)}</div>`).join('')}</section>`);
+  }
+  function picker(spec){
+    if(run||draft.nodes.length>=32&&!spec.to)throw Error('最多 32 个节点');
+    insertion=spec;
+    const src=node(spec.from),dest=node(spec.to);
+    modal(dest?'在连线中插入节点':src?'添加下游节点':'添加独立节点',`
+      <p>${src?esc(src.name)+(dest?' → '+esc(dest.name)+'。下游对该来源的变量引用将改为新节点。':' · 新节点将接收它的输出。'):'从流程输入开始一条新路径。'}</p>
+      <div class="stChooser">${categories.flatMap(([,types])=>types).map(type=>
+        `<button type="button" data-st="choose" data-key="${type}" ${draft.nodes.length>=32?'disabled':''}>${glyph(type)}${kinds[type][0]}</button>`).join('')}</div>
+      ${dest?btn('disconnect','断开这条连线'):''}`);
+  }
+  function usedIds(){
+    // A dangling reference after deletion must never silently bind to a new node.
+    return new Set(draft.nodes.flatMap(n=>[n.id,...[...(n.template||'').matchAll(/\{\{\s*(n\d+)\s*\}\}/g)].map(m=>m[1])]));
+  }
+  function reserveId(taken){
+    let i=1;while(taken.has('n'+i))i++;
+    const id='n'+i;taken.add(id);return id;
+  }
+  function freePlace(x,y){
+    const clear=(a,b)=>!draft.nodes.some(n=>Math.abs(n.x-a)<202&&Math.abs(n.y-b)<108);
+    x=clamp(x);y=clamp(y);
+    if(clear(x,y))return {x,y};
+    for(let dist=1;dist<=36;dist++){
+      for(const dx of [0,1,-1])for(const dy of [1,-1]){
+        const a=clamp(x+dx*235),b=clamp(y+dy*dist*124);
+        if(clear(a,b))return {x:a,y:b};
+      }
+    }
+    for(let a=24;a<4000;a+=235)for(let b=24;b<4000;b+=124)if(clear(a,b))return {x:a,y:b};
+    throw Error('请先整理画布');
+  }
+  const reference=(value,remap)=>value?.replace(/\{\{\s*(n\d+)\s*\}\}/g,(s,k)=>remap.has(k)?'{{'+remap.get(k)+'}}':s);
+  function add(type,x,y,spec){
+    if(run||!Object.hasOwn(kinds,type))return;
     if(draft.nodes.length>=32)throw Error('最多 32 个节点');
-    let i=1;while(node('n'+i))i++;
-    const src=current(),id='n'+i,from=src?[{id:src.id,...(src.type==='condition'?{when:'yes'}:{})}]:[];
-    const opts=({file:{mode:'read'},timer:{mode:'delay',value:'60'},condition:{mode:'contains'}})[type];
-    const n={id,type,name:kinds[type][0],from,x:x??Math.min((src?.x??-224)+252,4000),y:y??src?.y??130,...opts};
-    while(draft.nodes.some(x=>Math.abs(x.x-n.x)<182&&Math.abs(x.y-n.y)<92)&&n.y<3850)n.y+=130;
-    draft.nodes.push(n);dirty=true;link='';focusNode(id);
+    const src=spec?node(spec.from):node(link)||current(),dest=node(spec?.to);
+    const edge=dest?.from.find(e=>e.id===src?.id);
+    if(dest&&!edge)throw Error('原连线已改变，请重新选择');
+    const id=reserveId(usedIds());
+    const from=edge?[{...edge}]:src?[{id:src.id,...(src.type==='condition'?{when:spec?.when||branch||nextBranch(src.id)}:{})}]:[];
+    const opts=({file:{mode:'read'},timer:{mode:'delay',value:'60'},condition:{mode:'contains'},transform:{mode:'template'}})[type];
+    const pos=freePlace(x??(src?.x??-224)+252,y??src?.y??130);
+    const n={id,type,name:kinds[type][0],from,...pos,...opts};
+    if(edge){
+      const index=dest.from.indexOf(edge);
+      dest.from[index]={id,...(type==='condition'?{when:'yes'}:{})};
+      if(dest.template)dest.template=reference(dest.template,new Map([[src.id,id]]));
+    }
+    draft.nodes.push(n);dirty=true;link='';branch='';multiple=false;chosen.clear();
+    if(edge){selected=id;arrange();}
+    else focusNode(id);
   }
-  function wire(from,to){
-    const src=node(from),dest=node(to);link='';
+  function arrange(){
+    if(run||!draft.nodes.length)return;
+    const layers=[],depth=new Map();
+    for(let i=0;depth.size<draft.nodes.length;i++){
+      const row=draft.nodes.filter(n=>!depth.has(n.id)&&n.from.every(e=>depth.has(e.id))).sort((a,b)=>a.y-b.y||a.x-b.x);
+      if(!row.length)throw Error('连线存在循环或缺少上游');
+      layers.push(row);
+      row.forEach(n=>depth.set(n.id,i));
+    }
+    // Use a serpentine second row for long chains within the saved coordinate range.
+    const width=16,rows=[layers.slice(0,width),layers.slice(width)].filter(r=>r.length);
+    let top=30;
+    rows.forEach((batch,index)=>{
+      const height=Math.max(...batch.map(r=>r.length));
+      batch.forEach((row,i)=>row.forEach((n,j)=>{
+        n.x=28+(index?width-1-i:i)*254;
+        n.y=top+Math.round((j+(height-row.length)/2)*124);
+      }));
+      top+=height*124+56;
+    });
+    link='';branch='';dirty=true;fit();props();
+  }
+  function duplicate(){
+    const group=selection(),items=draft.nodes.filter(n=>group.has(n.id));
+    if(!items.length)return;
+    if(draft.nodes.length+items.length>32)throw Error('复制后将超过 32 个节点，请减少选择');
+    const taken=usedIds(),mapping=new Map(items.map(n=>[n.id,reserveId(taken)]));
+    const copies=structuredClone(items);
+    for(const n of copies){
+      n.id=mapping.get(n.id);n.name=Array.from(n.name).slice(0,34).join('')+' 副本';
+      for(const e of n.from)e.id=mapping.get(e.id)||e.id;
+      if(n.template)n.template=reference(n.template,mapping);
+      Object.assign(n,freePlace(n.x+24,n.y+125));draft.nodes.push(n);
+    }
+    chosen.clear();for(const n of copies)chosen.add(n.id);
+    multiple=copies.length>1;selected=copies[0].id;link='';branch='';dirty=true;
+    graph();props();reveal(current());
+  }
+  function removeNodes(ids){
+    const remove=new Set(ids);
+    draft.nodes=draft.nodes.filter(n=>!remove.has(n.id));
+    for(const n of draft.nodes)n.from=n.from.filter(e=>!remove.has(e.id));
+    selected=draft.nodes[0]?.id||'';chosen.clear();multiple=false;link='';branch='';
+    dirty=true;graph();props();
+  }
+  const nextBranch=id=>draft.nodes.some(n=>n.from.some(e=>e.id===id&&e.when==='yes'))?'no':'yes';
+  function wire(from,to,when=branch){
+    const src=node(from),dest=node(to);link='';branch='';
     if(!src||!dest||from===to||dest.from.some(e=>e.id===from)){graph();props();return;}
+    if(dest.from.length>=16){graph();props();throw Error('每个节点最多连接 16 个上游');}
     const stack=[src],seen=new Set();
     while(stack.length){
       const m=stack.pop();
       if(m===dest){graph();props();throw Error('不能创建循环连线，请使用循环节点');}
       if(!seen.has(m)){seen.add(m);stack.push(...m.from.map(e=>node(e.id)));}
     }
-    const no=src.type==='condition'&&draft.nodes.some(n=>n.from.some(e=>e.id===from&&e.when==='yes'));
-    dest.from.push({id:from,...(src.type==='condition'?{when:no?'no':'yes'}:{})});
+    dest.from.push({id:from,...(src.type==='condition'?{when:when||nextBranch(from)}:{})});
     dirty=true;focusNode(to);
   }
-  function focusNode(id){
-    selected=id;
-    if(run)draw();else{graph();props();}
-    const v=el('View'),n=node(id);
+  function reveal(n){
+    const v=el('View');
     if(n)v.scrollTo(Math.max(0,(n.x+91)*zoom-v.clientWidth/2),Math.max(0,(n.y+45)*zoom-v.clientHeight/2));
+  }
+  function focusNode(id){
+    selected=id;chosen.clear();
+    if(run)draw();else{graph();props();}
+    reveal(node(id));
     if(narrow())el('Props').scrollIntoView({block:'nearest'});
   }
   function input(e){
     const t=e.target,k=t.dataset.field,n=current();
     if(run||!here()||busy)return;
+    if(t.id==='stTargetDevice'||t.id==='stTargetQuery')return filterStudioTargets(n);
     if(t.id==='stName')draft.name=t.value;
     else if(t.id==='stSource'){if(t.value)wire(t.value,n.id);return;}
     else if(t.dataset.when)n.from.find(x=>x.id===t.dataset.when).when=t.value;
@@ -229,13 +508,13 @@ function renderStudio(){
       if(k==='target')n.guard=choices[n.type].find(x=>x.id===t.value)?.guard;
       if(k==='space')delete n.folder;
       if(k==='mode'){
-        delete n.value;
+        delete n.value;delete n.replacement;
         if(n.type==='timer'&&n.mode==='delay')n.value='60';
         if(n.type==='file')for(const field of ['target','guard','folder','space','filename','template'])delete n[field];
       }
       if(t.tagName==='SELECT')props();
     }else return;
-    dirty=true;graph();
+    dirty=true;graph(t.tagName==='SELECT'?'':selected+':'+(k||t.id));
   }
   root.addEventListener('input',e=>{if(e.target.tagName!=='SELECT')input(e);});
   root.addEventListener('change',e=>{if(e.target.tagName==='SELECT')try{input(e);}catch(e){err(e);}});
@@ -266,7 +545,7 @@ function renderStudio(){
   }
   async function save(){
     const result=await submit('save',{base:draft.history?.[0]?.id||draft.id,name:draft.name,nodes:draft.nodes});
-    draft={...draft,...result,history:[result]};dirty=false;
+    draft={...draft,...result,history:[result]};dirty=false;savedGraph=serialize();lastTyped='';
     draw();
     try{await reload();}
     catch{throw Error('已保存 v'+draft.version+'，列表刷新失败。请重新打开「我的画布」核对。'+(dlg.open?'本次尚未启动流程。':''));}
@@ -316,9 +595,10 @@ function renderStudio(){
   async function detail(id,step){
     const result=await call('detail',{id});
     clearTimeout(poll);serial++;dlg.close();
+    chosen.clear();multiple=false;link='';branch='';drag=null;
     run=result;draft={id:run.versionId,name:run.name,version:run.version,nodes:run.nodes};dirty=false;link='';
     selected=step||run.single||run.nodes.find(n=>['failed','approval'].includes(run.states[n.id]?.status))?.id||run.nodes[0].id;
-    draw();fit();watch();
+    draw();fit(true);watch();
   }
   function listModal(op){
     const box=(title,rows)=>modal(title,`<section>${rows.join('')||'<p>暂无记录</p>'}</section>`);
@@ -330,24 +610,49 @@ function renderStudio(){
       <small>${times(m.at)} · ${m.seen?'已读':'未读'}</small></span>${btn('read','查看结果',m.id)}</div>`));
   }
   async function act(op,id){
+    if(op==='refreshTargets')return refreshStudioTargets();
     if(op==='close'){dlg.close();return;}
     if(op==='select'){focusNode(id);return;}
     if(op==='add')return add(id);
+    if(op==='help')return modal('画布操作',`<section class="stGuide">
+      <p>点左侧节点可接到选定节点之后。直接拖入画布或双击空白处，可新建独立起点。</p>
+      <p>从卡片右边的圆点拖到另一张卡片，或点圆点后再点目标。条件的绿色出口为「是」，橙色为「否」。拖到空白处可接新节点。点击连线中间的加号可以插入节点或断开。</p>
+      <p>拖空白处平移，按住 Ctrl 或 ⌘ 滚动缩放。Shift 点选或使用「多选」后一起移动、复制或删除。触屏也可在下游选择「添加上游」。</p>
+      <p>⌘ / Ctrl + Z 撤销，Shift + Z 配合相同修饰键重做，⌘ / Ctrl + D 复制选中节点。Esc 取消连线或退出专注。编辑历史只保留在当前画布中。</p></section>`);
+    if(op==='expand'){
+      const wide=root.classList.toggle('stWide');
+      root.querySelector('[data-st=expand]').textContent=wide?'退出专注':'专注';
+      return fit(true);
+    }
+    if(run&&['multi','undo','redo','copyNodes','deleteNodes','insert','disconnect','arrange','connect','choose'].includes(op))return;
+    if(op==='clearGroup'){chosen.clear();multiple=false;graph();props();return;}
+    if(op==='multi'){multiple=!multiple;link='';branch='';chosen.clear();if(selected)chosen.add(selected);graph();props();return;}
+    if(op==='undo'||op==='redo')return rewind(op==='undo'?-1:1);
+    if(op==='copyNodes')return duplicate();
+    if(op==='arrange')return arrange();
+    if(op==='insert'){
+      const [from,to]=id.split(':');
+      return picker({from,to});
+    }
+    if(op==='choose'){const spec=insertion;dlg.close();return add(id,spec.x,spec.y,spec);}
+    if(op==='disconnect'){const {from,to}=insertion;dlg.close();selected=to;return act('unlink',from);}
+    if(op==='deleteNodes')return removeNodes([...selection()]);
+    if(op==='connect'){const [from,when]=id.split(':');startLink(from,when);return;}
     if(op==='fit')return fit();
-    if(op==='plus'||op==='minus'){zoom=Math.min(1.6,Math.max(0.35,zoom+(op==='plus'?0.1:-0.1)));return graph();}
-    if(op==='link'){link=link?'':selected;graph();props();return;}
+    if(op==='resetZoom'){scale(1);reveal(current());return;}
+    if(op==='check')return inspectGraph();
+    if(op==='locate'){dlg.close();link='';branch='';multiple=false;focusNode(id);return;}
+    if(op==='plus'||op==='minus')return scale(zoom+(op==='plus'?0.1:-0.1));
+    if(op==='link'){if(link){link='';branch='';graph();props();}else startLink(selected,'');return;}
     if(op==='var'){
       const t=el('Props').querySelector('textarea');
+      if(t.value.length-(t.selectionEnd-t.selectionStart)+id.length+4>4000)throw Error('输入模板不能超过 4000 字');
       t.setRangeText('{{'+id+'}}',t.selectionStart,t.selectionEnd,'end');t.focus();
       current().template=t.value;dirty=true;graph();return;
     }
-    if(op==='remove'||op==='unlink'){
-      if(op==='remove'){
-        id=selected;draft.nodes=draft.nodes.filter(n=>n.id!==id);
-        selected=draft.nodes[0]?.id||'';
-      }
-      for(const n of op==='remove'?draft.nodes:[current()])n.from=n.from.filter(e=>e.id!==id);
-      link='';dirty=true;graph();props();return;
+    if(op==='unlink'){
+      current().from=current().from.filter(e=>e.id!==id);
+      link='';branch='';dirty=true;graph();props();return;
     }
     if(op==='save'){await save();el('Alert').textContent='已保存 v'+draft.version;return;}
     if(op==='run'||op==='single')return confirmRun(op==='single'?selected:'');
@@ -396,7 +701,11 @@ function renderStudio(){
     if(!button&&!card)return;
     err();
     if(card){
-      try{if(link)wire(link,card.dataset.node);else focusNode(card.dataset.node);}catch(e){err(e);}
+      try{
+        if(link)wire(link,card.dataset.node);
+        else if(!run&&(multiple||e.shiftKey))toggleNode(card.dataset.node);
+        else focusNode(card.dataset.node);
+      }catch(e){err(e);}
       return;
     }
     busy=true;
@@ -413,33 +722,108 @@ function renderStudio(){
     if(b&&!run)e.dataTransfer.setData('application/x-clawpool-node',b.dataset.key);
   };
   const view=el('View');
+  const clamp=v=>Math.min(4000,Math.max(0,Math.round(v)));
+  function point(e){
+    const rect=el('Plane').getBoundingClientRect();
+    return {x:(e.clientX-rect.left)/zoom,y:(e.clientY-rect.top)/zoom};
+  }
   view.ondragover=e=>{if(!run)e.preventDefault();};
   view.ondrop=e=>{
     e.preventDefault();
     if(run||busy||!here())return;
     const type=e.dataTransfer.getData('application/x-clawpool-node');
     if(!Object.hasOwn(kinds,type))return;
-    const rect=el('Plane').getBoundingClientRect();
-    try{add(type,clamp((e.clientX-rect.left)/zoom-90),clamp((e.clientY-rect.top)/zoom-45));}catch(e){err(e);}
+    const {x,y}=point(e);
+    try{add(type,x-90,y-45,{});}catch(e){err(e);}
   };
-  const clamp=v=>Math.min(4000,Math.max(0,Math.round(v)));
+  view.ondblclick=e=>{
+    if(busy||run||!here()||e.target.closest('button'))return;
+    const {x,y}=point(e);
+    try{picker({x:clamp(x-90),y:clamp(y-45)});}catch(e){err(e);}
+  };
+  view.addEventListener('wheel',e=>{
+    if(!(e.ctrlKey||e.metaKey)||busy||drag||!draft||!here())return;
+    e.preventDefault();
+    const r=view.getBoundingClientRect();
+    scale(zoom*Math.exp(-e.deltaY/500),e.clientX-r.left,e.clientY-r.top);
+  },{passive:false});
   view.onpointerdown=e=>{
-    const b=e.target.closest('[data-node]');
-    if(!b||run||link||busy||!e.isPrimary||e.button!==0)return;
-    const n=node(b.dataset.node);
-    drag={n,pointer:e.pointerId,x:n.x,y:n.y,left:e.clientX,top:e.clientY};
+    if(!draft||busy||drag||!e.isPrimary||e.button!==0)return;
+    const port=e.target.closest('[data-port]'),card=e.target.closest('[data-node]');
+    const base={pointer:e.pointerId,left:e.clientX,top:e.clientY};
+    if(port&&!run){
+      drag={...base,port:port.dataset.port,when:port.dataset.branch};return;
+    }
+    if(card){
+      if(run||link)return;
+      const id=card.dataset.node,ids=chosen.has(id)?chosen:new Set([id]);
+      drag={...base,id,group:draft.nodes.filter(n=>ids.has(n.id)).map(n=>({n,x:n.x,y:n.y}))};
+      return;
+    }
+    if(e.target.closest('button')||e.pointerType==='touch')return;
+    drag={...base,pan:true,x:view.scrollLeft,y:view.scrollTop};
   };
   view.onpointermove=e=>{
     if(!drag||drag.pointer!==e.pointerId)return;
-    if(!drag.moved&&Math.hypot(e.clientX-drag.left,e.clientY-drag.top)<6)return;
-    if(!drag.moved)view.setPointerCapture(e.pointerId);
-    selected=drag.n.id;drag.moved=true;dirty=true;
-    drag.n.x=clamp(drag.x+(e.clientX-drag.left)/zoom);
-    drag.n.y=clamp(drag.y+(e.clientY-drag.top)/zoom);
-    graph();
+    const dx=e.clientX-drag.left,dy=e.clientY-drag.top;
+    if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+    if(!drag.moved){
+      view.setPointerCapture(e.pointerId);drag.moved=true;view.classList.add('stMoving');
+    }
+    if(drag.pan){
+      view.scrollTo(drag.x-dx,drag.y-dy);
+    }else if(drag.port){
+      const n=node(drag.port),p=point(e);
+      el('Ghost').setAttribute('d',curve(n.x+182,exitY(n,drag.when),p.x,p.y));
+    }else{
+      selected=drag.id;if(!chosen.has(selected))chosen.clear();
+      const xs=drag.group.map(x=>x.x),ys=drag.group.map(x=>x.y);
+      const move=(d,values)=>Math.min(4000-Math.max(...values),Math.max(-Math.min(...values),Math.round(d/zoom)));
+      const mx=move(dx,xs),my=move(dy,ys);
+      for(const {n,x,y} of drag.group){n.x=x+mx;n.y=y+my;}
+      graph();
+    }
   };
+  function finish(e,cancel){
+    if(!drag||drag.pointer!==e.pointerId)return;
+    const d=drag;drag=null;view.classList.remove('stMoving');
+    if(!d.moved)return;
+    if(d.id){
+      if(cancel)for(const {n,x,y} of d.group){n.x=x;n.y=y;}
+      graph();props();
+    }else if(d.port){
+      el('Ghost').removeAttribute('d');
+      if(cancel)return;
+      const target=document.elementFromPoint(e.clientX,e.clientY);
+      if(!target||!view.contains(target))return;
+      const card=target.closest('[data-node],[data-port]'),{x,y}=point(e);
+      try{
+        if(card)wire(d.port,card.dataset.node||card.dataset.port,d.when);
+        else picker({from:d.port,when:d.when,x:clamp(x-15),y:clamp(y-45)});
+      }catch(e){err(e);}
+    }
+  }
   view.onpointerleave=()=>{if(!drag?.moved)drag=null;};
-  view.onpointerup=view.onpointercancel=view.onlostpointercapture=()=>{if(drag?.moved)props();drag=null;};
+  view.onpointerup=e=>finish(e,false);
+  view.onpointercancel=view.onlostpointercapture=e=>finish(e,true);
+  root.boardKey=e=>{
+    if(!here()||!draft||busy||drag||e.isComposing||e.defaultPrevented||document.querySelector('dialog[open]')||
+      e.target.closest('input,textarea,select,[contenteditable=true]'))return;
+    const key=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey;
+    let op;
+    if(key==='escape'){
+      if(link||multiple||chosen.size){chosen.clear();multiple=false;link='';branch='';graph();props();return;}
+      if(root.classList.contains('stWide'))op='expand';
+    }else if(!run){
+      if(mod&&key==='z')op=e.shiftKey?'redo':'undo';
+      if(mod&&key==='y')op='redo';
+      if(mod&&key==='d'&&selected)op='copyNodes';
+      if((key==='delete'||key==='backspace')&&selected&&view.contains(e.target))op='deleteNodes';
+    }
+    if(!op)return;
+    e.preventDefault();
+    root.querySelector('[data-st="'+op+'"]')?.click();
+  };
   reload().then(async()=>{
     const id=hash.split('/')[1];
     err();
@@ -448,3 +832,4 @@ function renderStudio(){
     else reset(0);
   }).catch(e=>{if(here()){err(e);el('Top').innerHTML=btn('reload','重新加载');root.onclick=()=>{root.remove();renderStudio();};}});
 }
+document.addEventListener('keydown',e=>document.getElementById('studio')?.boardKey?.(e));

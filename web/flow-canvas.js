@@ -174,26 +174,28 @@ function installFlowCanvas(draft){
     at('Agent').disabled=at('Role').disabled=list.length>=12;
     cards.innerHTML=terminal('开始','#158773','M21 17L29 23 21 29Z')+list.map((row,i)=>{
       const s=flowStepRoute(row),role=s.byRole,{label,problem}=handoffs.get(row);
-      const title=limited(s.agent||'待选择',16),valid=s.agent&&field(row,'prompt').value.trim();
+      const {member,device}=flowTargetLabel(s);
+      const title=limited(member||'待选择',18),valid=s.agent&&field(row,'prompt').value.trim();
+      const assignment=s.pin?s.pin+(device!==s.pin?' · '+findNode(s.pin)?.name:''):s.agent?'自动调度':'待填写';
       const rule=readRules(row);
       const kind=[rule.parallel?'并行':'',rule.approval?'审批':'',rule.delaySeconds?'等待':'',rule.ifContains?'条件':''].filter(Boolean).join('·');
       const color=kind?'#087c71':role?'#704bc5':'#235acf';
       const glyph=role?'M4 9H20V20H4Z M9 9V5H15V9 M4 14H20 M12 13V16':'M4 8H20V20H4Z M12 8V4 M9 13V15 M15 13V15';
-      const description=esc('步骤 '+(i+1)+'，'+(role?'岗位':'智能体')+' '+(s.agent||'待选择')+'，'+
-        (s.pin?'指定设备 '+s.pin:'自动调度')+'，交接与产出 '+label);
+      const description=esc('步骤 '+(i+1)+'，'+(role?'岗位':'智能体')+' '+(member||'待选择')+'，'+
+        (s.pin?'指定设备 '+device:'自动调度')+'，交接与产出 '+label);
       return `<g class="fcNode${problem?' fcIssue':''}${row===selected?' isActive':''}" data-fc-node="${i}" tabindex="0" role="button" aria-pressed="${row===selected}" aria-label="${description}">
         <title>${description}</title>
         <rect class="fcCard" width="192" height="${height}" rx="14"/>
         <rect x="13" y="13" width="29" height="29" rx="9" fill="${color}"/>
         <path d="${glyph}" transform="translate(15.5 15)" stroke-linejoin="round" stroke-linecap="round" fill="none" stroke="white" stroke-width="1.7"/>
-        ${compact?`<text x="50" y="23" font-size="15" font-weight="600" fill="#203655">${limited(s.agent||(role?'待选岗位':'待选智能体'),12)}</text>
+        ${compact?`<text x="50" y="23" font-size="15" font-weight="600" fill="#203655">${limited(member||(role?'待选岗位':'待选智能体'),12)}</text>
         <text x="177" y="22" text-anchor="end" font-size="12" fill="#647796">${String(i+1).padStart(2,'0')}</text>
-        <text x="50" y="41" fill="#536888" font-size="12">${kind|| (role?'岗位':'智能体')} · ${limited(valid?s.pin||'自动调度':'待填写',12)}</text>`:`
+        <text x="50" y="41" fill="#536888" font-size="12">${kind|| (role?'岗位':'智能体')} · ${limited(assignment,12)}</text>`:`
         <text x="51" y="33" font-size="14" font-weight="600" fill="#203655">${kind||(role?'岗位分配':'智能体')}</text>
         <text x="172" y="32" text-anchor="end" font-size="13" fill="#667894">${String(i+1).padStart(2,'0')}</text>
         <text x="15" y="64" font-size="15" font-weight="600" fill="${color}">${title}</text>
         <circle cx="18" cy="87" r="3.4" fill="${valid?'#159476':'#cf811d'}"/>
-        <text x="28" y="91" fill="#566b88" font-size="12">${limited(valid?s.pin||'自动调度':'待填写',18)}</text>`}
+        <text x="28" y="91" fill="#566b88" font-size="12">${limited(assignment,18)}</text>`}
         <circle cx="${compact&&i?96:0}" cy="${compact&&i?0:height/2}" r="5.2" fill="white" stroke="#90a7ce" stroke-width="2"/>
         <circle data-out="" cx="${compact&&i!==list.length-1?96:192}" cy="${compact&&i!==list.length-1?height:height/2}" r="7" fill="#3463dd" stroke="#fff" stroke-width="2"/>
         </g>`;

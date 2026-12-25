@@ -40,7 +40,7 @@ Git links under `upstream/src` pin independent repositories. The [server example
 
 After enrollment, adjust a Mac's shared concurrency and eligible agents in device details. RC62 Workers read dispatch settings live from the standard local configuration. The controller can suggest higher limits or additional agents for local approval. Automatically following verified OpenClaw agents is optional and grants no additional management permissions. [Updating an existing Worker](docs/worker-quickstart.md#修改已登记的设备) preserves its registration.
 
-For real devices, run one controller. Extract the Worker to a dedicated location such as `~/ClawPool/mini-01/`, outside Desktop, Documents and Downloads. On macOS 15 or later, check Local Network access if the temporary login agent cannot connect. Open **执行机控制台.command** from the Worker archive on each Mac to inspect the local OpenClaw inventory, select agents by name or ID, check the endpoint and manage login startup. Administrators can compare the issued settings with the latest heartbeat and effective limits under **节点管理 → 接入配置**. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.104) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
+For real devices, run one controller. Extract the Worker to a dedicated location such as `~/ClawPool/mini-01/`, outside Desktop, Documents and Downloads. On macOS 15 or later, check Local Network access if the temporary login agent cannot connect. Open **执行机控制台.command** from the Worker archive on each Mac to inspect the local OpenClaw inventory, select agents by name or ID, check the endpoint and manage login startup. Administrators can compare the issued settings with the latest heartbeat and effective limits under **节点管理 → 接入配置**. [Download the release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.105) and follow the Chinese guides for [LAN](docs/lan.md), [VPN or public HTTPS](docs/network.md) or [mixed ingress](docs/mixed.md). Open [the local dashboard](http://127.0.0.1:4310) with the ADMIN_TOKEN from the controller's private `ops/server.env`. Give each Mac its own 30-minute enrollment code and the clean Worker archive. If using an internal CA, distribute only the verified public root certificate.
 
 ## Controller failover
 
@@ -104,7 +104,7 @@ Use [fleet diagnostics](docs/images/fleet-verification.png) to identify devices 
 
 The [OpenClaw upgrade view](docs/images/openclaw-upgrade.png) shows installed and latest versions, policy and status on [desktop and mobile](docs/images/openclaw-upgrade-mobile.png). Under stable release management, expand Advanced settings to review pinned versions. Edit the list in the [Worker panel](docs/images/worker-upgrade.png). Enrolled Workers on rc.72 or later report the changes on their next heartbeat.
 
-The [Worker update guide](docs/worker-updates.md) covers one-time approval, signed GitHub releases, automatic version checks and phased rollouts. For an older standalone installation, pause work, wait for outstanding results, then open **启用远程升级.command** from the [offline bootstrap ZIP](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.104/ClawPool-Worker-Bootstrap.zip) on that Mac. After approval, select up to 50 devices in **管理中心 → 版本与升级**. The first Mac must verify its new instance before up to three Macs can update in parallel.
+The [Worker update guide](docs/worker-updates.md) covers one-time approval, signed GitHub releases, automatic version checks and phased rollouts. For an older standalone installation, pause work, wait for outstanding results, then open **启用远程升级.command** from the [offline bootstrap ZIP](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.105/ClawPool-Worker-Bootstrap.zip) on that Mac. After approval, select up to 50 devices in **管理中心 → 版本与升级**. The first Mac must verify its new instance before up to three Macs can update in parallel.
 
 Open the [management center](http://127.0.0.1:4310/#management) on the controller as an administrator. [Dispatch settings](docs/operations.md#调整调度策略) include pressure thresholds, capacity limits, load weights and the preference window. Preview the impact before saving. [Storage settings](docs/operations.md#调整存储配额) set separate per-account limits for uploaded documents and generated files. Lowering a limit preserves existing data.
 
@@ -411,7 +411,13 @@ If your phone lost the response, sign in with the same account and use **查回�
 
 [Desktop view](docs/images/operations.png) · [Mobile view](docs/images/operations-mobile.png) · [Operations API](docs/api.md#运维批次与处理记录) · [Rollout checks](docs/acceptance.md#验证运维批次)
 
-### Design a workflow on the canvas
+### Build a branching workflow
+
+In the [workflow studio](docs/studio.md), drag an output onto empty space to add a branch, insert a node on an edge, or select a group to move or duplicate it. Use a text transformation to read a JSON field, trim whitespace or replace literal text. Search for agents by device or name and verify the full device/agent pair before saving. [Desktop](docs/images/studio-targets.png) · [Mobile](docs/images/studio-targets-mobile.png)
+
+### Design a step-by-step workflow
+
+Select a device and agent together to pin a step. Automatic routing still accepts any eligible device with that agent ID. Existing workflows keep their routing policy.
 
 Drag a card to reposition it. Drag a blue output onto a different card to make it the next step, or use the arrow buttons in the form. Click a connector’s plus sign to insert a step. Switching views keeps the current draft. The [Dify](https://github.com/langgenius/dify) canvas was a design reference. Use 2–12 steps. Parallel groups can share a start and join after all members succeed. You can delay the next group, require administrator approval or select a fallback instruction based on one earlier result.
 
@@ -556,6 +562,8 @@ Thank you to the maintainers and contributors of OpenClaw, Paperclip, BullMQ, io
 See the [functional acceptance checklist](docs/acceptance.md#平台功能核对) for all sixteen modules, prerequisites and validation boundaries.
 
 ## Release notes
+
+[v1.0.0-rc.105](CHANGELOG.md#v100-rc105) adds device-specific agent selection to both workflow editors, freeform connections, multi-select, undo and redo, automatic layout and text transformations. [Release gallery](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.105/docs/screenshots.md)
 
 [v1.0.0-rc.104](CHANGELOG.md#v100-rc104) keeps the same navigation on the management overview and its subpages, fixes stale content on return visits, and consolidates shortcuts and refresh controls across desktop and mobile. [Navigation review](docs/usability-review.md) · [Release](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.104) · [Gallery](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.104/docs/screenshots.md)
 

@@ -138,7 +138,7 @@ function openPreflight(control){
   }
   function overview({summary:s,availability,reason,scope,query:q}){
     const details=[
-      q.pin?'指定设备 '+q.pin:kind==='manual'?'自动调度':'授权范围内调度',
+      q.pin?'指定设备 '+(step?flowTargetLabel(q).device:q.pin):kind==='manual'?'自动调度':'授权范围内调度',
       q.tag&&'标签 '+q.tag,q.skill&&'技能 '+q.skill,q.desktop&&'独占桌面',q.needsFiles&&'文件交接'
     ].filter(Boolean);
     const stat=(value,label)=>`<div><strong>${num(value)}</strong><span>${label}</span></div>`;
@@ -146,7 +146,7 @@ function openPreflight(control){
       s.preferred>1?s.preferred+' 台设备负载相同，并列优先。':s.preferred?'当前负载较低的设备优先。':'';
     return `${quota(scope)}
       <div class="pfRoute">
-        <h3>${q.byRole?'岗位':'智能体'} · ${esc(q.agent)}</h3>
+        <h3>${q.byRole?'岗位':'智能体'} · ${esc(step?flowTargetLabel(q).member:q.agent)}</h3>
         ${badge(availability)}
         <div>${details.map(text=>`<span>${esc(text)}</span>`).join('')}</div>
       </div>
@@ -161,7 +161,7 @@ function openPreflight(control){
     const note=a.reason&&a.reason!==n.reason&&a.availability!=='ready'?a.reason:'';
     const fix=a.action&&a.action!==n.action?a.action:'';
     return `<div class="pfAgent" data-agent="${esc(a.id)}" data-status="${esc(a.availability)}">
-      <div class="pfAgentId"><strong>${esc(a.id)}</strong>${preferred?'<small>本机候选</small>':''}</div>
+      <div class="pfAgentId"><strong>${esc(step?flowTargetLabel({agent:a.id,pin:n.id}).member:a.id)}</strong>${preferred?'<small>本机候选</small>':''}</div>
       <span>占用 ${a.active} / ${a.limit}　空闲 ${a.freeSlots}</span>
       ${badge(a.availability)}
       ${note||fix?`<p>${esc([note,fix].filter(Boolean).join(' · '))}</p>`:''}

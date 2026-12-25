@@ -59,14 +59,14 @@ function flowRow(w){
 function flowStep(step){
   const {step:number,jobId,status,node,assignedAgent,agent,byRole,tag,skill,desktop,pin}=step;
   const extra=flowStepStates[status];
-  const actual=node?[node,assignedAgent||'未记录智能体'].join(' · '):
+  const actual=node?flowTargetLabel({agent:assignedAgent||'未记录智能体',pin:node}).label:
     ({waiting:'前一步完成后启动',skipped:'流程已结束，未执行',missing:'请核查任务记录'})[status]||
       (step.attempts?'暂无本轮领取记录':'尚未领取');
-  const route=agent?[(pin?'指定 '+pin:'自动调度'),tag&&'标签 '+tag,skill&&'技能 '+skill,desktop&&'独占桌面'].filter(Boolean):[];
+  const route=agent?[(pin?'指定 '+flowTargetLabel(step).device:'自动调度'),tag&&'标签 '+tag,skill&&'技能 '+skill,desktop&&'独占桌面'].filter(Boolean):[];
   return `<article class="wfStep" data-step="${number}" data-status="${esc(status)}">
     <span class="wfIndex">${number}</span>
     <div class="wfStepBox">
-      <div class="wfIdentity"><strong>${agent?(byRole?'岗位 · ':'智能体 · ')+esc(agent):'目标未记录'}</strong>
+      <div class="wfIdentity"><strong>${agent?(byRole?'岗位 · ':'智能体 · ')+esc(flowTargetLabel(step).member):'目标未记录'}</strong>
         ${extra?`<span class="pill ${status}">${extra}</span>`:pill(status)}</div>
       ${route.length?`<div class="wfRoute">${route.map(v=>`<span>${esc(v)}</span>`).join('')}</div>`:''}
       <div class="wfActual"><span>实际执行</span><b>${esc(actual)}</b></div>
@@ -162,6 +162,7 @@ function renderFlows(){
     return JSON.stringify(rows.slice(0,25).map(w=>[w.id,w.status,w.step,w.updatedAt,w.jobId,w.jobStatus,w.attempts,w.jobUpdatedAt]));
   }
   function sync(){
+    if(visible()&&editor.open)$('#wfEditor')?.refreshTargets?.();
     if(!visible()||dirty||loading)return;
     if(resume)return reload();
     if(snapshot&&!dialog&&!editor.open&&!selected&&!submitting&&!checking&&snapshot!==recent(pool.workflows))
@@ -169,6 +170,7 @@ function renderFlows(){
   }
   function offline(){
     if(!live())return;
+    if(editor.open)$('#wfEditor')?.refreshTargets?.();
     if(!dirty)listError('连接中断，请恢复网络后重新查询。');
     if(dialog?.open)detailError(cancelling?'未能确认取消结果，请先查询当前状态。':'连接中断，请重新查询当前步骤。');
   }
@@ -421,6 +423,13 @@ function renderFlows(){
       }
     }
     const handoff=installFlowCanvas(draft);
+    let rosterKey=flowRosterKey();
+    draft.refreshTargets=()=>{
+      const next=flowRosterKey();
+      if(rosterKey===next||draft.inert)return;
+      rosterKey=next;
+      handoff.repaint();
+    };
     if(template){
       handoff.sync();
       const rows=[...$('#steps').children];
@@ -612,7 +621,7 @@ function renderFlows(){
           if(!current(displayed))return;
           const box=$('#wfInspection');
           box.textContent=rows.map(s=>[
-            '第 '+s.step+' 步 · '+(s.byRole?'岗位 ':'智能体 ')+s.agent+' · '+(s.pin||'自动调度'),
+            '第 '+s.step+' 步 · '+(s.byRole?'':'智能体 ')+flowTargetLabel(s).label,
             '接收前序 '+(s.sources.join('、')||'无')+' · 资料 '+s.files+' · 历史结果 '+s.jobs+' · 背景 '+s.contextLength+' 字',
             s.ifContains?'包含「'+s.ifContains+'」时执行':'步骤指令',s.prompt,
             ...(s.elsePrompt?['未匹配时执行',s.elsePrompt]:[])
@@ -699,7 +708,7 @@ function renderFlows(){
 
 // Shared by the workflow and schedule editors. IDs remain the routing key.
 // An installed but unauthorized agent must never become a suggestion.
-function taskTargetChoices(devices,{byRole,pin,tag,agent},limit=Infinity){
+function taskTargetChoices(devices,{byRole,pin,tag,agent},limit=Infinity,collectMembers=false){
   const groups=new Map(),tags=new Set(),skills=new Set();
   for(const n of devices){
     if(pin&&pin!==n.id)continue;
@@ -714,6 +723,11 @@ function taskTargetChoices(devices,{byRole,pin,tag,agent},limit=Infinity){
         if(!groups.has(target))groups.set(target,{nodes:new Set(),names:new Set()});
         const group=groups.get(target);
         group.nodes.add(n.id);
+        if(collectMembers){
+          group.members??=new Map();
+          if(!group.members.has(n.id))group.members.set(n.id,[]);
+          group.members.get(n.id).push(agentWithId(a?.name,id));
+        }
         if(!byRole&&a?.name&&a.name!==id)group.names.add(a.name);
         if(target===agent)for(const skill of a?.skills||[])
           if(skillReady(skill)&&skills.size<limit)skills.add(skill.name);
@@ -723,48 +737,150 @@ function taskTargetChoices(devices,{byRole,pin,tag,agent},limit=Infinity){
   return {groups,tags,skills};
 }
 
-// Suggestions come from the same device and agent as this step. They never
-// replace an ID in a template, even if a device has stopped reporting it.
+// Keep the ID fields authoritative. Labels are only taken from the current
+// authorized roster; a stale or missing machine must never unpin a step.
+function flowTargetLabel({agent,byRole,pin}){
+  const n=pin&&findNode(pin);
+  const device=pin?agentWithId(n?.name,pin):'自动调度';
+  const name=!byRole&&n&&n.agents?.includes(agent)?machineAgent(n,agent)?.name:'';
+  const member=agentWithId(name,agent);
+  return {member,device,label:(byRole?'岗位 ':'')+(member||'待选择')+' · '+device};
+}
+function flowRosterKey(){
+  return JSON.stringify([operationOnline(),pool.nodes.map(n=>[n.id,n.name,n.online,n.tags,n.agents,
+    n.machine?.agents?.map(a=>[a.id,a.name,a.policy?.paused,a.policy?.roles,a.skills?.filter(skillReady).map(s=>s.name)])])]);
+}
+
 function flowSuggestions(row,index){
   const input=name=>row.querySelector('[name='+name+']');
   const lists={};
-  for(const key of ['agent','tag','skill']){
+  for(const key of ['tag','skill']){
     const list=lists[key]=document.createElement('datalist');
     list.id='wfPick'+index+'_'+key;
     row.append(list);
     input(key).setAttribute('list',list.id);
   }
+  const pinField=input('pin'),agentField=input('agent'),route=input('route');
+  route.options[0].textContent='按智能体';
+  route.options[1].textContent='按岗位';
+  agentField.placeholder='选择或手填 ID';
+  const picker=document.createElement('details');
+  picker.className='wfTarget';
+  picker.innerHTML=`<summary>${icon('people')}<span><b></b><small></small></span>${icon('next')}</summary>
+    <div class="wfPickBody">
+      <div class="wfPickModes"><button type="button" data-wf-mode="fixed">指定设备</button>
+        <button type="button" data-wf-mode="auto">自动调度</button></div>
+      <input type="search" aria-label="搜索设备、智能体或岗位" placeholder="输入设备名、智能体、岗位或 ID" autocomplete="off" maxlength="120">
+      <small role="status"></small>
+      <div class="wfPickRows"></div>
+      <button type="button" class="simple" data-wf-more hidden>显示更多</button>
+    </div>`;
   const hint=document.createElement('small');
   hint.className='wfScope';
-  row.querySelector('.wfStepInputs').before(hint);
-  const names=new Map(pool.nodes.map(n=>[n.id,n.name]));
-  for(const item of input('pin').options){
-    const name=names.get(item.value);
-    if(name&&name!==item.value)item.textContent=agentWithId(name,item.value);
+  const pair=route.closest('.pair');
+  pair.before(picker);
+  pair.after(hint);
+  const head=picker.querySelector('b'),summary=picker.querySelector('summary small');
+  const search=picker.querySelector('input'),status=picker.querySelector('[role=status]');
+  const rows=picker.querySelector('.wfPickRows'),more=picker.querySelector('[data-wf-more]');
+  const modes=[...picker.querySelectorAll('[data-wf-mode]')];
+  const fill=(el,html)=>{if(el.innerHTML!==html)el.innerHTML=html;};
+  let auto=false,limit=20,last='',source=null,lastOptions='';
+  function paint(){
+    if(!picker.open)return;
+    const {agent,byRole,pin,tag}=flowStepRoute(row);
+    const words=search.value.toLowerCase().trim().split(/\s+/);
+    const choices=[],online=operationOnline();
+    for(const b of modes)b.setAttribute('aria-pressed',String(auto===(b.dataset.wfMode==='auto')));
+    const matches=text=>words.every(w=>text.toLowerCase().includes(w));
+    if(online){
+      // Group only when the user explicitly asks for automatic dispatch.
+      const devices=new Map(pool.nodes.map(n=>[n.id,n]));
+      for(const [id,group] of taskTargetChoices(pool.nodes,{byRole,tag},Infinity,true).groups){
+        const members=[];
+        for(const [node,names] of group.members){
+          const n=devices.get(node),device=agentWithId(n.name,node);
+          const title=byRole?'岗位 · '+id:names[0];
+          const line=device+(byRole?' · '+names.join('、'):'');
+          members.push(line);
+          if(!auto&&matches(title+' '+line))choices.push({id,node,title,line,state:n.online?'在线':'离线'});
+        }
+        if(auto&&matches(id+' '+members.join(' '))){
+          const title=byRole?'岗位 · '+id:group.names.size===1?agentWithId([...group.names][0],id):id;
+          const line=members.slice(0,3).join('、')+(members.length>3?' 等':'');
+          choices.push({id,node:'',title,line,state:members.length+' 台'});
+        }
+      }
+    }
+    status.textContent=!online?'连接中断，恢复后可重新选择。':!choices.length?
+      (tag?'没有匹配项，请核对搜索词、标签和接单授权。':'暂无匹配项，请核对搜索词和接单授权。'):
+      choices.length+' 项 · '+(auto?'由符合条件的设备接单，搜索词不会限制调度范围。':'只派给选中的设备。离线时等待。');
+    fill(rows,choices.slice(0,limit).map(({id,node,title,line,state})=>
+      `<button type="button" data-wf-target="${esc(id)}" data-wf-node="${esc(node)}" aria-pressed="${agent===id&&pin===node}">
+        <b>${esc(title)}</b><span>${esc(state)}</span><small>${esc(line)}</small></button>`).join(''));
+    more.hidden=limit>=choices.length;
   }
-  let last='';
+  picker.ontoggle=()=>{
+    if(picker.open){
+      search.value='';limit=20;
+      auto=false;paint();
+      // Keep the mode, search and first choices together when the inspector is short.
+      const pane=picker.closest('#fcInspector');
+      if(pane){
+        const bounds=pane.getBoundingClientRect(),box=picker.getBoundingClientRect();
+        if(box.bottom>bounds.bottom||box.top<bounds.top)pane.scrollTop+=box.top-bounds.top-6;
+      }
+    }else rows.replaceChildren();
+  };
+  search.oninput=e=>{e.stopPropagation();limit=20;paint();};
+  search.onchange=e=>e.stopPropagation();
+  search.onkeydown=e=>{
+    if(e.key==='Enter')e.preventDefault();
+    if(e.key==='Escape'){e.preventDefault();picker.open=false;picker.querySelector('summary').focus();}
+  };
+  for(const b of modes)b.onclick=()=>{auto=b.dataset.wfMode==='auto';limit=20;paint();};
+  more.onclick=()=>{limit+=20;paint();};
+  rows.onclick=e=>{
+    const button=e.target.closest('[data-wf-target]');
+    if(!button||!operationOnline()||!rows.contains(button))return;
+    const {wfTarget:id,wfNode:pin}=button.dataset;
+    const {byRole,tag}=flowStepRoute(row);
+    const candidate=taskTargetChoices(pool.nodes,{byRole,tag,agent:id}).groups.get(id);
+    if(!candidate||(pin&&!candidate.nodes.has(pin))||(!pin&&!auto)||!Array.from(pinField.options).some(o=>o.value===pin)){
+      paint();return;
+    }
+    pinField.value=pin;
+    agentField.value=id;
+    picker.open=false;
+    agentField.dispatchEvent(new Event('input',{bubbles:true}));
+    picker.querySelector('summary').focus();
+  };
   return ({agent,byRole,pin,tag})=>{
-    // The generic route switch resets the datalist on change.
-    if(input('agent').getAttribute('list')!==lists.agent.id)input('agent').setAttribute('list',lists.agent.id);
-    const key=JSON.stringify([agent,byRole,pin,tag]);
-    if(last===key)return;
-    last=key;
+    agentField.removeAttribute('list');
+    const key=JSON.stringify([agent,byRole,pin,tag,operationOnline()]);
+    if(last===key&&source===pool.nodes)return;
+    source=pool.nodes;last=key;
+    row.querySelector('[data-agent]').textContent=byRole?'岗位 ID':'智能体 ID';
     const {groups,tags,skills}=taskTargetChoices(pool.nodes,{agent,byRole,pin,tag},200);
-    const fill=(list,html)=>{if(list.innerHTML!==html)list.innerHTML=html;};
-    fill(lists.agent,[...groups].map(([id,g])=>{
-      const label=g.names.size>1?'多个名称':g.names.values().next().value;
-      return option(id,[label,g.nodes.size>1?g.nodes.size+' 台设备':''].filter(Boolean).join(' · ')||id);
-    }).join(''));
+    const options=option('','自动调度')+pool.nodes.map(n=>option(n.id,agentWithId(n.name,n.id))).join('')+
+      (pin&&!findNode(pin)?option(pin,pin+' · 尚未上报'):'');
+    if(lastOptions!==options){
+      pinField.innerHTML=options;
+      lastOptions=options;
+      pinField.value=pin;
+    }
     fill(lists.tag,selectItems([...tags]));
     fill(lists.skill,selectItems([...skills].sort()));
-    const match=groups.get(agent);
-    hint.hidden=!agent;
-    hint.textContent=!agent?'':!match?'当前清单未匹配此目标。请核对设备、标签和接单授权。':
-      (match.names.size>1?'各设备上的名称不同。':match.names.size?[...match.names][0]+' · ':'')+
-      '目标匹配 '+match.nodes.size+' 台设备。'+(match.nodes.size>1?'如需固定设备，请选择执行节点。':'')+
-      '技能与空闲情况请预检。';
+    const match=groups.get(agent),{member,device}=flowTargetLabel({agent,byRole,pin});
+    head.textContent=agent?(byRole?'岗位 · ':'')+member:byRole?'选择岗位及设备':'选择智能体及设备';
+    summary.textContent=pin?'指定设备 · '+device:agent?'自动调度 · '+(match?.nodes.size||0)+' 台匹配':'按设备名称、智能体或 ID 查找';
+    hint.hidden=!agent||(!!match&&!!pin&&findNode(pin)?.online&&operationOnline());
+    hint.textContent=!operationOnline()?'连接中断，当前显示上次清单。':!match?'当前清单未匹配此目标。请核对设备、标签和接单授权。':
+      pin?'设备离线，固定目标不会转派。':match.nodes.size>1?'匹配 '+match.nodes.size+' 台设备。要指定其中一台，请点上方接单目标。':'未固定设备，同一目标可由其他匹配设备接单。';
+    paint();
   };
 }
+
 
 // A customized source is an opaque step identity. Its index is calculated only
 // when rendering and submitting. Deletion never rebinds it to a replacement.
@@ -838,7 +954,7 @@ function flowHandoffs(draft,inspector,redraw){
       if(!state.has(row))setup(row);
       const {ref,output}=state.get(row),s=flowStepRoute(row);
       state.get(row).suggest(s);
-      ref.label=`步骤 ${i+1} · ${s.byRole?'岗位 ':''}${s.agent||'待填写'}${s.pin?' · '+s.pin:''}${output.value?' · '+output.value:''}`;
+      ref.label=`步骤 ${i+1} · ${flowTargetLabel(s).label}${output.value?' · '+output.value:''}`;
       return ref;
     });
     const consumers=shared.querySelector('#wfConsumers');

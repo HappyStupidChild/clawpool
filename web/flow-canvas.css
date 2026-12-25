@@ -155,3 +155,23 @@ dialog#editor[open]:has(#wfEditor) {
   #fcInspector .wfInputs summary,#fcInspector .wfInputs .tick,#fcInspector .wfSourcesHead button { min-height:44px; }
   #wfShared textarea { font-size:16px; }
 }
+
+/* The control stays within the current step, including on a narrow phone. */
+#wfEditor .wfTarget { min-width:0; border:1px solid #c7d7fb; border-radius:10px; background:#f5f8ff; }
+#wfEditor .wfTarget summary { display:flex; align-items:center; min-height:48px; padding:9px 11px; gap:9px; color:#214db8; list-style:none; }
+#wfEditor .wfTarget summary::-webkit-details-marker { display:none; }
+#wfEditor .wfTarget summary>span { min-width:0; flex:1; display:grid; gap:3px; }
+#wfEditor .wfTarget summary>.icon:last-child { transition:transform .15s; }
+#wfEditor .wfTarget[open] summary>.icon:last-child { transform:rotate(90deg); }
+#wfEditor .wfTarget b { font-size:13px; line-height:1.45; font-weight:600; overflow-wrap:anywhere; }
+#wfEditor .wfTarget small { font-size:12px; line-height:1.45; color:#526687; font-weight:400; overflow-wrap:anywhere; }
+#wfEditor .wfPickBody { padding:0 9px 9px; margin:0; display:grid; gap:8px; grid-template-columns:minmax(0,1fr); }
+#wfEditor .wfPickModes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+#wfEditor .wfPickBody button { min-height:var(--control-height); font-size:13px; padding:7px; line-height:1.4; }
+#wfEditor .wfPickBody [aria-pressed=true] { border-color:#759aea; background:#e5edff; color:#163eaa; }
+#wfEditor .wfPickRows { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; max-height:min(280px,40dvh); overflow:auto; overscroll-behavior:contain; }
+#wfEditor .wfPickRows button { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 8px; text-align:left; }
+#wfEditor .wfPickRows small { grid-column:1/-1; }
+#wfEditor .wfPickRows button span { color:#46618d; font-size:12px; }
+#wfEditor .wfPickRows button:focus-visible { outline-offset:-3px; }
+#wfEditor .wfTarget [hidden] { display:none; }
