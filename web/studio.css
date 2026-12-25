@@ -167,3 +167,10 @@ body:has(#studio.stWide){overflow:hidden}
 @media(max-width:360px){
   #studio #stCanvas > #stEdit button {padding-inline:2px;font-size:12px}
 }
+#studio #stProps > :is(.stSchedule,.stDelay) {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px;align-items:end}
+#studio #stProps .stResourceActions {justify-content:space-between}
+#studio #stProps .stResourceActions button,#studio #stProps .stOrder button {padding:5px 8px;font-size:12px}
+#studio #stProps .stOrder {display:flex;gap:4px;flex-wrap:wrap}
+#studio #stProps section>div>span {flex:1 1 100px}
+#studio #stProps [data-field=separator] {font-family:ui-monospace,monospace}
+#studio #stProps .stSchedule input {min-width:0}

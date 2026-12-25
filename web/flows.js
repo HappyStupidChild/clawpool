@@ -882,6 +882,64 @@ function flowSuggestions(row,index){
 }
 
 
+// Keep rules attached to a step even if moving it changes which settings
+// are allowed. An incompatible saved value must remain visible and editable.
+function flowRuleControls(row,box){
+  const panel=row.querySelector('.wfRules'),get=k=>panel.querySelector('[name='+k+']');
+  const parallel=get('parallel'),delay=get('delaySeconds'),approval=get('approval');
+  const match=get('ifContains'),alternate=get('elsePrompt'),summary=panel.querySelector('small');
+  const position=parallel.closest('label').nextElementSibling;
+  const error=document.createElement('p');
+  error.className='wfRuleError';
+  error.setAttribute('role','alert');
+  panel.querySelector('summary').after(error);
+  const sources=document.createElement('button');
+  sources.type='button';sources.className='simple wfRuleSources';
+  sources.onclick=()=>{
+    box.open=true;
+    const target=box.querySelector('[data-wf-source]')||box.querySelector('summary');
+    target.focus({preventScroll:true});
+    box.querySelector('.wfResults').scrollIntoView({block:'center'});
+  };
+  match.closest('label').before(sources);
+  alternate.closest('label').nextElementSibling.textContent='条件区分大小写。改选前序结果也会更改交接内容。两条指令使用同一接单范围。';
+  return (rule,i,total,start,steps)=>{
+    const grouped=!!rule.parallel,first=i===0,last=i===total-1,seconds=rule.delaySeconds??0;
+    const conditional=!!(rule.ifContains||rule.elsePrompt);
+    const invalidDelay=delay.validity.badInput||!Number.isSafeInteger(seconds)||seconds<0||seconds>604800;
+    const hasRules=rule.approval||rule.delaySeconds||invalidDelay||conditional;
+    parallel.disabled=!grouped&&(first||last||!!hasRules);
+    approval.disabled=(first||grouped)&&!approval.checked;
+    delay.disabled=(first||grouped)&&!delay.value&&!delay.validity.badInput;
+    match.disabled=alternate.disabled=(first||grouped)&&!match.value&&!alternate.value;
+    position.textContent=first?'首步直接开始。至少需要三步才能并行，请在第二步勾选并行，最后一步独立汇总。':
+      last?'最后一步独立汇总，可在本步设置等待、审批或条件。':
+      grouped?'与第 '+(start+1)+' 步同组，整组成功后继续。取消并行后可单独设置规则。':
+      hasRules?'如需与上一步并行，请先清空本步的等待、审批和条件。':
+      '同组可以同时接单，下一组等待整组成功。';
+    // Hide the unavailable controls as a group, except when there is
+    // existing input to correct after reordering.
+    panel.classList.toggle('wfGroupMember',(first||grouped)&&!hasRules);
+    sources.hidden=first||grouped;
+    // A textarea blur dispatches change before the touch click. Replacing the
+    // tapped button's text node at that point can cancel the click on WebKit.
+    const caption=steps.length===1?'条件依据 · 第 '+steps[0]+' 步结果 · 更改':
+      '选择条件依据 · 已选 '+steps.length+' 项前序结果';
+    if(sources.textContent!==caption)sources.textContent=caption;
+    const issue=grouped&&(first||last)?'首步与最终汇总不能设为并行。请取消并行或调整顺序。':
+      (first||grouped)&&hasRules?'此位置不能单独设置等待、审批或条件。请清空原设置或调整分组。':
+      invalidDelay?'等待时间须为 0 至 604800 的整数秒。':
+      conditional&&(!rule.ifContains||!rule.elsePrompt)?'请同时填写匹配文字和未匹配时的指令，或清空两项以取消条件。':
+      conditional&&steps.length!==1?'条件只匹配一份前序结果。请在「交接与产出」中只勾选一项。':'';
+    panel.classList.toggle('wfInvalid',!!issue);
+    error.hidden=!issue;
+    if(error.textContent!==issue)error.textContent=issue;
+    summary.textContent=issue?'待核对':[grouped?'并行':'',rule.approval?'审批':'',
+      rule.delaySeconds?rule.delaySeconds+' 秒':'',conditional?'条件':''].filter(Boolean).join(' · ');
+    return issue;
+  };
+}
+
 // A customized source is an opaque step identity. Its index is calculated only
 // when rendering and submitting. Deletion never rebinds it to a replacement.
 function flowHandoffs(draft,inspector,redraw){
@@ -927,7 +985,7 @@ function flowHandoffs(draft,inspector,redraw){
     const output=get('[data-wf-publish]');
     output.oninput=redraw;
     const item={box,output,ref:{},manual:null,include:get('[data-wf-shared]'),options:get('.wfSourceList'),
-      suggest:flowSuggestions(row,++nextRow),
+      suggest:flowSuggestions(row,++nextRow),rules:flowRuleControls(row,box),
       picker:createHandoffPicker({root:get('.wfStepPicker'),mode:'step',onChange:redraw})};
     get('[data-wf-auto]').onclick=()=>{item.manual=null;redraw();};
     get('[data-wf-clear]').onclick=()=>{item.manual=new Set();redraw();};
@@ -972,9 +1030,6 @@ function flowHandoffs(draft,inspector,redraw){
     for(const [i,row] of list.entries()){
       const item=state.get(row),{box,manual,include,options}=item;
       const rule=readRules(row);
-      const ruleLabel=[rule.parallel?'并行':'',rule.approval?'审批':'',rule.delaySeconds?rule.delaySeconds+' 秒':'',
-        rule.ifContains?'条件':''].filter(Boolean).join(' · ');
-      row.querySelector('.wfRules small').textContent=ruleLabel;
       let start=i;
       while(start&&readRules(list[start]).parallel)start--;
       let prev=Math.max(0,start-1);
@@ -998,13 +1053,11 @@ function flowHandoffs(draft,inspector,redraw){
       meter.hidden=!combined.detail||(!upstream&&!(include.checked&&hasShared));
       meter.textContent=meter.hidden?'':'合并去重后 · '+combined.detail+' 最终用量以交接时为准。';
       const tooMany=key=>new Set([...(include.checked?sharedValue[key]:[]),...selected[key]]).size>6;
-      const invalidRules=rule.parallel&&(!i||i===list.length-1)?'首步与最终汇总不能设为并行。':
-        (!i||rule.parallel)&&(rule.approval||rule.delaySeconds||rule.ifContains||rule.elsePrompt)?'请在上一组之后的第一步设置等待、审批或条件。':
-        (rule.ifContains||rule.elsePrompt)&&(!rule.ifContains||!rule.elsePrompt||steps.length!==1)?'条件需选择一项前序结果并填写匹配文字及备用指令。':'';
-      const problem=invalidRules||(invalid?'请填写支持的产出文件名，最多 100 字符，不能有路径、不可见字符或首尾空格。':
+      item.ruleProblem=item.rules(rule,i,list.length,start,steps);
+      const problem=invalid?'请填写支持的产出文件名，最多 100 字符，不能有路径、不可见字符或首尾空格。':
         missing.length?missing.map(ref=>refs.includes(ref)?ref.label+' 已移到同组或后续步骤':'原'+ref.label+' 已移除').join('、')+
-        '。请重新勾选来源，或点击「全部取消」。':tooMany('jobs')||tooMany('files')?'合并共享及本步来源后，历史结果和资料各限 6 项。':combined.problem);
-      item.problem=problem;
+        '。请重新勾选来源，或点击「全部取消」。':tooMany('jobs')||tooMany('files')?'合并共享及本步来源后，历史结果和资料各限 6 项。':combined.problem;
+      item.problem=item.ruleProblem||problem;
       const error=box.querySelector('.wfSourceError');
       error.hidden=!problem;
       error.textContent=problem;
@@ -1013,10 +1066,10 @@ function flowHandoffs(draft,inspector,redraw){
       item.label=problem?'待核对':details.join(' · ')||'不引用';
       box.classList.toggle('wfInvalid',!!problem);
       box.querySelector('summary small').textContent=item.label;
-      box.querySelector('.wfSourcesHint').textContent=!i?'首步没有前序结果。':
+      box.querySelector('.wfSourcesHint').textContent=!start?(i?'本步与首步并行，没有可交接的前序结果。':'首步没有前序结果。'):
         (manual?'自选来源随原步骤移动。':'默认跟随上一组。')+'所选步骤的结果与产出文件会一起交接。';
       box.querySelector('[data-wf-auto]').hidden=!manual;
-      box.querySelector('[data-wf-clear]').hidden=!i&&!manual;
+      box.querySelector('[data-wf-clear]').hidden=!start&&!manual;
       while(options.children.length>earlier.length)options.lastElementChild.remove();
       earlier.forEach((ref,k)=>{
         let label=options.children[k];
@@ -1039,12 +1092,22 @@ function flowHandoffs(draft,inspector,redraw){
   function read(){
     const shared=sync();
     const handoffs=[...rows.children].map((row,i)=>{
-      const {box,problem,handoff}=state.get(row);
+      const {box,problem,handoff,ruleProblem}=state.get(row);
       if(problem){
-        box.open=true;
-        box.querySelector('summary').focus({preventScroll:true});
-        box.querySelector('.wfSourceError').scrollIntoView({block:'center'});
-        lastError='请核对步骤 '+(i+1)+' 的交接与产出设置。';
+        const section=ruleProblem?row.querySelector('.wfRules'):box;
+        section.open=true;
+        // The submit handler temporarily makes fields inert. Do not scroll
+        // again on the next frame or steal focus from a correction in progress.
+        const owner=document.activeElement;
+        section.querySelector(ruleProblem?'.wfRuleError':'.wfSourceError').scrollIntoView({block:'center'});
+        const focusError=()=>{
+          if(!section.isConnected||!section.open||state.get(row)?.problem!==problem)return;
+          if(document.activeElement!==owner&&draft.contains(document.activeElement))return;
+          section.querySelector('summary').focus({preventScroll:true});
+        };
+        if(section.closest('[inert]'))requestAnimationFrame(focusError);
+        else focusError();
+        lastError='请核对步骤 '+(i+1)+(ruleProblem?' 的并行、等待与条件设置。':' 的交接与产出设置。');
         throw Error(lastError);
       }
       return handoff;

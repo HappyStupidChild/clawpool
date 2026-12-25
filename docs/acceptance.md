@@ -2,9 +2,9 @@
 
 ## 平台功能核对
 
-rc.107 回归可在隔离环境执行 `node --test test/worker-catalog.test.mjs test/node-filter.test.mjs test/local-diagnostics.test.mjs test/check-worker-lan.test.mjs test/caddy-control.test.mjs test/certificate-report.test.mjs test/outage-history.test.mjs test/outage-notices.test.mjs`。界面分别执行 `node qa/worker-updates.mjs`、`node qa/certificate-monitor.mjs`、`node qa/outages.mjs` 和 `node qa/teams.mjs`。核对列表落后时的同版标签、受管入口识别、个人中断确认与撤回，以及项目看板三栏。
+rc.108 回归可在隔离环境执行 `node --test test/worker-catalog.test.mjs test/node-filter.test.mjs test/local-diagnostics.test.mjs test/check-worker-lan.test.mjs test/caddy-control.test.mjs test/certificate-report.test.mjs test/outage-history.test.mjs test/outage-notices.test.mjs`。界面分别执行 `node qa/worker-updates.mjs`、`node qa/certificate-monitor.mjs`、`node qa/outages.mjs` 和 `node qa/teams.mjs`。核对列表落后时的同版标签、受管入口识别、个人中断确认与撤回，以及项目看板三栏。
 
-以下清单对应 v1.0.0-rc.107 的九组菜单。手机上先打开「更多」。菜单随账号角色变化，能力还取决于目标设备的版本、授权、当前状态和实际回执。这里列出隔离测试入口与现场验收要求，不能据此判定某台在用 Mac 已经开放权限。
+以下清单对应 v1.0.0-rc.108 的九组菜单。手机上先打开「更多」。菜单随账号角色变化，能力还取决于目标设备的版本、授权、当前状态和实际回执。这里列出隔离测试入口与现场验收要求，不能据此判定某台在用 Mac 已经开放权限。
 
 表中测试名对应 `test/<名称>.test.mjs`，界面脚本对应 `qa/<名称>.mjs`。在隔离检出目录准备样例数据和浏览器。不要用真实生产资料跑示例。第三方应用接入单独按表中静态范围检查。
 
@@ -17,7 +17,7 @@ rc.107 回归可在隔离环境执行 `node --test test/worker-catalog.test.mjs 
 | P0 模型中心 | 资源中心 → 模型中心。验证服务商渠道、密钥轮换与授权、发现和测试、分组、主备顺序、选型、按智能体下发、部门与账号及智能体限额。核对调用量、Token、计价和耗时缺口。 | 测试 `model-center`、`studio`，界面 `models` |
 | P1 企业知识库 | 知识中心 → 企业知识库。核对企业、部门、智能体和个人范围、解析、OCR、网页来源、手动同步、本地稀疏向量检索、问答引用、历史版本及工作流绑定。 | 测试 `knowledge-center`、`library`，界面 `knowledge-center` |
 | P1 AI 员工 | AI 员工 → 员工档案。核对姓名、头像、岗位职责、部门主管、模型、技能、知识库、工作时段、工作量、完成率、成本、成果、评价及在职状态。检查批量建档、调岗、复制和跨机迁移。 | 测试 `staff`、`staff-transfer`，界面 `staff` |
-| P1 工作流 | 任务协作 → 工作流画布。核对智能体、模型、知识库、条件、循环、并行、汇合、文件、审批、HTTP、浏览器、定时、通知和子流程共 14 类节点。检查模板、版本、变量及单节点调试。调试会真实执行。 | 测试与界面 `studio` |
+| P1 工作流 | 任务协作 → 工作流画布。核对智能体、模型、知识库、文本处理、条件、循环、并行、汇合、文件、审批、HTTP、浏览器、定时、通知和子流程共 15 类节点。检查参数、版本、变量、上游顺序和资源刷新。先点「检查」，确认不派单。单节点调试会真实执行。 | 测试与界面 `studio` |
 | P1 远程管理 | 资源中心 → 远程管理、节点管理及 OpenClaw 管理。逐台核对桌面、文件、应用、磁盘、网络、系统更新、电源、登录项、设备分组和批次。检查脱敏配置、身份、复制迁移、工作区、技能、插件、渠道、模型、原生会话、定时任务、模板、差异和恢复。系统安装须由机主确认。 | 测试 `remote-center`、`device-config`、`remote-access`，界面 `remote-center`、`openclaw` |
 | P1 第三方应用接入 | 应用中心 → 应用接入及 API 管理。核对能力、表单版本、授权范围、调用位置、接入说明和平台样例。此项不连接任何第三方服务，不发送业务请求。 | 仅 `qa/api-center-static.mjs` 静态检查及 `qa/api-center-gallery.mjs` 样例截图 |
 | P1 技能市场 | AI 员工 → 技能市场。搜索、核对版本和内容，预览按智能体分发、更新与下架。安装指令技能需执行端另行授权。 | 测试与界面 `skill-market` |
@@ -52,7 +52,7 @@ rc.107 回归可在隔离环境执行 `node --test test/worker-catalog.test.mjs 
 
 ## 自动化规则
 
-在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.107/docs/automation.md)。
+在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.108/docs/automation.md)。
 
 管理员和操作员可以在控制台逐台核查 Mac，也可以用命令行生成验收报告。两种入口共用检查规则。**查看报告、刷新和修改检查条件都不会创建任务或调用模型。** 发送试单是单独的操作，需要明确确认。
 

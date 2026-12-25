@@ -146,7 +146,14 @@ dialog#editor[open]:has(#wfEditor) {
 #fcInspector .wfSourcesHead button { font-size:12px; min-height:32px; }
 .wfSourceList { max-height:230px; overflow:auto; }
 .wfSourceList label { padding:4px; }
-#fcInspector .wfInputs.wfInvalid { border-color:#d88262; }
+#fcInspector .wfInvalid { border-color:#d88262; }
+#fcInspector .wfRules [hidden],#fcInspector .wfRules.wfGroupMember label:has([name=approval]),
+#fcInspector .wfRules.wfGroupMember label:has([name=approval])~* { display:none; }
+#fcInspector .wfRules :is(.wfRuleError,.wfRuleSources) { padding:9px; line-height:1.6; border-radius:8px; overflow-wrap:anywhere; }
+#fcInspector .wfRules .wfRuleError { background:#fff1e6; color:#9d361b; }
+#fcInspector .wfRules .wfRuleSources { width:100%; min-height:42px; white-space:normal; color:#244587; background:#e7efff; font-size:12px; }
+#fcInspector .wfRules label:has(:disabled) { color:#65728a; }
+#fcInspector .wfRules :disabled { cursor:not-allowed; }
 #fcInspector .wfInvalid summary small,#fcInspector .wfInputs .wfSourceError { color:#9d361b; }
 #fcInspector .wfInputs .wfSourceError { padding:9px; border-radius:8px; background:#fff1e6; }
 #fcCards .fcNode.fcIssue .fcCard { stroke:#bc4322; stroke-width:2.4; fill:#fff5ed; }

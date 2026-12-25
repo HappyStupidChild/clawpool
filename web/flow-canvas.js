@@ -173,7 +173,7 @@ function installFlowCanvas(draft){
     tools.querySelector('#fcCount').textContent=list.length+' / 12 步';
     at('Agent').disabled=at('Role').disabled=list.length>=12;
     cards.innerHTML=terminal('开始','#158773','M21 17L29 23 21 29Z')+list.map((row,i)=>{
-      const s=flowStepRoute(row),role=s.byRole,{label,problem}=handoffs.get(row);
+      const s=flowStepRoute(row),role=s.byRole,{label,problem,ruleProblem}=handoffs.get(row);
       const {member,device}=flowTargetLabel(s);
       const title=limited(member||'待选择',18),valid=s.agent&&field(row,'prompt').value.trim();
       const assignment=s.pin?s.pin+(device!==s.pin?' · '+findNode(s.pin)?.name:''):s.agent?'自动调度':'待填写';
@@ -182,7 +182,7 @@ function installFlowCanvas(draft){
       const color=kind?'#087c71':role?'#704bc5':'#235acf';
       const glyph=role?'M4 9H20V20H4Z M9 9V5H15V9 M4 14H20 M12 13V16':'M4 8H20V20H4Z M12 8V4 M9 13V15 M15 13V15';
       const description=esc('步骤 '+(i+1)+'，'+(role?'岗位':'智能体')+' '+(member||'待选择')+'，'+
-        (s.pin?'指定设备 '+device:'自动调度')+'，交接与产出 '+label);
+        (s.pin?'指定设备 '+device:'自动调度')+'，交接与产出 '+label+(ruleProblem?'，并行、等待与条件待核对':''));
       return `<g class="fcNode${problem?' fcIssue':''}${row===selected?' isActive':''}" data-fc-node="${i}" tabindex="0" role="button" aria-pressed="${row===selected}" aria-label="${description}">
         <title>${description}</title>
         <rect class="fcCard" width="192" height="${height}" rx="14"/>

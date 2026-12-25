@@ -47,7 +47,8 @@ try{
     await p.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
     await p.goto(base+'/#'+(role==='employee'?'workbench':'overview'));
     await p.fill('#login [name=token]',token);
-    await p.click('#login [type=submit]');
+    const activate=selector=>process.argv.includes('--touch')?p.tap(selector):p.click(selector);
+    await activate('#login [type=submit]');
     await p.waitForSelector('#moduleBar button:not([hidden])');
     const destinations=await p.locator('#destinations a:not([hidden])').evaluateAll(links=>links.map(a=>({
       path:a.hash.slice(1),group:a.dataset.section,title:moduleNavigation.title(a.hash.slice(1))
@@ -66,8 +67,8 @@ try{
         const link='a[href="#'+item.path+'"]';
         if(width>=741){
           const button='#moduleBar [data-module="'+item.group+'"]';
-          if(await p.getAttribute(button,'aria-pressed')!=='true')await p.click(button);
-          await p.click('#destinations '+link);
+          if(await p.getAttribute(button,'aria-pressed')!=='true')await activate(button);
+          await activate('#destinations '+link);
         }else if(await p.isVisible('#destinations '+link)){
           await p.tap('#destinations '+link);
         }else{

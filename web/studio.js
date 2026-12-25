@@ -25,12 +25,12 @@ function renderStudio(){
   const statuses={active:'执行中',pending:'未开始',job:'等待回执',timer:'等待时间',children:'子流程执行中',sending:'发送中',
     approval:'等待审批',skipped:'已跳过',done:'已完成',failed:'需处理',stopped:'已停止'};
   const tips={transform:'先展开输入模板，再按所选方式处理。只使用本地数据，不调用模型。',agent:'按设备和智能体 ID 派单。任务回执可在任务中心查看。',model:'由调度端直连模型中心，计入发起人额度。仅管理员可选。',
-    knowledge:'按关键词检索前五条资料并保留版本。限 600 字，未命中返回空文本。',browser:'需已启用浏览器技能、支持工具记录的 Worker。独占桌面，未收到工具回执将暂停。',
-    http:'以 POST 发送输入，限管理员选用已配置的接口。接口在调度端 CLAWPOOL_STUDIO_ENDPOINTS 设置。',
-    condition:'按条件将原文传给命中或未命中分支。在下游设置连线。',loop:'每行创建一个子流程，最多 10 行。按输入顺序汇总返回值。',
+    knowledge:'检索问题限 600 字。保留引用版本，未命中返回空文本。',browser:'需已启用浏览器技能、支持工具记录的 Worker。独占桌面，未收到工具回执将暂停。',
+    http:'固定发送 POST JSON（input、requestId），等待 20 秒。仅限管理员使用预设接口，返回 UTF-8 文本。',
+    condition:'按条件将原文传给命中或未命中分支。可在下方选择分支，或从卡片的「是」「否」出口拖线。',loop:'每个非空行创建一个子流程。超出上限整批停止，按原行序汇总结果。',
     parallel:'将输入同时传递给多个下游节点。实际并发遵循设备空闲情况和额度。',join:'等待所有上游完成或跳过，按连线顺序合并有效结果。',
     timer:'等待到指定时间后继续。指定时刻已过则立即执行。',subflow:'按指定版本执行，返回各末端结果。子流程内不能再嵌套子流程或循环。',
-    approval:'暂停并等待发起人复核，同意后继续，拒绝将停止整个流程。',file:'读取固定版本，或保存到文件管理。复制支持二进制文件。',notify:'将内容发送到本人的画布通知，可从运行记录打开。'};
+    approval:'由本次运行的发起人审批。展示下方模板内容，同意后传递该内容，拒绝则停止流程。',file:'读取固定版本，或保存到文件管理。复制支持二进制文件。',notify:'发送给本次发起人，显示在画布的「通知」。正文也是下游收到的输出。'};
   const times=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
   const btn=(op,label,id='',cls='')=>`<button type="button" data-st="${op}" data-key="${esc(id)}" class="${cls}">${esc(label)}</button>`;
   const glyph=k=>`<i class="stColor${kinds[k][2]}">${icon(kinds[k][1])}</i>`;
@@ -366,29 +366,105 @@ function renderStudio(){
     graph();props();
     el('TargetCount').textContent='已刷新 · '+el('TargetCount').textContent;
   }
+  // Draft-only preferences must not be sent as dormant configuration.
+  const modesByNode=new WeakMap(),units=new WeakMap();
+  const durations={s:1,m:60,h:3600,d:86400};
+  const numericModes=new Set(['above','below','atLeast','atMost']);
+  const templateLabels={agent:'任务指令',browser:'浏览器任务指令',model:'用户消息',knowledge:'检索问题',
+    approval:'审批时展示的内容',notify:'站内通知正文',http:'发送的 input 内容',loop:'逐行输入',subflow:'传给子流程的输入',
+    file:'保存的文件内容',parallel:'分发内容',join:'汇合结果模板',condition:'判断内容',transform:'处理前的输入',timer:'等待后传递的内容'};
+  function setMode(n,mode){
+    if(mode===n.mode)return;
+    const memory=modesByNode.get(n)||new Map();
+    modesByNode.set(n,memory);
+    const keys=n.type==='file'?['target','guard','space','folder','filename','template']:['value','replacement'];
+    const prior={};
+    for(const k of keys)if(Object.hasOwn(n,k)){prior[k]=n[k];delete n[k];}
+    memory.set(n.mode,prior);
+    n.mode=mode;
+    if(memory.has(mode))Object.assign(n,memory.get(mode));
+    else if(n.type==='timer'&&mode==='delay')n.value='60';
+    else if(n.type==='file'&&mode!=='save'&&prior.target)Object.assign(n,{target:prior.target,guard:prior.guard});
+    else if(n.type==='condition'&&mode!=='missing'&&prior.value!==undefined&&
+      (!numericModes.has(mode)||Number.isFinite(Number(prior.value))))n.value=prior.value;
+  }
+  const rangeField=(n,key,name,start,end,initial)=>`<label>${name}<select data-field="${key}">${
+    Array.from({length:end-start+1},(_,i)=>opt(String(start+i),String(start+i),(n[key]??initial)===start+i)).join('')
+  }</select></label>`;
+  const memo=(n,k,name,limit=512,rows=2)=>`<label>${name}<textarea rows="${rows}" maxlength="${limit}" data-field="${k}">${esc(n[k]??'')}</textarea></label>`;
+  const showSeparator=value=>(value??'\n\n').replaceAll('\\','\\\\').replaceAll('\n','\\n').replaceAll('\t','\\t').replaceAll('\r','\\r');
+  const readSeparator=value=>value.replace(/\\([\\nrt])/g,(_,k)=>({n:'\n',t:'\t',r:'\r','\\':'\\'})[k]);
+  function separator(n){
+    return textField({separator:showSeparator(n.separator)},'separator',n.type==='join'?'上游结果分隔符':'各行结果分隔符',160)+
+      '<small>用 \\n 换行，\\t 制表。留空直接拼接，最多 80 个字符。</small>';
+  }
+  const resourceNames={knowledge:'检索知识库',model:'渠道与模型',http:'业务接口',loop:'每行执行的流程',subflow:'子流程版本',file:'来源文件 · 固定版本'};
+  const resourceHints={knowledge:'请先在知识库中创建或取得可读权限。',model:'请先在模型中心配置并启用含可用模型的渠道。',
+    http:'请在调度端设置 CLAWPOOL_STUDIO_ENDPOINTS。',file:'请先在文件管理中上传可读文件。',
+    loop:'请先保存一个不含循环或子流程的画布版本。',subflow:'请先保存一个不含循环或子流程的画布版本。'};
+  const needsTarget=n=>!!choices[n.type]&&!(n.type==='file'&&n.mode==='save');
+  const resourceLabel=n=>isStudioTarget(n)?'执行目标':resourceNames[n.type];
+  const adminOnly=n=>['model','http'].includes(n.type)&&!isAdmin();
+  function resourceFields(n){
+    const items=choices[n.type],target=selectedResource(n);
+    let out='';
+    if(needsTarget(n)){
+      const pinned=n.type==='file'&&n.target&&n.guard&&!target;
+      const options=pinned?[{id:n.target,label:'原固定版本 · '+n.target.slice(-6)+'（待核对）',guard:n.guard},...items]:items;
+      out=field(n,'target',resourceNames[n.type],options,options.length?'请选择':'暂无可用选项');
+      if(!options.length)out+=`<small>${adminOnly(n)?'只有管理员可直接调用此资源。':resourceHints[n.type]}</small>`;
+      if(n.target&&!target)out+=`<p class="stWarn">${n.type==='file'?'当前列表未包含原固定版本，检查时将复核该版本。':'原资源或授权已变更，请重新选择。'}</p>`;
+      if(target&&n.type==='file')out+=`<small>${esc(target.label)}${Number.isFinite(target.size)?' · '+(target.size/1024).toFixed(1)+' KiB':''}</small>`;
+    }
+    if(n.type==='file'&&n.mode!=='read'){
+      const folders=choices.folders.filter(x=>x.space===n.space);
+      const invalid=n.folder&&!folders.some(x=>x.id===n.folder);
+      out+=field(n,'space','保存空间',choices.spaces,'请选择空间')+
+        field(n,'folder','目标文件夹',invalid?[{id:n.folder,label:'原目录待核对'},...folders]:folders,'空间根目录')+
+        (invalid?'<small>原目录未在列表中，保存前请核对。</small>':'')+
+        textField(n,'filename','文件名',160)+'<small>用 {{run}} 插入运行编号，不会覆盖同名文件。</small>';
+    }
+    return out+`<div class="stResourceActions">${btn('refreshResources','刷新资源')}<small id="stResourcesNote" role="status"></small></div>`;
+  }
+  async function refreshResources(){
+    const n=current();
+    if(run||!n||!resourceNames[n.type])return;
+    const fresh=await call('list');
+    if(run||current()!==n)return;
+    choices=fresh.choices;graph();props();
+    el('ResourcesNote').textContent='资源已更新';
+  }
+  function timerFields(n){
+    const mode=modes(n,{delay:'延迟执行',at:'指定时刻'});
+    if(n.mode==='at'){
+      const d=new Date(Number(n.value));
+      const local=n.value&&Number.isFinite(+d)?new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,19):'';
+      return mode+`<label>本地时间<input type="datetime-local" step="1" data-field="at" value="${local}"></label>
+        <small>按 ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)} 输入，保存为固定时刻。</small>`;
+    }
+    const unit=units.get(n)||'s',value=n.value?Number(n.value)/durations[unit]:'';
+    return mode+`<div class="stDelay"><label>等待时长<input type="number" min="0" step="any" data-field="value" value="${value}"></label>
+      <label>单位<select data-unit>${Object.entries({s:'秒',m:'分钟',h:'小时',d:'天'}).map(([k,name])=>opt(k,name,k===unit)).join('')}</select></label></div>
+      <small>切换单位会换算时长。最短 1 秒，最长 30 天，须能换算为整秒。</small>`;
+  }
   function config(n){
-    if(isStudioTarget(n))return studioTargetPicker(n);
+    if(isStudioTarget(n))return studioTargetPicker(n)+`<div class="stSchedule">
+      ${rangeField(n,'priority','优先级',0,9,0)}
+      <label>超时（秒）<input type="number" min="30" max="3600" step="1" data-field="timeoutSec" value="${n.timeoutSec??300}"></label></div>
+      <small>优先级越高越先派单。执行超时 30–3600 秒，默认 300 秒。</small>`;
     let extra='';
     if(n.type==='condition')extra=modes(n,{contains:'包含文字',notContains:'不包含文字',equals:'完全等于',startsWith:'开头是',endsWith:'结尾是',above:'数值大于',below:'数值小于',atLeast:'大于等于',atMost:'小于等于',missing:'内容为空'})+
-      (n.mode==='missing'?'':textField(n,'value',['above','below','atLeast','atMost'].includes(n.mode)?'数值':'匹配文字'));
+      (n.mode==='missing'?'':numericModes.has(n.mode)?textField(n,'value','比较数值',512):memo(n,'value','匹配文字'));
     if(n.type==='transform')extra=modes(n,{template:'模板拼接',trim:'移除首尾空白',replace:'查找替换',json:'提取 JSON 字段'})+
-      (n.mode==='replace'?textField(n,'value','查找文字',512)+textField(n,'replacement','替换为（留空即删除）',512):
+      (n.mode==='replace'?memo(n,'value','查找文字')+memo(n,'replacement','替换为（留空即删除）'):
        n.mode==='json'?textField(n,'value','字段路径',512)+'<small>例如 items.0.title 表示第一项的 title。数组从 0 开始。</small>':'');
-    if(n.type==='timer'){
-      const date=new Date(+n.value||0);
-      extra=modes(n,{delay:'延迟执行',at:'指定时刻'})+(n.mode==='delay'?textField(n,'value','延迟秒数'):
-        `<label>本地时间<input type="datetime-local" data-field="at" value="${n.value?new Date(+date-date.getTimezoneOffset()*60000).toISOString().slice(0,16):''}"></label>`);
-    }
+    if(n.type==='timer')extra=timerFields(n);
     if(n.type==='file')extra=modes(n,{read:'读取文本',copy:'跨目录复制',save:'保存文本'});
-    if(choices[n.type]&&!(n.type==='file'&&n.mode==='save')){
-      extra+=field(n,'target',{knowledge:'检索知识库',model:'渠道与模型',http:'业务接口',
-        loop:'每行执行的流程',subflow:'子流程版本',file:'来源文件 · 固定版本'}[n.type],choices[n.type],
-        choices[n.type].length?'请选择':'暂无可用选项');
-      if(n.target&&!label(n))extra+='<p>原资源已变更，请刷新后重新选择。</p>';
-    }
-    if(n.type==='file'&&n.mode!=='read')extra+=field(n,'space','保存空间',choices.spaces,'请选择空间')+
-      field(n,'folder','目标文件夹',choices.folders.filter(f=>f.space===n.space),'空间根目录')+
-      textField(n,'filename','文件名')+'<small>用 {{run}} 插入运行编号，避免同名冲突。</small>';
+    if(resourceNames[n.type])extra+=resourceFields(n);
+    if(n.type==='knowledge')extra+=rangeField(n,'topK','最多返回条数',1,5,5);
+    if(n.type==='model')extra+=memo(n,'system','系统指令（可选）',4000,3)+'<small>固定指令，最多 4000 字。不展开变量，请勿填写密钥。</small>';
+    if(n.type==='loop')extra+=rangeField(n,'limit','最多处理行数',1,10,10);
+    if(n.type==='loop'||n.type==='join')extra+=separator(n);
     return extra;
   }
   function report(n){
@@ -411,8 +487,20 @@ function renderStudio(){
         ${s.status==='failed'?btn('retry','核查后重试'):''}
         ${s.approved?`<small>已由 ${esc(s.approved)} 通过</small>`:''}`}`;
   }
+  function outlets(n){
+    if(!['condition','parallel'].includes(n.type))return '';
+    const targets=draft.nodes.filter(t=>t.from.some(e=>e.id===n.id));
+    const rows=targets.map(t=>{
+      const edge=t.from.find(e=>e.id===n.id);
+      const select=n.type==='condition'?`<select aria-label="${t.id} 的分支" data-outlet="${t.id}">${opt('yes','是',edge.when==='yes')}${opt('no','否',edge.when==='no')}</select>`:'';
+      return `<div><span>${t.id} · ${esc(t.name)}</span>${select}${btn('select','查看',t.id)}</div>`;
+    });
+    return `<h4>${n.type==='condition'?'条件出口':'并行下游'} · ${rows.length}</h4><section>${rows.join('')||'<small>暂无下游，拖出连线或选择下方的「连接下游」。</small>'}</section>`;
+  }
   function props(){
     const n=current(),p=el('Props');
+    const inspect=wireKey||selected;
+    if(p.dataset.inspect!==inspect){p.dataset.inspect=inspect;p.scrollTop=0;}
     if(!run&&wireKey){
       const {src,dest,edge}=connection(wireKey);
       const via=edge.when==='yes'?' · 是':edge.when==='no'?' · 否':'';
@@ -434,43 +522,89 @@ function renderStudio(){
     p.innerHTML=`<header>${glyph(n.type)}<b>${kinds[n.type][0]}</b><small>${n.id}</small></header>
       ${run?`<h3>${esc(n.name)}</h3>${report(n)}`:`
       ${textField(n,'name','节点名称',72)}${config(n)}<small>${tips[n.type]}</small>
-      <h4>上游连线</h4><section>${n.from.map(e=>{
+      ${outlets(n)}
+      <h4>上游连线</h4>${n.from.length>1?'<small>上下顺序决定 {{data}} 的拼接顺序。</small>':''}<section>${n.from.map((e,index)=>{
         const src=node(e.id);
-        return `<div><span>${e.id} · ${esc(src.name)}</span>${src.type==='condition'?`<select aria-label="条件分支" data-when="${e.id}">${opt('yes','是',e.when==='yes')}${opt('no','否',e.when==='no')}</select>`:''}${btn('unlink','断开',e.id)}</div>`;
+        return `<div><span>${e.id} · ${esc(src.name)}</span>${src.type==='condition'?`<select aria-label="条件分支" data-when="${e.id}">${opt('yes','是',e.when==='yes')}${opt('no','否',e.when==='no')}</select>`:''}${n.from.length>1?`<div class="stOrder">${index?btn('sourceUp','上移',e.id):''}${index+1<n.from.length?btn('sourceDown','下移',e.id):''}</div>`:''}${btn('unlink','断开',e.id)}</div>`;
       }).join('')||'<small>接收流程输入</small>'}</section>
       ${sources.length?`<select id="stSource" aria-label="添加上游"><option value="">＋ 添加上游</option>${sources.map(x=>option(x.id,x.id+' · '+x.name)).join('')}</select>`:''}
-      ${n.type==='file'&&n.mode!=='save'?'':`<label>输入模板<textarea rows="3" maxlength="4000" data-field="template" placeholder="{{data}}">${esc(n.template||'')}</textarea></label>
+      ${n.type==='file'&&n.mode!=='save'?'':`<label>${templateLabels[n.type]||'输入模板'}<textarea rows="3" maxlength="4000" data-field="template" placeholder="留空沿用输入">${esc(n.template||'')}</textarea></label>
       <small>{{input}} 原始输入　{{data}} 上游结果</small>
       <div>${['input','data',...n.from.map(e=>e.id)].map(k=>btn('var','{{'+k+'}}'+(node(k)?' · '+node(k).name:''),k)).join('')}</div>`}
       <div>${btn('link',link?'取消连线':'连接下游')}${btn('single','调试此节点')}</div>`}`;
   }
-  function inspectGraph(){
-    const issues=[];
-    const matches=k=>/^(?:input|data)$/.test(k);
+  async function inspectGraph(){
+    const issues=[],seen=new Set();
+    const issue=(n,message,warning=false)=>{
+      const key=(n?.id||'')+'/'+message;
+      if(!seen.has(key))issues.push({n,message,warning});
+      seen.add(key);
+    };
+    if(!draft.name.trim()||/[\p{Cc}\p{Cf}]/u.test(draft.name))issue(null,'请填写有效的画布名称');
+    if(!draft.nodes.length)issue(null,'请先添加节点');
     for(const n of draft.nodes){
-      const problem=message=>issues.push({n,message});
+      const problem=message=>issue(n,message),advice=message=>issue(n,message,true);
       const outgoing=draft.nodes.flatMap(v=>v.from.filter(e=>e.id===n.id));
-      if(!n.name.trim())problem('填写节点名称');
+      if(!n.name.trim()||/[\p{Cc}\p{Cf}]/u.test(n.name))problem('填写有效的节点名称');
       const target=selectedResource(n);
-      if(choices[n.type]&&!(n.type==='file'&&n.mode==='save')&&!target)problem('选择有效的目标或资源');
-      if(isStudioTarget(n)&&target&&!target.ready)problem('当前目标暂不能接单，确认是否等待');
+      if(needsTarget(n)&&!target&&!(n.type==='file'&&n.target&&n.guard)){
+        problem(adminOnly(n)?'此节点需管理员配置':(n.target?'原资源或授权已变更，请重新选择':'请选择')+resourceLabel(n));
+      }
+      if(isStudioTarget(n)){
+        if(target&&!target.ready)advice('当前目标暂不能接单，确认是否等待');
+        if(n.timeoutSec!==undefined&&(!Number.isInteger(n.timeoutSec)||n.timeoutSec<30||n.timeoutSec>3600))
+          problem('超时须为 30 至 3600 秒的整数');
+      }
       if(n.type==='condition'){
         if(n.mode!=='missing'&&!n.value?.trim())problem('补充匹配条件');
-        if(!['yes','no'].every(k=>outgoing.some(e=>e.when===k)))problem('有条件出口未接线，核对是否应在此结束');
+        else if(numericModes.has(n.mode)&&!Number.isFinite(Number(n.value)))problem('比较值必须为有效数字');
+        if(!['yes','no'].every(k=>outgoing.some(e=>e.when===k)))advice('有条件出口未接线，核对是否应在此结束');
       }
       if(n.type==='join'&&n.from.length<2)problem('汇合需要至少两个上游');
       if(n.type==='parallel'&&outgoing.length<2)problem('并行分发需要至少两个下游');
-      if(n.type==='transform'&&(n.mode==='json'||n.mode==='replace')&&!n.value)problem(n.mode==='json'?'填写字段路径':'填写查找文字');
-      if(n.type==='timer'&&!(Number(n.value)>0))problem('指定等待时间');
-      if(n.type==='file'&&n.mode!=='read'&&(!n.space||!n.filename?.trim()))problem('指定文件空间和文件名');
+      if(n.separator?.length>80)problem('结果分隔符最多 80 字');
+      if(n.type==='transform'){
+        if(n.mode==='json'&&!n.value?.split('.').every(k=>k.trim()&&!/[\[\]\p{Cc}]/u.test(k)))
+          problem('填写有效的字段路径，例如 items.0.title');
+        if(n.mode==='replace'&&!n.value)problem('填写查找文字');
+      }
+      if(n.type==='timer'){
+        if(!/^\d{1,13}$/.test(n.value||'')||+n.value<=0||n.mode==='delay'&&+n.value>2592000)
+          problem(n.mode==='at'?'请指定有效时刻':'等待时间须为 1 秒至 30 天内的整秒数');
+        else if(n.mode==='at'&&+n.value<=Date.now())advice('指定时刻已过，运行到此节点时将立即继续');
+      }
+      if(n.type==='file'){
+        if(n.mode==='read'&&target?.size>65536)problem('文本读取限 64 KiB，传输文件请选复制');
+        if(n.mode!=='read'){
+          if(!choices.spaces.some(x=>x.id===n.space))problem('请选择有写入权限的目标空间');
+          const name=n.filename||'';
+          if(!name.trim()||name!==name.trim()||['.','..'].includes(name)||/[\\\/:\p{Cc}\p{Cf}\p{Zp}\p{Zl}]/u.test(name))problem('请检查目标文件名、首尾空格和非法字符');
+          else if(name.replaceAll('{{run}}','x'.repeat(36)).length>160)problem('插入运行号后文件名超过 160 字');
+        }
+      }
       const left=(n.template||'').replace(/\{\{\s*([^{}]*?)\s*\}\}/g,(_,id)=>{
-        if(!matches(id)&&!n.from.some(e=>e.id===id))problem('模板中的 {{'+id+'}} 缺少直接上游');
+        if(!['input','data'].includes(id)&&!n.from.some(e=>e.id===id))problem('模板中的 {{'+id+'}} 缺少直接上游');
         return '';
       });
       if(/[{}]{2}/.test(left))problem('检查模板中的变量括号');
     }
-    modal('检查画布',`<p>${!draft.nodes.length?'请先添加节点。':issues.length?'有 '+issues.length+' 项需要核对。点「定位」编辑相应节点。':'当前节点、连线与资源初检通过。'}这里只核对当前画布，不会运行任务。保存与执行时调度端将再次校验。</p>
-      <section>${issues.map(({n,message})=>`<div><span>${n.id} · ${esc(n.name)}<small>${esc(message)}</small></span>${btn('locate','定位',n.id)}</div>`).join('')}</section>`);
+    let verified=false;
+    if(!issues.some(x=>!x.warning)){
+      try{
+        verified=(await call('check',{name:draft.name,nodes:draft.nodes})).ok===true;
+        if(!verified)issue(null,'调度端未确认检查结果，请核对版本');
+      }catch(error){
+        if(!here())return;
+        const message=error.message||'调度端检查失败，请稍后重试';
+        const named=draft.nodes.filter(n=>message.includes('「'+n.name+'」'));
+        if(named.length)for(const n of named)issue(n,message);
+        else issue(null,message);
+      }
+    }
+    const failed=issues.filter(x=>!x.warning).length;
+    modal('检查画布',`<p>${verified?'调度端已核对参数、连线、资源版本及权限。':'有 '+failed+' 项需要修正，请处理后再次检查。'}
+      ${issues.length>failed?'另有 '+(issues.length-failed)+' 项运行提示。':''}不会保存、派单或调用外部服务。设备状态与运行数据需在执行时再次核对。</p>
+      <section>${issues.map(({n,message,warning})=>`<div><span>${warning?'提示 · ':''}${n?n.id+' · '+esc(n.name):'画布'}<small>${esc(message)}</small></span>${n?btn('locate','定位',n.id):''}</div>`).join('')}</section>`);
   }
   function picker(spec){
     if(run||draft.nodes.length>=32&&!spec.to)throw Error('最多 32 个节点');
@@ -699,18 +833,26 @@ function renderStudio(){
     if(run||!here()||busy)return;
     if(t.id==='stTargetDevice'||t.id==='stTargetQuery')return filterStudioTargets(n);
     if(t.id==='stName')draft.name=t.value;
+    else if(!n)return;
     else if(t.id==='stSource'){if(t.value)wire(t.value,n.id);return;}
+    else if(t.hasAttribute('data-unit')){
+      units.set(n,t.value);props();return;
+    }
     else if(t.dataset.when)n.from.find(x=>x.id===t.dataset.when).when=t.value;
-    else if(k&&n){
-      if(k==='at')n.value=t.value?String(new Date(t.value).getTime()):'';
+    else if(t.dataset.outlet)node(t.dataset.outlet).from.find(x=>x.id===n.id).when=t.value;
+    else if(k){
+      if(k==='at'){
+        const instant=new Date(t.value);
+        n.value=t.value&&Number.isFinite(+instant)?String(+instant):'';
+      }else if(k==='value'&&n.type==='timer'&&n.mode==='delay'){
+        const seconds=Number(t.value)*durations[units.get(n)||'s'];
+        n.value=t.value?String(Math.abs(seconds-Math.round(seconds))<1e-8?Math.round(seconds):seconds):'';
+      }else if(k==='mode')setMode(n,t.value);
+      else if(k==='separator')n[k]=readSeparator(t.value);
+      else if(['topK','limit','priority','timeoutSec'].includes(k))n[k]=t.value===''?'':Number(t.value);
       else n[k]=t.value;
       if(k==='target')n.guard=choices[n.type].find(x=>x.id===t.value)?.guard;
       if(k==='space')delete n.folder;
-      if(k==='mode'){
-        delete n.value;delete n.replacement;
-        if(n.type==='timer'&&n.mode==='delay')n.value='60';
-        if(n.type==='file')for(const field of ['target','guard','folder','space','filename','template'])delete n[field];
-      }
       if(t.tagName==='SELECT')props();
     }else return;
     dirty=true;graph(t.tagName==='SELECT'?'':selected+':'+(k||t.id));
@@ -810,6 +952,15 @@ function renderStudio(){
   }
   async function act(op,id){
     if(op==='refreshTargets')return refreshStudioTargets();
+    if(op==='refreshResources')return refreshResources();
+    if(op==='sourceUp'||op==='sourceDown'){
+      const n=current();
+      if(run||!n)return;
+      const i=n.from.findIndex(x=>x.id===id),j=i+(op==='sourceUp'?-1:1);
+      if(i<0||!n.from[j])return;
+      [n.from[i],n.from[j]]=[n.from[j],n.from[i]];
+      graph();props();return;
+    }
     if(op==='close'){dlg.close();return;}
     if(op==='select'){focusNode(id);return;}
     if(op==='add')return add(id);
@@ -858,7 +1009,7 @@ function renderStudio(){
     if(op==='plus'||op==='minus')return scale(zoom+(op==='plus'?0.1:-0.1));
     if(op==='link'){if(link){link='';branch='';graph();props();}else startLink(selected,'');return;}
     if(op==='var'){
-      const t=el('Props').querySelector('textarea');
+      const t=el('Props').querySelector('[data-field=template]');
       if(t.value.length-(t.selectionEnd-t.selectionStart)+id.length+4>4000)throw Error('输入模板不能超过 4000 字');
       t.setRangeText('{{'+id+'}}',t.selectionStart,t.selectionEnd,'end');t.focus();
       current().template=t.value;dirty=true;graph();return;
