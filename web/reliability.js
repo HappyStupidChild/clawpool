@@ -26,7 +26,7 @@ function renderReliability(panel){
   const fromHash=location.hash.split('/')[2]||'';
   const focus=/^[a-z0-9_-]{1,64}$/i.test(fromHash)?fromHash:'';
   panel.innerHTML=`<section class="panel dcSection" id="relView">
-    <div class="dcLine"><h2>任务核查</h2><button id="relReload">${icon('refresh')} 刷新</button></div>
+    <div class="dcLine"><h2>任务核查</h2><button id="relReload">${icon('refresh')} 刷新记录</button></div>
     <p>这里列出派单时已选可靠性类型的任务。外部操作失败或结果不明时先接管，再核对补传、业务流水和执行机记录。</p>
     <form id="relSearch"><label>查看范围<select id="relScope">
       <option value="attention">异常隔离队列</option><option value="running">等待与执行中</option>

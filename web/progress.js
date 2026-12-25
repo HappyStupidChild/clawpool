@@ -71,7 +71,7 @@ function pgList(data,filter){
       <div class="pgHead"><span>派单目标 / 任务 ID</span><span>来源 / 更新时间</span><span>进度</span><span>当前情况与建议</span><span>操作</span></div>
       ${items.map(pgRow).join('')}
     </div>`:empty(counts.all||filter||$('#pgQ').value||$('#pgTarget').value||$('#pgSource').value?
-      '没有符合条件的任务。可重置筛选，查看其他任务。':'还没有任务。前往 <a href="#jobs">我的任务</a> 创建第一条任务。')}
+      '没有符合条件的任务。可重置筛选，查看其他任务。':'还没有任务。点击上方「我的任务」创建第一条任务。')}
     ${pages>1?`<div class="pgBar pgPages"><small>第 ${page} / ${pages} 页 · 每页 ${pageSize} 条</small>
       <div><button type="button" id="pgFirst" ${page===1?'disabled':''}>首页</button>
       <button type="button" id="pgPrev" ${page===1?'disabled':''}>上一页</button>

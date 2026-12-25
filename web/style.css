@@ -64,6 +64,12 @@ button.primary:hover { background: #1945bb; }
   background: none;
   font-size: 13px;
 }
+/* Align filter and paging controls without enlarging links inside table cells. */
+#content :is(form, .tools, .sectionHead, .dcLine, .ldInspect) button:not(.mgLink),
+#content button.simple:is([id$="Reset"],[id$="Clear"],[id$="Refresh"],[id$="Lookup"]),
+#content :is(.rackrow,.alerts) > button.simple {
+  min-height:var(--control-height); min-width:var(--control-height);
+}
 .simple:hover, .sectionHead a:hover { background: transparent; color: var(--blue); text-decoration: underline; }
 :focus-visible { outline: 2px solid #4176ec; outline-offset: 2px; }
 .icon {

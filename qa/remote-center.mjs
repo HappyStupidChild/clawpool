@@ -37,6 +37,14 @@ try{
       await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/remote-center'+(width===390?'-mobile':'')+'.png')});
   };
   await wait('#rcItems article');
+  // The fixture is in memory. Only change the recorded ID, never request a connection.
+  for(const remoteId of ['123456','654321','']){
+    f.p.transaction(()=>f.p.fleet.remote('mini-01',{remoteId},false));
+    await p.evaluate(()=>refresh(false));
+    await wait(remoteId?'#rcTools [data-peer="'+remoteId+'"]':'#rcTools .rcPair a[href="#nodes/mini-01"]');
+    assert.equal(await p.locator('#rcTools a[href="#nodes/mini-01"]').count(),1);
+    assert.equal(await p.locator('#rcTools [data-action="remoteQuick"]').count(),remoteId?1:0);
+  }
   for(const width of [1440,1024,390,320])await check(width);
   await p.fill('#rcFilter','知识');
   assert.equal(await p.locator('#rcItems article').count(),1);

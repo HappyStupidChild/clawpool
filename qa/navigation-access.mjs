@@ -39,7 +39,42 @@ try{
   await p.fill('#login [name=token]',admin);
   await tap('#login [type=submit]');
   await wait('[data-manage=workerConsole]');
-  assert.equal(await p.locator('#mgCenter .mgTabs').count(),0);
+  const bar='#mgCenter > .mgTabs';
+  const order=['','oncall','configuration','verification','healing','reliability','dispatch','storage','services','backups','versions','notifications'];
+  const toHash=id=>'#management'+(id?'/'+id:'');
+  async function active(id,parent=id){
+    await wait(bar+' a[aria-current="page"][href="'+toHash(parent)+'"]');
+    const snapshot=await p.locator(bar).evaluate(el=>({
+      paths:[...el.querySelectorAll('a')].map(a=>a.hash),
+      active:el.querySelectorAll('a[aria-current]').length,
+      outside:[...el.querySelectorAll('a')].filter(a=>{
+        const r=a.getBoundingClientRect();
+        return r.width<44||r.height<44||r.x<0||r.right>innerWidth+1||a.scrollWidth>a.clientWidth+1;
+      }).map(a=>a.hash)
+    }));
+    assert.deepEqual(snapshot,{paths:order.map(toHash),active:1,outside:[]},id||'home');
+    assert.equal(await p.locator('#managementPanel[data-view]').count(),1);
+    assert.equal(await p.locator('#managementPanel').evaluate(el=>JSON.parse(el.dataset.view)[0]),id||'home');
+  }
+  await active('');
+  await p.fill('#mgSearch','备份');
+  await wait(bar+' a.mgMatch[href="#management/backups"]');
+  assert.equal(await p.locator('[data-manage=mgBackups]').count(),1);
+  assert.match(await p.innerText('#mgMatches'),/上方已标出/);
+  await tap('#mgClear');
+  assert.equal(await p.locator(bar+' .mgMatch').count(),0);
+  // Refreshing the list of allowed pages must not discard a live search.
+  await p.evaluate(()=>{
+    const search=document.querySelector('#mgSearch');
+    search.value='目录';
+    pool.ha={owner:'qa',epoch:'1',members:[]};
+    renderManagement();
+  });
+  await wait(bar+' a[href="#management/availability"]');
+  assert.equal(await p.inputValue('#mgSearch'),'目录');
+  await p.evaluate(()=>{delete pool.ha;renderManagement()});
+  await tap('#mgClear');
+  await active('');
   const catalog=await p.evaluate(()=>managementSections().map(item=>({
     key:item.id,path:item.destination,listed:document.querySelectorAll('[data-manage="'+item.id+'"]').length,
     alias:quickFeatures().find(f=>f.id===item.id)?.destination
@@ -56,7 +91,7 @@ try{
   }
   await tap('#mgClear');
   assert.equal(await p.locator('.mgGroup[data-search-only]:visible').count(),0);
-  for(const [term,path,label=term] of [['群聊','chat/groups','智能体群聊'],['项目管理','teams/projects'],['成本分析','analytics/cost'],['员工绩效','analytics/staff'],['岗位管理','users/positions'],['部门管理','users/departments']]){
+  for(const [term,path,label=term] of [['运行模板','openclaw/templates'],['智能体迁移','openclaw/moves'],['群聊','chat/groups','智能体群聊'],['项目管理','teams/projects'],['成本分析','analytics/cost'],['员工绩效','analytics/staff'],['岗位管理','users/positions'],['部门管理','users/departments']]){
     await tap('#quickOpen');
     await p.fill('#quickQ',term);
     const first=p.locator('#quickRows button').first();
@@ -64,9 +99,29 @@ try{
     await first.tap();
     await p.waitForFunction(path=>location.hash==='#'+path,path);
     assert.equal(await p.innerText('#title'),label);
-    assert.equal(await p.getAttribute('nav [aria-current]','href'),'#'+path);
+    assert.equal(await p.getAttribute('nav [aria-current]','href'),'#'+(path.startsWith('openclaw/')?'openclaw':path));
   }
   await go('management','#mgSearch');
+  for(const width of [1366,390,320]){
+    await p.setViewportSize({width,height:920});
+    for(const id of order.slice(1).concat('')){
+      await tap(bar+' a[href="'+toHash(id)+'"]');
+      await active(id);
+    }
+  }
+  for(const [id,parent] of [['elastic','dispatch'],['rollouts','versions'],['configuration/mini-0','configuration']]){
+    await go('management/'+id,bar+' [aria-current][href="'+toHash(parent)+'"]');
+    await active(id.split('/')[0],parent);
+  }
+  for(const id of ['versions','']){
+    const path=toHash(id).slice(1);
+    await go(path,bar+' [aria-current][href="'+toHash(id)+'"]');
+    await go('openclaw','#ocCenter');
+    if(id)await tap('#ocCenter a[href="#management/versions"]');
+    else await p.goBack();
+    await active(id);
+    assert.equal(await p.locator('#ocCenter').count(),0);
+  }
   async function verify(links){
     const invalid=await p.evaluate(links=>{
       const seen=[...document.querySelectorAll(links)].filter(e=>e.getBoundingClientRect().width>0);
@@ -84,6 +139,10 @@ try{
     const groups=await p.locator('#moduleBar button:visible').evaluateAll(bs=>bs.map(b=>b.dataset.module));
     assert.equal(groups.length,9);
     await verify('#moduleBar button');
+    await verify(bar+' a');
+    await p.focus('#moduleBar [data-module="tasks"]');await p.keyboard.press('ArrowDown');
+    assert.equal(await p.evaluate(()=>document.activeElement.hash),'#jobs');
+    await p.keyboard.press('Escape');
     for(const group of groups){
       await tap('#moduleBar [data-module="'+group+'"]');
       await verify('nav a');
@@ -95,6 +154,28 @@ try{
     await p.keyboard.press('Escape');
     assert.equal(await p.getAttribute('nav a[aria-current]','href'),'#management');
   }
+  for(const width of [1536,1360,1359,1280,1180,1050,1049,980,900,768,740,651,650,430,370,369,320]){
+    await p.setViewportSize({width,height:950});
+    const audit=await p.evaluate(()=>{
+      const ha=pool.ha;
+      const bad=[];
+      for(const enabled of [false,true]){
+        pool.ha=enabled?{owner:'qa',epoch:'1',members:[]}:null;
+        renderManagement();
+        const links=[...document.querySelectorAll('#mgCenter > .mgTabs a')],rows={};
+        for(const link of links){
+          const r=link.getBoundingClientRect();
+          if(r.width<44||r.height<44||link.scrollWidth>link.clientWidth+1||r.right>innerWidth+1)bad.push(link.hash);
+          rows[link.offsetTop]=(rows[link.offsetTop]||0)+1;
+        }
+        if(links.length!==(enabled?13:12)||Object.values(rows).includes(1))bad.push(rows);
+      }
+      pool.ha=ha;renderManagement();
+      return bad;
+    });
+    assert.deepEqual(audit,[],String(width));
+  }
+  await p.setViewportSize({width:1366,height:950});
   await tap('[data-module="staff"]');await tap('nav a[href="#teams"]');
   await wait('#tmRoot');
   await tap('[data-module="resources"]');await tap('nav a[href="#models"]');

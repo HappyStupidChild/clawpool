@@ -12,7 +12,7 @@ function renderElastic(panel){
   const kinds={office:'通用办公',browser:'浏览器',analysis:'数据分析',build:'软件编译',model:'本地推理',desktop:'独占桌面'};
   panel.innerHTML=`<section class="panel dcSection" id="eaView">
     <div class="dcLine"><h2>动态并发与资源画像</h2><div class="dcActions">
-      <a href="#management/dispatch">调度策略</a><button id="eaRefresh">${icon('refresh')} 刷新</button></div></div>
+      <a href="#management/dispatch">调度策略</a><button id="eaRefresh">${icon('refresh')} 刷新资源</button></div></div>
     <p>默认关闭。仅在设备、管理员和资源池允许的上限内调整新派单，保留正在执行的任务。</p>
     <div class="dcLine"><label>查找设备<input type="search" id="eaSearch" placeholder="输入名称或设备 ID"></label>
       <p id="eaStatus" role="status"></p></div>

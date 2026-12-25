@@ -74,7 +74,7 @@ function rsList(data,scope,personal){
   const pages=Math.ceil(total/pageSize);
   const blank=scope.warning?'当前范围内没有需核对的结果。可关闭「需核对」或调整筛选条件。':
     scope.q||scope.source||scope.period?'没有符合条件的结果，请调整筛选条件。':
-    scope.starred?'还没有收藏。在全部结果中点星标，方便下次查看。':'暂无成功任务。前往 <a href="#jobs">'+(personal?'我的任务':'任务队列')+'</a> 查看进度。';
+    scope.starred?'还没有收藏。在全部结果中点星标，方便下次查看。':'暂无成功任务。点击上方「'+(personal?'我的任务':'任务队列')+'」查看进度。';
   return `<div class="rsBar" id="rsCaption"><h2>${scope.starred?'我的收藏':'任务结果'} <small role="status">共 ${rsNumber(total)} 条</small></h2>
       <small>${scope.warning&&total?'任务已成功，使用前请核对正文或附件。':'最近完成优先'}</small></div>
     <div id="rsRows" class="${items.length?'panel':''}">${items.length?`

@@ -70,13 +70,13 @@ function managementSections(){
     ['oncall','mgOncall','值班助手','events','持续跟踪设备、接管告警、对话授权与操作','运维 巡检 记忆 自动 研判'],
     ['availability','mgAvailability','调度主备','server','查看主调度端和备用节点的在线状态','主备 高可用 备用 HA'],
     ['configuration','mgConfiguration','设备配置','settingsGear','管理模型、请求地址、密钥与 Mac 设置','OpenClaw API Key 供应商 渠道 Token 路由 轮换 临时防休眠'],
-    ['verification','mgVerification','集群核验','controls','核对设备保存值、运行差异和变更记录','设置生效 配置漂移 诊断'],
-    ['healing','mgHealing','自愈策略','server','配置受控重启、隔离、资源保护与诊断','恢复 自动 重启 网关 降载'],
-    ['reliability','mgReliability','任务核查','events','业务编号、异常隔离、人工接管与补偿记录','可靠性 重试 超时 补传 防重'],
+    ['verification','mgVerification','集群核验','check','核对设备保存值、运行差异和变更记录','设置生效 配置漂移 诊断'],
+    ['healing','mgHealing','自愈策略','refresh','配置受控重启、隔离、资源保护与诊断','恢复 自动 重启 网关 降载'],
+    ['reliability','mgReliability','任务核查','jobs','业务编号、异常隔离、人工接管与补偿记录','可靠性 重试 超时 补传 防重'],
     ['dispatch','mgDispatch','调度策略','controls','调整负载阈值、并发保留比例和磁盘提醒','高负载 CPU 内存 降载 资源紧张'],
     ['elastic','mgElastic','动态并发与资源画像','controls','设备并发范围、资源样本与浏览器上限','负载 容量 预测 桌面','dispatch'],
     ['storage','mgStorage','存储配额','file','调整每个账号的资料和产出文件容量','知识库 额度 个人空间 容量'],
-    ['services','mgServices','服务体检','events','检查容器、自启和必需服务范围','Docker Redis Temporal 监控 服务管理'],
+    ['services','mgServices','服务体检','server','检查容器、自启和必需服务范围','Docker Redis Temporal 监控 服务管理'],
     ['backups','mgBackups','备份管理','backupIcon','创建加密快照和验证备份','调度端备份 快照 数据库 校验'],
     ['versions','mgVersions','版本与升级','updateIcon','检测和批量升级 Worker，核对 OpenClaw 升级授权','远程更新 WORKER_UPGRADES 授权'],
     ['rollouts','mgRollouts','分阶段升级','updateIcon','软件清单、发布计划、健康观察与停止','灰度 试点 Worker OpenClaw Node RustDesk','versions'],
@@ -91,7 +91,7 @@ function managementTabs(){
   return Object.fromEntries([['home','管理概览'],...managementSections().map(s=>[s.key,s.title])]);
 }
 
-function renderManagement(){
+function renderManagement(force=false){
   if(page!=='management'||!canOpen('management'))return;
   const sections=managementSections();
   const selected=sections.find(s=>s.key===location.hash.split('/')[1]);
@@ -99,14 +99,16 @@ function renderManagement(){
   const identity=JSON.stringify([tab,pool.user.id,['configuration','reliability'].includes(tab)?location.hash:'']);
   let panel=$('#managementPanel');
   if(!panel||panel.dataset.view!==identity){
-    const tabs=[{key:'home',destination:'management',title:'管理概览',icon:'home'},...sections.filter(s=>!s.parent)];
-    const links=selected?tabs.map(s=>
-      `<a href="#${s.destination}"${s.key===(selected.parent||tab)?' aria-current="page"':''}>${icon(s.icon)}${esc(s.title)}</a>`).join(''):'';
     update($('#content'),`<div id="mgCenter">
-      ${links?`<div class="mgTabs" role="navigation" aria-label="管理中心">${links}</div>`:''}
+      <div class="mgTabs" role="navigation" aria-label="管理中心"></div>
       <div id="managementPanel" data-view="${esc(identity)}"></div></div>`);
     panel=$('#managementPanel');
   }
+  // Update the switcher independently. A new HA report must not reset a form.
+  const bar=panel.previousElementSibling;
+  const tabs=[{key:'home',destination:'management',title:'管理概览',icon:'home'},...sections.filter(s=>!s.parent)];
+  update(bar,tabs.map(s=>
+    `<a href="#${s.destination}"${s.id?` data-manage="${s.id}" title="${esc(s.subtitle)}"`:''}${s.key===(selected?.parent||tab)?' aria-current="page"':''}>${icon(s.icon)}<span>${esc(s.title)}</span></a>`).join(''));
   if(tab==='availability')return renderAvailability(panel);
   if(tab==='oncall')return renderOnCall(panel);
   if(tab==='elastic')return renderElastic(panel);
@@ -117,7 +119,7 @@ function renderManagement(){
   if(tab==='configuration')return renderDeviceConfig(panel);
   if(tab==='dispatch'||tab==='storage')return renderResourcePolicy(panel,tab);
   if(tab==='services')return renderManagedServices(panel);
-  if(tab==='backups')return renderManagedBackups(panel);
+  if(tab==='backups')return renderManagedBackups(panel,force);
   if(tab==='versions')return renderManagedVersions(panel);
   return renderManagementLinks(panel,tab);
 }
@@ -148,8 +150,10 @@ function renderManagementLinks(panel,tab){
   const searchable=tab==='home';
   // Keep the overview compact. A query can also find any other allowed shortcut.
   const extraLabel='其他可用功能';
+  const shortcuts=searchable?[...panel.previousElementSibling.querySelectorAll('a[data-manage]')]:[];
+  const inBar=new Set(shortcuts.map(link=>link.dataset.manage));
   if(searchable){
-    const linked=new Set(['management',...groups.flatMap(([,ids])=>ids)]);
+    const linked=new Set(['management',...inBar,...groups.flatMap(([,ids])=>ids)]);
     groups.push([extraLabel,[...features.keys()].filter(id=>!linked.has(id))]);
   }
   if(searchable&&!panel.querySelector('#mgSearch')){
@@ -159,9 +163,9 @@ function renderManagementLinks(panel,tab){
       <span id="mgMatches" role="status"></span></div><div id="mgDestinations"></div>`;
   }
   const body=searchable?panel.querySelector('#mgDestinations'):panel;
-  const standby=searchable&&pool.ha?'<section class="mgHelp panel"><div><h2>主调度端 · '+esc(pool.ha.owner)+'</h2><p>第 '+esc(pool.ha.epoch)+' 任 · '+pool.ha.members.filter(m=>m.node!==pool.ha.owner&&m.recent).length+' 台近期在线的备用节点</p></div><a href="#management/availability">调度主备 →</a></section>':'';
+  const standby=searchable&&pool.ha?'<section class="mgHelp panel"><div><h2>主调度端 · '+esc(pool.ha.owner)+'</h2><p>第 '+esc(pool.ha.epoch)+' 任 · '+pool.ha.members.filter(m=>m.node!==pool.ha.owner&&m.recent).length+' 台近期在线的备用节点</p></div></section>':'';
   update(body,`<p class="mgIntro">${intro}</p>`+threshold+standby+groups.map(([title,ids])=>
-    `<section class="mgGroup" ${title===extraLabel?'data-search-only hidden':''}><h2>${title}</h2><div class="mgItems">${ids.map(id=>features.get(id)).filter(Boolean).map(entry).join('')}</div></section>`
+    `<section class="mgGroup" ${title===extraLabel?'data-search-only hidden':''}><h2>${title}</h2><div class="mgItems">${ids.filter(id=>!inBar.has(id)).map(id=>features.get(id)).filter(Boolean).map(entry).join('')}</div></section>`
   ).join(''));
   if(searchable){
     const input=panel.querySelector('#mgSearch'),count=panel.querySelector('#mgMatches');
@@ -169,22 +173,32 @@ function renderManagementLinks(panel,tab){
       const words=input.value.trim().toLowerCase().split(/\s+/);
       const standby=body.querySelector('.mgHelp');
       if(standby)standby.hidden=!!words[0];
-      let total=0;
+      const matches=(id,group)=>{
+        const entry=features.get(id);
+        const haystack=[group,entry?.title,entry?.subtitle,entry?.aliases].join(' ').toLowerCase();
+        return !!entry&&words.every(w=>haystack.includes(w));
+      };
+      let topMatches=0;
+      for(const link of shortcuts){
+        const id=link.dataset.manage;
+        const match=matches(id,groups.find(([,ids])=>ids.includes(id))?.[0]);
+        link.classList.toggle('mgMatch',!!words[0]&&match);
+        if(match)topMatches++;
+      }
+      let total=topMatches;
       for(const group of body.querySelectorAll('.mgGroup')){
         const extra=group.hasAttribute('data-search-only');
         if(extra&&!words[0]){group.hidden=true;continue;}
         let shown=0;
         const title=extra?'':group.querySelector('h2').textContent;
         for(const link of group.querySelectorAll('[data-manage]')){
-          const entry=features.get(link.dataset.manage);
-          const haystack=[title,entry.title,entry.subtitle,entry.aliases].join(' ').toLowerCase();
-          link.hidden=!words.every(w=>haystack.includes(w));
+          link.hidden=!matches(link.dataset.manage,title);
           if(!link.hidden)shown++;
         }
         total+=shown;
         group.hidden=!shown;
       }
-      const message=total?'共 '+total+' 项':'未找到匹配功能，请更换关键词';
+      const message=total?'共 '+total+' 项'+(words[0]&&topMatches?'，上方已标出 '+topMatches+' 项':''):'未找到匹配功能，请更换关键词';
       if(count.textContent!==message)count.textContent=message;
     }
     input.oninput=filter;
@@ -408,7 +422,7 @@ function workerReleaseControls(host){
     <p>独立安装的 Worker 升级时暂存新包，核验成功后替换旧包。原始启动文件保留，正常升级不会逐版累积。手动下载的安装包、日志和备份另行管理。</p>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.103/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.104/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
       <p>原安装目录为 rc.67 及以上的独立包升级到 rc.70 后会同步本机控制台。若设备提示面板未同步，请按以上步骤修复。原有权限保持不变。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>

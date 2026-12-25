@@ -205,7 +205,7 @@ async function refresh(includeHistory = true) {
     if (initial) { route(); receipts.resume(); }
     else if(includeHistory||!pressingNavigation()){
       const reading=render(includeHistory);
-      if(includeHistory&&page==='teams'){
+      if(includeHistory&&(['teams','openclaw'].includes(page)||location.hash==='#management/backups')){
         await reading;
         if(ticket!==version)return;
       }
@@ -477,8 +477,8 @@ function render(force=false) {
     case 'coverage': return renderCoverage();
     case 'connections': return renderConnections();
     case 'certificates': return renderCertificateMonitor();
-    case 'openclaw':return renderOpenClaw();
-    case 'management': return renderManagement();
+    case 'openclaw': return renderOpenClaw(force===true);
+    case 'management': return renderManagement(force===true);
     case 'commands': return renderOperations();
     case 'operationBatches': return renderOperationBatches();
     case 'users': html = organizationPage(); break;
@@ -514,15 +514,23 @@ function render(force=false) {
 }
 
 // Keep text selections, focus and scroll position across unchanged poll results.
-const views = new WeakMap();
+const views = new WeakMap(), viewRoots = new WeakMap();
 function update(element, html) {
-  if (views.get(element) === html && element.hasChildNodes()) return;
+  // Some modules mount their own DOM. A matching string alone cannot tell us
+  // whether the previous view is still mounted after a round trip.
+  const cached=views.get(element);
+  if(cached && cached.html===html && viewRoots.get(element.firstElementChild||element.firstChild)===cached)return;
   const focused = element.contains(document.activeElement) ? document.activeElement.dataset : null;
   const alerts=element.id==='content'&&page==='overview'&&element.querySelector(':scope > .alerts details[open]');
   const rdHelp=element.id==='content'&&page==='nodes'&&deviceId&&element.querySelector('.rdHelp[open]')?.dataset.node===deviceId;
   const scrolls = new Map([...element.querySelectorAll('[data-scroll-key]')].map(box=>[box.dataset.scrollKey,box.scrollTop]));
-  views.set(element, html);
   element.innerHTML = html;
+  const root=element.firstElementChild||element.firstChild;
+  if(root){
+    const snapshot={html};
+    views.set(element,snapshot);
+    viewRoots.set(root,snapshot);
+  }else views.delete(element);
   if(alerts)element.querySelector('.alerts details')?.setAttribute('open','');
   if(rdHelp)element.querySelector('.rdHelp')?.setAttribute('open','');
   for (const box of element.querySelectorAll('[data-scroll-key]')) box.scrollTop = scrolls.get(box.dataset.scrollKey) || 0;
@@ -938,7 +946,10 @@ $('#forgetSession').onclick=$('#logout').onclick = () => {
   signOut();
 };
 $('#reload').onclick = async()=>{
-  if(await refresh() && pool && $('#warning').hidden&&!$('#tmError')?.textContent) toast('已刷新 · '+clock(pool.now));
+  const origin=location.hash;
+  if(await refresh() && location.hash===origin && pool && $('#warning').hidden &&
+      !$('#tmError')?.textContent&&!$('#ocState')?.textContent&&!$('#mbError')?.textContent)
+    toast('已刷新 · '+clock(pool.now));
 };
 $('#create').onclick = () => compose();
 $('#openSchedules').onclick = () => openSchedules();

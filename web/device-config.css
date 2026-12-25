@@ -64,16 +64,12 @@
 .dcPreview p { margin-top:5px; }
 .dcDiff { display:grid; grid-template-columns:96px minmax(0,1fr); gap:6px; margin-top:4px; font-size:13px; }
 .dcDiff dd b { color:#194bb7; }
-@media(max-width:1180px){
-  #mgCenter .mgTabs a { flex:1 1 11%; padding:8px 2px; flex-direction:column; gap:3px; font-size:13px; }
-}
 @media(max-width:900px){
   .dcHeading label { max-width:100%; }
   .dcModel,.dcCells,.dcEndpoint .dcCells { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .dcEndpoint .dcCells>div:first-child,.dcModel p+p { grid-column:1/-1; }
 }
 @media(max-width:720px){
-  #mgCenter .mgTabs a { flex-basis:21%; font-size:12px; }
   #dcView button,#dcView select,.dcDialog button,.dcDialog select,.dcDialog input:not([type=checkbox]) { min-height:44px; }
   #dcView select,.dcDialog input,.dcDialog select { font-size:16px; }
   .dcTop,.dcSection { padding:15px; }

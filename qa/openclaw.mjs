@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {inspectClaw} from '../lib/claw-config.mjs';
-import {launchPhone} from './phone-browser.mjs';
+import {launchPhone,controllerOffline} from './phone-browser.mjs';
 
 const root=join(import.meta.dirname,'../.local/tmp');
 mkdirSync(root,{recursive:true,mode:0o700});
@@ -44,10 +44,34 @@ try{
   await p.goto('http://127.0.0.1:'+server.address().port+'/#openclaw');
   await p.fill('#login [name=token]',admin);
   await press('#login [type=submit]');
+  const checkView=async tab=>{
+    const tabs=p.locator('#ocCenter > .mgTabs[role=navigation]');
+    await tabs.locator('a[href="#openclaw/'+tab+'"][aria-current=page]').waitFor();
+    assert.equal(await tabs.locator('[aria-current]').count(),1);
+    assert.deepEqual(await tabs.locator('a').evaluateAll(as=>as.map(a=>a.hash)),
+      ['#openclaw/instances','#openclaw/templates','#openclaw/moves']);
+    assert.deepEqual(await p.locator('#ocCenter .ocRelated[role=navigation] a').evaluateAll(as=>as.map(a=>a.hash)),
+      ['#agents','#management/configuration','#remote','#management/verification','#management/versions']);
+    assert.equal(await p.locator('#ocRefresh').count(),0);
+  };
+  await checkView('instances');
+  await p.waitForSelector('[data-oc=report]:enabled');
+  await p.fill('#ocQuery','mini-01');
+  await Promise.all([p.waitForResponse(r=>r.url().endsWith('/api/runtime-templates/list')),press('#reload')]);
+  await p.waitForSelector('#reload:enabled');
+  assert.equal(await p.locator('[data-oc=report]:enabled').count(),1);
+  await controllerOffline(p,true);
+  await checkView('instances');
+  assert.equal(await p.locator('#ocList article').count(),0);
+  await controllerOffline(p,false);
+  await p.waitForSelector('[data-oc=report]:enabled');
+  assert.equal(await p.inputValue('#ocQuery'),'mini-01');
+  await p.fill('#ocQuery','');
   await press('[data-oc="report"]');
   assert.match(await p.innerText('#fields'),/reports/);
   await p.keyboard.press('Escape');
-  await press('[href="#openclaw/templates"]');
+  await press('#ocCenter .mgTabs [href="#openclaw/templates"]');
+  await checkView('templates');
   await press('#ocNew');
   await p.selectOption('#ocSource','0');
   await press('#ocImport');
@@ -79,7 +103,8 @@ try{
   await p.waitForFunction(()=>document.querySelector('#ocPreview')?.innerText.includes('2 → 3'));
   await press('#save');
   await p.waitForFunction(()=>document.querySelector('#ocList')?.innerText.includes('关联 1 台'));
-  await press('[href="#openclaw/moves"]');
+  await press('#ocCenter .mgTabs [href="#openclaw/moves"]');
+  await checkView('moves');
   await press('#ocNew');
   await p.selectOption('#ocMove [name=source]','mini-01');
   await p.selectOption('#ocMove [name=target]','mini-03');
@@ -90,12 +115,17 @@ try{
   await press('#save');
   await p.waitForSelector('[data-oc="stop"]');
   assert.equal(pool.sql('SELECT count(*) n FROM agent_transfers').get().n,1);
-  await press('[href="#openclaw/instances"]');
+  await press('#ocCenter .mgTabs [href="#openclaw/instances"]');
+  await checkView('instances');
   await p.waitForSelector('[data-oc="report"]');
   for(const [width,height] of [[320,640],[390,844],[768,900],[1440,970]]){
     await p.setViewportSize({width,height});
     await p.evaluate(()=>window.scrollTo(0,0));
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+    assert.deepEqual(await p.locator('#ocCenter [role=navigation] a').evaluateAll(as=>as.filter(a=>{
+      const b=a.getBoundingClientRect();
+      return b.width<44||b.height<44||b.left<0||b.right>innerWidth+1||a.scrollWidth>a.clientWidth+2||!a.querySelector('svg')?.getBBox().width;
+    }).map(a=>a.hash)),[],'navigation at '+width);
     if(process.argv.includes('--screenshots')&&[390,1440].includes(width)){
       await p.waitForSelector('#toast',{state:'hidden'});
       await p.screenshot({path:join(import.meta.dirname,'../docs/images/openclaw-center'+(width===390?'-mobile':'')+'.png')});

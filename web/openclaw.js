@@ -1,28 +1,34 @@
 'use strict';
 
-function renderOpenClaw(){
+function renderOpenClaw(force=false){
   if(page!=='openclaw'||!canOpen('openclaw'))return;
   const root=$('#content'),actor=pool.user.id,token=activeToken;
-  const tab=location.hash.split('/')[1]||'instances';
-  const old=$('#ocCenter');
-  if(old?.session===actor+'/'+tab&&old.refreshOC)return old.refreshOC();
   const titles={instances:'实例与 Gateway',templates:'运行模板',moves:'智能体迁移'};
-  root.innerHTML=`<div id="ocCenter"><div class="mgTabs" aria-label="OpenClaw 视图">
+  const selectedTab=()=>{
+    const key=location.hash.split('/')[1];
+    return Object.hasOwn(titles,key)?key:'instances';
+  };
+  const tab=selectedTab();
+  const old=$('#ocCenter');
+  if(old?.session===actor+'/'+tab&&old.refreshOC)return old.refreshOC(force);
+  views.delete(root);
+  root.innerHTML=`<div id="ocCenter"><div class="mgTabs" role="navigation" aria-label="OpenClaw 视图">
     ${Object.entries(titles).map(([id,title])=>`<a href="#openclaw/${id}" ${tab===id?'aria-current="page"':''}>${icon(id==='moves'?'agentsIcon':id==='templates'?'controls':'ocIcon')}${title}</a>`).join('')}
+    </div>
+    <div class="ocRelated" role="navigation" aria-labelledby="ocRelatedTitle">
+    <span id="ocRelatedTitle">相关入口</span>
     <a href="#agents">${icon('agentsIcon')}智能体目录</a><a href="#management/configuration">${icon('server')}模型与服务商</a>
     ${canOpen('remote')?`<a href="#remote">${icon('workerIcon')}远程管理</a>`:''}
     <a href="#management/verification">${icon('controls')}配置核验</a><a href="#management/versions">${icon('updateIcon')}版本与升级</a></div>
     <section class="panel dcSection"><div class="dcLine"><h2>${titles[tab]||titles.instances}</h2>
-      <div class="dcActions"><button id="ocRefresh">${icon('refresh')} 刷新</button>
-      ${tab==='templates'?'<button type="button" class="primary" id="ocNew">新建模板</button>':
-        tab==='moves'?'<button type="button" class="primary" id="ocNew">新建迁移</button>':''}</div></div>
+      ${tab==='instances'?'':`<button type="button" class="primary" id="ocNew">${tab==='templates'?'新建模板':'新建迁移'}</button>`}</div>
       <p id="ocIntro"></p>${tab==='moves'?'<a href="#staff">前往员工档案</a>':''}<p id="ocState" role="status"></p>
       <label>筛选<input id="ocQuery" type="search" placeholder="设备名称、编号或模板名"></label>
       <div id="ocList"></div></section></div>`;
   const panel=$('#ocCenter');
   panel.session=actor+'/'+tab;
   const current=()=>panel.isConnected&&page==='openclaw'&&canOpen('openclaw')&&pool.user.id===actor&&
-    token===activeToken&&sessionStorage.getItem(tokenKey)===token&&(location.hash.split('/')[1]||'instances')===tab;
+    token===activeToken&&sessionStorage.getItem(tokenKey)===token&&selectedTab()===tab;
   const ensure=()=>{if(!current()||!operationOnline())throw Error('连接或账号已变化，请重新进入本页。');};
   const label=id=>agentWithId(findNode(id)?.name,id);
   const cfg=(verb,body={})=>request('runtime-templates/'+verb,body);
@@ -35,14 +41,14 @@ function renderOpenClaw(){
     templates:'按设备预览每个字段的实际差异。旧版本可重新应用，不包含密钥、服务商地址或本机授权。',
     moves:'新建迁移可跨设备交接模型、技能范围和岗位策略。需要同时复制档案、班次和主管关系时，请从「员工档案」发起。目标确认前暂停接单。不会复制会话、文件、登录状态，也不删除原智能体。'};
   $('#ocIntro').textContent=title[tab]||title.instances;
-  let data,next=0,busy=false,error='';
+  let data,next=0,pending=null,error='';
   function draw(){
     if(!current())return;
+    const busy=!!pending;
     const blocked=busy||!!error||!operationOnline();
-    $('#ocRefresh').disabled=busy||!operationOnline();
     if($('#ocNew'))$('#ocNew').disabled=blocked||!data;
     $('#ocState').textContent=!operationOnline()?'已离线，暂时无法操作。':error||(busy?'正在读取…':'');
-    if(!data||error||!operationOnline()){if(!busy)$('#ocList').replaceChildren();return;}
+    if(!data||error||!operationOnline()){update($('#ocList'),'');return;}
     const q=$('#ocQuery').value.toLowerCase().trim();
     const match=(...s)=>s.join(' ').toLowerCase().includes(q);
     let rows;
@@ -75,12 +81,19 @@ function renderOpenClaw(){
     update($('#ocList'),rows.join('')||'<p>暂无符合条件的记录。</p>');
     panel.querySelectorAll('[data-oc]').forEach(b=>{b.disabled=blocked;});
   }
-  async function load(){
-    if(busy||!current()||!operationOnline())return draw();
-    busy=true;error='';draw();
-    try{data=await (tab==='moves'?moves('list'):cfg('list'));}
-    catch{error='读取失败，请重新核对连接及管理权限。';}
-    finally{next=Date.now()+15000;busy=false;draw();}
+  function load(){
+    if(!current()||!operationOnline())return draw();
+    // A write needs its own follow-up read even if a poll already started.
+    const reading=(tab==='moves'?moves('list'):cfg('list')).then(result=>{
+      if(current()&&pending===reading)data=result;
+    }).catch(()=>{
+      if(current()&&pending===reading)error='读取失败，请重新核对连接及管理权限。';
+    }).finally(()=>{
+      if(pending!==reading)return;
+      pending=null;next=Date.now()+15000;draw();
+    });
+    pending=reading;error='';draw();
+    return reading;
   }
   function create(t){
     const nodes=data.nodes;
@@ -275,11 +288,10 @@ function renderOpenClaw(){
     source.onchange();
     $('#ocMove').oninput=()=>{preview=null;$('#save').textContent='检查兼容性';$('#ocPreview').textContent='';};
   }
-  $('#ocRefresh').onclick=load;
   $('#ocQuery').oninput=draw;
   if($('#ocNew'))$('#ocNew').onclick=()=>tab==='moves'?migrate():create();
   $('#ocList').onclick=async e=>{
-    const b=e.target.closest('[data-oc]');if(!b||busy||error)return;
+    const b=e.target.closest('[data-oc]');if(!b||pending||error)return;
     const action=b.dataset.oc,i=Number(b.dataset.index);
     try{
       ensure();
@@ -292,6 +304,12 @@ function renderOpenClaw(){
       ensure();b.disabled=true;await moves('advance',{id:r.id,operation:r.operation,action});await load();
     }catch(error){if(current()){toast(error.message);b.disabled=false;}}
   };
-  panel.refreshOC=()=>Date.now()>=next?load():draw();
-  load();
+  panel.refreshOC=force=>{
+    if(!operationOnline()){
+      pending=null;data=null;next=0;error='';
+      return draw();
+    }
+    return pending||(force||Date.now()>=next?load():draw());
+  };
+  return load();
 }

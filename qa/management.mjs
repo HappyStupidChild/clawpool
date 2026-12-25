@@ -47,6 +47,12 @@ try{
   };
   await login(admin);
   await p.waitForSelector('[data-manage="mgVersions"]');
+  if(process.argv.includes('--screenshots')){
+    for(const [width,height,suffix] of [[1440,1000,''],[390,844,'-mobile']]){
+      await p.setViewportSize({width,height});
+      await p.screenshot({path:join(import.meta.dirname,'../docs/images/management'+suffix+'.png')});
+    }
+  }
   for(const width of [320,390,740,741,768,850,861,921,1080,1081,1210,1239,1240,1280,1281,1349,1350,1366,1440,1536,1639,1640,1680,1799,1800,1920]){
     await p.setViewportSize({width,height:960});
     await p.waitForTimeout(55);

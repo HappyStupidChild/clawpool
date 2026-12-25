@@ -92,7 +92,7 @@ try{
   const added=beat('mini-02').command;
   assert.equal(added.kind,'agent.add');
   beat('mini-02',true,{id:added.id,ok:true});
-  await press('#ocRefresh');await press('[data-oc=complete]');
+  await press('#reload');await press('[data-oc=complete]');
   await p.waitForFunction(()=>document.querySelector('#ocList')?.textContent.includes('已核对并交接'));
   await press('#ocCenter a[href="#staff"]');
   await p.waitForSelector('.sfActions');

@@ -15,7 +15,7 @@ function renderHealing(panel){
   const identity=r=>JSON.stringify([r.node,r.revision,r.fingerprint]);
   const el=id=>panel.querySelector('#heal'+id);
   panel.innerHTML=`<section class="panel dcSection" id="healView">
-    <div class="dcLine"><h2>自愈策略</h2><button id="healRefresh">${icon('refresh')} 刷新</button></div>
+    <div class="dcLine"><h2>自愈策略</h2><button id="healRefresh">${icon('refresh')} 刷新策略</button></div>
     <p>默认关闭。保护只影响新派单。自动重启须单独开启，设备必须先有健康记录，且任务、运维和结果补传均已排空。</p>
     <div class="dcLine"><label>筛选设备<input type="search" id="healSearch" placeholder="设备名或节点 ID"></label>
       <button type="button" class="primary" id="healEdit" disabled>配置所选设备</button></div>

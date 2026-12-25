@@ -7,19 +7,21 @@ function quickFeatures(){
   function add(id,destination,title,subtitle,icon,aliases='',open){
     if(canOpen(destination.split('/')[0]))entries.push({id,destination,title,subtitle,icon,aliases,open});
   }
-  function screen(id,subtitle,icon,aliases=''){
-    add(id,id,moduleNavigation.title(id),subtitle,icon,aliases);
+  function screen(destination,subtitle,icon,aliases='',id=destination){
+    add(id,destination,moduleNavigation.title(destination),subtitle,moduleNavigation.glyph(destination)||icon,aliases);
   }
   const employee=role()==='employee',staff=canOperate();
   if(isAdmin()){
     add('enroll','nodes','接入设备','添加 Mac，核对 Worker 入口','server','首次 注册 接入码 局域网 VPN 批量编号',()=>$('#addDevice').click());
     add('endpoints','nodes','接入地址','查看 Worker、手机管理和应用入口','plug','调度器 IP 网址 连接 手机地址 端口 域名 URL 证书 到期 换证 轮换 HTTPS 手机扫码 二维码',showEndpoints);
-    screen('management','集中管理设备、服务和调度端','settingsGear','后台 设置 管理入口');
+    screen('management','集中管理设备、服务和调度端','settingsGear','管理概览 管理中心 后台 设置 管理入口');
     for(const section of managementSections()){
       const {id,destination,title,subtitle,icon,aliases}=section;
       add(id,destination,title,subtitle,icon,aliases);
     }
-    screen('openclaw','集群实例、运行模板和智能体迁移','ocIcon','OpenClaw 配置 管理 迁移 模型');
+    screen('openclaw','查看各设备的 OpenClaw 实例与 Gateway','ocIcon','实例与 Gateway 网关 配置 管理 模型');
+    screen('openclaw/templates','管理 OpenClaw 模型、并发和超时设置模板','controls','运行模板 新建模板');
+    screen('openclaw/moves','核对 OpenClaw 智能体转移与交接记录','agentsIcon','迁移 智能体交接');
     screen('certificates','查看 Caddy 证书链、续签记录和异常告警','certShield','TLS HTTPS 叶证书 根证书 到期 9443');
     screen('coverage','移出影响评估，检查员工与应用授权','flow','备用 授权覆盖 停机 影响 岗位 暂停接单 维护检查');
   }
@@ -54,8 +56,8 @@ function quickFeatures(){
   screen('executions','核对实际接单的设备和智能体','jobs','领取 历史 重试 补传');
   if(isAdmin()){
     if(!pool.demo){
-      add('orgDepartments','users/departments','部门管理','维护部门、用户与设备的对应关系','orgIcon','组织 部门 归档 调岗');
-      add('orgPositions','users/positions','岗位管理','按部门查看岗位授权和分配智能体','roleIcon','组织 职位 智能体 路由角色');
+      screen('users/departments','维护部门、用户与设备的对应关系','orgIcon','组织 部门 归档 调岗','orgDepartments');
+      screen('users/positions','按部门查看岗位授权和分配智能体','roleIcon','组织 职位 智能体 路由角色','orgPositions');
     }
     add('targetGuides','users','派单说明','按部门设置员工看到的业务名称和说明','people','智能体 岗位 别名 使用说明',()=>openTargetGuides());
     add('appExpiry','apps/?state=expiry','到期巡检','查看即将到期和刚过期的应用令牌','clock','应用到期 过期 令牌 轮换');

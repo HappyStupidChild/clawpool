@@ -3,7 +3,7 @@
 // The manager calls this on every poll. Keep the same controls while the
 // administrator reads the guide, filters rows or confirms a specific file.
 const backupViews=new WeakMap();
-function renderManagedBackups(root){
+function renderManagedBackups(root,force=false){
   let session=backupViews.get(root);
   if(!pool||!isAdmin()||pool.demo){
     root.innerHTML='<p class="panel empty">备份中心仅供正式环境的管理员使用。</p>';
@@ -13,7 +13,7 @@ function renderManagedBackups(root){
     session=managedBackupView(root);
     backupViews.set(root,session);
   }
-  session.refresh();
+  return session.refresh(force);
 }
 
 function managedBackupView(root){
@@ -25,7 +25,6 @@ function managedBackupView(root){
           <div><h2 id="mbTitle">正在读取备份状态</h2><p id="mbSummary">正在核对自动计划和加密快照。</p></div>
         </div>
         <div class="mbTools">
-          <button id="mbRefresh" type="button">${icon('refresh')}刷新</button>
           <button id="mbBackup" type="button" class="primary" aria-describedby="mbPolicy" disabled>${icon('add')}立即备份</button>
         </div>
       </div>
@@ -381,7 +380,6 @@ function managedBackupView(root){
     text('Count',ready?'':'当前无法列出副本。');
     showDrill(d);
     el('Backup').disabled=blocked();
-    el('Refresh').disabled=writing||!online();
     const task=d?.active,last=d?.last;
     if(notice&&(task||!ready||!blockedUntilRead&&receiptKey(last)!==notice.prior))notice='';
     const receipt=last&&!last.automatic?operation(last)+(last.ok?'成功':'失败')+
@@ -591,7 +589,6 @@ function managedBackupView(root){
   };
   filter.onchange=renderRows;
   el('Find').oninput=renderRows;
-  el('Refresh').onclick=()=>{text('Error','');read(true)};
   el('Backup').onclick=()=>ask('backup');
   el('List').onclick=e=>{
     const button=e.target.closest('[data-mb-verify],[data-mb-delete]');
@@ -606,5 +603,8 @@ function managedBackupView(root){
   cancel.onclick=()=>dialog.close();
   dialog.oncancel=e=>{if(writing)e.preventDefault()};
   dialog.onclose=()=>{if(!dialog.open)decision=null};
-  return {current,refresh:()=>read()};
+  return {current,refresh:force=>{
+    if(force&&!writing)text('Error','');
+    return read(force);
+  }};
 }

@@ -58,7 +58,7 @@
 #studio #stProps section>div,#studio #stDialog section>div {padding:8px;border-radius:8px;background:#f4f7fd;margin-bottom:6px;gap:9px}
 #studio section>div>span {flex:1;font-size:13px}
 #studio #stProps section select {width:63px}
-#studio #stProps :is([data-st=unlink],[data-st=var]) {font-size:12px;padding:4px 7px;min-height:31px}
+#studio #stProps :is([data-st=unlink],[data-st=var]) {font-size:12px;padding:4px 7px;min-height:var(--control-height)}
 #studio #stProps [data-st=var]{color:#2d57b4;background:#f2f6ff;border-color:#dce7fb}
 #studio pre {font-size:13px;line-height:1.65;white-space:pre-wrap;overflow:auto;max-height:260px;margin:0;padding:12px;background:#f3f6fa;border-radius:8px}
 #studio #stDialog[open]{display:grid;gap:14px}

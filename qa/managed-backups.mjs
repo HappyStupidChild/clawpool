@@ -98,8 +98,9 @@ try{
   await login(admin);
   await text('#mbTitle','尚未启用自动快照');
   assert.equal(await p.isEnabled('#mbBackup'),false);
+  assert.equal(await p.locator('#mbRefresh').count(),0);
   stop=startSnapshots(pool,env);
-  await p.tap('#mbRefresh');
+  await p.tap('#reload');
   await text('#mbTitle','自动备份正常');
   await wait('[data-mb-verify]');
   assert.equal(await p.locator('.mbRow').count(),1);
@@ -213,7 +214,7 @@ try{
   const data=readFileSync(manual);data[80]^=1;writeFileSync(manual,data);
   offset+=31000;
   await p.selectOption('#mbFilter','manual');
-  await p.tap('#mbRefresh');
+  await p.tap('#reload');
   await wait('[data-check=pending]');
   await p.tap('[data-mb-verify]');await confirm('verify');
   await wait('[data-check=failed]');
@@ -221,11 +222,11 @@ try{
   await text('#mbTitle','有快照校验失败');
   assert.equal(writes.length,scheduleWrites+4);
   unreachable=true;
-  await p.tap('#mbRefresh');
+  await p.tap('#reload');
   await text('#mbTitle','无法读取快照');
   assert.ok(await p.isDisabled('#mbBackup'));
   unreachable=false;
-  await p.tap('#mbRefresh');
+  await p.tap('#reload');
   await wait('[data-check=failed]');
   assert.ok(await p.isHidden('#mbError'));
   await controllerOffline(p,true);
@@ -291,7 +292,7 @@ try{
     const name=prefix+(stamp+i)+'-'+i.toString(16).padStart(24,'0')+'.cps';
     writeFileSync(name,'disposable pagination fixture',{mode:0o600,flag:'wx'});
   }
-  await p.tap('#mbRefresh');
+  await p.tap('#reload');
   await wait('#mbPager');
   await fit(320,560);
   assert.equal(await p.locator('.mbRow').count(),50);
@@ -314,7 +315,7 @@ try{
   // never repopulate the dashboard or enable another account's controls.
   pending={ready:Promise.withResolvers(),release:Promise.withResolvers(),done:Promise.withResolvers()};
   hold=true;
-  await p.tap('#mbRefresh');
+  await p.tap('#reload');
   await pending.ready.promise;
   await p.evaluate(()=>{location.hash='#overview'});
   await p.waitForSelector('#mbPage',{state:'detached'});

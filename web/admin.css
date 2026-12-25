@@ -9,6 +9,7 @@ nav a { flex:none; white-space:nowrap; gap:5px; }
 button[data-action="revoke"], button[data-action="deleteFile"], button[data-action="reject"], button[data-action="revokeUser"] { color:var(--state-failed); margin-left:0; }
 .pick,.tick input { width:16px; height:16px; margin:0; flex:none; cursor:pointer; accent-color:var(--blue); }
 .nodeAlias { min-width:0; }
+.nodeAlias button.simple { min-height:var(--control-height); }
 .deviceName small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:12px; color:var(--muted); }
 .deviceName .simple:hover { color:var(--blue); }
 .rackrow { grid-template-columns:1.5fr .65fr 1.1fr 1.2fr 1.2fr .75fr 65px; }

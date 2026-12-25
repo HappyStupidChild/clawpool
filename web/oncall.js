@@ -20,7 +20,7 @@ function renderOnCall(panel){
   panel.innerHTML=`<div id="duty">
     <section class="panel dcSection">
       <div class="dcLine"><h2>值班助手</h2><div class="dcActions">
-        <button id="dutyReload">${icon('refresh')}刷新</button>
+        <button id="dutyReload">${icon('refresh')}刷新值班状态</button>
         <button id="dutyModel">模型接入</button>
         <button id="dutySettings" class="primary">${icon('controls')}权限与巡检</button></div></div>
       <div id="dutyStats"></div><div id="dutyConnection"></div><div id="dutyModes" class="dcActions"></div><div role="status" id="dutyStatus">正在读取值班状态…</div>

@@ -29,10 +29,13 @@ function renderAnalytics(force=false){
   const filter=previous?.query||{period:'7d',quality:'all'};
   const opts=obj=>Object.entries(obj).map(([k,v])=>option(k,v)).join('');
   const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const related=cost?'usage':staff?'staff':'load';
+  const linkTitle=path=>esc(moduleNavigation.title(path));
+  const guideLink=path=>path===related?`上方的「${linkTitle(path)}」`:`<a href="#${path}">${linkTitle(path)}</a>`;
   views.delete(host);
   host.innerHTML=`<div id="axHome">
     <div class="axLine"><div><h2>${title}</h2><p>${note}</p></div>
-      <div class="axRow"><a href="${cost?'#usage':staff?'#staff':'#load'}">${cost?'用量月报':staff?'员工档案':'负载分析'}${icon('next')}</a>
+      <div class="axRow"><a href="#${related}">${linkTitle(related)}${icon('next')}</a>
         ${isAdmin()?'<button id="axCsv" disabled>导出 CSV</button>':''}</div></div>
     <form id="axFilters" autocomplete="off" class="axBox">
       <div class="axRow"><select aria-label="分析周期" id="axPeriod">${opts(periods)}</select>
@@ -62,10 +65,10 @@ function renderAnalytics(force=false){
         <div id="axRows"></div><div class="axLine" id="axPager"></div>
       </section>
       <details class="axBox" id="axGuide"><summary>如何理解这些数字</summary>
-        <p>仅统计按结束时间落入区间的执行。排队中、运行中和未执行就取消的任务不计。当前负载和并发请查<a href="#load">负载分析</a>。</p>
+        <p>仅统计按结束时间落入区间的执行。排队中、运行中和未执行就取消的任务不计。当前负载和并发请查${guideLink('load')}。</p>
         <p>涉及任务按任务号去重。跨设备、跨组或跨时间段重试时，每组分别去重。成功交付按成功任务去重，执行成功率为成功交付数除以结束次数。每次重试单独计算执行耗时和费用。</p>
         <p>P95 表示至少 95% 的有效样本在此时长内结束。首次等待只统计首次领取前的等待，平均评分只统计已有评价的执行。上一期取紧邻的等长时间段。</p>
-        <p>费用为已知美元估值，采用领取时的归属和单价。迟到用量可能更新历史，缺少费用和评分时显示「—」。<a href="#usage">用量统计</a>可以按现行价重估，月报另按用量入账时间归集。</p>
+        <p>费用为已知美元估值，采用领取时的归属和单价。迟到用量可能更新历史，缺少费用和评分时显示「—」。${guideLink('usage')}可以按现行价重估，月报另按用量入账时间归集。</p>
       </details>
     </div>
     <dialog id="axDialog" aria-labelledby="axDetailTitle"><div class="axLine"><h2 id="axDetailTitle"></h2><button id="axClose" aria-label="关闭明细">${icon('x')}</button></div>
