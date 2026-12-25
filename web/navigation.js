@@ -16,7 +16,7 @@ const moduleNavigation=(()=>{
   const extra={
     'chat/groups':['智能体群聊','people'],'teams/projects':['项目管理','flow'],
     marketplace:['应用市场','plug'],analytics:['使用分析','usage'],'analytics/cost':['成本分析','file'],'analytics/staff':['员工绩效','people'],
-    skillMarket:['技能市场','plug'],apiCenter:['API 管理','controls'],remote:['远程管理','workerIcon'],automation:['自动化中心','clock'],studio:['工作流画布','flow'],knowledge:['企业知识库','roleIcon'],staff:['员工档案','people'],sent:['我的派单','jobs'],following:['我的关注','bell'],results:['结果中心','check'],progress:['任务进度','clock'],
+    skillMarket:['技能市场','plug'],apiCenter:['API 管理','controls'],remote:['远程管理','workerIcon'],automation:['自动化中心','clock'],studio:['工作流画布','flow'],knowledge:['企业知识库','roleIcon'],staff:['员工档案','people'],sent:['我的派单','jobs'],results:['结果中心','check'],progress:['任务进度','clock'],
     'management/oncall':['值班助手','bell'],teams:['团队协作','people'],'users/positions':['岗位管理','roleIcon'],
     connections:['接入诊断','controls'],appOrders:['应用工单','jobs'],load:['负载分析','usage'],executions:['执行记录','clock'],
     'users/departments':['部门管理','orgIcon'],'management/backups':['备份管理','backupIcon']
@@ -46,6 +46,18 @@ const moduleNavigation=(()=>{
     }
   }
   const list=group=>[...anchors.values()].filter(a=>!a.hidden&&a.dataset.section===group);
+  function title(route){
+    if(route==='jobs'&&role()==='employee')return '我的任务';
+    return extra[route]?.[0]||titles[route];
+  }
+  const badgeSelector='#cmBadge,#pendingCount,#appCount,#followBadge,#msgBadge';
+  function alerts(links){
+    return links.map(a=>a.querySelector(badgeSelector)).filter(b=>b&&!b.hidden).map(b=>{
+      const count=b.textContent;
+      const label=b.getAttribute('aria-label')||({cmBadge:'证书异常',pendingCount:count+' 条运维待审批',appCount:count+' 条应用待审批'})[b.id];
+      return {count,label};
+    });
+  }
   function choose(group){
     if(!group||!buttons.has(group)||buttons.get(group).hidden)return;
     selected=group;
@@ -64,10 +76,9 @@ const moduleNavigation=(()=>{
     for(const [group,b] of buttons){
       const links=list(group);
       b.hidden=links.length===0;
-      const alerts=links.map(a=>a.querySelector('#cmBadge:not([hidden]),#pendingCount:not([hidden]),#appCount:not([hidden]),#followBadge:not([hidden]),#msgBadge:not([hidden])'))
-        .filter(Boolean).map(n=>n.textContent);
-      b.classList.toggle('hasAlert',alerts.length>0);
-      b.setAttribute('aria-label',labels.get(group)+(alerts.length?'，有待处理事项':''));
+      const notices=alerts(links);
+      b.classList.toggle('hasAlert',notices.length>0);
+      b.setAttribute('aria-label',[labels.get(group),...notices.map(n=>n.label)].join('，'));
     }
   }
   function sync(){
@@ -109,10 +120,12 @@ const moduleNavigation=(()=>{
         groupItems.push(title);prev=section;
       }
       const copy=link.cloneNode(true);
+      const badge=copy.querySelector(badgeSelector);
+      if(badge)badge.dataset.counter=badge.id;
       for(const e of copy.querySelectorAll('[id]'))e.removeAttribute('id');
       groupItems.push(copy);
     }
     return groupItems;
   }
-  return {configure,sync,menu};
+  return {configure,sync,menu,title,alerts,badgeSelector};
 })();

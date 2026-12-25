@@ -12,6 +12,7 @@
 }
 .rsBar { justify-content:space-between; }
 .rsTop { margin-bottom:12px; }
+.rsTop :is(#rsBack,#rsRefresh) { min-height:40px; }
 #rsBack .icon { transform:rotate(180deg); }
 #rsStamp.rsStale { color:#95530c; }
 #rsForm { display:grid; padding:14px 16px 16px; gap:14px; }
@@ -85,7 +86,7 @@
 .rsActions { margin:12px 0 15px; }
 .rsActions .rsStar { padding:7px 11px; }
 @media(max-width:1120px) {
-  .rsHead,.rsRow { gap:10px; padding-inline:12px; grid-template-columns:2fr .9fr 1.15fr 110px .85fr 40px 90px; }
+  .rsHead,.rsRow { gap:10px; padding-inline:12px; grid-template-columns:2fr .9fr 1.15fr 110px .85fr 40px 93px; }
 }
 @media(max-width:960px) {
   .rsSearch { grid-template-columns:1fr 1fr auto auto; }

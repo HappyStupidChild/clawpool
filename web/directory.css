@@ -87,6 +87,7 @@
 .adLoad b { color:var(--ink); font-weight:600; }
 .adFree strong { font-size:20px; color:#2452c8; }
 .adActions { gap:14px; }
+.adActions > :is(button,a) { min-height:38px; }
 .adActions a:hover { text-decoration:underline; }
 .adRows :is([data-ad=compose],[data-ad=members]) { color:#214cb9; background:#f3f7ff; border-color:#ceddf9; }
 .adRows :is([data-ad=compose],[data-ad=members]):enabled:hover { background:#e5eeff; }
@@ -98,7 +99,7 @@
   #adFilters .tick { justify-content:center; min-height:44px; }
   .adAgent { grid-template-columns:1fr 1.1fr 1fr 125px auto; padding:13px 15px; gap:12px; }
   .adActions { display:grid; grid-template-columns:1fr; justify-items:center; gap:4px; }
-  .adActions button,.adActions a,.adRole button { min-height:38px; }
+  .adRole button { min-height:38px; }
 }
 @media(max-width:940px) {
   .adAgent { grid-template-columns:1fr 1.1fr 1fr 125px; padding:16px; }

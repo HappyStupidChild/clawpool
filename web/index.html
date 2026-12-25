@@ -279,7 +279,8 @@
         <a href="#chat"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2ZM7 9h10M7 13h6"/></svg>统一对话</a>
         <a href="#agents"><svg class="icon"><use href="#agentsIcon"/></svg>智能体目录</a>
         <a href="#commands"><svg class="icon"><use href="#controls"/></svg>运维审批<span id="pendingCount" hidden></span></a>
-        <a href="#jobs"><svg class="icon"><use href="#jobs"/></svg><span id="navJobsLabel" class="navFull">任务队列</span><span class="navShort" aria-hidden="true">任务</span><span id="followBadge" hidden></span></a>
+        <a href="#jobs"><svg class="icon"><use href="#jobs"/></svg><span id="navJobsLabel" class="navFull">任务队列</span><span class="navShort" aria-hidden="true">任务</span></a>
+        <a href="#following" hidden><svg class="icon"><use href="#bell"/></svg>我的关注<span id="followBadge" hidden></span></a>
         <a href="#queue"><svg class="icon"><use href="#clock"/></svg>排队诊断</a>
         <a href="#apps"><svg class="icon"><use href="#plug"/></svg><span class="navFull">应用接入</span><span class="navShort" aria-hidden="true">应用</span><span id="appCount" hidden></span></a>
         <a href="#workflows"><svg class="icon"><use href="#flow"/></svg>工作流</a>
@@ -322,6 +323,7 @@
         </div>
       </header>
       <a hidden id="oncallAlert" href="#management/oncall" role="status"></a>
+      <p id="routeNotice" class="hint" role="status" hidden></p>
       <p id="warning" role="alert" hidden></p>
       <section id="receiptBar" aria-label="提交回执" tabindex="-1" hidden>
         <div role="status" class="receiptText">

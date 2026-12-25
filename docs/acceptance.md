@@ -2,9 +2,9 @@
 
 ## 平台功能核对
 
-rc.101 回归可在隔离环境执行 `node --test test/worker-catalog.test.mjs test/node-filter.test.mjs test/local-diagnostics.test.mjs test/check-worker-lan.test.mjs test/caddy-control.test.mjs test/certificate-report.test.mjs test/outage-history.test.mjs test/outage-notices.test.mjs`。界面分别执行 `node qa/worker-updates.mjs`、`node qa/certificate-monitor.mjs`、`node qa/outages.mjs` 和 `node qa/teams.mjs`。核对列表落后时的同版标签、受管入口识别、个人中断确认与撤回，以及项目看板三栏。
+rc.102 回归可在隔离环境执行 `node --test test/worker-catalog.test.mjs test/node-filter.test.mjs test/local-diagnostics.test.mjs test/check-worker-lan.test.mjs test/caddy-control.test.mjs test/certificate-report.test.mjs test/outage-history.test.mjs test/outage-notices.test.mjs`。界面分别执行 `node qa/worker-updates.mjs`、`node qa/certificate-monitor.mjs`、`node qa/outages.mjs` 和 `node qa/teams.mjs`。核对列表落后时的同版标签、受管入口识别、个人中断确认与撤回，以及项目看板三栏。
 
-以下清单对应 v1.0.0-rc.101 的九组菜单。手机上先打开「更多」。菜单随账号角色变化，能力还取决于目标设备的版本、授权、当前状态和实际回执。这里列出隔离测试入口与现场验收要求，不能据此判定某台在用 Mac 已经开放权限。
+以下清单对应 v1.0.0-rc.102 的九组菜单。手机上先打开「更多」。菜单随账号角色变化，能力还取决于目标设备的版本、授权、当前状态和实际回执。这里列出隔离测试入口与现场验收要求，不能据此判定某台在用 Mac 已经开放权限。
 
 表中测试名对应 `test/<名称>.test.mjs`，界面脚本对应 `qa/<名称>.mjs`。在隔离检出目录准备样例数据和浏览器。不要用真实生产资料跑示例。第三方应用接入单独按表中静态范围检查。
 
@@ -52,7 +52,7 @@ rc.101 回归可在隔离环境执行 `node --test test/worker-catalog.test.mjs 
 
 ## 自动化规则
 
-在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.101/docs/automation.md)。
+在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.102/docs/automation.md)。
 
 管理员和操作员可以在控制台逐台核查 Mac，也可以用命令行生成验收报告。两种入口共用检查规则。**查看报告、刷新和修改检查条件都不会创建任务或调用模型。** 发送试单是单独的操作，需要明确确认。
 

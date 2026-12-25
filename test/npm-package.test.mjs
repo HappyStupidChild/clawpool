@@ -25,7 +25,7 @@ test('npm runtime includes the operations documented for operators and platform 
     '.gitignore','ops/.gitignore','observability/.gitignore','ops/worker-settings.mjs',
     '接入或启动执行机.command','配置执行机.command','执行机控制台.command','ops/worker-panel.mjs','ops/worker-preflight.mjs','lib/worker-network.mjs','lib/worker-share.mjs','lib/dispatch-settings.mjs','ops/worker-ui/index.html','ops/worker-ui/app.js','ops/worker-ui/style.css','ops/onboard.mjs',
     'fleet/manage.mjs','fleet/templates/analyst/AGENTS.md','fleet/templates/analyst/skills/brief-review/SKILL.md',
-    'docs/acceptance.md','docs/recovery.md','docs/platforms.md','docs/operations.md',
+    'docs/acceptance.md','docs/recovery.md','docs/platforms.md','docs/operations.md','docs/usability-review.md',
     'docs/images/oncall.png','docs/images/oncall-observer-mobile.png','docs/images/oncall-model.png',
     'docs/images/oncall-modes-mobile.png','observability/observer.example.json',
     'docs/images/flows-mobile.png','docs/images/flow-canvas.png','docs/images/flow-canvas-mobile.png',

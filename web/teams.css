@@ -4,6 +4,7 @@
 #tmRoot a { font-size:14px; font-weight:600; }
 .tmBar,.tmHeader,.tmBtns { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .tmBar { gap:18px; }
+.tmBar > :is(a,button) { min-height:40px; }
 .tmBar button { margin-left:auto; }
 .tmHeader { justify-content:space-between; }
 #tmError:empty { display:none; }

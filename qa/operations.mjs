@@ -97,12 +97,13 @@ async function fixture(){
     return [review,pending,queued,running,...entries,cancelled,rejected,failed,done,legacy];
   }
   return {base,admin,operator,peer,viewer,employee,clean,api,advance,stats,bulk,initial,batch,legacy,
-    changeReading:()=>{cpu++;beat(1);},review,pending,queued,running};
+    changeReading:()=>{cpu++;beat(1);},review,pending,queued,running,
+    completeRunning:()=>{advance();finish(3,running,true,'隔离执行机已完成');}};
 }
 
 async function exercise(mobile){
   const {base,admin,operator,peer,viewer,employee,clean,api,advance,stats,bulk,initial,batch,legacy,
-    changeReading,review,pending,queued,running}=await fixture();
+    changeReading,review,pending,queued,running,completeRunning}=await fixture();
   const url=part=>base+'/api/'+part;
   const targets=[nodes[4],nodes[6]];
   const valid={nodes:targets,kind:'backup',args:{}};
@@ -304,6 +305,25 @@ async function exercise(mobile){
   await visibility(true);await wait('#opError');await hidden('#opDetail');
   await detail(review,()=>visibility(false));assert.equal(decisions.length,0);await close();
 
+  // A successful state poll after a disconnect must restore applied filters,
+  // never submit an unfinished search or replay a write.
+  // With a controller-only outage there is no OS "online" event.
+  const loseController=async()=>{
+    const url=base+'/api/state',block=r=>r.abort();
+    await p.route(url,block);
+    try{await p.evaluate(()=>refresh(false));await wait('#warning');}
+    finally{await p.unroute(url,block);}
+  };
+  const poll=()=>p.evaluate(()=>refresh(false));
+  await loseController();await wait('#opListError');
+  await query(poll);
+  await p.fill('#opQ','草稿');
+  const previousReads=reads.length;
+  await loseController();await poll();
+  await hidden('#warning');await ready();
+  assert.equal(await p.inputValue('#opQ'),'草稿');assert.equal(reads.length,previousReads);
+  await query('#opReset');
+  assert.equal(starts.length+decisions.length,0);
   // The original 500-item snapshot no longer includes the legacy operation.
   // Verify every page, punctuation as a literal and a batch spanning two Macs.
   const sorted=bulk();
@@ -344,11 +364,19 @@ async function exercise(mobile){
   assert.equal(done.total,2);assert.deepEqual(done.counts,all.counts);
   const one=await query('#opSummary [data-state=running]',{status:'running'});
   assert.deepEqual(one.items.map(c=>c.id),[running]);
+  await detail(running);
+  completeRunning();
+  await p.evaluate(()=>refresh(false));
+  await wait('#opDetail[data-status=done]');
+  assert.ok((await text('#opDetail')).includes('隔离执行机已完成'));
+  await close();
   const byBatch=await search({batchId:batch.batchId});
   assert.deepEqual(byBatch.items.map(c=>c.id),batch.ids);
   await query('#opReset');
   const single=await query(()=>navigate('nodes/'+nodes[1]+'/commands'),{node:nodes[1]});
   assert.deepEqual(single.items.map(c=>c.id),[pending]);
+  await loseController();await wait('#opListError');
+  await query(poll,{node:nodes[1]});
   await advanced();assert.ok(await p.isDisabled('#opNode'));
   const sameBatch=row(pending)+' [data-op=batch]';
   // On the device view a fresh heartbeat changes the header and sparkline.
@@ -555,7 +583,12 @@ async function exercise(mobile){
   // Even after a successful submission, inspecting its new receipt must
   // show only that batch. A later sign-out cannot restore its details.
   await create();
-  const success=await response(start,'#save',201);await hidden('#editor');await wait('#opInspect');await ready();
+  const success=await response(start,()=>delay(start,()=>click('#save'),async()=>{
+    assert.equal(await p.getAttribute('#editForm','aria-busy'),'true');
+    assert.ok(await p.locator('#fields').evaluate(fields=>fields.inert));
+    assert.ok(await p.isDisabled('#save'));
+  }),201);
+  await hidden('#editor');await wait('#opInspect');await ready();
   assert.equal(success.body.status,'pending');
   assert.equal(await stored(),null);assert.equal(stats(),before+6);
   assert.equal(new Set(starts.map((_,i)=>requestId(i))).size,4);

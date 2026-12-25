@@ -4,6 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
+import {master} from '../lib/access.mjs';
 import {createPoolServer} from '../lib/http.mjs';
 import {launchPhone} from './phone-browser.mjs';
 
@@ -15,7 +16,7 @@ const key=()=>randomBytes(32).toString('base64url');
 const now=Date.now(),admin=key();
 const machines=['loopback','https','worker-lan',undefined,...Array(9).fill('worker-lan')];
 const workers=Object.fromEntries(machines.map((_,i)=>['mini-'+i,key()]));
-const {server,fleet}=createPoolServer({admin,workers,file:':memory:',clock:()=>now,accountingEnv:{},recoveryEnv:{},
+const {server,fleet,pool}=createPoolServer({admin,workers,file:':memory:',clock:()=>now,accountingEnv:{},recoveryEnv:{},
   workerUrl:'https://192.168.7.46:9443'});
 let browser;
 try{
@@ -38,6 +39,24 @@ try{
   await p.fill('#login [name=token]',admin);
   await tap('#login [type=submit]');
   await wait('[data-manage=workerConsole]');
+  for(const [term,id] of [['远程管理','remote'],['模型中心','models'],['技能市场','skillMarket'],['动态并发','mgElastic']]){
+    await p.fill('#mgSearch',term);
+    await wait('[data-manage="'+id+'"]');
+    assert.equal(await p.locator('[data-manage="'+id+'"]').count(),1);
+  }
+  await tap('#mgClear');
+  assert.equal(await p.locator('.mgGroup[data-search-only]:visible').count(),0);
+  for(const [term,path,label=term] of [['群聊','chat/groups','智能体群聊'],['项目管理','teams/projects'],['成本分析','analytics/cost'],['员工绩效','analytics/staff'],['岗位管理','users/positions'],['部门管理','users/departments']]){
+    await tap('#quickOpen');
+    await p.fill('#quickQ',term);
+    const first=p.locator('#quickRows button').first();
+    assert.equal(await first.locator('strong').innerText(),label);
+    await first.tap();
+    await p.waitForFunction(path=>location.hash==='#'+path,path);
+    assert.equal(await p.innerText('#title'),label);
+    assert.equal(await p.getAttribute('nav [aria-current]','href'),'#'+path);
+  }
+  await go('management','#mgSearch');
   async function verify(links){
     const invalid=await p.evaluate(links=>{
       const seen=[...document.querySelectorAll(links)].filter(e=>e.getBoundingClientRect().width>0);
@@ -79,6 +98,28 @@ try{
   }
   await tap('#more');await verify('#moreLinks a');
   assert.equal(await p.locator('#moreLinks h3').count(),9);
+  assert.equal(await p.locator('nav [href="#following"] #followBadge').count(),1);
+  // Test changing counters without submitting work, creating approvals or sending notifications.
+  const badges=await p.evaluate(async()=>{
+    const follow=document.querySelector('#followBadge'),message=document.querySelector('#msgBadge');
+    const menu=document.querySelector('#more'),badge=document.querySelector('#moreCount');
+    const saved=[follow,message].map(b=>[b,b.hidden,b.textContent,b.getAttribute('aria-label')]);
+    const followCopy=document.querySelector('#moreLinks [data-counter="followBadge"]');
+    follow.hidden=false;follow.textContent='3';follow.setAttribute('aria-label','3 项关注任务有新动态');
+    message.hidden=false;message.textContent='4';message.setAttribute('aria-label','4 条未读消息');
+    await Promise.resolve();
+    const result=[menu.getAttribute('aria-label'),badge.textContent,followCopy.textContent];
+    for(const [b,hidden,text,label] of saved){
+      b.hidden=hidden;b.textContent=text;
+      if(label)b.setAttribute('aria-label',label);
+      else b.removeAttribute('aria-label');
+    }
+    await Promise.resolve();
+    return [...result,followCopy.hidden===follow.hidden];
+  });
+  assert.match(badges[0],/3 项关注任务有新动态/);
+  assert.match(badges[0],/4 条未读消息/);
+  assert.deepEqual(badges.slice(1),['!','3',true]);
   await tap('#moreLinks [href="#management"]');await tap('[data-manage=workerConsole]');
   await wait('#editor[open]');
   assert.match(await p.innerText('#fields'),/执行机控制台\.command/);
@@ -101,8 +142,28 @@ try{
   assert.equal(await p.locator('[data-transport]').count(),9);
   await p.selectOption('#nfTransport','=待确认');
   assert.match(await p.innerText('#nfRows'),/mini-3/);
+  for(const role of ['operator','viewer','employee']){
+    const token=pool.access.issue({id:'test-'+role,role,...(role==='employee'?{department:'研发',agents:['main']}: {})},master).token;
+    await p.evaluate(()=>signOut());
+    await p.goto(base+'/#management/versions');
+    await p.fill('#login [name=token]',token);await tap('#login [type=submit]');
+    await wait('#routeNotice');
+    assert.match(await p.innerText('#routeNotice'),/当前账号无法访问/);
+    assert.equal(await p.innerText('#title'),role==='employee'?'我的任务':'集群概览');
+    assert.equal(await p.locator('#mgCenter').count(),0);
+    const pages=await p.evaluate(()=>quickFeatures().map(f=>f.destination));
+    assert.ok(!pages.some(d=>d.startsWith('management')));
+    assert.equal(pages.includes('chat/groups'),role!=='viewer');
+    assert.equal(pages.includes('teams/projects'),role==='operator');
+    if(role!=='employee'){
+      await go('nodes/mini-0/location','.deviceTabs');
+      assert.match(await p.innerText('#routeNotice'),/已显示运行状态/);
+    }
+    await go('jobs','#title');
+    await p.waitForSelector('#routeNotice',{state:'hidden'});
+  }
   assert.deepEqual(errors,[]);
-  console.log('PASS primary and secondary SVG navigation, worker console instructions, independent transport filters and certificate groups');
+  console.log('PASS navigation, shortcut targets, role fallback notices, live mobile badges, worker instructions, transport filters and certificate groups');
 }finally{
   await browser?.close();
   server.closeAllConnections();

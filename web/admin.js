@@ -144,14 +144,26 @@ function setupRoute() {
   resetBlueprints();
   resetAudit();
   resetHistory();
-  const [name,id,tab] = location.hash.slice(1).replace(/^executions\?.*/, 'executions').split('/');
+  const [name,requestedId,tab] = location.hash.slice(1).replace(/^executions\?.*/, 'executions').split('/');
   page = canOpen(name) ? name : role()==='employee' ? ((!name||name==='overview')&&canOpen('workbench')?'workbench':'jobs') : 'overview';
+  const id=page===name?requestedId:undefined;
   deviceId = page==='nodes' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id || '') ? id : '';
   deviceTab = Object.hasOwn(deviceTabs,tab) && deviceTabAllowed(tab) ? tab : 'summary';
   batch.clear();
   selected = null;
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  const title = page==='chat'&&id==='groups'?'智能体群聊':page==='teams'&&id==='projects'?'项目管理':deviceId ? '设备详情' : page==='analytics' ? (id==='cost'?'成本分析':id==='staff'?'员工绩效':'使用分析') : role()==='employee' && page==='jobs' ? '我的任务' : titles[page];
+  const tabs=page==='management'?managementTabs():null;
+  const subTitle=tabs&&Object.hasOwn(tabs,id)?tabs[id]:
+    tabs&&id==='rollouts'?'分阶段升级':tabs&&id==='elastic'?'动态并发与资源画像':
+    page==='users'&&pool.demo?'':moduleNavigation.title(page+'/'+id);
+  const title = deviceId ? '设备详情' : subTitle||moduleNavigation.title(page);
+  // Keep the original bookmark so it can be reopened with a different role.
+  const fallback=name&&page!==name&&!(name==='overview'&&role()==='employee');
+  const restrictedTab=deviceId&&Object.hasOwn(deviceTabs,tab)&&!deviceTabAllowed(tab);
+  const notice=$('#routeNotice');
+  notice.hidden=!fallback&&!restrictedTab;
+  notice.textContent=notice.hidden?'':restrictedTab?'当前账号无权查看该设备页面，已显示运行状态。':
+    (Object.hasOwn(titles,name)?'当前账号无法访问此页面':'未找到此页面')+'，已显示「'+title+'」。';
   $('#title').textContent = title;
   document.title = [deviceId,title,'ClawPool'].filter(Boolean).join(' · ');
   moduleNavigation.sync();
@@ -187,6 +199,8 @@ function setupRoute() {
 function edit(title,html,label,submit) {
   $('#editorTitle').textContent = title;
   $('#fields').oninput = null;
+  $('#fields').inert = false;
+  editForm.removeAttribute('aria-busy');
   $('#fields').innerHTML = html;
   $('#save').disabled = false;
   $('#editError').textContent = '';
@@ -215,7 +229,13 @@ function initializeWorkspace() {
     if (!editHandler || submitting) return;
     const handler = editHandler;
     const input = new FormData(editForm);
+    // Snapshot first. Keep field values readable by the handler, but don't
+    // let edits made after submission disappear when the dialog closes.
+    const label = $('#save').textContent;
     submitting = $('#save').disabled = true;
+    $('#save').textContent = '提交中…';
+    $('#fields').inert = true;
+    editForm.setAttribute('aria-busy','true');
     $('#editError').textContent = '';
     try {
       const notice = await handler(input);
@@ -230,7 +250,12 @@ function initializeWorkspace() {
     } finally {
       submitting = false;
       // A preview can replace this editor with a confirmation step that starts locked.
-      if (editHandler === handler) $('#save').disabled = false;
+      if (editHandler === handler) {
+        $('#fields').inert = false;
+        editForm.removeAttribute('aria-busy');
+        if ($('#save').textContent === '提交中…') $('#save').textContent = label;
+        $('#save').disabled = false;
+      }
     }
   };
 }

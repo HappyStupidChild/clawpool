@@ -4,6 +4,7 @@
   container-type:inline-size; overflow-wrap:anywhere;
 }
 #msServices :is(div,section,span,article,b,small,dl,dt,dd) { min-width:0; }
+#msServices > section { margin-top:0; }
 #msServices .msBox { padding:18px 20px; }
 #msServices .msHead,#msServices h2,#msServices .msActions>div,#msSummary,#msServices .msName,
 #msHost>div,#msContainers h3,#msContainers .msUnit>span,#msContainers dl>div {

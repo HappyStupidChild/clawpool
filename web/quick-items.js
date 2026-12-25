@@ -5,16 +5,17 @@
 function quickFeatures(){
   const entries=[];
   function add(id,destination,title,subtitle,icon,aliases='',open){
-    if(canOpen(destination))entries.push({id,destination,title,subtitle,icon,aliases,open});
+    if(canOpen(destination.split('/')[0]))entries.push({id,destination,title,subtitle,icon,aliases,open});
   }
   function screen(id,subtitle,icon,aliases=''){
-    add(id,id,id==='jobs'&&role()==='employee'?'我的任务':titles[id],subtitle,icon,aliases);
+    add(id,id,moduleNavigation.title(id),subtitle,icon,aliases);
   }
   const employee=role()==='employee',staff=canOperate();
   if(isAdmin()){
     add('enroll','nodes','接入设备','添加 Mac，核对 Worker 入口','server','首次 注册 接入码 局域网 VPN 批量编号',()=>$('#addDevice').click());
     add('endpoints','nodes','接入地址','查看 Worker、手机管理和应用入口','plug','调度器 IP 网址 连接 手机地址 端口 域名 URL 证书 到期 换证 轮换 HTTPS 手机扫码 二维码',showEndpoints);
     screen('management','集中管理设备、服务和调度端','settingsGear','后台 设置 管理入口');
+    if(pool.ha)add('mgAvailability','management/availability','调度主备','查看主调度端和备用节点的在线状态','server','主备 高可用 备用 HA');
     add('mgReliability','management','任务核查','业务编号、异常隔离、人工接管与补偿记录','events','可靠性 重试 超时 补传 防重');
     screen('openclaw','集群实例、运行模板和智能体迁移','ocIcon','OpenClaw 配置 管理 迁移 模型');
     add('mgHealing','management','自愈策略','配置受控重启、隔离、资源保护与诊断','server','恢复 自动 重启 网关 降载');
@@ -43,11 +44,13 @@ function quickFeatures(){
     '关注提醒 任务提醒 任务通知 消息推送 ntfy',()=>$('#fwNotices')?.click());
   screen('skillMarket','搜索、审核并向智能体分发技能','plug','技能市场 安装 更新 回退 卸载 SKILL.md Skills');
   screen('staff','员工档案、工作时间、岗位、成果与评价','people','班次 绩效 领导 人员 批量创建 staff');
-  screen('teams','管理团队分工、项目进度和交付审核','people','团队 协作 委派 退回 看板 projects teams');
+  screen('teams','管理团队成员、分工和协作约定','people','团队 协作 委派 teams');
+  screen('teams/projects','按团队、发起人和状态筛选项目，核对进度与交付','flow','项目管理 看板 验收 退回 projects');
   screen('models','业务模型、密钥、路由与批量下发','usage','模型中心 供应商 额度 渠道 API models');
   screen('knowledge','知识检索、版本、引用与回答','file','知识库 OCR 资料 问答 文档同步');
   screen('drive','个人文件、部门与项目共享、版本和回收站','file','文件管理 文件夹 上传 下载 drive');
-  screen('chat','与已授权的智能体单聊或群聊','agentsIcon','智能体 对话 会话 群聊 chat');
+  screen('chat','查看与已授权智能体的全部会话','agentsIcon','智能体 对话 会话 单聊 chat');
+  screen('chat/groups','查看群组或新建跨设备多人对话','people','群聊');
   screen('following','跨设备跟进个人任务状态','bell','任务关注 关注任务 状态变化 提醒 未读 新动态');
   screen('sent','找回自己提交的手动任务和任务编号','jobs','我的派单 个人标题 最近提交 发出 手动派单');
   screen('results','查找、收藏、复制和下载已完成的任务结果','file','执行结果 成果 产物 保存 收藏 下载 TXT');
@@ -106,7 +109,9 @@ function quickFeatures(){
   screen('apiCenter','配置各平台的应用接口与业务表单，导出绑定配置','controls','API 接入 表单 Dify n8n MCP HTTP OpenAPI 扣子 LangGraph');
   screen('apps','查看外部应用、能力与回执','plug','MCP API 第三方 Agent Dify n8n');
   screen('files','查看可用的文件与知识','file','知识库 文档');
-  screen('analytics','任务、设备与效率趋势','usage','使用分析 成本分析 员工绩效 重试 耗时 报表');
+  screen('analytics','任务、设备与效率趋势','usage','使用分析 重试 耗时 报表');
+  screen('analytics/cost','按模型核对费用、用量和计价缺口','file','费用分析 计费 价格 成本');
+  screen('analytics/staff','查看智能体交付、耗时和人工评价','people','员工表现 交付质量 绩效');
   screen('usage','按部门和设备查看统计','usage','成本 费用 Token');
   screen('events','查看控制端事件','events','日志 记录');
   screen('users','查看账号与员工派单范围','people','人员 部门 用户 管理员');

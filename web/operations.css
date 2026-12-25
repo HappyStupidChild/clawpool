@@ -13,9 +13,9 @@
 .opIntro>div { margin-left:auto; gap:6px 12px; }
 #opBatches { display:inline-flex; align-items:center; gap:5px; font-size:13px; font-weight:600; color:var(--blue); padding:6px 0; }
 #opBatches:hover { text-decoration:underline; }
+.opIntro>div > :is(button,#opBatches) { min-height:44px; }
 @media(max-width:640px) {
   .opIntro>div { width:100%; justify-content:space-between; column-gap:8px; }
-  .opIntro>div :is(button,#opBatches) { min-height:44px; }
 }
 #opSearchForm,#opFind,#opReceipt,.opNotice { padding:15px 18px; }
 #opSearchForm { display:block; }

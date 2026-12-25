@@ -12,6 +12,7 @@
 #rcHome #rcLinks { gap:8px 19px; margin-top:14px; padding-top:14px; border-top:1px solid var(--rule) }
 #rcHome a { text-decoration:none; color:var(--blue); font-size:13px; font-weight:550 }
 #rcHome a:hover { text-decoration:underline }
+#rcTools .rcPair > :is(a,button) { min-height:40px }
 #rcHome :is(small,.rcMuted) { color:var(--muted); font-size:13px }
 #rcHome .rcGood { color:#09735d }
 #rcBody { display:grid; gap:16px; grid-template-columns:202px minmax(0,1fr); align-items:start }

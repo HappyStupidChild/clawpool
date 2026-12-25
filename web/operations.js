@@ -294,7 +294,7 @@ function renderOperations(node=''){
   const criteria=()=>({q:field('Q').value.trim(),node:node||field('Node').value.trim(),
     batchId:field('Batch').value.trim(),kind:field('Kind').value,status:field('Status').value,mine:field('Mine').checked});
   let listSeq=0, detailSeq=0, lookupSeq=0, currentPage=1;
-  let signatureAtLoad='', dirty=false, loading=false, stale=false, deciding=false;
+  let signatureAtLoad='', dirty=false, loading=false, stale=false, resumeList=false, deciding=false;
   let dialog=null, inspected='', detailClock, listClock, activeBatch='',memberTarget=null;
   const signal=new AbortController(), listener={signal:signal.signal};
   const ticker=setInterval(tick,1000);
@@ -317,7 +317,19 @@ function renderOperations(node=''){
     // A foreground refresh also calls reload() after render. Give that
     // explicit read priority over a second request from the poll.
     queueMicrotask(()=>{
-      if(live()&&!dirty&&!loading&&!stale&&!deciding&&signatureAtLoad!==signature())void load(currentPage,true);
+      if(!live()||!operationOnline()||deciding)return;
+      const changed=signatureAtLoad!==signature();
+      // Refresh the read-only detail only when its operation has moved on.
+      // A decision, receipt lookup or error requiring review is never retried.
+      if(inspected&&dialog?.querySelector('#opDetail')&&!pressingNavigation(dialog)){
+        const row=pool.commands.find(c=>c.id===inspected);
+        if(row ? row.updatedAt>detailClock.updatedAt||
+          (row.updatedAt===detailClock.updatedAt&&row.status!==detailClock.status)
+          : changed&&['pending','queued','running','review'].includes(detailClock.status)){
+          void inspect(inspected,false,true);
+        }
+      }
+      if(!dirty&&!loading&&(resumeList||(!stale&&changed)))void load(currentPage,true);
     });
   }
   function hide(){
@@ -338,7 +350,12 @@ function renderOperations(node=''){
   function offline(){
     if(!live())return;
     clearLookup('连接中断，请恢复后重新查询回执。');
-    if(!dirty)listError('连接中断，请恢复网络后重新查询。');
+    if(!dirty){
+      // An aborted state poll may recover without an OS online event.
+      // Preserve errors from invalid searches and never submit edited fields.
+      if(!stale)resumeList=true;
+      if(resumeList)listError('连接中断，恢复后将重新读取运维记录。');
+    }
     if(dialog)errorDetail('连接中断。请恢复网络后读取详情，核对处理结果。');
   }
   function invalid(text){
@@ -362,6 +379,7 @@ function renderOperations(node=''){
   }
   async function load(target,quiet=false){
     if(!live())return;
+    resumeList=false;
     const filter=criteria();
     if([filter.q,filter.node,filter.batchId].some(invalid)||filter.node&&!portalId.test(filter.node)||filter.batchId&&!validRef(filter.batchId))
       return listError('请核对完整设备 ID、批次号及搜索内容，请勿输入令牌。');
@@ -403,7 +421,7 @@ function renderOperations(node=''){
     }
   }
   function editCriteria(){
-    listSeq++; loading=false; dirty=true;
+    listSeq++; loading=false; dirty=true; resumeList=false;
     memberTarget=null;
     field('Criteria').hidden=true;
     field('Results').innerHTML=empty('筛选条件已修改，点击查询更新结果。');
@@ -600,18 +618,19 @@ function renderOperations(node=''){
       <small>操作号 · ${esc(id)}</small>
       ${operationButton('Retry','查询最新状态')}</div>`;
   }
-  async function inspect(id,updateState=false){
+  async function inspect(id,updateState=false,follow=false){
     if(!live()||!id)return;
     const seq=++detailSeq, started=performance.now();
     const body=modal(id);
+    const top=follow?dialog.scrollTop:0;
     body.innerHTML=empty('正在读取运维详情…');
     try{
       const c=await request(operationPath(id));
       if(!live()||detailSeq!==seq)return;
       if(c.id!==id||document.hidden)return errorDetail('请重新读取最新状态。');
-      detailClock={started,now:c.now};
+      detailClock={started,now:c.now,status:c.status,updatedAt:c.updatedAt};
       body.innerHTML=operationDetail(c);
-      dialog.scrollTop=0;
+      dialog.scrollTop=top;
       tick();
       if(updateState)void refresh(false);
     }catch(error){

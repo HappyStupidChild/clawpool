@@ -11,12 +11,21 @@
     more.hidden=!others.length;
     const current=others.find(a=>a.getAttribute('aria-current')==='page');
     more.classList.toggle('current',!!current);
-    more.setAttribute('aria-label',(current?'更多，当前为'+(current.dataset.title||titles[current.hash.slice(1)]):'更多')+
-      ($('#pendingCount').hidden?'':'，'+$('#pendingCount').textContent+' 条待审批'));
-    const count=$('#pendingCount');
-    $('#moreCount').hidden=count.hidden;
-    $('#moreCount').textContent=count.textContent;
+    const notices=moduleNavigation.alerts(others);
+    const label=current?'更多，当前为'+moduleNavigation.title(current.hash.slice(1)):'更多';
+    more.setAttribute('aria-label',[label,...notices.map(n=>n.label)].join('，'));
+    // An unread message may describe the same approval. Don't add unrelated counts.
+    const badge=$('#moreCount');
+    badge.hidden=!notices.length;
+    badge.textContent=!notices.length?'':notices.length===1&&/^\d+\+?$/.test(notices[0].count)?notices[0].count:'!';
     if(menu.open && !others.length)menu.close();
+    if(menu.open)for(const copy of menu.querySelectorAll('[data-counter]')){
+      const source=document.getElementById(copy.dataset.counter);
+      copy.hidden=source.hidden;
+      copy.textContent=source.textContent;
+      if(source.hasAttribute('aria-label'))copy.setAttribute('aria-label',source.getAttribute('aria-label'));
+      else copy.removeAttribute('aria-label');
+    }
     return others;
   }
   more.addEventListener('click',()=>{
@@ -41,7 +50,8 @@
   narrow.addEventListener('change',()=>menu.close());
   const observer=new MutationObserver(arrange);
   for(const link of links) observer.observe(link,{attributes:true,attributeFilter:['hidden','aria-current']});
-  observer.observe($('#pendingCount'),{childList:true,attributes:true,attributeFilter:['hidden']});
+  for(const counter of bar.querySelectorAll(moduleNavigation.badgeSelector))
+    observer.observe(counter,{childList:true,attributes:true,attributeFilter:['hidden','aria-label']});
   arrange();
   // A suspended mobile browser must refresh on return, independent of its throttled timers.
   function resume(){

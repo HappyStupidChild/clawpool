@@ -4,7 +4,7 @@
 #studio :is(#stTop,header,footer){justify-content:space-between}
 #studio header,#studio section+#stProps {margin:0}
 #stTop {margin:0 0 14px}
-#stTop a {margin:0 6px;font-size:13px}
+#stTop a {margin:0 6px;font-size:13px;min-height:36px}
 #studio button {font-size:13px;min-height:36px;padding:6px 11px;height:auto;white-space:normal}
 #studio :is(h3,h4) {font-size:14px;margin:2px 0}
 #studio small {display:block;color:var(--muted);line-height:1.55;font-size:12px;font-weight:400}

@@ -19,6 +19,7 @@ function renderConversations(){
       <button id="ccTopics" data-c="topics" hidden>话题</button>
       <button id="ccSettings" data-c="edit" hidden>会话设置</button></div>
       <div id="ccError" role="alert"></div>
+      <div id="ccSwitch" role="status" hidden></div>
       <div id="ccThread" role="log" aria-live="polite"></div>
       <form id="ccForm" hidden>
         <div id="ccPeers"></div><div id="ccFiles"></div>
@@ -33,7 +34,7 @@ function renderConversations(){
   const current=()=>root.isConnected&&page==='chat'&&pool?.user.id===owner&&token===activeToken&&token===sessionStorage.getItem(tokenKey)&&canOpen('chat');
   const get=s=>root.querySelector(s);
   const form=get('#ccForm'),input=get('textarea'),thread=get('#ccThread'),submit=get('[type=submit]'),model=get('#ccModel');
-  let data,room='',archive=false,mode='all',ticket=0,next=0,busy=false,loading=false,queryTimer,before;
+  let data,room='',archive=false,mode='all',ticket=0,next=0,busy=false,loading=false,queryTimer,before,switching='';
   root.dataset.route=path;
   root.carryDrafts=()=>{
     if(!current())return;
@@ -41,7 +42,7 @@ function renderConversations(){
     if(room)drafts.set(room,draft);
     return drafts;
   };
-  const freshDraft=()=>({text:'',files:[],targets:[],model:'',retry:null});
+  const freshDraft=()=>({text:'',files:[],targets:[],model:'',retry:null,saved:[],transfers:new Map()});
   let draft=freshDraft();
   function error(message){if(current())get('#ccError').textContent=message;}
   function btn(c,label,id='',cls=''){
@@ -60,7 +61,7 @@ function renderConversations(){
   }
   function drawComposer(){
     const r=data.room;
-    form.hidden=!r||!!r.archived||!!before;
+    form.hidden=!!switching||!r||!!r.archived||!!before;
     if(form.hidden)return;
     const targets=draft.targets.length?draft.targets:r.members;
     update(get('#ccPeers'),r.members.map(k=>`<button type="button" data-c="mention" data-id="${esc(k)}" aria-pressed="${targets.includes(k)}">@${esc(name(k))}</button>`).join('')+
@@ -96,18 +97,39 @@ function renderConversations(){
     get('#ccTopics').hidden=get('#ccSettings').hidden=!r;
     update(get('#ccHeading'),`<h2>${esc(r?.title||'与智能体协作')}</h2><p>${r?(r.archived?'已归档 · 可在设置中恢复':r.members.length+' 位 · '+esc(r.topic.title)):'选择智能体开始单聊，或新建跨设备群聊。'}</p>`);
     const end=thread.scrollHeight-thread.scrollTop-thread.clientHeight<64;
-    const html=r?(r.before?btn('older','更早消息'):'')+r.turns.map(renderAnswers).join('')+(before?btn('latest','回到最新消息'):''):'';
+    const saved=before||r?.archived?'':draft.saved.map((s,i)=>`<section class="ccSaved">
+      <strong>${s.retry?'上次发送未确认，请先核对记录':'暂存草稿'}</strong>
+      <p>${esc(s.text)}</p>${s.files.length?'<small>附件 '+s.files.length+' 份</small>':''}
+      ${btn('restore','取回到输入框',i)}<small>当前草稿将保留，不会自动发送。</small></section>`).join('');
+    const html=r?(r.before?btn('older','更早消息'):'')+r.turns.map(renderAnswers).join('')+(before?btn('latest','回到最新消息'):'')+saved:'';
     update(thread,html||`<div class="ccEmpty">${icon('agentsIcon')}<h2>${r?'开始协作':'从一个问题开始'}</h2><p>${r?'每条消息按实际派单执行，会产生正常的模型费用。':'可选择多台设备上的智能体，指定回复者，共享近期对话和附件。'}</p>${r?'':btn('create',createLabel,'','primary')}</div>`);
     if(switched||end)thread.scrollTop=before?0:thread.scrollHeight;
     if(switched)input.value=draft.text;
     drawComposer();
   }
-  async function load(id=room,cursor=before){
+  // A room selection takes precedence over polling and debounced searches.
+  // Never enable the previous recipients while waiting for the selected room.
+  async function load(id=switching||room,cursor=switching?0:before){
     if(!current()||busy)return;
     const seq=++ticket;loading=true;
+    const opening=!!id&&(id!==room||!!switching);
+    const indicator=get('#ccSwitch');
+    if(opening){
+      clearTimeout(queryTimer);
+      switching=id;
+      const label=data?.rooms.find(r=>r.id===id)?.title;
+      form.hidden=submit.disabled=thread.hidden=get('#ccHeading').hidden=get('#ccTopics').hidden=get('#ccSettings').hidden=true;
+      error('');
+      indicator.hidden=false;
+      indicator.textContent=label?'正在打开「'+label+'」…':'正在打开会话…';
+    }
     try{
       const value=await request('chat/view',{room:id,q:get('#ccSearch').value,archive,before:cursor||undefined});
       if(!current()||seq!==ticket)return;
+      if(id&&value.room?.id!==id)throw Error('会话不匹配');
+      switching='';
+      indicator.hidden=true;
+      thread.hidden=get('#ccHeading').hidden=false;
       const changed=room!==id||before!==cursor;
       if(room!==id){
         if(room)drafts.set(room,draft);
@@ -120,13 +142,17 @@ function renderConversations(){
         draft.members=members;
       }
       draw(changed);
-      if(data.room&&changed)root.classList.add('ccOpened');
-      error('');
-    }catch(e){if(seq===ticket)error(e.message);}
+      error(draft.retry?'发送结果未确认，请核对记录后再试。':'');
+    }catch(e){
+      if(!current()||seq!==ticket)return;
+      if(opening){
+        indicator.innerHTML='未能打开会话。'+(e.status?esc(e.message):'请检查网络后重试。')+btn('retryRoom','重试')+btn('roomList','返回会话列表');
+      }else error(e.status?e.message:'暂时无法刷新会话，请检查网络。');
+    }
     finally{if(seq===ticket){loading=false;next=Date.now()+3000;}}
   }
   async function mutate(verb,body,key=crypto.randomUUID()){
-    if(!current()||busy||!operationOnline())throw Error('请检查网络或等待当前操作完成');
+    if(!current()||busy||switching||!operationOnline())throw Error('请检查网络或等待当前操作完成');
     busy=true;ticket++;loading=false;
     try{return await request('chat/'+verb,body,key);}
     finally{busy=false;}
@@ -155,7 +181,7 @@ function renderConversations(){
   }
   async function topics(r,page=1){
     const view=await request('chat/topics',{room:r.id,page});
-    if(!current()||room!==r.id||editor.open&&!$('#ccTopicList'))return;
+    if(!current()||switching||room!==r.id||editor.open&&!$('#ccTopicList'))return;
     if(view.revision!==r.revision)throw Error('会话已更新，请重新打开');
     const controls=(x,i)=>r.archived?'':x.current?
       '<button type="button" data-topic="new">新话题</button><button type="button" data-topic="rename">重命名</button>':
@@ -185,11 +211,25 @@ function renderConversations(){
     };
   }
   function convert(job){
-    const r=data.room;
+    const r=data.room,pending=draft.transfers;
     edit('交接此答复',`<label>交付方式<select name="kind"><option value="task">新任务 · 一位成员</option>${canOperate()?'<option value="flow">串行工作流 · 按下方顺序执行</option>':''}</select></label>
       <label>后续指令<textarea name="next" rows="3" maxlength="2000" required></textarea></label>
       <p>附带当前答复。工作流首位执行指令，后续人员复核并完善。</p>${memberBoxes([])}`,'确认派发',async f=>{
-        const result=await mutate('convert',{job,room:r.id,revision:r.revision,kind:f.get('kind'),prompt:f.get('next'),targets:f.getAll('member')});
+        if(!operationOnline())throw Error('请恢复连接后再确认交接。');
+        const content={job,room:r.id,kind:f.get('kind'),prompt:f.get('next'),targets:f.getAll('member')};
+        // The server can return the original receipt even after the room revision advances.
+        const signature=JSON.stringify(content);
+        const attempt=pending.get(signature)||{key:crypto.randomUUID(),revision:r.revision};
+        pending.set(signature,attempt);
+        let result;
+        try{
+          result=await mutate('convert',{...content,revision:attempt.revision},attempt.key);
+        }catch(e){
+          if(!e.status||e.status>=500)throw Error('交接结果未确认。请核对任务队列或工作流。原样重试不会重复派发，修改内容将另行派发。');
+          pending.delete(signature);
+          throw e;
+        }
+        pending.delete(signature);
         return result.flow?'已创建工作流 '+result.flow:'已提交任务 '+result.job;
       });
   }
@@ -235,10 +275,32 @@ function renderConversations(){
     for(const b of root.querySelectorAll('.ccTabs button'))b.setAttribute('aria-pressed',String([mode,archive?'archive':'rooms'].includes(b.dataset.c)));
   }
   root.onclick=async e=>{
-    const b=e.target.closest('[data-c]');if(!b||!current()||busy||!data)return;
+    const b=e.target.closest('[data-c]');if(!b||!current())return;
     const {c,id}=b.dataset;
+    if(busy){
+      if(c==='room'||c==='back')toast('当前操作尚未完成，请稍后再切换会话。');
+      return;
+    }
+    if(c==='back'||c==='roomList'){
+      root.classList.remove('ccOpened');
+      if(switching||c==='roomList'){
+        // Back must also cancel a failed or in-flight selection. A late
+        // response must not reopen the room or disable the list again.
+        clearTimeout(queryTimer);
+        ticket++;loading=false;switching='';
+        get('#ccSwitch').hidden=true;
+        thread.hidden=get('#ccHeading').hidden=false;
+        if(room)drafts.set(room,draft);
+        room='';before=0;draft=freshDraft();
+        if(data){data={...data,room:null};draw(true);}
+        error('');
+      }
+      if(!data||c==='roomList')await load('',0);
+      return;
+    }
+    if(c==='retryRoom'&&switching)return load();
+    if(!data||switching&&c!=='room')return;
     try{
-      if(c==='back')root.classList.remove('ccOpened');
       if(c==='create'||c==='new')configure(null,id);
       if(c==='edit')configure(data.room);
       if(c==='topics')await topics(data.room);
@@ -256,6 +318,14 @@ function renderConversations(){
       if(c==='everyone'){draft.verify=false;draft.targets=[];drawComposer();}
       if(c==='attach')attach();
       if(c==='detach'){draft.files=draft.files.filter(f=>f.id!==id);drawComposer();}
+      if(c==='restore'){
+        const [saved]=draft.saved.splice(Number(id),1);
+        if(!saved)return;
+        const {text,files,targets,model,retry,members,verify}=draft;
+        if(text||files.length)draft.saved.unshift({text,files,targets,model,retry,members,verify});
+        Object.assign(draft,saved,{members,verify:saved.verify||members!==saved.members});
+        draw(true);input.focus();
+      }
       if(c==='convert')convert(id);
     }catch(e){error(e.message);}
   };
@@ -266,27 +336,33 @@ function renderConversations(){
   model.onchange=()=>{draft.model=model.value;drawComposer();};
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(!current()||!data?.room||busy||submit.disabled||!input.value.trim())return;
+    if(!current()||switching||form.hidden||!data?.room||room!==data.room.id||busy||submit.disabled||!input.value.trim())return;
+    if(!operationOnline())return error('请恢复连接后再发送，消息已留在输入框。');
     const r=data.room,text=input.value;
-    const body={room,revision:r.revision,text,files:draft.files.map(f=>f.id),...(model.value.startsWith('#')?{strategy:model.value.slice(1)}:{model:model.value}),targets:draft.targets.length?draft.targets:r.members};
-    const fingerprint=JSON.stringify(body),key=draft.retry?.fingerprint===fingerprint?draft.retry.key:crypto.randomUUID();
-    draft.retry={fingerprint,key};draft.text=input.value='';submit.disabled=true;
+    const body={room,text,files:draft.files.map(f=>f.id),...(model.value.startsWith('#')?{strategy:model.value.slice(1)}:{model:model.value}),targets:draft.targets.length?draft.targets:r.members};
+    const fingerprint=JSON.stringify(body);
+    const retry=draft.retry?.fingerprint===fingerprint?draft.retry:{fingerprint,key:crypto.randomUUID(),revision:r.revision};
+    const original={text,files:draft.files,targets:draft.targets,model:draft.model,members:draft.members,retry};
+    draft.retry=null;draft.text=input.value='';draft.files=[];get('#ccFiles').replaceChildren();submit.disabled=true;
     const pending=document.createElement('div');pending.className='ccAsk';pending.textContent=text;thread.append(pending);
     thread.scrollTop=thread.scrollHeight;
     try{
-      await mutate('send',body,key);
-      draft.files=[];draft.retry=null;
+      const receipt=await mutate('send',{...body,revision:retry.revision},retry.key);
+      if(!current())return;
+      if(receipt.duplicate){pending.remove();toast('已确认上条消息送达，未重复发送。');}
       await load();
     }catch(e){
-      if(!current()){
-        if(!draft.text)draft.text=text;
-        return;
-      }
-      if(!input.value)input.value=draft.text=text;
-      pending.remove();drawComposer();error(e.message+' 请核对记录后再试。');
+      if(e.status&&e.status<500)original.retry=null;
+      if(!current()||input.value)draft.saved.unshift(original);
+      else Object.assign(draft,original);
+      if(!current())return;
+      pending.remove();draw(true);
+      error(original.retry?'发送结果未确认，请核对记录后再试。':e.message);
     }
   };
-  root.refreshChat=()=>{if(current()&&!loading&&!busy&&!before&&!document.hidden&&Date.now()>=next)void load();};
+  root.refreshChat=()=>{if(current()&&!switching&&!loading&&!busy&&!before&&!document.hidden&&Date.now()>=next)void load();};
   const desired=location.hash.split('/')[1];
-  void load(!groupsOnly&&/^[a-zA-Z0-9_-]{1,64}$/.test(desired)?desired:'');
+  const initial=!groupsOnly&&/^[a-zA-Z0-9_-]{1,64}$/.test(desired)?desired:'';
+  if(initial)root.classList.add('ccOpened');
+  void load(initial);
 }

@@ -3,6 +3,7 @@
   container-type:inline-size; overflow-wrap:anywhere;
 }
 #rpPage :is(section,div,span,label,strong,small) { min-width:0; }
+#rpPage > section { margin-top:0; }
 #rpPage section { padding:20px 22px; }
 #rpPage .rpLine,#rpPage .rpLine>div,#rpPage h2,#rpPage .rpLinks {
   display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center;
