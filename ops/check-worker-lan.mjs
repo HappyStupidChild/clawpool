@@ -74,8 +74,6 @@ function exchange(ip,ca,path,signal,send){
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{}
         if(body?.service!=='ClawPool'||body.purpose!=='worker'||!isReleaseVersion(body.version)){
           reject(Error('未识别 ClawPool Worker 握手响应'));
-        }else if(body.version!==releaseVersion){
-          reject(Error('控制端版本 '+body.version+' 与本机版本 '+releaseVersion+' 不一致'));
         }else resolve({version:body.version,...(Number.isFinite(leafExpiresAt)?{leafExpiresAt}:{})});
       });
     });
@@ -89,15 +87,26 @@ function exchange(ip,ca,path,signal,send){
   });
 }
 
-export async function checkWorkerLan(ip,path,{send=request,timeout=25000}={}){
+// Diagnostics compare the observed ingress to the running loopback service.
+// Enrollment and packaging still require an exact match to this checkout.
+export async function inspectWorkerLan(ip,path,{send=request,timeout=25000}={}){
   if(typeof ip!=='string'||!isIPv4(ip)||typeof path!=='string'||!path)throw Error(usage);
   const [a,b]=ip.split('.').map(Number);
   if(!(a===10||(a===172&&b>=16&&b<=31)||(a===192&&b===168)))throw Error('只接受 RFC 1918 私网 IPv4 地址');
   const cert=readRoot(path),signal=AbortSignal.timeout(timeout);
   const ca=cert.toString();
   const peer=await exchange(ip,ca,hello,signal,send);
-  for(const route of ['/','/api/state'])await exchange(ip,ca,route,signal,send);
+  for(const route of ['/','/api/state']){
+    try{await exchange(ip,ca,route,signal,send)}
+    catch(e){throw Object.assign(e,{ingressStage:'isolation'})}
+  }
   return {url:'https://'+ip+':9443',...peer,fingerprint:cert.fingerprint256};
+}
+
+export async function checkWorkerLan(ip,path,options){
+  const ingress=await inspectWorkerLan(ip,path,options);
+  if(ingress.version!==releaseVersion)throw Error('控制端版本 '+ingress.version+' 与本机版本 '+releaseVersion+' 不一致');
+  return ingress;
 }
 
 if(import.meta.main){

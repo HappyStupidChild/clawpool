@@ -105,5 +105,24 @@ const nodeFilter = (() => {
     }
     return true;
   }
-  return {values,query,free,select,status,capacity,transport};
+  const workerParts=value=>{
+    const match=typeof value==='string'&&/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(?:-rc\.(0|[1-9]\d{0,4}))?$/.exec(value);
+    return match?[+match[1],+match[2],+match[3],+(match[4]??Infinity)]:null;
+  };
+  function compareWorker(version,reference){
+    const from=workerParts(version),to=workerParts(reference);
+    if(!from||!to)return null;
+    const i=from.findIndex((v,i)=>v!==to[i]);
+    return i<0?0:from[i]>to[i]?1:-1;
+  }
+  function workerStatus(version,controller,target){
+    const relative=compareWorker(version,controller),available=compareWorker(version,target);
+    if(relative===null)return '版本待核实';
+    const note=relative<0?'低于调度端':relative>0?'高于调度端':'与调度端一致';
+    if(available===-1)return note+' · 已验签包 '+target;
+    if(relative<0&&available===0)return '与已验签包一致 · 低于调度端';
+    if(relative<0&&available===null)return note+' · 升级包待核实';
+    return note;
+  }
+  return {values,query,free,select,status,capacity,transport,workerParts,compareWorker,workerStatus};
 })();

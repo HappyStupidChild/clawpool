@@ -14,7 +14,9 @@ import {isDeepStrictEqual,parseEnv,promisify} from 'node:util';
 
 const project='clawpool-worker-lan',name=project+'-edge-1',hour=3600000;
 const mounted='/etc/caddy/Caddyfile',source='Caddyfile.worker-lan';
-const template='e51697ef2f3f6dd600cc180c7e13dde2f9ad212633fde7d56bf4670e2451df3f';
+// Pin the reviewed ingress, including the separate /api/worker/drive body limit.
+// Do not derive this from the file mounted on the controller.
+export const workerLanTemplateHash='8cba5de3cc6992c63ab4fe3b38a62abf28a9dda28361198cfb72a7a0b3cb0cdc';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const run=promisify(execFile);
 const guard=(ok,code='unsupported')=>{if(!ok)throw Object.assign(Error(),{controlCode:code})};
@@ -49,7 +51,7 @@ async function managed({dir,docker,addresses}){
   guard(isIPv4(ip),'unsafe');
   const [a,b]=ip.split('.').map(Number);
   guard((a===10||(a===172&&b>=16&&b<=31)||(a===192&&b===168))&&addresses.includes(ip),'unsafe');
-  guard(digest(await file(dir,source))===template);
+  guard(digest(await file(dir,source))===workerLanTemplateHash);
   const row=await docker(['inspect','--type','container','--format',format,name]);
   const [id,running,privileged,image,entry,cmd,label,service,ports,mounts]=row.split('\t').map(x=>JSON.parse(x));
   guard(/^[a-f0-9]{64}$/.test(id)&&running===true,'unavailable');
@@ -61,7 +63,7 @@ async function managed({dir,docker,addresses}){
     guard(mounts.some(m=>m.Destination===dest&&m.Name===project+'_'+key&&m.Type==='volume'&&m.RW));
   const exec=(...args)=>docker(['exec',id,...args]);
   // Adapt only a byte-identical mounted file with the exact host we expect.
-  const checked=await exec('sh','-ec',verifyTemplate,'verify',ip,template);
+  const checked=await exec('sh','-ec',verifyTemplate,'verify',ip,workerLanTemplateHash);
   guard(checked.startsWith('{'));
   const base=JSON.parse(checked);
   guard(isDeepStrictEqual(base.apps?.tls?.automation?.policies,[{subjects:[ip],issuers:[{module:'internal'}]}]));

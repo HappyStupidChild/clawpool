@@ -145,3 +145,12 @@ test('an expired leaf may be renewed only if the result verifies against the sam
   assert.equal(s.current,s.base);
   assert.equal(s.attempts,2);
 });
+
+test('the release check rejects changes to the reviewed Worker ingress in either file',async()=>{
+  const {verifyIngressTemplate}=await import('../ops/verify-ingress.mjs');
+  const read=path=>readFileSync(join(import.meta.dirname,'..',path));
+  verifyIngressTemplate(read);
+  for(const target of ['ops/Caddyfile.worker-lan','ops/caddy-control.mjs']){
+    assert.throws(()=>verifyIngressTemplate(path=>path===target?Buffer.from('changed'):read(path)),/不匹配/);
+  }
+});

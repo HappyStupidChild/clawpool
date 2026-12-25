@@ -34,6 +34,38 @@ try{
   await p.goto(origin+'/#chat');
   await p.fill('#login [name=token]',admin);await press('#login [type=submit]');
   await press('#teamLink');
+  const checkBoard=async empty=>{
+    await p.waitForSelector('.tmBoard > section:visible');
+    const previous=p.viewportSize();
+    for(const width of [1440,851,850,390,320]){
+      await p.setViewportSize({width,height:960});
+      const cards=await p.locator('.tmBoard > section:visible').evaluateAll(sections=>sections.map(section=>{
+        const {left,top,width,height,bottom,right}=section.getBoundingClientRect();
+        const heading=section.querySelector('h3').getBoundingClientRect();
+        const body=section.children[1].getBoundingClientRect();
+        const board=getComputedStyle(section.parentElement);
+        return {left,top,width,height,bottom,right,title:heading.top-top,content:body.top-top,
+          rowGap:parseFloat(board.rowGap),columnGap:parseFloat(board.columnGap)};
+      }));
+      const columns=width>850;
+      assert.equal(cards.length,empty||columns?3:1,'visible lanes at '+width);
+      const [first]=cards;
+      const same=(x,y)=>assert(Math.abs(x-y)<1,'lane alignment at '+width+'px: '+x+' vs '+y);
+      for(const [i,c] of cards.entries()){
+        same(c.width,first.width);same(c.height,first.height);
+        same(c.title,first.title);same(c.content,first.content);
+        if(columns)same(c.top,first.top);
+        else same(c.left,first.left);
+        if(i>0){
+          const prev=cards[i-1];
+          if(columns)same(c.left-prev.right,c.columnGap);
+          else same(c.top-prev.bottom,c.rowGap);
+        }
+      }
+    }
+    await p.setViewportSize(previous);
+  };
+  await checkBoard(true);
   const act=a=>press('[data-tm="'+a+'"]');
   const input=(name,value)=>p.fill('#fields [name="'+name+'"]',value);
   const save=async()=>{
@@ -78,7 +110,9 @@ try{
   await p.selectOption('#tmOwner','self');await p.fill('#tmProjectSearch','市场研究');
   assert.equal(await p.locator('.tmProject').count(),1);
   await p.selectOption('#tmStatus','running');assert.equal(await p.locator('.tmProject').count(),0);
+  await checkBoard(true);
   await press('#tmReset');await p.waitForSelector('.tmProject');
+  await checkBoard(false);
   assert.equal(await p.locator('.tmTeams').count(),0);
     for(const width of [320,390,741,1440]){
       await p.setViewportSize({width,height:width<741?844:980});

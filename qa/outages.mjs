@@ -56,11 +56,14 @@ async function exercise(origin){
     timezoneId:'Asia/Shanghai',serviceWorkers:'block'});
   p.setDefaultTimeout(8000);
   const errors=[];
-  let transform;
+  let transform,allowReview=false;
+  const reviewWrites=[];
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',async route=>{
     const req=route.request();
-    if(!req.url().startsWith(origin+'/')||req.method()!=='GET'||protectedValues.some(v=>req.url().includes(v))){
+    const write=allowReview&&req.method()==='POST'&&req.url()===origin+'/api/nodes/mini-03/outages/review';
+    if(write)reviewWrites.push(req.postDataJSON());
+    if(!req.url().startsWith(origin+'/')||(!write&&req.method()!=='GET')||protectedValues.some(v=>req.url().includes(v))){
       errors.push('unexpected request');return route.abort();
     }
     if(transform&&req.url()===origin+'/api/state'){
@@ -138,6 +141,28 @@ async function exercise(origin){
   await tap(row(3)+' a[href="#nodes/mini-03"]');await wait('.ohEntry');
   await p.goBack();await wait(row(3));await settle();
   console.log('PASS outage list, distinct restored and ready states, history and task links, filtered Back, no writes');
+  const review=row(3)+' [data-ou-review]';
+  assert.equal(await p.locator(row(1)+' [data-ou-review]').count(),0);
+  const go=async hash=>{await p.evaluate(h=>location.hash=h,hash);await settle();};
+  await go('#overview');await wait('#outageRepeatOverview');
+  assert.match(await text('.duty'),/自动移出/);await tap('#outageRepeatOverview');
+  await wait(review);assert.equal(await p.getAttribute(filter('repeated'),'aria-pressed'),'true');
+  await tap(review);await wait('#editor[open]');await p.keyboard.press('Escape');await hidden('#editor');
+  assert.equal(reviewWrites.length,0);
+  allowReview=true;
+  await tap(review);await tap('#save');await hidden('#editor');await settle();
+  await wait(review+':has-text("撤回确认")');await totals([5,2,3,2]);
+  assert.equal(reviewWrites.length,1);
+  await go('#overview');await wait('#outageOverview');await hidden('#outageRepeatOverview');
+  assert.match(await text('.duty'),/持续离线/);
+  await tap('#outageOverview');await wait(review);
+  await tap(review);await tap('#save');await hidden('#editor');await settle();
+  await wait(review+':has-text("标为已核对")');
+  await go('#overview');await wait('#outageRepeatOverview');
+  await tap('#outageOverview');await wait(review);
+  allowReview=false;
+  assert.deepEqual(reviewWrites.map(x=>x.acknowledged),[true,false]);
+  console.log('PASS review and undo from overview on touch, active outages remain visible');
   await tap(filter('recovered'));assert.deepEqual(await ids(),[3,4,5].map(node));
   now+=30000;beat(1);outageNotices.sweep();await sync();
   await totals([5,1,4,2]);assert.deepEqual(await ids(),[1,3,4,5].map(node));

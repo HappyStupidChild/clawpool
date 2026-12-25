@@ -50,7 +50,7 @@ try{
   await wait(500);
   docker('cp',id+':/data/caddy/pki/authorities/local/root.crt',rootFile);
   ca=readFileSync(rootFile);
-  let shorten=false,failOnce=false;
+  let shorten=false,failOnce=false,reload=null;
   const io={dir,addresses:[ip],
     dial:options=>connect({...options,host:'127.0.0.1',port}),
     openssl:(bin,args,opts)=>{
@@ -82,18 +82,48 @@ try{
         args[args.length-3]='2'; // accelerate only the test container's sleep
       }
 
+      if(args[2]==='sh'&&args[5]==='update'){
+        // Only actual in-container Caddy reloads qualify for a brief reconnect.
+        const transition=reload={until:Infinity,reset:false};
+        try{return await active(args)}
+        finally{transition.until=performance.now()+250}
+      }
       return active(args);
     }};
-  let probes=0;
+  let probes=0,reconnects=0;
   const act=async(action,mode)=>{
     let complete=false;
-    const [,result]=await Promise.all([(async()=>{
+    reload=null;
+    const monitor=async()=>{
       while(!complete){
-        await query();
+        const start=performance.now();
+        try{await query()}
+        catch(error){
+          // A listener handoff can reset one in-flight socket. Do not retry a
+          // control action or tolerate TLS verification, HTTP or steady-state
+          // failures. The very next connection must pass the full check.
+          if(error.code!=='ECONNRESET'||!reload||reload.reset||performance.now()>reload.until)
+            throw Error(action+' TLS/route check failed ('+(error.code||error.message)+')',{cause:error});
+          reload.reset=true;
+          await wait(25);
+          await query();
+          const elapsed=Math.ceil(performance.now()-start);
+          assert.ok(elapsed<=500,action+' reconnect exceeded 500 ms ('+elapsed+' ms)');
+          reconnects++;
+          console.warn(action+' hot reload reset a connection (ECONNRESET). TLS and 404 verified again after '+elapsed+' ms.');
+        }
         probes++;
         await wait(15);
       }
-    })(),controlManagedEdge(action,io).finally(()=>{complete=true})]);
+    };
+    // Let the controller finish its restore path before removing the test edge,
+    // including when a probe fails.
+    const [checks,operation]=await Promise.allSettled([
+      monitor(),controlManagedEdge(action,io).finally(()=>{complete=true})
+    ]);
+    if(checks.status==='rejected')throw checks.reason;
+    if(operation.status==='rejected')throw operation.reason;
+    const result=operation.value;
     assert.equal(result.code,'ok',action+' returned '+JSON.stringify(result));
     assert.equal(result.mode,mode);
     return result;
@@ -155,7 +185,7 @@ try{
   assert.equal(live(),before);
   console.log('Custom runtime configuration was left intact.');
   assert.ok(probes>20);
-  console.log(probes+' concurrent TLS and route checks passed during control operations.');
+  console.log(probes+' verified TLS and route responses during control operations, '+reconnects+' transient resets requiring reconnection.');
 }finally{
   try{
     if(id){

@@ -33,7 +33,7 @@ function fixture(){
       }
     },
     tcp:(host,port)=>{called.push([host,port]);return true},
-    checkWorkerLan:host=>{called.push([host,9443]);return {}},
+    checkWorkerLan:host=>{called.push([host,9443]);return {version:hello.version}},
     modelConfig:()=> 'configured'
   };
   return {io,containers,jobs,hello,called};
@@ -44,7 +44,7 @@ async function states(io){
   for(const row of checks){
     assert.deepEqual(Object.keys(row).sort(),['detail','id','state']);
     assert.ok(['ok','warn','error','unknown'].includes(row.state));
-    assert.ok(row.detail.length>0&&row.detail.length<=40);
+    assert.ok(row.detail.length>0&&row.detail.length<=(row.id==='pool'?120:40));
   }
   assert.doesNotMatch(JSON.stringify(checks),/127\.0\.0\.1|192\.168|\/Users\/|private-token|test-host/);
   return Object.fromEntries(checks.map(row=>[row.id,row.state]));
@@ -52,7 +52,7 @@ async function states(io){
 test('dedicated Worker ingress reports its leaf expiry and warns within one hour',async()=>{
   const {io}=fixture();
   for(const [minutes,state] of [[360,'ok'],[55,'warn']]){
-    io.checkWorkerLan=()=>({leafExpiresAt:Date.now()+minutes*60000});
+    io.checkWorkerLan=()=>({version:releaseVersion,leafExpiresAt:Date.now()+minutes*60000});
     const {checks}=await inspectLocal(io);
     const edge=checks.find(x=>x.id==='edge');
     assert.equal(edge.state,state);
@@ -138,4 +138,24 @@ test('failed probes are isolated, and no raw exception or public endpoint reache
   for(const id of ['edge','pool','remote','monitor','gateway','queues','paperclip'])assert.equal(x[id],'error');
   for(const id of ['worker','openclaw'])assert.equal(x[id],'unknown');
   assert.equal(x.docker,'ok');
+});
+
+test('separate a staging checkout from proxy drift, invalid handshakes and exposed admin routes',async()=>{
+  const {io,hello}=fixture();
+  hello.version='1.0.0-rc.87';
+  const local=await states(io);
+  assert.equal(local.edge,'ok');
+  assert.equal(local.pool,'warn');
+  const rows=async()=>Object.fromEntries((await inspectLocal(io)).checks.map(c=>[c.id,c]));
+  const checks=await rows();
+  assert.match(checks.pool.detail,/Docker 1\.0\.0-rc\.87/);
+  assert.ok(checks.pool.detail.includes(releaseVersion));
+  io.checkWorkerLan=()=>({version:releaseVersion});
+  assert.match((await rows()).edge.detail,/代理目标/);
+  hello.version='private-token';
+  const bad=await states(io);
+  assert.equal(bad.pool,'error');assert.equal(bad.edge,'warn');
+  io.checkWorkerLan=()=>{throw Object.assign(Error('private'),{ingressStage:'isolation'})};
+  const exposed=(await rows()).edge;
+  assert.equal(exposed.state,'error');assert.match(exposed.detail,/隔离检查失败/);
 });

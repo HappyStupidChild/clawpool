@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {dirname,join,posix,resolve} from 'node:path';
+import {verifyIngressTemplate} from './verify-ingress.mjs';
 import {envExamples,verifyExample} from './env-examples.mjs';
 
 const root=resolve(import.meta.dirname,'..');
@@ -113,6 +114,7 @@ export function packPrivate(cwd=root){
     mkdirSync(runtime,{recursive:true});
     git('archive','--format=tar','--output='+archive,commit,'--',...files);
     execFileSync('tar',['-xf',archive],{cwd:runtime,env});
+    verifyIngressTemplate(path=>readFileSync(join(runtime,path)));
     for(const file of envExamples)verifyExample(file,readFileSync(join(runtime,file),'utf8'));
     const {name,version,description,engines,type,scripts,license}=JSON.parse(readFileSync(join(runtime,'package.json')));
     if(name!=='clawpool'||!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version))throw Error('无效的名称或版本');

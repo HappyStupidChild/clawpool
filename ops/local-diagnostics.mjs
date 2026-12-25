@@ -7,9 +7,9 @@ import {connect} from 'node:net';
 import {homedir,networkInterfaces} from 'node:os';
 import {join,resolve} from 'node:path';
 import {parseEnv,promisify} from 'node:util';
-import {checkWorkerLan} from './check-worker-lan.mjs';
+import {inspectWorkerLan} from './check-worker-lan.mjs';
 import {containerRoster} from '../lib/local-status.mjs';
-import {releaseVersion} from '../lib/protocol.mjs';
+import {isReleaseVersion,releaseVersion} from '../lib/protocol.mjs';
 
 const here=import.meta.dirname, root=resolve(here,'..');
 const exec=promisify(execFile);
@@ -117,7 +117,7 @@ function tcp(host,port){
   });
 }
 const runtime={
-  containers,readAgents,http,tcp,checkWorkerLan,
+  containers,readAgents,http,tcp,checkWorkerLan:inspectWorkerLan,
   addresses:()=>Object.values(networkInterfaces()).flat().filter(n=>n?.family==='IPv4').map(n=>n.address),
   lan:async()=>parseEnv(await file(join(here,'worker-lan.env'))).CLAWPOOL_PRIVATE_IP,
   client:async()=>!existsSync('/Applications/RustDesk.app/Contents/MacOS/RustDesk')?'absent':
@@ -192,6 +192,13 @@ export async function inspectLocal(io=runtime,timeout=4500){
     const measured=await bounded(probe);
     return {id,state:measured?.state??'error'};
   }));
+  // Share the same read-only handshake between both probes. A development
+  // checkout can be ahead of Docker while both live endpoints agree.
+  const direct=valid.includes('pool')&&port('pool',4310)?bounded(async()=>{
+    const hello=await io.http(4310,'/api/worker/hello',true);
+    if(hello?.service==='ClawPool'&&hello.purpose==='worker'&&isReleaseVersion(hello.version))return hello.version;
+    return null;
+  }):null;
   const check={
     docker:()=>{
       if(!rows)return error('无法连接本机 Docker 引擎');
@@ -201,17 +208,26 @@ export async function inspectLocal(io=runtime,timeout=4500){
     },
     pool:group(['pool'],async()=>{
       if(!port('pool',4310))return error('请检查控制端的本机端口绑定');
-      const [health,hello]=await Promise.all([io.http(4310,'/healthz'),io.http(4310,'/api/worker/hello',true)]);
-      if(health?.ok!==true||hello?.service!=='ClawPool'||hello.purpose!=='worker')return error('健康检查或执行机握手失败');
-      return hello.version===releaseVersion?ok('健康检查通过，版本与本机源码一致'):warn('运行版本与本机源码不一致');
+      const [health,version]=await Promise.all([io.http(4310,'/healthz'),direct]);
+      if(health?.ok!==true)return error('调度端健康检查失败，请核对本机容器');
+      if(!version)return error('调度端执行机握手失败，请检查本机服务');
+      return version===releaseVersion?ok('健康检查通过，版本与本机源码一致'):
+        warn('调度端运行正常，Docker '+version+' 与体检脚本 '+releaseVersion+' 版本不同');
     }),
     edge:async()=>{
       if(!ip||!addresses)return unknown('无法读取局域网入口配置');
       if(!addresses.includes(ip))return error('本机网络地址已变化，请更新入口和接入配置');
       return group(['edge'],async()=>{
         if(!binding(rows.edge,9443,ip))return error('入口端口与本机配置不一致');
-        const verified=await attempt(()=>io.checkWorkerLan(ip,join(here,'worker-lan-root.crt'),{timeout:2000}));
-        if(!verified)return error('请检查入口证书、版本、握手和管理端隔离');
+        let verified;
+        try{verified=await io.checkWorkerLan(ip,join(here,'worker-lan-root.crt'),{timeout:2000})}
+        catch(e){
+          return error(e?.ingressStage==='isolation'?'执行机握手通过，管理端隔离检查失败，请核对入口路由':'请核对入口地址、证书信任和执行机握手');
+        }
+        if(!isReleaseVersion(verified?.version))return error('入口握手未返回有效版本');
+        const version=await direct;
+        if(!version)return warn('入口握手和隔离通过，等待本机调度端恢复后核对版本');
+        if(version!==verified.version)return error('入口与本机调度端的运行版本不同，请核对代理目标');
         const expiry=verified.leafExpiresAt;
         if(!Number.isFinite(expiry))return ok('证书、执行机握手和管理端隔离检查通过');
         const date=new Date(expiry).toISOString().slice(0,16).replace('T',' ')+' UTC';

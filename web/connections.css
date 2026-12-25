@@ -240,6 +240,8 @@
 .ouRow b { font-weight:550; }
 .ouActions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0 6px; }
 .ouActions :is(a,button) { font-weight:550; }
+.ouActions .ouConfirm { flex:1 0 100%; margin:3px 0 7px; background:#eef4ff; border:1px solid #d3dff4; color:#234da4; }
+.ouActions .ouConfirm:hover { background:#e1ebff; }
 @media(max-width:1080px){
   .ouRow,.ouHeader { grid-template-columns:minmax(0,1fr) 106px minmax(0,1.6fr) 78px 126px; }
   .ouRow { padding-block:4px; }

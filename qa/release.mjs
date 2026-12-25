@@ -115,6 +115,8 @@ async function checkRelease(){
     verifyContents(archive,name);
     execFileSync('unzip',['-q',archive,'-d',root],{env});
   }
+  const {verifyIngressTemplate}=await import('../ops/verify-ingress.mjs');
+  verifyIngressTemplate(path=>readFileSync(join(control,path)));
   for(const directory of [control,worker,apps]){
     verifyGuides(directory);
     for(const file of ['LICENSE','NOTICE'])assert.deepEqual(readFileSync(join(directory,file)),readFileSync(join(base,file)));

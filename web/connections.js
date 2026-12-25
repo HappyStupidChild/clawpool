@@ -190,7 +190,9 @@ function connectionAdvice(row){
   if(offline)return '请核对设备电源、网络与 Worker 进程，恢复后检查心跳时间。';
   if(node.machine?.gateway!==true)return '请在原机检查 OpenClaw 网关，并核对设备信息是否已更新。';
   if(unknown)return '请核对两端的实际版本，必要时更新配套安装包。';
-  if(different)return '请核对升级计划，维护前先暂停接单并排空任务和补传。';
+  if(different)return nodeFilter.compareWorker(node.workerVersion,pool.controllerVersion)===1?
+    'Worker 高于调度端。请核对调度端发布版本，勿降级执行机。':
+    '在「版本与升级」核对已验签 Worker 包。以设备心跳确认实际运行版本。';
   if(node.maintenance)return '设备正在维护，请核对运维记录。';
   if(node.paused)return '已暂停接单，请核对维护计划。';
   if(!node.ready)return '设备未就绪，请在详情中核对智能体授权、资源与回传队列。';
@@ -223,7 +225,7 @@ function connectionRow(row){
   const outcome=r?`data-code="${code}" data-recovered="${r.recoveredAt!==null}"`:'';
   const status=missing?'未报到':offline?'离线':'在线';
   const gateway=missing||!n.machine?'未上报':n.machine.gateway?'可用':'未确认';
-  const versionNote=missing?'—':different?'版本不同':row.unknown?'版本未知':'与控制端一致';
+  const versionNote=missing?'—':different?esc(nodeFilter.workerStatus(version,pool.controllerVersion,pool.workerReleaseVersion)):row.unknown?'版本未知':'与控制端一致';
   return `<article class="cnRow" data-id="${esc(id)}" ${outcome}>
       <div class="cnIdentity"><strong>${esc(id)}</strong>${label?'<small>'+esc(label)+'</small>':''}</div>
       <div class="cnPulse">
@@ -248,7 +250,7 @@ function renderConnections(){
   root.id='cnPage';
   host.replaceChildren(root);
   const path=location.hash;
-  if(path==='#connections/?state=outages')return renderOutages(root);
+  if(path==='#connections/?state=outages'||path==='#connections/?state=repeated')return renderOutages(root);
   const unconfirmed=path==='#connections/?state=unconfirmed';
   const preset=unconfirmed||path==='#connections/?state=rejected'?'rejected':
     path==='#connections/?state=missing'?'missing':'all';
@@ -458,28 +460,35 @@ function outageRows(){
       (active?n.online||n.lastSeen!==lastSeen||n.paused||n.maintenance:
         !Number.isSafeInteger(recoveredAt)||recoveredAt<detectedAt||recoveredAt>n.lastSeen||
         recoveredAt<=now-86400000))return null;
-    rows.push({id,n,lastSeen,detectedAt,recoveredAt,occurrences,active,recovered:!active,repeated:occurrences>1});
+    const info=record.review;
+    const review=!pool.demo&&!active&&occurrences>1&&Number.isSafeInteger(info?.seq)&&info.seq>0&&
+      Number.isSafeInteger(info.revision)&&info.revision>=0&&typeof info.acknowledged==='boolean'&&
+      Number.isSafeInteger(info.expiresAt)&&info.expiresAt>now&&info.expiresAt<=now+86400000?info:null;
+    rows.push({id,n,lastSeen,detectedAt,recoveredAt,occurrences,active,recovered:!active,repeated:occurrences>1,review});
   }
   return rows.sort((a,b)=>Number(b.active)-Number(a.active)||
     (a.active?a.lastSeen-b.lastSeen:b.recoveredAt-a.recoveredAt)||a.id.localeCompare(b.id));
 }
 
-function outageRow({id,n,lastSeen,detectedAt,recoveredAt,active,occurrences,repeated}){
+function outageRow({id,n,lastSeen,detectedAt,recoveredAt,active,occurrences,repeated,review}){
   const label=[n.name,n.department,n.group].filter(Boolean).join(' · ');
   const capacity=nodeFilter.capacity(n);
   const ability=capacity.state==='ready'?'可接 '+capacity.free+' 单':
     capacity.state==='held'?(n.maintenance?'维护中':'已暂停'):capacityFilters[capacity.state];
   const status=active?'持续离线':n.online?'心跳已恢复':'上次已恢复';
+  const confirm=review&&(n.online||review.acknowledged)?
+    `<button type="button" class="ouConfirm" data-ou-review="${review.seq}" data-ou-revision="${review.revision}">${review.acknowledged?'撤回确认':'标为已核对'}</button>`:'';
   return `<article class="ouRow" data-id="${esc(id)}" data-active="${active}">
     <div class="ouIdentity"><strong>${esc(id)}</strong>${label?`<small>${esc(label)}</small>`:''}</div>
     <div class="ouState"><span class="cnStatus"><i class="dot"></i>${status}</span>
-      <small class="${repeated?'ouRepeat':''}">中断 ${occurrences} 次</small></div>
+      <small class="${repeated?'ouRepeat':''}">中断 ${occurrences} 次${review?.acknowledged?' · 已核对':''}</small></div>
     <div class="ouTime"><b>${active?'已无心跳':'心跳间隔'} ${elapsedLabel(recoveredAt??pool.now,lastSeen)}</b>
-      <small>中断前 ${connectionTime(lastSeen)} · ${active?'发现':'恢复'} ${connectionTime(recoveredAt??detectedAt)}</small></div>
+      <small>中断前 ${connectionTime(lastSeen)} · ${active?'发现':'恢复'} ${connectionTime(recoveredAt??detectedAt)}</small>
+      ${review&&!review.acknowledged?`<small>${n.online?'若无新中断，'+connectionTime(review.expiresAt)+' 自动移出待处理':'再次恢复心跳后可核对'}</small>`:''}</div>
     <div class="ouCurrent"><span>当前</span><b>${ability}</b></div>
     <div class="ouActions">${action('outageHistory',id,'中断记录')}${action('impact',id,'任务影响')}
       <a href="#connections/${encodeURIComponent(id)}">接入诊断</a>
-      <a href="#nodes/${encodeURIComponent(id)}">设备详情</a></div>
+      <a href="#nodes/${encodeURIComponent(id)}">设备详情</a>${confirm}</div>
   </article>`;
 }
 
@@ -501,7 +510,7 @@ function renderOutages(root){
             <p>每台设备显示最近一次中断。持续离线和近 24 小时恢复记录合计至少两次，计入反复中断。点数字按设备筛选，再点一次取消。请通过接单诊断确认可用并发。</p>
           </details>
         </div>
-        <p>持续离线与近 24 小时恢复记录。心跳恢复后仍需核对接单状态。</p>
+        <p>持续离线与近 24 小时恢复记录。心跳恢复后仍需核对接单状态。${pool.demo?'':'反复中断的设备恢复在线后，查看任务影响，点「标为已核对」移出本人待处理。新中断会再次提醒。'}</p>
         <div id="ouSummary" role="group" aria-label="按中断状态筛选">${connectionMetrics(outageFilters)}</div>
         <div class="cnFind">
           <label>${icon('searchIcon')}<input id="ouQ" type="search" placeholder="设备、部门或资源池" autocomplete="off"
@@ -519,7 +528,25 @@ function renderOutages(root){
   const summary=get('#ouSummary'),table=get('#ouRows'),search=get('#ouQ');
   const live=get('#ouLive'),stale=get('#ouStale'),pager=get('.cnPager');
   const events=new AbortController();
-  let state='all',current=1,old=null;
+  let state=location.hash==='#connections/?state=repeated'?'repeated':'all',current=1,old=null;
+  table.onclick=e=>{
+    const button=e.target.closest('button[data-ou-review]');
+    if(!button||!operationOnline()||!canOperate()||live.hidden)return;
+    const id=button.closest('.ouRow').dataset.id;
+    const row=outageRows()?.find(r=>r.id===id);
+    if(!row?.review||row.review.seq!==Number(button.dataset.ouReview)||row.review.revision!==Number(button.dataset.ouRevision))
+      return toast('记录已变化，请重新核对');
+    const {seq,revision,acknowledged}=row.review,owner=pool.user.id,auth=activeToken;
+    const label=acknowledged?'撤回确认':'标为已核对';
+    edit(label,`<p><strong>${esc(id)}</strong> · 近 24 小时中断 ${row.occurrences} 次，最近恢复于 ${connectionTime(row.recoveredAt)}。</p>
+      <p>${acknowledged?'这条提醒将重新出现在你的待处理中。':'请先确认任务影响和接单状态。确认后仅从你的待处理中移出本次提醒。仍可在此撤回，新中断会重新提醒。'}</p>
+      <p>保留中断记录、其他人的提醒和所有任务告警，不修改设备。</p>`,label,async()=>{
+      if(!root.isConnected||!operationOnline()||!canOperate()||pool?.user.id!==owner||auth!==activeToken||auth!==sessionStorage.getItem(tokenKey))
+        throw Error('账号或连接已变化，请重新核对');
+      await request('nodes/'+encodeURIComponent(id)+'/outages/review',{seq,revision,acknowledged:!acknowledged});
+      return acknowledged?'已撤回确认':'已从本人待处理移出';
+    });
+  };
   const previous=outageViews.get(history.state?.outageKey);
   if(previous&&previous.owner===pool.user.id&&previous.role===role()){
     state=previous.state;

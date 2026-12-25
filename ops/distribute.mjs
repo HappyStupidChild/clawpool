@@ -1,4 +1,5 @@
 // Build only from the reviewed revision. Never include files from a deployed working tree.
+import {verifyIngressTemplate} from './verify-ingress.mjs';
 import {packWorker} from './pack-worker.mjs';
 import {envExamples,verifyTrackedExample} from './env-examples.mjs';
 import {execFileSync} from 'node:child_process';
@@ -20,6 +21,7 @@ for(const entry of entries){
     throw Error('请先移除私有文件 '+file);
 }
 for(const file of envExamples)verifyTrackedExample(cwd,revision,file);
+verifyIngressTemplate(path=>execFileSync('git',['cat-file','blob',revision+':'+path],{cwd}));
 packWorker(revision);
 exec('git',['archive','--format=zip','--prefix=ClawPool-Controller/','--output=dist/'+controller,revision]);
 // Application integrators receive no service, worker, environment or operation scripts.

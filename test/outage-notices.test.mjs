@@ -582,3 +582,29 @@ test('global outage settings require an admin, retain open incidents and survive
   again.beat();
   assert.equal(again.rows()[0].recoveredAt,start+3*minute);
 });
+
+test('review survives ordinary restart, respects account removal and is cleared with recovery data',async t=>{
+  t.mock.timers.enable({apis:['setInterval']});
+  const dir=directory(t),file=join(dir,'controller.db'),env={SNAPSHOT_DIR:join(dir,'archive'),SNAPSHOT_KEY:key()};
+  const first=fixture(t,{file});
+  first.beat();
+  for(let i=0;i<2;i++){
+    first.advance(delay);first.alerts.sweep();first.beat();
+  }
+  const user=first.issue('Reviewer');
+  const seq=first.history()[0].seq;
+  for(const actor of [master,user])first.alerts.review(actor,'mini',{seq,revision:0,acknowledged:true});
+  await first.close();
+  const second=fixture(t,{file,time:start+delay*2});
+  const reviewed=actor=>second.alerts.snapshot(undefined,actor)[0].review.acknowledged;
+  assert.ok(reviewed(master)&&reviewed(user));
+  second.p.access.revoke(user.id,master);
+  assert.equal(second.p.sql('SELECT count(*) n FROM outage_reviews').get().n,1);
+  assert.throws(()=>second.alerts.review(user,'mini',{seq,revision:1,acknowledged:false}),{status:403});
+  const archive=await snapshot(second.p.db,env);
+  await second.close();
+  const {output}=await recover(archive,join(dir,'restored'),env);
+  const restored=fixture(t,{file:output,time:start+delay*2});
+  assert.equal(restored.p.sql('SELECT count(*) n FROM outage_reviews').get().n,0);
+  assert.equal(restored.count(),0);
+});

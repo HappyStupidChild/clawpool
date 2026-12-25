@@ -78,3 +78,12 @@ test('merged timeline is bounded and scoped by IP plus CA, retaining outages wit
   assert.equal(recent.events.length,32);
   assert.equal(recent.events.at(-1).at,now-31);
 });
+
+test('a healthy leaf and unknown automation retain only a recognized diagnostic',()=>{
+  for(const controlIssue of ['unsupported','unsafe','unavailable','secret diagnostic',null]){
+    const summary=certificateSummary({...row,mode:'unknown',controlIssue},now,now);
+    assert.equal(summary.reason,'healthy');
+    assert.equal(summary.controlIssue,['unsupported','unsafe','unavailable'].includes(controlIssue)?controlIssue:undefined);
+    assert.equal(certificateSummary({...row,mode:'auto',controlIssue},now,now).controlIssue,undefined);
+  }
+});

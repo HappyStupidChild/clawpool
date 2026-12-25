@@ -163,6 +163,13 @@ function reportProblem(code){
   };
   return Object.hasOwn(messages,code)?messages[code]:null;
 }
+function caddyControlIssue(r){
+  if(r?.controlIssue==='unsupported')return '专用入口模板、容器挂载或运行配置不匹配。请核对调度端体检脚本和 Caddyfile 是否来自同一版本。';
+  if(r?.controlIssue==='unavailable')return '体检服务无法读取本机 Caddy 管理状态。请检查 Docker Desktop 和专用入口容器。';
+  if(r?.controlIssue==='unsafe')return '请核对专用入口的私网地址、活动网卡和入口配置文件权限。';
+  return '请核对调度端自动体检服务与局域网 Worker 专用入口。';
+}
+
 function caddyVerdict(){
   const r=pool.certificateMonitor;
   if(!$('#warning').hidden)return ['unknown','同步中断','与调度端断开连接，恢复后将自动核对最新报告。'];
@@ -171,7 +178,7 @@ function caddyVerdict(){
   if(r.mode==='paused'&&r.trusted&&r.state!=='warn')return ['warn','自动续签已暂停',
     r.pausedUntil>pool.now?'预计在 '+date(r.pausedUntil)+' 恢复。也可以现在开启自动续签。':'暂停期限已到，请核对 Caddy 是否恢复自动管理。'];
   if(r.mode==='renewing')return ['unknown','正在续签','正在核对是否已切换到新证书，请等待自动检测。'];
-  if(r.mode!=='auto'&&r.reason==='healthy')return ['unknown','续签模式待核对','已找到续签记录，当前 Caddy 配置暂时无法确认。请核对体检服务和专用入口配置。'];
+  if(r.mode!=='auto'&&r.reason==='healthy')return ['unknown','续签模式待核对','最近一次续签成功，当前证书验证通过。暂未确认自动续签设置。'+caddyControlIssue(r)];
   const labels={
     healthy:['自动续签正常','当前叶证书与 Caddy 的续签成功记录一致。Worker 沿用已信任的根证书，无需重新接入。'],
     pending:['等待续签记录','TLS 校验通过。尚未找到与当前叶证书匹配的续签日志，首次签发或日志轮转后可能出现此状态。'],
@@ -296,7 +303,8 @@ function certificateOptions(r){
   const available=pool.certificateControlAvailable===true;
   const blocked=!r||certificateStale(r)?'需要连接调度端并取得最新报告。':
     locked?'请等待当前操作完成。':waiting?'等待下一份检测报告。':
-    !available||!['paused','auto'].includes(r.mode)?'仅支持已核实的 Docker 专用入口，请核对体检服务和入口配置。':
+    !['paused','auto'].includes(r.mode)?'尚未核实自动续签设置，暂不能手动操作。'+(r.reason==='healthy'?'':caddyControlIssue(r)):
+    !available?'仅支持已核实的 Docker 专用入口，请核对体检服务和入口配置。':
     paused&&!r.pausedUntil?'没有有效的暂停期限，请等待下一份检测报告。':
     !r.root||r.root.until<=pool.now||r.root.from>pool.now?'请先核对根证书与系统时间。':'';
   const cannotSwitch=blocked||(!paused&&pool.certificateCooldowns?.pause>pool.now?'两次暂停需间隔 1 分钟，最早 '+date(pool.certificateCooldowns.pause)+' 再次申请。':!paused&&(!r?.trusted||r.leaf?.until-pool.now<7200000||r.root?.until-pool.now<7200000)?

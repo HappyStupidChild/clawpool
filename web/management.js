@@ -105,7 +105,7 @@ function renderManagementLinks(panel,tab){
      ['应用与审批',['apps','guide','appUnread','appExpiry','appLimited','appPaused','appOrders','approvals']],
      ['权限与用量',['users','orgDepartments','orgPositions','targetGuides','usage','ledger','pricing','budgets','audit']]];
   const intro=tab==='notifications'?'分别配置当前账号的提醒内容和接收方式，打开设置不会发送通知。':
-    `当前调度端 ${controllerBuild()} · ${pool.nodes.filter(n=>n.online).length} / ${pool.nodes.length} 台设备在线`;
+    `当前调度端 ${controllerBuild()} · ${pool.nodes.filter(n=>n.online).length} / ${pool.nodes.length} 台设备在线${pool.workerReleaseVersion?' · 已验签 Worker 包 '+esc(pool.workerReleaseVersion):''}`;
   function entry({id,icon:glyph,title,subtitle}){
     const element=`<span class="mgGlyph">${icon(glyph)}</span><span><b>${esc(title)}</b><small>${esc(subtitle)}</small></span>${icon('next')}`;
     return `<button type="button" class="mgLink" data-manage="${id}" ${offline?'disabled':''}>${element}</button>`;
@@ -221,7 +221,7 @@ function clawAdvanced(n){
   return `<details class="mgAdvanced" data-node="${esc(n.id)}"><summary>高级设置</summary>
     <small>固定版本授权清单 · ${esc(text)}</small>
     <small>固定版本与稳定版托管独立生效。请在目标 Mac 的「执行机控制台 → OpenClaw 升级授权」编辑固定版本。</small>
-    <small class="${mismatch?'mgAttention':''}">Worker · ${esc(n.workerVersion||'未上报')}${mismatch?'（与调度端不同）':''}</small>
+    <small class="${mismatch?'mgAttention':''}">Worker · ${esc(n.workerVersion||'未上报')}${mismatch?'（'+esc(nodeFilter.workerStatus(n.workerVersion,pool.controllerVersion,pool.workerReleaseVersion))+'）':''}</small>
     ${releaseSummary(n)}</details>`;
 }
 
@@ -340,10 +340,7 @@ function workerReleaseControls(host){
     storage:'请检查本机升级目录和权限',activating:'新版本正在核验'
   };
   let release=null,reading=false,nextRead=0,shown=[];
-  const parts=value=>{
-    const match=typeof value==='string'&&/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})(?:-rc\.(0|[1-9]\d{0,4}))?$/.exec(value);
-    return match?[+match[1],+match[2],+match[3],+(match[4]??Infinity)]:null;
-  };
+  const parts=nodeFilter.workerParts;
   const ready=()=>!!parts(release?.version)&&/^[0-9a-f]{64}$/.test(release?.sha256);
   const issue=n=>{
     if(!n)return '设备已移出清单';
@@ -356,12 +353,12 @@ function workerReleaseControls(host){
     const capability=n.machine?.workerUpdate;
     if(capability?.protocol!==1)return '旧版或未上报能力，请在本机首次启用';
     if(!capability.enabled)return reasons[capability.reason]||'未授权远程升级';
-    const from=parts(n.workerVersion),to=parts(release?.version);
-    if(!from)return '当前版本未确认';
+    if(!parts(n.workerVersion))return '当前版本未确认';
     if(!ready())return '暂无已验签的升级包';
-    const diff=to.findIndex((part,i)=>part!==from[i]);
-    if(diff<0)return '与目标版本一致';
-    if(from[diff]>to[diff])return '本机版本更高，跳过降级';
+    const diff=nodeFilter.compareWorker(n.workerVersion,release.version);
+    if(diff===0)return n.workerVersion===pool.controllerVersion?'与已验签包及调度端一致':
+      nodeFilter.workerStatus(n.workerVersion,pool.controllerVersion,release.version);
+    if(diff>0)return '本机版本更高，跳过降级';
     if(!n.delivery||n.delivery.fault||n.delivery.blocked)return '请检查结果补传队列';
     return '';
   };
@@ -373,7 +370,7 @@ function workerReleaseControls(host){
     <p>独立安装的 Worker 升级时暂存新包，核验成功后替换旧包。原始启动文件保留，正常升级不会逐版累积。手动下载的安装包、日志和备份另行管理。</p>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.100/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.101/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
       <p>原安装目录为 rc.67 及以上的独立包升级到 rc.70 后会同步本机控制台。若设备提示面板未同步，请按以上步骤修复。原有权限保持不变。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>
@@ -392,11 +389,13 @@ function workerReleaseControls(host){
     if(!current())return;
     const offline=!operationOnline();
     const checking=!!release?.checking;
+    const behind=nodeFilter.compareWorker(release?.version,pool.controllerVersion)===-1;
     const source=release?.source==='local'?'本地签名包':'GitHub Release';
     const message=ready()?`已验签 · 目标 ${esc(release.version)} · ${source}`:
       checking||reading?'正在读取升级包…':'暂无已验签的升级包';
     update(host.querySelector('.wuSource'),`<strong>${message}</strong>
       <span>${checking?'正在检查更新…':release?.checkedAt?'上次检查 · '+date(release.checkedAt):'调度端自动检查'}</span>
+      ${behind?`<p>已验签包低于调度端 ${esc(pool.controllerVersion)}。与此包一致的设备仍可能有更新，请点「检查更新」核对同版标签。</p>`:''}
       ${release?.error?`<p>${esc(release.error)}${ready()?' · 仍可使用上次验签通过的版本。':''}</p>`:''}`);
     $('#wuRefresh').disabled=reading||checking||offline;
     const needle=query.value.trim().toLowerCase();

@@ -5,7 +5,7 @@
 ## 发布前
 
 1. 核对调度端、Worker 协议版本、执行机控制台、引导包下载地址、中英文 README、版本动态、变更记录和图册。按实际版本重拍界面，历史图片引用对应标签。执行 `node qa/doc-images.mjs`。
-2. 完成相关单元测试、桌面与手机界面检查和安装包检查。记录所选测试、跳过的范围和仍需现场核验的项目。
+2. 若修改专用入口，需人工审核模板、端口和路由后更新 `ops/caddy-control.mjs` 的固定摘要。运行 `node --test test/caddy-control.test.mjs` 及 `node qa/caddy-control.mjs`。ZIP 和 npm 打包时会核对模板与控制程序。完成相关单元测试、桌面与手机界面检查和安装包检查。记录所选测试、跳过的范围和仍需现场核验的项目。
 3. 从干净的提交执行 `node qa/source-sync.mjs`、`node ops/distribute.mjs`、`node ops/sign-worker.mjs` 和 `npm run pack:private`。用 `node qa/release.mjs --archives-only` 静态检查压缩包、文档链接和签名。仅发布签名结果与公开材料，私钥、环境配置和数据库留在部署环境。
 4. 从同一提交构建镜像，完成隔离验证。按[部署指南](docker-stack.md)升级调度端，保留数据备份和可回滚的镜像。核对现有入口和设备心跳。Worker 的实际升级单独安排，遵循各设备授权。
 

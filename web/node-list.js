@@ -375,7 +375,7 @@ const nodeList=(()=>{
     return `<div class="nfVersion">
       <span>OpenClaw ${esc(v||'未上报')}</span>
       ${pool.demo?'':`<span data-transport title="${esc(transportNote(n))}">${icon('plug')}接入 · ${esc(transportLabel(n))}</span>`}
-      ${canOperate()?`<span class="${mismatch?'nfDifferent':''}">Worker ${esc(w||'未上报')}${mismatch?' · 版本不同':''}</span>`:''}
+      ${canOperate()?`<span class="${mismatch?'nfDifferent':''}">Worker ${esc(w||'未上报')}${mismatch?' · '+esc(nodeFilter.workerStatus(w,pool.controllerVersion,pool.workerReleaseVersion)):''}</span>`:''}
       ${counts?`<span data-detected>${n.online?'发现':'上次发现'} ${counts.total} 个智能体 · 可接单 ${counts.ready}</span>`:''}
       <span>空闲 ${nodeFilter.free(n)}</span>
       ${query.sort==='seen'?`<span>最近心跳 ${n.lastSeen?esc(date(n.lastSeen)):'未上报'}</span>`:''}

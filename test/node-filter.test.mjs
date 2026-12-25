@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {capacity} from '../lib/monitoring.mjs';
 
 const source=readFileSync(new URL('../web/node-filter.js',import.meta.url),'utf8');
-const {values,query,free,select,status,capacity:inspect}=runInNewContext(source+'\nnodeFilter');
+const {values,query,free,select,status,capacity:inspect,workerStatus}=runInNewContext(source+'\nnodeFilter');
 const node=(id,extra={})=>({id,lastSeen:123,online:true,ready:true,agents:['main'],tags:[],active:1,slots:4,freeSlots:3,...extra});
 const ids=(nodes,criteria,version)=>query(nodes,criteria,version).map(n=>n.id);
 
@@ -174,4 +174,14 @@ test('machine totals never add overlapping agent slots or count blocked capacity
     const info=fixture([a,b],hold);
     assert.equal(info.free,0);assert.equal(info.room,null);assert.equal(info.limited,false);
   }
+});
+
+test('Worker version guidance distinguishes the controller from a verified catalog snapshot',()=>{
+  const a='1.0.0-rc.99',b='1.0.0-rc.100';
+  assert.equal(workerStatus(a,b,a),'与已验签包一致 · 低于调度端');
+  assert.equal(workerStatus(a,b,b),'低于调度端 · 已验签包 '+b);
+  assert.equal(workerStatus(a,b,null),'低于调度端 · 升级包待核实');
+  assert.equal(workerStatus(b,b,b),'与调度端一致');
+  assert.equal(workerStatus('1.0.0',b,b),'高于调度端');
+  assert.equal(workerStatus('unknown',b,a),'版本待核实');
 });

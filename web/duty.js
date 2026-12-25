@@ -22,10 +22,16 @@ function dutyPanel(missing=0){
   if(missing)add(missing+' 台已登记设备未报到','请先核对原机的 Worker 启动情况，无需重复登记。',
     '<a id="cnMissingOverview" href="#connections/?state=missing">未报到设备 '+icon('next')+'</a>');
   const outages=outageRows()||[],down=outages.filter(r=>r.active).length;
-  const repeating=outages.filter(r=>r.occurrences>1).length;
-  if(down||repeating)add(down?down+' 台设备持续离线':repeating+' 台设备反复中断',
-    [down&&'未收到有效心跳，已记录中断',repeating&&'近 24 小时重复中断 '+repeating+' 台','请核对设备与任务影响'].filter(Boolean).join(' · '),
-    '<a id="outageOverview" href="#connections/?state=outages">离线巡检 '+icon('next')+'</a>',!!down);
+  const repeats=outages.filter(r=>r.repeated&&!r.active&&!r.review?.acknowledged);
+  if(down)add(down+' 台设备持续离线','未收到有效心跳，请核对设备与任务影响。恢复心跳后解除离线提醒。',
+    '<a id="outageOverview" href="#connections/?state=outages">离线巡检 '+icon('next')+'</a>',true);
+  if(repeats.length){
+    const single=repeats.length===1?repeats[0]:null;
+    const when=single?.review?'若无新中断，'+date(single.review.expiresAt)+' 自动移出':'近 24 小时内的恢复记录少于两次后自动移出';
+    const message=single?single.id+' 近 24 小时中断 '+single.occurrences+' 次'+(single.n.online?'，心跳已恢复':'，当前离线'):'近 24 小时多次中断';
+    add(repeats.length+' 台设备反复中断',message+'。'+when+'。'+(pool.demo?'':'可在离线巡检核对任务影响后标为已核对。'),
+      '<a id="'+(down?'outageRepeatOverview':'outageOverview')+'" href="#connections/?state=repeated">核对中断 '+icon('next')+'</a>');
+  }
   const unconfirmed=pool.workerConnections?.filter(row=>row.recoveredAt===null).length;
   if(unconfirmed)add(unconfirmed+' 台设备近期心跳被拒，恢复未确认','请核对被拒的 Worker。其他实例仍可能在线。',
     '<a id="cnOverview" href="#connections/?state=unconfirmed">接入诊断 '+icon('next')+'</a>');

@@ -14,7 +14,7 @@ import {permissionState,setPermission} from '../ops/worker-permission.mjs';
 const {publicKey,privateKey}=generateKeyPairSync('ed25519');
 const verify=workerVerifier(publicKey);
 const version=releaseVersion;
-function pack(bytes=Buffer.from('PK\u0003\u0004sample')){
+function pack(bytes=Buffer.from('PK\u0003\u0004sample'),version=releaseVersion){
   const sha256=createHash('sha256').update(bytes).digest('hex');
   const signature=sign(null,signingInput(version,sha256),privateKey).toString('base64');
   return {version,sha256,signature,zip:bytes.toString('base64')};
@@ -90,7 +90,8 @@ test('release check API is authenticated, read-only by default and rejects custo
   assert.equal((await fetch(base+'/check',{headers,method:'POST',body:'{"url":"bad"}'})).status,400);
   assert.equal(checks,0);
   assert.equal((await fetch(base+'/check',{headers,method:'POST',body:'{}'})).status,200);
-  assert.equal(checks,1);
+  await cat.check();
+  assert.equal(checks,2); // public list plus the fixed controller tag
 });
 test('legacy migration verifies login identity, restores on reload failure and keeps settings, private files and outbox',t=>{
   const home=dir(t),folder=join(home,'old'),ops=join(folder,'ops'),id='mini-test',spec={
@@ -123,4 +124,50 @@ test('legacy migration verifies login identity, restores on reload failure and k
   setPermission(ops,id,false);assert(!permissionState(ops,id).enabled);
   writeFileSync(join(folder,'server.mjs'),'');
   assert.throws(()=>setPermission(ops,id,true));
+});
+
+test('a lagging or unavailable public listing can be reconciled with the exact published controller tag',async()=>{
+  for(const offline of [false,true]){
+    const urls=[],bundle=pack(),old='1.0.0-rc.99';
+    const cat=new WorkerCatalog({verify,request:async url=>{
+      urls.push(url.pathname);
+      if(url.search){
+        if(offline)throw Error('unavailable');
+        return Response.json([release(old)]);
+      }
+      if(url.hostname==='api.github.com')return Response.json(release(version));
+      return Response.json(bundle);
+    }});
+    cat.accept(pack(undefined,old),'local');
+    await cat.check();
+    assert.deepEqual(urls,['/repos/HappyStupidChild/clawpool/releases',
+      '/repos/HappyStupidChild/clawpool/releases/tags/v'+version,
+      '/HappyStupidChild/clawpool/releases/download/v'+version+'/'+workerBundleName]);
+    assert.equal(cat.current().version,version);
+    assert.equal(Boolean(cat.status().error),offline);
+    assert.deepEqual(cat.get(version,bundle.sha256),bundle);
+  }
+});
+test('stale listings cannot select unpublished, mismatched, unsigned or downgraded controller packages',async()=>{
+  const old='1.0.0-rc.99',tag=release(version);
+  for(const [candidate,download] of [[{...tag,draft:true},false],[{...tag,published_at:null},false],
+      [{...tag,assets:[]},false],[release('99.0.0'),false],[tag,true]]){
+    let downloads=0;
+    const cat=new WorkerCatalog({verify,request:async url=>{
+      if(url.search)return Response.json([release(old)]);
+      if(url.hostname==='api.github.com')return Response.json(candidate);
+      downloads++;
+      return Response.json({...pack(),signature:'not signed'});
+    }});
+    cat.accept(pack(undefined,old),'local');
+    await cat.check();
+    assert.equal(cat.current().version,old);
+    assert.equal(downloads,Number(download));
+    assert.ok(cat.status().error);
+  }
+  const newer='2.2.0',cat=new WorkerCatalog({verify,request:async()=>Response.json([tag])});
+  cat.accept(pack(undefined,newer),'local');
+  await cat.check();
+  assert.equal(cat.current().version,newer);
+  assert.match(cat.status().error,/保留/);
 });

@@ -9,7 +9,7 @@
 #tmError:empty { display:none; }
 #tmError { color:#a13920; }
 .tmBoard { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
-.tmBoard section { background:#e8eef9; padding:16px; border-radius:16px; display:grid; align-content:start; gap:12px; min-width:0; }
+.tmBoard > section { margin:0; background:#e8eef9; padding:16px; border-radius:16px; display:grid; align-content:start; gap:12px; min-width:0; }
 #tmRoot .panel { padding:20px; display:grid; gap:12px; min-width:0; }
 #tmRoot .tmProject { padding:14px; text-decoration:none; color:#192c52; font-size:16px; }
 #tmRoot .tmProject:hover { border-color:#6383ff; }

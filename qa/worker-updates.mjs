@@ -90,6 +90,8 @@ try{
   await wait('[data-wu-single="one"]:enabled');
   assert.equal(await p.locator('[data-wu-single]:enabled').count(),3);
   assert.match(await p.innerText('.wuSource'),/已验签.*1\.0\.0-rc\.100.*上次验签/s);
+  assert.match(await p.innerText('.wuSource'),/已验签包低于调度端/);
+  assert.match(await p.innerText('[data-worker="equal"]'),/与已验签包一致.*低于调度端/);
   for(const [id,reason] of Object.entries({legacy:/首次启用/,source:/npm/,locked:/授权/,equal:/一致/,newer:/跳过降级/}))
     assert.match(await p.innerText('[data-worker="'+id+'"]'),reason);
   await p.tap('.wuGuide summary');

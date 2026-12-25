@@ -8,7 +8,7 @@ import {createServer,request} from 'node:https';
 import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {Readable} from 'node:stream';
-import {checkWorkerLan,leafCertificateStatus} from '../ops/check-worker-lan.mjs';
+import {checkWorkerLan,inspectWorkerLan,leafCertificateStatus} from '../ops/check-worker-lan.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
 
 const ip='192.168.33.42';
@@ -159,7 +159,7 @@ test('refuse redirects, exposed management routes, mismatched versions and overs
     [[[302]],/302/],[[ok,[200,'private']],/GET \/ 返回 HTTP 200/],
     [[ok,[404],[401,'private']],/api\/state 返回 HTTP 401/],
     [[[200,'private']],/握手响应/],[[[200,'x'.repeat(4097)]],/过大/],
-    [[[200,JSON.stringify({...hello,version:'0.0.0'})]],/不一致/],
+    [[[200,JSON.stringify({...hello,version:'0.0.0'})],[404],[404]],/不一致/],
     [[[200,JSON.stringify({...hello,purpose:'admin'})]],/握手响应/],
     [[[200,JSON.stringify({...hello,service:'Other'})]],/握手响应/]
   ]){
@@ -186,4 +186,15 @@ test('a stalled exchange times out without disclosing transport diagnostics',asy
     return req;
   };
   await assert.rejects(checkWorkerLan(ip,root,{send,timeout:30}),/POST \/api\/worker\/hello 超时$/);
+});
+
+test('monitoring verifies both blocked paths even while the source version is ahead',async t=>{
+  const root=identity(t)('root.crt'),older={...hello,version:'1.0.0-rc.87'};
+  const ok=[200,JSON.stringify(older)],calls=[];
+  const observed=await inspectWorkerLan(ip,root,{send:respond([ok,[404],[404]],calls)});
+  assert.equal(observed.version,older.version);
+  assert.equal(calls.length,3);
+  await assert.rejects(inspectWorkerLan(ip,root,{send:respond([ok,[404],[200,'private']])}),
+    e=>e.ingressStage==='isolation'&&!e.message.includes('private'));
+  await assert.rejects(checkWorkerLan(ip,root,{send:respond([ok,[404],[404]])}),/不一致/);
 });

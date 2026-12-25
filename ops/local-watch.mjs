@@ -58,12 +58,14 @@ export async function snapshot(interactive=false){
   if(certificateMonitor?.scopeKey){
     const status=await caddyControl('status');
     certificateMonitor.mode=status.mode;
+    if(status.mode==='unknown')certificateMonitor.controlIssue=status.code;
     certificateMonitor.pausedUntil=status.pauseUntil;
   }
   const edge=checks.find(c=>c.id==='edge');
-  if(edge?.state==='ok'&&certificateMonitor&&(['warn','error'].includes(certificateMonitor.state)||certificateMonitor.reason==='noLogs'||certificateMonitor.mode==='paused')){
+  if(edge?.state==='ok'&&certificateMonitor&&(['warn','error'].includes(certificateMonitor.state)||certificateMonitor.reason==='noLogs'||certificateMonitor.mode==='paused'||certificateMonitor.controlIssue)){
     edge.state=certificateMonitor.state==='error'?'error':'warn';
-    edge.detail='请到「证书管理」核对续签记录和证书链';
+    edge.detail=certificateMonitor.reason==='healthy'&&certificateMonitor.controlIssue?
+      '证书已续签，自动续签设置未能核实。请打开「证书管理」查看原因。':'请到「证书管理」核对续签记录和证书链';
   }
   const data={format:reportFormat,version:releaseVersion,checkedAt:Date.now(),hostDisk:hostDisk(),certificateMonitor,inventory,checks:[startupCheck(homedir(),system,interactive),...checks]};
   if(reportOf(data,Date.now()).checkedAt===null)throw Error('体检输出格式不正确');

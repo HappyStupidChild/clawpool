@@ -41,7 +41,7 @@ function report(reason='healthy',checkedAt=now,producer={}){
     leaf:{from,until:from+12*hour},expectedRenewAt:from+8*hour,
     intermediate:{from:from-8*hour,until:from+160*hour},
     root:{from:from-8*hour,until:from+87600*hour},
-    events,raw:marker
+    events,raw:marker,...(reason==='noMode'?{controlIssue:'unsupported'}:{})
   };
   writeFileSync(localStatusFile,JSON.stringify({version:releaseVersion,checkedAt,checks,certificateMonitor,...producer}),{mode:0o600});
 }
@@ -253,6 +253,7 @@ try{
   report('noMode');
   await refresh();
   await verdict('续签模式待核对');
+  assert.match(await p.innerText('.cmHeading'),/最近一次续签成功.*Caddyfile/);
   await locked();
   report();
   await refresh();
