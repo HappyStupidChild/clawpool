@@ -84,7 +84,7 @@ function renderStudio(){
     const target=run||draft;
     const count=list.inbox.filter(r=>!r.seen).length;
     el('Top').innerHTML=`<div>${btn('open','我的画布')}${btn('new','新建')}${btn('market','模板市场')}${btn('history','版本记录')}</div>
-      <div>${btn('inbox','通知'+(count?' · '+count:''))}${btn('runs','运行记录')}<a href="#workflows">常规工作流 ↗</a></div>`;
+      <div>${btn('inbox','通知'+(count?' · '+count:''))}${btn('runs','运行记录')}<a href="#workflows">按步骤派单 · 常规工作流 ↗</a></div>`;
     el('Shelf').innerHTML=run?`<h3>执行轨迹</h3>${run.nodes.filter(n=>run.states[n.id]).map(n=>`
       <button data-st="select" data-key="${n.id}" aria-pressed="${selected===n.id}">${glyph(n.type)}<span>${esc(n.name)}<small>${statuses[run.states[n.id].status]}</small></span></button>`).join('')}`:
       categories.map(([title,types])=>`<h3>${title}</h3>${types.map(k=>`<button type="button" data-st="add" draggable="true" data-key="${k}">${glyph(k)}${kinds[k][0]}</button>`).join('')}`).join('');
@@ -93,7 +93,7 @@ function renderStudio(){
         ${run.parent?btn('detail','返回主流程',run.parent):''}${btn('back','返回编辑')}${!run.parent&&['active','failed'].includes(run.status)?btn('stop','停止'):''}`:
         btn('save','保存版本')+btn('run','运行流程','','primary')}</div>`;
     el('Edit').hidden=!!run;
-    el('Edit').innerHTML=run?'':`${btn('undo','↶ 撤销')}${btn('redo','↷ 重做')}${btn('arrange','自动排版')}${btn('multi','多选')}${btn('copyNodes','复制')}${btn('deleteNodes','删除')}${btn('check','检查')}${btn('help','指南')}`;
+    el('Edit').innerHTML=run?'':`${btn('undo','↶ 撤销')}${btn('redo','↷ 重做')}${btn('arrange','自动排版')}${btn('multi','多选')}${btn('copyNodes','复制')}${btn('deleteNodes','删除节点')}${btn('check','检查')}${btn('help','指南')}`;
     el('Hint').innerHTML=`<span id="stHelp"></span><div>${btn('minus','−')}${btn('resetZoom','100%')}${btn('fit','适应')}${btn('plus','＋')}${btn('expand',root.classList.contains('stWide')?'退出专注':'专注')}</div>`;
     graph();props();
   }
@@ -125,8 +125,9 @@ function renderStudio(){
     selected=state.selected;link='';branch='';multiple=false;chosen.clear();lastTyped='';
     draw();reveal(current());
   }
-  function selection(){return chosen.size?chosen:new Set(selected?[selected]:[]);}
+  function selection(){return wireKey?new Set():chosen.size?chosen:new Set(selected?[selected]:[]);}
   function toggleNode(id){
+    clearWire();
     if(!chosen.size&&selected)chosen.add(selected);
     if(chosen.has(id))chosen.delete(id);else chosen.add(id);
     selected=[...chosen].at(-1)||'';
@@ -134,6 +135,7 @@ function renderStudio(){
   }
   function startLink(id,when){
     if(run||!node(id))return;
+    clearWire();
     const cancel=link===id&&branch===when;
     chosen.clear();selected=id;multiple=false;
     link=cancel?'':id;branch=cancel?'':when;
@@ -148,6 +150,9 @@ function renderStudio(){
   const limitPoint=v=>Math.round(Math.max(0,Math.min(v,5000)));
   const routePoints=()=>draft.nodes.flatMap(n=>n.from.flatMap(e=>e.points||[]));
   function clearWire(){wireKey='';changing='';}
+  function clearSelection(){
+    clearWire();selected='';chosen.clear();multiple=false;link='';branch='';
+  }
   function connection(pair){
     const [from,to]=pair.split(':'),src=node(from),dest=node(to);
     const edge=dest?.from.find(e=>e.id===from);
@@ -266,7 +271,11 @@ function renderStudio(){
       tool('undo').disabled=position<=0;tool('redo').disabled=position===edits.length-1;
       tool('multi').setAttribute('aria-pressed',String(multiple));
       tool('arrange').disabled=!all.length;
-      tool('copyNodes').disabled=tool('deleteNodes').disabled=!active.size;
+      tool('copyNodes').disabled=!active.size;
+      const remove=tool('deleteNodes');
+      remove.textContent=wireKey?'断开连线':'删除节点';
+      remove.title=wireKey?'只断开当前连线，保留两端节点':active.size?'删除选中的 '+active.size+' 个节点及其连线':'先选中节点或连线';
+      remove.disabled=!wireKey&&!active.size;
     }
   }
   function scale(factor,x,y){
@@ -404,7 +413,18 @@ function renderStudio(){
   }
   function props(){
     const n=current(),p=el('Props');
-    if(!n){p.innerHTML='<h3>节点设置</h3><p>选中节点后，在这里设置输入、接收人和下游连线。</p>';return;}
+    if(!run&&wireKey){
+      const {src,dest,edge}=connection(wireKey);
+      const via=edge.when==='yes'?' · 是':edge.when==='no'?' · 否':'';
+      p.innerHTML=`<header>${glyph('parallel')}<b>已选连线</b><small>${src.id} → ${dest.id}</small></header>
+        <section class="stEnds"><small>起点${via}</small>${btn('select',src.name+' · '+src.id,src.id)}
+          <small>终点</small>${btn('select',dest.name+' · '+dest.id,dest.id)}</section>
+        <small>拖圆点改接起点或终点。拖动线身可以绕开卡片。</small>
+        ${btn('disconnectWire','断开连线',wireKey)}<small>保留两端节点和配置。断开后请核对下游的输入来源。</small>`;
+      p.scrollTop=0;
+      return;
+    }
+    if(!n){p.innerHTML='<h3>画布设置</h3><p>点节点编辑配置，点连线调整或断开。按住 Shift 可选择多个节点。</p>';return;}
     if(!run&&chosen.size>1){
       p.innerHTML=`<h3>已选 ${chosen.size} 个节点</h3><p>拖动选中的任意卡片一起移动。复制会保留组内连线和组外的输入来源。</p>
         <section>${draft.nodes.filter(x=>chosen.has(x.id)).map(x=>`<div>${glyph(x.type)}<span>${esc(x.name)} · ${x.id}</span></div>`).join('')}</section>${btn('clearGroup','退出多选')}`;
@@ -416,7 +436,7 @@ function renderStudio(){
       ${textField(n,'name','节点名称',72)}${config(n)}<small>${tips[n.type]}</small>
       <h4>上游连线</h4><section>${n.from.map(e=>{
         const src=node(e.id);
-        return `<div><span>${e.id} · ${esc(src.name)}</span>${src.type==='condition'?`<select aria-label="条件分支" data-when="${e.id}">${opt('yes','是',e.when==='yes')}${opt('no','否',e.when==='no')}</select>`:''}${btn('unlink','移除',e.id)}</div>`;
+        return `<div><span>${e.id} · ${esc(src.name)}</span>${src.type==='condition'?`<select aria-label="条件分支" data-when="${e.id}">${opt('yes','是',e.when==='yes')}${opt('no','否',e.when==='no')}</select>`:''}${btn('unlink','断开',e.id)}</div>`;
       }).join('')||'<small>接收流程输入</small>'}</section>
       ${sources.length?`<select id="stSource" aria-label="添加上游"><option value="">＋ 添加上游</option>${sources.map(x=>option(x.id,x.id+' · '+x.name)).join('')}</select>`:''}
       ${n.type==='file'&&n.mode!=='save'?'':`<label>输入模板<textarea rows="3" maxlength="4000" data-field="template" placeholder="{{data}}">${esc(n.template||'')}</textarea></label>
@@ -500,7 +520,7 @@ function renderStudio(){
       dest.from[index]={id,...(type==='condition'?{when:'yes'}:{})};
       if(dest.template)dest.template=reference(dest.template,new Map([[src.id,id]]));
     }
-    draft.nodes.push(n);dirty=true;link='';branch='';multiple=false;chosen.clear();
+    clearSelection();draft.nodes.push(n);dirty=true;
     if(edge){selected=id;arrange();}
     else focusNode(id);
   }
@@ -549,17 +569,32 @@ function renderStudio(){
     graph();props();reveal(current());
   }
   function removeNodes(ids){
+    if(run||wireKey||!ids.length)return;
     const remove=new Set(ids);
     draft.nodes=draft.nodes.filter(n=>!remove.has(n.id));
     for(const n of draft.nodes)n.from=n.from.filter(e=>!remove.has(e.id));
-    selected=draft.nodes[0]?.id||'';chosen.clear();multiple=false;link='';branch='';
-    dirty=true;graph();props();
+    clearSelection();dirty=true;graph();props();
   }
   const nextBranch=id=>draft.nodes.some(n=>n.from.some(e=>e.id===id&&e.when==='yes'))?'no':'yes';
   function selectWire(pair){
     if(!connection(pair))return;
-    chosen.clear();multiple=false;link='';branch='';wireKey=pair;changing='';
+    clearSelection();wireKey=pair;
     graph();props();view.focus({preventScroll:true});
+  }
+  // All ways to disconnect an edge share this path. Never fall back to node deletion.
+  function disconnect(pair){
+    const spec=connection(pair);
+    if(run||!spec)return;
+    const {src,dest,edge}=spec;
+    dest.from.splice(dest.from.indexOf(edge),1);
+    clearSelection();graph();props();
+    const referenced=dest.template&&reference(dest.template,new Map([[src.id,'data']]))!==dest.template;
+    const note=referenced?'终点模板仍引用 '+src.id+'，请在运行前修改或重新连线。':
+      dest.from.length?'终点将从其余上游接收输入。':'终点已无上游，将直接接收流程输入。';
+    el('Props').innerHTML=`<h3 role="status">已断开 ${src.id} → ${dest.id}</h3>
+      <p>两端节点和配置均已保留。${note}</p>
+      ${btn('select','查看终点 · '+dest.name,dest.id)}<small>可用工具栏的「撤销」恢复连线。</small>`;
+    el('Props').scrollTop=0;
   }
   function validateEdge(src,dest,ignore){
     if(!src||!dest||dest===src)throw Error('请连接两个不同的节点');
@@ -596,7 +631,6 @@ function renderStudio(){
       if(dest.template&&reference(dest.template,new Map([[src.id,'data']]))!==dest.template)
         err(Error('原终点 '+dest.id+' 的模板仍引用 '+src.id+'，请用「检查」定位并修改后再运行。'));
     }
-    selected=to.id;
     selectWire(from.id+':'+to.id);
   }
   function adjustHandle(handle){
@@ -655,7 +689,7 @@ function renderStudio(){
     if(n)v.scrollTo(Math.max(0,(n.x+91)*zoom-v.clientWidth/2),Math.max(0,(n.y+45)*zoom-v.clientHeight/2));
   }
   function focusNode(id){
-    selected=id;chosen.clear();
+    clearWire();selected=id;chosen.clear();
     if(run)draw();else{graph();props();}
     reveal(node(id));
     if(narrow())el('Props').scrollIntoView({block:'nearest'});
@@ -780,6 +814,8 @@ function renderStudio(){
     if(op==='select'){focusNode(id);return;}
     if(op==='add')return add(id);
     if(op==='help')return modal('画布操作',`<section class="stGuide">
+      <p>画布按连线决定上下游，可分支、汇合和调试。常规工作流按步骤或并行组派单，两边的模板和记录分别保存。</p>
+      <p>选中线后，「断开连线」和删除键都只断开该线。选中卡片才会显示可用的「删除节点」。两种操作均可撤销。</p>
       <p>点左侧节点可接到选定节点之后。直接拖入画布或双击空白处，可新建独立起点。</p>
       <p>从卡片右边的圆点拖到另一张卡片，或点圆点后再点目标。条件的绿色出口为「是」，橙色为「否」。拖到空白处可接新节点。点击连线中间的加号可以插入节点或断开。</p><p>直接拖动线身绕开卡片。点线后拖动两端改接节点，拖动方块调整路径，点一下方块可移除。也可点加号选「改接起点」「改接终点」或「恢复自动布线」。</p>
       <p>拖空白处平移，按住 Ctrl 或 ⌘ 滚动缩放。Shift 点选或使用「多选」后一起移动、复制或删除。触屏也可在下游选择「添加上游」。</p>
@@ -791,7 +827,7 @@ function renderStudio(){
     }
     if(run&&['multi','undo','redo','copyNodes','deleteNodes','insert','disconnect','arrange','connect','choose'].includes(op))return;
     if(op==='clearGroup'){chosen.clear();multiple=false;graph();props();return;}
-    if(op==='multi'){multiple=!multiple;link='';branch='';chosen.clear();if(selected)chosen.add(selected);graph();props();return;}
+    if(op==='multi'){clearWire();multiple=!multiple;link='';branch='';chosen.clear();if(selected)chosen.add(selected);graph();props();return;}
     if(op==='undo'||op==='redo')return rewind(op==='undo'?-1:1);
     if(op==='copyNodes')return duplicate();
     if(op==='arrange')return arrange();
@@ -806,12 +842,14 @@ function renderStudio(){
       return;
     }
     if(op==='insert'){
+      selectWire(id);
       const [from,to]=id.split(':');
       return picker({from,to});
     }
     if(op==='choose'){const spec=insertion;dlg.close();return add(id,spec.x,spec.y,spec);}
-    if(op==='disconnect'){const {from,to}=insertion;dlg.close();selected=to;return act('unlink',from);}
-    if(op==='deleteNodes')return removeNodes([...selection()]);
+    if(op==='disconnect'){const {from,to}=insertion;dlg.close();return disconnect(from+':'+to);}
+    if(op==='disconnectWire')return disconnect(id);
+    if(op==='deleteNodes')return wireKey?disconnect(wireKey):removeNodes([...selection()]);
     if(op==='connect'){const [from,when]=id.split(':');startLink(from,when);return;}
     if(op==='fit')return fit();
     if(op==='resetZoom'){scale(1);reveal(current());return;}
@@ -825,10 +863,7 @@ function renderStudio(){
       t.setRangeText('{{'+id+'}}',t.selectionStart,t.selectionEnd,'end');t.focus();
       current().template=t.value;dirty=true;graph();return;
     }
-    if(op==='unlink'){
-      current().from=current().from.filter(e=>e.id!==id);
-      link='';branch='';dirty=true;graph();props();return;
-    }
+    if(op==='unlink')return disconnect(id+':'+selected);
     if(op==='save'){await save();el('Alert').textContent='已保存 v'+draft.version;return;}
     if(op==='run'||op==='single')return confirmRun(op==='single'?selected:'');
     if(op==='execute'){
@@ -879,9 +914,6 @@ function renderStudio(){
       try{reconnect(wireKey,changing,card?.dataset.node||button.dataset.port,changing==='start'?button?.dataset.branch:'');}
       catch(ex){err(ex);}
       return;
-    }
-    if(wireKey&&(card||!['handle','insert','plus','minus','fit','resetZoom','expand'].includes(button.dataset.st))){
-      clearWire();graph();
     }
     if(card){
       try{
@@ -940,7 +972,7 @@ function renderStudio(){
         insert:hit.dataset.st==='insert',handle:hit.dataset.handle,origin:point(e)};
       return;
     }
-    if(!port&&!card&&!e.target.closest('button')&&wireKey){clearWire();graph();}
+    if(!port&&!card&&!e.target.closest('button')&&wireKey){clearSelection();graph();props();}
     if(changing)return;
     if(port&&!run){
       drag={...base,port:port.dataset.port,when:port.dataset.branch};return;
@@ -1009,19 +1041,17 @@ function renderStudio(){
     const key=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey;
     let op;
     if(key==='escape'){
-      if(wireKey){clearWire();graph();return;}
+      if(wireKey){clearSelection();graph();props();return;}
       if(link||multiple||chosen.size){chosen.clear();multiple=false;link='';branch='';graph();props();return;}
       if(root.classList.contains('stWide'))op='expand';
     }else if(!run){
-      if((key==='delete'||key==='backspace')&&wireKey&&view.contains(e.target)){
-        const spec=connection(wireKey);if(!spec)return;
-        e.preventDefault();clearWire();selected=spec.dest.id;
-        spec.dest.from.splice(spec.dest.from.indexOf(spec.edge),1);graph();props();return;
-      }
       if(mod&&key==='z')op=e.shiftKey?'redo':'undo';
       if(mod&&key==='y')op='redo';
       if(mod&&key==='d'&&selected)op='copyNodes';
-      if((key==='delete'||key==='backspace')&&selected&&view.contains(e.target))op='deleteNodes';
+      if((key==='delete'||key==='backspace')&&view.contains(e.target)){
+        e.preventDefault();
+        if(!e.repeat&&(wireKey||selection().size))op='deleteNodes';
+      }
     }
     if(!op)return;
     e.preventDefault();

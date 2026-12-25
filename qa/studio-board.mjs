@@ -83,6 +83,7 @@ try{
   // Tapping the edge menu works without precision dragging, including on touch.
   await act('insert','n3:n2');await act('changeStart');await pick('n1');
   await graph(3,['n1:n3','n1:n2']);
+  await pick('n2');
   assert.equal(await p.inputValue('[data-field=template]'),'已收到 {{n1}}');
   await act('undo');await graph(3,chain);
   await act('insert','n3:n2');await act('changeEnd');await pick('n1');

@@ -1,10 +1,10 @@
 # 手机管理与第三方应用的独立 HTTPS 入口
 
-手机控制台的[远程管理](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.106/docs/remote-center.md)通过原管理入口访问。选择设备后，使用功能下拉框切换清单。执行机继续通过已有心跳上报，无需为管理清单开放新端口。
+手机控制台的[远程管理](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.107/docs/remote-center.md)通过原管理入口访问。选择设备后，使用功能下拉框切换清单。执行机继续通过已有心跳上报，无需为管理清单开放新端口。
 
 手机入口沿用控制台的角色和来源检查。管理员可管理设备配置、版本核验、升级批次、备份、证书操作申请、工作流模板和交接资料。手机入口不接收 Worker 领单或证书服务的执行回执。
 
-设备文件共享增加 Worker 专用 POST /api/worker/drive，入口请求体限制为 7 MiB，文件本身上限为 5 MiB。局域网、外网或混合部署需一同更新相应 Caddy 配置。管理端使用 POST /api/drive/device，不向 Worker 入口暴露该接口。参见[设备共享目录](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.106/docs/drive.md#设备共享目录与跨设备复制)。
+设备文件共享增加 Worker 专用 POST /api/worker/drive，入口请求体限制为 7 MiB，文件本身上限为 5 MiB。局域网、外网或混合部署需一同更新相应 Caddy 配置。管理端使用 POST /api/drive/device，不向 Worker 入口暴露该接口。参见[设备共享目录](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.107/docs/drive.md#设备共享目录与跨设备复制)。
 
 一台调度器可以同时提供管理、手机、应用和 Worker 入口。管理页面和任务仍使用同一数据库。原生模式默认不开通手机和应用的额外端口。下面以调度器固定内网 IP `192.168.1.50` 为例，请替换为实际地址。
 

@@ -94,7 +94,7 @@ function renderFlows(){
   host.innerHTML=`<section id="wfPage">
     <div id="wfReceipt" class="panel" tabindex="-1" hidden></div>
     <div class="wfIntro">
-      <p>${pool.demo?'':'<a href="#studio">工作流画布 ↗</a>　'}默认按顺序执行。可在步骤中设置并行、等待和条件，在步骤轨迹核对交接或审批。</p>
+      <p>按步骤或并行组依次派单，可设置等待、交接和审批。${pool.demo?'':'需要自由分支、汇合或单步调试时，使用<a href="#studio">工作流画布 ↗</a>。'}</p>
       <div>${pool.demo?flowBtn('Demo',icon('play')+'体验示例','simple'):''}
         ${flowBtn('TemplatesToggle','我的模板')}${flowBtn('Lookup','凭请求号查回','simple')}${flowBtn('Refresh',icon('refresh')+'刷新列表','simple')}</div>
     </div>
@@ -382,7 +382,7 @@ function renderFlows(){
   function create(example=false,template=null){
     if(!visible()||editor.open||submitting||checking||sending||pending())return;
     if(example&&!pool.demo)return;
-    edit(example?'体验示例 · 工作流画布':template?'编辑流程模板':'新建工作流',`<div id="wfEditor">
+    edit(example?'体验示例 · 步骤编排':template?'编辑流程模板':'新建工作流',`<div id="wfEditor">
       ${example?'<p class="wfDemoHint">演示草稿 · 可逐步预检。点击启动工作流后才会模拟执行。</p>':''}
       <label>流程名称<input name="name" required maxlength="64"></label>
       <p>设置 2 至 12 步，每步最多 2,000 字。连线表示执行顺序，各步接收的内容由「交接与产出」决定。请核对接收设备和智能体的资料权限。</p>

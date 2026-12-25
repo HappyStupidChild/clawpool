@@ -160,3 +160,10 @@ body:has(#studio.stWide){overflow:hidden}
 #studio #stDialog .stAdjust {display:flex;gap:8px;flex-wrap:wrap}
 #studio #stDialog .stAdjust button {flex:1 1 auto}
 #studio #stDialog .stAdjust [data-st=disconnect]{color:#a73037}
+#studio #stProps .stEnds {display:grid;gap:5px}
+#studio #stProps .stEnds button {text-align:left;overflow-wrap:anywhere;justify-content:flex-start}
+#studio #stProps .stEnds button+small {margin-top:8px}
+#studio #stProps [data-st=disconnectWire] {color:#a52a39;border-color:#edc8cd}
+@media(max-width:360px){
+  #studio #stCanvas > #stEdit button {padding-inline:2px;font-size:12px}
+}
