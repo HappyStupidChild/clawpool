@@ -154,7 +154,6 @@ function setupRoute() {
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   const tabs=page==='management'?managementTabs():null;
   const subTitle=tabs&&Object.hasOwn(tabs,id)?tabs[id]:
-    tabs&&id==='rollouts'?'分阶段升级':tabs&&id==='elastic'?'动态并发与资源画像':
     page==='users'&&pool.demo?'':moduleNavigation.title(page+'/'+id);
   const title = deviceId ? '设备详情' : subTitle||moduleNavigation.title(page);
   // Keep the original bookmark so it can be reopened with a different role.
@@ -588,14 +587,16 @@ function setupIssue(n){
   if(!n.online||!operationOnline())return '连接中断，请等待设备恢复在线。';
   const m=n.machine;
   if(!m?.checkedAt||Math.abs(pool.now-m.checkedAt)>=90000)return '等待这台 Mac 回传最新清单。';
-  if(!m.agents.length)return '尚未发现智能体，请检查本机 OpenClaw 并等待下一次探测。';
+  if(m.inventoryOverflow)return '智能体清单不完整，请先在这台 Mac 核对 OpenClaw 清单并重新探测。';
+  if(!m.agents?.length)return '尚未发现智能体，请检查本机 OpenClaw 并等待下一次探测。';
   if(new Set(m.agents.map(a=>a.id)).size!==m.agents.length)return '本机存在重复的智能体 ID，请先核对 OpenClaw 配置。';
   return '';
 }
 function setupBanner(n){
-  const total=n.machine?.agents?.length||0,issue=setupIssue(n);
+  const members=n.machine?.agents||[],issue=setupIssue(n);
+  const granted=members.filter(a=>n.reportedAgents.includes(a.id)).length;
   return `<div class="setupBanner">
-    <div><strong>待勾选接单设置</strong><p>${esc(issue||('本机发现 '+total+' 个智能体，已授权 '+n.reportedAgents.length+' 个。确认前不会派发任务。'))}</p></div>
+    <div><strong>待勾选接单设置</strong><p>${esc(issue||('本机发现 '+members.length+' 个智能体，其中 '+granted+' 个已获授权。确认前不会派发任务。'))}</p></div>
     ${issue?button('setupRefresh',n.id,'重新检查'):button('commission',n.id,'勾选接单设置','primary')}
   </div>`;
 }
@@ -604,7 +605,8 @@ function commissionEditor(n){
   if(issue)return toast(issue);
   const id=n.id, generation=pool.enrollmentRefs[id],members=n.machine.agents;
   const signature=node=>JSON.stringify([node.machine.fingerprint,node.name,node.group,node.department,
-    node.machine.agents.map(a=>[a.id,a.name,a.model]),node.reportedAgents,node.localSlots,dispatchCeiling(node)]);
+    node.machine.agents.map(a=>[a.id,a.name,a.model||node.machine.model]).sort(([a],[b])=>a.localeCompare(b)),
+    [...node.reportedAgents].sort(),node.localSlots,dispatchCeiling(node),node.machine.delegation?.agents,node.machine.delegation?.slots]);
   const initial=signature(n),granted=new Set(n.reportedAgents),ceiling=dispatchCeiling(n);
   const choices=members.map(a=>{
     const label=agentWithId(a.name,a.id);
@@ -626,49 +628,78 @@ function commissionEditor(n){
       <input type="search" id="setupFilter" placeholder="搜索名称、ID 或模型" aria-label="搜索本机智能体" autocomplete="off">
       <div class="setupList" role="group" aria-label="允许接单的智能体">${choices.join('')}
         <p id="setupEmpty" hidden>没有匹配的智能体</p></div>
-      <div class="setupTools">${granted.size?'<button type="button" id="setupGranted" class="simple">选中本机已允许的成员</button>':''}
+      <div class="setupTools">${members.some(a=>granted.has(a.id))?'<button type="button" id="setupGranted" class="simple">选中本机已允许的成员</button>':''}
         <button type="button" id="setupClear" class="simple">清空选择</button></div>
     </div>
     <label>整机共享并发<select name="setupLimit">${options.join('')}</select></label>
     <p id="setupHint" aria-live="polite"></p>
-    <p>只保存勾选的成员。保存后已获授权的成员可以接单，仍受暂停、分组与集群策略限制。模型和技能沿用本机配置。</p>`,
+    <p>仅保存勾选项。整机共享并发，接单仍受暂停、分组和集群策略限制。模型和技能沿用本机配置。</p>`,
     '确认接单范围',async data=>{
-      const current=pool&&findNode(id);
-      if(!current||!showEnrollment()||generation!==pool.enrollmentRefs?.[id]||setupIssue(current)||signature(current)!==initial)
-        throw Error('设备状态、授权或清单已变化，请关闭并重新勾选。');
       const agents=data.getAll('members'),limit=Number(data.get('setupLimit'));
-      if(!agents.length||agents.length>256)throw Error('请勾选 1 至 256 个智能体。');
+      if(!agents.length||agents.length>256||!agents.every(a=>members.some(m=>m.id===a)))throw Error('请勾选 1 至 256 个本机智能体。');
+      const confirmed=current=>current&&!current.setupPending&&current.cap===limit&&
+        current.allowedAgents?.length===agents.length&&agents.every(a=>current.allowedAgents.includes(a));
+      // Re-read before writing. A previous submit or another administrator
+      // may have completed this registration since the last state poll.
+      if(!samePage()||!await refresh(false)||!samePage()||!operationOnline())
+        throw Error('无法核对最新登记，未提交。请恢复连接后重试。');
+      const current=findNode(id);
+      if(confirmed(current))return '当前接单设置与选择一致，未重复提交。';
+      if(setupIssue(current)||signature(current)!==initial)
+        throw Error('设备状态、授权或清单已变化，请关闭并重新勾选。');
       const pending=agents.some(a=>!granted.has(a))||limit>ceiling;
-      await request(endpoint('nodes',id,'commission'),{generation,agents,limit});
-      return pending?'已确认，超出本机授权的部分待放行':'已保存接单设置，请核对调度生效范围';
+      try{
+        await request(endpoint('nodes',id,'commission'),{generation,agents,limit});
+      }catch(e){
+        if(e.status&&e.status<500&&e.status!==409)throw e;
+        if(samePage()&&await refresh(false)&&samePage()&&confirmed(findNode(id)))
+          return '已核实接单设置与选择一致，请核对调度生效范围。';
+        throw Error(e.status===409?'登记或智能体清单已变化，请关闭后重新核对。':'未收到确认。请先核对接入配置，系统不会自动重发。');
+      }
+      return pending?'已保存，部分目标尚待授权。请查看接入配置。':'已保存接单设置，请核对调度生效范围';
     });
+  const owner=activeToken,path=location.hash,filter=$('#setupFilter');
+  const samePage=()=>pool&&owner===activeToken&&owner===sessionStorage.getItem(tokenKey)&&path===location.hash&&
+    showEnrollment()&&editor.open&&$('#setupFilter')===filter&&generation===pool.enrollmentRefs?.[id];
   const rows=Array.from(document.querySelectorAll('#fields .setupChoice'));
   const boxes=rows.map(row=>row.querySelector('input')),limit=editForm.elements.setupLimit;
   limit.value=String(n.localSlots);
   const update=()=>{
     const selected=boxes.filter(box=>box.checked),waiting=selected.filter(box=>!granted.has(box.value));
-    const reasons=[waiting.length&&waiting.length+' 个智能体',Number(limit.value)>ceiling&&'并发 '+limit.value].filter(Boolean);
-    $('#setupCount').textContent='已选 '+selected.length+' / '+boxes.length;
+    const above=Number(limit.value)>ceiling;
+    const reasons=[waiting.length&&waiting.length+' 个智能体',above&&'并发 '+limit.value].filter(Boolean);
+    const hidden=rows.filter((row,i)=>row.hidden&&boxes[i].checked).length;
+    $('#setupCount').textContent='已选 '+selected.length+' / '+boxes.length+(hidden?' · 筛选外已选 '+hidden:'');
+    if($('#setupGranted')){
+      $('#setupGranted').textContent=filter.value.trim()?'选中匹配且已允许的成员':'选中本机已允许的成员';
+      $('#setupGranted').disabled=!rows.some((row,i)=>!row.hidden&&granted.has(boxes[i].value));
+    }
     const hint=$('#setupHint');
     hint.classList.toggle('dispatchPending',!!reasons.length);
-    hint.textContent=reasons.length?reasons.join('、')+' 需要在这台 Mac 上打开「执行机控制台.command」核对并放行。':
-      '每台 Mac 共享并发。本机默认 '+n.localSlots+'，已授权上限 '+ceiling+'。';
+    const delegated=n.machine.managed&&n.machine.delegation;
+    const next=delegated&&(waiting.length&&delegated.agents||above&&delegated.slots)?
+      '保存后可在「扩展接单授权」核对托管项，其余请在执行机控制台放行。':'请在这台 Mac 的执行机控制台核对并放行。';
+    hint.textContent=reasons.length?'已选中 '+(selected.length-waiting.length)+' 个已授权成员。'+reasons.join('、')+' 待放行。'+next:
+      '本机默认并发 '+n.localSlots+'，已授权上限 '+ceiling+'。';
     $('#save').disabled=!selected.length||selected.length>256;
   };
-  $('#setupFilter').oninput=event=>{
+  filter.oninput=event=>{
     const q=event.target.value.trim().toLowerCase();
     rows.forEach((row,i)=>row.hidden=![members[i].name,members[i].id,members[i].model||n.machine.model].join(' ').toLowerCase().includes(q));
     $('#setupEmpty').hidden=rows.some(row=>!row.hidden);
+    update();
   };
-  $('#setupFilter').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
-  const pick=allowed=>{
-    $('#setupFilter').value='';
-    rows.forEach((row,i)=>{row.hidden=false;boxes[i].checked=allowed&&granted.has(boxes[i].value)});
+  filter.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+  if($('#setupGranted'))$('#setupGranted').onclick=()=>{
+    rows.forEach((row,i)=>{if(!row.hidden&&granted.has(boxes[i].value))boxes[i].checked=true;});
+    update();
+  };
+  $('#setupClear').onclick=()=>{
+    filter.value='';
+    rows.forEach((row,i)=>{row.hidden=false;boxes[i].checked=false;});
     $('#setupEmpty').hidden=true;
     update();
   };
-  if($('#setupGranted'))$('#setupGranted').onclick=()=>pick(true);
-  $('#setupClear').onclick=()=>pick(false);
   for(const box of boxes)box.onchange=update;
   limit.onchange=update;
   update();
@@ -741,6 +772,8 @@ function deviceEnrollment(n){
   const restricted=n.setupPending?[]:reported.filter(x=>!n.agents.includes(x));
   const discovered=(n.machine?.agents??[]).map(a=>a.id).filter(x=>!reported.includes(x));
   const stale=!n.online||!$('#warning').hidden;
+  const missing=(n.allowedAgents||[]).filter(id=>!reported.includes(id)&&!discovered.includes(id));
+  const pending=pendingMembers(n);
   const changes=expected?expectationChanges(expected,enrollmentReport(n)):[];
   const source=adjusted?'当前预期':'签发预期';
   const msg=!expected?'':changes.length?changes.map(k=>expectationNames[k]).join('、')+'与'+source+'不同':'三项上报与'+source+'一致';
@@ -761,7 +794,18 @@ function deviceEnrollment(n){
   const history=record?`第 ${record.seq} 批 · ${date(record.createdAt)} · ${record.actor}`:
     !n.dynamic?'静态登记未使用接入批次。':!generation||enrollmentView.missing?'该登记缺少可关联的签发批次。':
     enrollmentView.failed?'签发记录暂时无法核实，请重新读取。':'正在核对本次登记…';
-  const schedule=stale?'等待新心跳':n.setupPending?'待管理员勾选':n.paused?'已暂停派单':n.maintenance?'维护中':!n.ready?'设备未就绪':`空闲并发 ${n.freeSlots}`;
+  const schedule=stale?'等待新心跳':n.setupPending?'待管理员勾选':n.paused?'已暂停派单':n.maintenance?'维护中':
+    !n.agents.length?'暂无可调度成员':!n.ready?'设备未就绪':`空闲并发 ${n.freeSlots}`;
+  const target=n.cap??n.localSlots;
+  const limited=target>n.slots;
+  const blocked=n.setupPending||stale?[]:[
+    pending.length&&pending.length+' 个成员待授权',
+    missing.length&&missing.length+' 个指定成员未上报',
+    n.cap>dispatchCeiling(n)&&'并发目标超过本机授权',
+    limited&&policy('*')?.maxSlots===n.slots&&'集群限制并发',
+    limited&&policy(n.group)?.maxSlots===n.slots&&'分组限制并发',
+    limited&&throttle&&'动态策略限制并发'
+  ].filter(Boolean);
   return `<div id="nodeEnrollment">
     <section class="panel inset">
       <div class="tools"><h2>接入配置 · ${esc(id)}</h2>
@@ -770,11 +814,11 @@ function deviceEnrollment(n){
       <p class="neHistory">${esc(history)}</p>
       ${stale?'<p class="notice">设备离线或同步中断，以下为上次收到的数据。</p>':''}
       <div class="neResolve">
-        ${msg?`<p class="neCompare ${changes.length?'neDiff':''}">${esc(msg)}</p>`:''}
+        ${msg?`<p class="neCompare ${changes.length||stale?'neDiff':''}">${stale?'上次记录 · ':''}${esc(msg)}</p>`:''}
         ${canAlign&&(changes.length||!expected)?button('enrollmentAlign',id,expected?'更新预期':'设置核对预期','primary'):''}
         ${canAlign&&adjusted?button('enrollmentReset',id,'恢复签发预期'):''}
       </div>
-      ${changes.length?'<p class="neHelp">若上报符合实际，更新预期即可。若有误，请先核对执行机授权。更新预期不会改变接单范围。</p>':''}
+      ${canAlign&&changes.length?'<p class="neHelp">若上报符合实际，更新预期即可。若有误，请先核对执行机授权。更新预期不会改变接单范围。</p>':''}
       <div class="neStages">
         ${block(source,{
           '智能体 ID':expected?.agents.join('、')??unset,
@@ -785,8 +829,15 @@ function deviceEnrollment(n){
           '上报智能体':agents(reported),'能力标签':n.tags.join('、')||'无','本机默认并发':n.localSlots,'本机授权上限':dispatchCeiling(n)
         },`<p>${esc(date(n.lastSeen))}</p>`)}
         ${block('调度生效范围',{
-          '可调度范围':agents(n.agents),'策略排除':agents(restricted),'生效上限':n.slots
+          '可调度范围':agents(n.agents),'策略排除':agents(restricted),
+          ...(pending.length?{'待授权':agents(pending)}:{}),...(missing.length?{'未上报':agents(missing)}:{}),
+          '生效上限':n.setupPending?'待确认':n.slots+(limited?'（目标 '+target+'）':'')
         },`<p>${esc(schedule)} · 具体任务还需满足技能和权限要求。</p>`)}
+      </div>
+      <div class="neApply" ${blocked.length?'':'hidden'}>
+        <strong>${esc(blocked.join(' · '))}</strong>
+        ${missing.length?'<p>请核对本机 OpenClaw 清单与设备指定名单。修改签发预期不会启用未上报的成员。</p>':''}
+        ${limited?'<p>实际并发取设备授权、单机目标、分组与集群策略等限制中的较小值。</p>':''}
       </div>
     </section>
     <div class="overviewGrid">
@@ -808,15 +859,17 @@ function deviceEnrollment(n){
           ${button('workerConsole',id,icon('workerIcon')+'执行机控制台打开方式')}</div>
         ${infoRows({'Worker 版本':n.workerVersion||'未上报','接入方式':transportLabel(n),
           '文件交接':n.machine?.acceptsAttachments?'支持附件和产出文件':pool.demo?'演示环境仅文本':'仅文本，需更新并重载 Worker','公布入口':pool.workerUrl||'未公布',
-          '仅探测到':agents(discovered),'待本机放行':agents(pendingMembers(n)),
+          '仅探测到':agents(discovered),'待本机放行':agents(pending),
           '新增智能体':n.machine?.followAgents===true?'自动跟随 OpenClaw，仅授权派单':n.machine?.followAgents===false?'手动选择':'未上报'})}
-        ${delegationOverview(n)}
+        ${n.setupPending?'':delegationOverview(n)}
         <p>${esc(transportNote(n))}</p>
         <a class="neSummary" href="#certificates">${icon('certShield')}核对入口证书与设备范围</a>
         <p>「仅探测到」指 OpenClaw 有记录但本机未上报为接单成员的智能体。公布入口是调度端当前的地址，签发记录未保存原地址和证书。</p>
         <p>可在「管理智能体」中选中成员，加入接单范围。自动跟随仍受指定名单和策略限制，不授予运维权限。</p>
-        <p>${esc(workerGrantHint(n))}</p>
-        <p>未用本机配置文件启动的 Worker 需先排空任务，再用该文件重载服务。迁移同一调度端的入口请用「配置执行机.command」。</p>
+        <details class="neHelp"><summary>放行与重载说明</summary>
+          <p>${esc(workerGrantHint(n))}</p>
+          <p>未用本机配置文件启动的 Worker 需先排空任务，再用该文件重载服务。迁移同一调度端的入口请用「配置执行机.command」。</p>
+        </details>
       </section>
     </div>
   </div>`;

@@ -63,23 +63,47 @@ function controllerBuild(){
     label+' · 源码 <code title="'+pool.controllerRevision+'">'+pool.controllerRevision.slice(0,9)+'</code>':label;
 }
 
+// The dashboard, secondary navigation and quick search share one set of
+// destinations. Nested pages keep the parent tab selected.
+function managementSections(){
+  return [
+    ['oncall','mgOncall','值班助手','events','持续跟踪设备、接管告警、对话授权与操作','运维 巡检 记忆 自动 研判'],
+    ['availability','mgAvailability','调度主备','server','查看主调度端和备用节点的在线状态','主备 高可用 备用 HA'],
+    ['configuration','mgConfiguration','设备配置','settingsGear','管理模型、请求地址、密钥与 Mac 设置','OpenClaw API Key 供应商 渠道 Token 路由 轮换 临时防休眠'],
+    ['verification','mgVerification','集群核验','controls','核对设备保存值、运行差异和变更记录','设置生效 配置漂移 诊断'],
+    ['healing','mgHealing','自愈策略','server','配置受控重启、隔离、资源保护与诊断','恢复 自动 重启 网关 降载'],
+    ['reliability','mgReliability','任务核查','events','业务编号、异常隔离、人工接管与补偿记录','可靠性 重试 超时 补传 防重'],
+    ['dispatch','mgDispatch','调度策略','controls','调整负载阈值、并发保留比例和磁盘提醒','高负载 CPU 内存 降载 资源紧张'],
+    ['elastic','mgElastic','动态并发与资源画像','controls','设备并发范围、资源样本与浏览器上限','负载 容量 预测 桌面','dispatch'],
+    ['storage','mgStorage','存储配额','file','调整每个账号的资料和产出文件容量','知识库 额度 个人空间 容量'],
+    ['services','mgServices','服务体检','events','检查容器、自启和必需服务范围','Docker Redis Temporal 监控 服务管理'],
+    ['backups','mgBackups','备份管理','backupIcon','创建加密快照和验证备份','调度端备份 快照 数据库 校验'],
+    ['versions','mgVersions','版本与升级','updateIcon','检测和批量升级 Worker，核对 OpenClaw 升级授权','远程更新 WORKER_UPGRADES 授权'],
+    ['rollouts','mgRollouts','分阶段升级','updateIcon','软件清单、发布计划、健康观察与停止','灰度 试点 Worker OpenClaw Node RustDesk','versions'],
+    ['notifications','mgNotices','通知设置','bell','配置关注、离线、审批与到期提醒','通知管理 手机推送'],
+  ].filter(([key])=>key!=='availability'||pool.ha)
+    .map(([key,id,title,icon,subtitle,aliases,parent])=>({
+      key,id,title,icon,subtitle,aliases,parent,destination:'management/'+key
+    }));
+}
+
 function managementTabs(){
-  return {home:'管理概览',...(!pool.demo?{oncall:'值班助手'}:{}),...(pool.ha?{availability:'调度主备'}:{}),configuration:'设备配置',verification:'集群核验',healing:'自愈策略',reliability:'任务核查',dispatch:'调度策略',storage:'存储配额',services:'服务体检',backups:'调度端备份',versions:'版本与升级',notifications:'通知设置'};
+  return Object.fromEntries([['home','管理概览'],...managementSections().map(s=>[s.key,s.title])]);
 }
 
 function renderManagement(){
-  const tabIcons={availability:'server',oncall:'events',home:'home',configuration:'server',verification:'controls',healing:'server',reliability:'events',services:'events',backups:'backupIcon',versions:'updateIcon',
-    notifications:'bell',dispatch:'controls',storage:'file'};
   if(page!=='management'||!canOpen('management'))return;
-  const tabs=managementTabs();
-  const key=location.hash.split('/')[1];
-  const tab=key==='elastic'||key==='rollouts'||Object.hasOwn(tabs,key)?key:'home';
+  const sections=managementSections();
+  const selected=sections.find(s=>s.key===location.hash.split('/')[1]);
+  const tab=selected?.key||'home';
   const identity=JSON.stringify([tab,pool.user.id,['configuration','reliability'].includes(tab)?location.hash:'']);
   let panel=$('#managementPanel');
   if(!panel||panel.dataset.view!==identity){
+    const tabs=[{key:'home',destination:'management',title:'管理概览',icon:'home'},...sections.filter(s=>!s.parent)];
+    const links=selected?tabs.map(s=>
+      `<a href="#${s.destination}"${s.key===(selected.parent||tab)?' aria-current="page"':''}>${icon(s.icon)}${esc(s.title)}</a>`).join(''):'';
     update($('#content'),`<div id="mgCenter">
-      <div class="mgTabs" role="navigation" aria-label="管理中心">${Object.entries(tabs).map(([id,title])=>
-        `<a href="#management${id==='home'?'':'/'+id}"${id===(tab==='rollouts'?'versions':tab==='elastic'?'dispatch':tab)?' aria-current="page"':''}>${icon(tabIcons[id]||'settingsGear')}${title}</a>`).join('')}</div>
+      ${links?`<div class="mgTabs" role="navigation" aria-label="管理中心">${links}</div>`:''}
       <div id="managementPanel" data-view="${esc(identity)}"></div></div>`);
     panel=$('#managementPanel');
   }
@@ -103,7 +127,7 @@ function renderManagementLinks(panel,tab){
   const features=new Map(quickFeatures().map(f=>[f.id,f]));
   const groups=tab==='notifications'?
     [['手机通知',['followNotices','outageNotices','approvalNotices','expiryNotices']]]:
-    [['调度端',['mgOncall','mgDispatch','mgStorage','mgServices','certificates','mgBackups','mgVersions','mgRollouts','mgNotices','endpoints']],
+    [['调度端',['mgOncall','mgDispatch','mgElastic','mgStorage','mgServices','certificates','mgBackups','mgVersions','mgRollouts','mgNotices','endpoints']],
      ['设备接入与运维',['mgConfiguration','mgVerification','mgHealing','workerConsole','pendingEnrollments','batches','connections','blueprints','readiness','trialCoverage','operationBatches','load','coverage']],
      ['任务与资料',['mgReliability','agents','jobs','queue','schedules','workflows','files','results','resultAttention','executions']],
      ['应用与审批',['apps','guide','appUnread','appExpiry','appLimited','appPaused','appOrders','approvals']],
@@ -143,6 +167,8 @@ function renderManagementLinks(panel,tab){
     const input=panel.querySelector('#mgSearch'),count=panel.querySelector('#mgMatches');
     function filter(){
       const words=input.value.trim().toLowerCase().split(/\s+/);
+      const standby=body.querySelector('.mgHelp');
+      if(standby)standby.hidden=!!words[0];
       let total=0;
       for(const group of body.querySelectorAll('.mgGroup')){
         const extra=group.hasAttribute('data-search-only');
@@ -382,7 +408,7 @@ function workerReleaseControls(host){
     <p>独立安装的 Worker 升级时暂存新包，核验成功后替换旧包。原始启动文件保留，正常升级不会逐版累积。手动下载的安装包、日志和备份另行管理。</p>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.102/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.103/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
       <p>原安装目录为 rc.67 及以上的独立包升级到 rc.70 后会同步本机控制台。若设备提示面板未同步，请按以上步骤修复。原有权限保持不变。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>

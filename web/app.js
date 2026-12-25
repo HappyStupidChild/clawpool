@@ -203,7 +203,13 @@ async function refresh(includeHistory = true) {
     $('#syncText').textContent = '已同步 · ' + clock(pool.now);
     $('.sync').classList.remove('stale');
     if (initial) { route(); receipts.resume(); }
-    else if(includeHistory||!pressingNavigation())render(includeHistory);
+    else if(includeHistory||!pressingNavigation()){
+      const reading=render(includeHistory);
+      if(includeHistory&&page==='teams'){
+        await reading;
+        if(ticket!==version)return;
+      }
+    }
     maintenanceSession?.state(ticket,true);
     inboxSession?.sync(data);
     if ($('#enroll').open) syncTickets();
@@ -294,6 +300,7 @@ function markStale(){
   if(page==='nodes'&&deviceId&&['summary','location','enrollment'].includes(deviceTab))render();
   else if(page==='certificates')renderCertificateMonitor();
   else if(page==='openclaw')renderOpenClaw();
+  else if(page==='teams')renderTeams();
   else if(page==='management')renderManagement();
   else nodeList.sync();
   $('#syncText').textContent='上次同步 · '+clock(pool.now);
@@ -455,7 +462,7 @@ function render(force=false) {
     case 'workbench': return renderWorkbench(force===true);
     case 'overview': html = overview(); break;
     case 'staff': return renderStaff();
-    case 'teams': return renderTeams();
+    case 'teams': return renderTeams(force===true);
     case 'models': return renderModels();
     case 'skillMarket': return renderSkillMarket();
     case 'remote': return renderRemoteCenter();
@@ -931,7 +938,7 @@ $('#forgetSession').onclick=$('#logout').onclick = () => {
   signOut();
 };
 $('#reload').onclick = async()=>{
-  if(await refresh() && pool && $('#warning').hidden) toast('已刷新 · '+clock(pool.now));
+  if(await refresh() && pool && $('#warning').hidden&&!$('#tmError')?.textContent) toast('已刷新 · '+clock(pool.now));
 };
 $('#create').onclick = () => compose();
 $('#openSchedules').onclick = () => openSchedules();

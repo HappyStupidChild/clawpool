@@ -65,7 +65,19 @@ try{
     }
     await p.setViewportSize(previous);
   };
+  const checkRoster=async (active,waiting)=>{
+    await p.waitForSelector('.tmSummary');
+    assert.equal(await p.locator('.tmBoard,.tmFilters,.tmProject').count(),0);
+    assert.equal(await p.locator('#tmRoot a[href="#teams/projects"]').count(),1);
+    assert.deepEqual(await p.locator('.tmSummary b').allTextContents(),[String(active),String(waiting)]);
+    assert.equal(await p.locator('[data-tm=start]:not(.tmTeams [data-tm=start])').count(),0);
+  };
+  await checkRoster(0,0);
+  await press('.tmSummary');
   await checkBoard(true);
+  assert.equal(await p.locator('[data-tm=create],[data-tm=start]').count(),0);
+  await press('#tmRoot a[href="#teams"]');await checkRoster(0,0);
+  assert.equal(await p.locator('[data-tm=reload]').count(),0);
   const act=a=>press('[data-tm="'+a+'"]');
   const input=(name,value)=>p.fill('#fields [name="'+name+'"]',value);
   const save=async()=>{
@@ -79,9 +91,16 @@ try{
     await p.fill('#tmRole'+i,['项目负责人','质量审核'][i]);
   }
   await save();
+  await checkRoster(0,0);
+  assert.equal(await p.locator('.tmTeams [data-tm=start]').count(),1);
+  const teamId=await p.getAttribute('.tmTeams [data-tm=start]','data-key');
   await act('start');
+  assert.equal(await p.inputValue('#tmTeam'),teamId);
   await input('name','企业客户访谈');await input('goal','整理企业客户访谈提纲，核对每个问题的适用对象和验证方式。');
   await save();await p.waitForSelector('.tmStep');
+  const projectId=new URL(p.url()).hash.split('/').at(-1);
+  assert.equal(new URL(p.url()).hash,'#teams/projects/'+projectId);
+  await press('#tmRoot a[href="#teams"]');await checkRoster(1,0);
   const run=(id,output)=>{
     const j=pool.claim(id,[],true,true).job;assert(j);
     pool.finish({id,jobId:j.id,lease:j.lease,ok:true,output});
@@ -90,7 +109,9 @@ try{
   run('mini-01','先以采购和交付两个环节为主线，请审核员确认问题是否可验证。');
   run('mini-02','建议拆开采购决策和验收环节，分别向业务负责人和交付负责人核实。');
   run('mini-01','向采购负责人核实决策链，向交付负责人核实验收标准。');
-  await act('reload');await p.waitForSelector('[data-tm="accept"]');
+  await press('#reload');
+  await p.waitForFunction(()=>document.querySelector('.tmSummary span:nth-child(2) b')?.textContent==='1');
+  await checkRoster(0,1);
   if(process.argv.includes('--preview'))await p.waitForSelector('#toast',{state:'hidden'});
   for(const width of [1440,1080,741,390,320]){
     await p.setViewportSize({width,height:width<741?844:1050});
@@ -99,14 +120,20 @@ try{
     if(process.argv.includes('--preview')&&[390,1440].includes(width))
       await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/teams'+(width===390?'-mobile':'')+'.png')});
   }
+  // Existing team detail bookmarks must retain project review and delegation.
+  await p.evaluate(id=>{location.hash='teams/'+id;},projectId);
+  await p.waitForSelector('[data-tm="accept"]');
+  assert.match(await p.innerText('#tmData'),/企业客户访谈/);
   await act('delegate');await input('note','请核对受访岗位');await p.selectOption('#fields [name=to]','mini-02/main');await save();
   run('mini-02','受访岗位已核对。');run('mini-01','形成采购、业务与交付三方访谈清单。');
-  await act('reload');await act('accept');await input('note','访谈清单已核对');await save();
+  await press('#reload');await act('accept');await input('note','访谈清单已核对');await save();
   await p.waitForSelector('[data-state="accepted"]');
-  await press('#tmRoot a[href="#teams"]');await p.waitForSelector('.tmProject');
-  assert.match(await p.innerText('.tmBoard'),/已交付/);
+  await press('#tmRoot a[href="#teams"]');await checkRoster(0,0);
   await press('#more');await press('#moreLinks a[href="#teams/projects"]');
   await p.waitForSelector('#tmProjectSearch');await p.waitForSelector('.tmProject');
+  assert.match(await p.innerText('.tmBoard'),/已交付/);
+  assert.equal(await p.locator('[data-tm=create]').count(),0);
+  assert.equal(await p.locator('[data-tm=start]').count(),1);
   await p.selectOption('#tmOwner','self');await p.fill('#tmProjectSearch','市场研究');
   assert.equal(await p.locator('.tmProject').count(),1);
   await p.selectOption('#tmStatus','running');assert.equal(await p.locator('.tmProject').count(),0);
@@ -128,7 +155,7 @@ try{
   assert.equal(await p.getAttribute('nav [aria-current]','href'),'#teams/projects');
   await press('#tmRoot a[href="#teams/projects"]');await p.waitForSelector('#tmProjectSearch');
   assert.deepEqual(errors,[]);
-  console.log('PASS team editor, lead planning, board, delegation, handoff and review on desktop and mobile');
+  console.log('PASS team roster summary, scoped project start, unique board, old bookmarks, delegation and review on desktop and mobile');
 }finally{
   await browser?.close();
   if(server.listening)await new Promise(resolve=>server.close(resolve));

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createHash,randomBytes} from 'node:crypto';
 import {createPoolServer} from '../lib/http.mjs';
+import {master} from '../lib/access.mjs';
 
 const key=()=>randomBytes(32).toString('base64url');
 const admin=key(),nodes=Array.from({length:30},(_,i)=>'mini-'+i);
@@ -61,7 +62,7 @@ try{
     add(2075);
   });
   const counts={ready:0,busy:0,unavailable:0};
-  const causes={ready:0,desktop:0,capacity:0,skill:0,agent:0,health:0,delivery:0,tag:0,paused:0,offline:0,scope:0,authority:0,expired:0};
+  const causes={ready:0,desktop:0,capacity:0,quota:0,skill:0,agent:0,health:0,delivery:0,tag:0,paused:0,offline:0,scope:0,authority:0,expired:0};
   for(const row of rows){counts[row.availability]++;causes[row.cause]++;}
   const changes=()=>pool.sql('SELECT total_changes() n').get().n;
   const before=changes(),readStart=performance.now(),seen=[];
@@ -108,6 +109,34 @@ try{
   const current=await list({q:rows[1].id});
   assert.deepEqual(current.items[0].summary,available.summary);
   assert.equal(current.items[0].cause,'ready');
+  // The finished desktop lease consumed one monthly run. An agent limit is
+  // independent of live concurrency, and includes the device in its scope.
+  const subject=nodes[0]+'/'+agents[0];
+  pool.modelLimits.change(master,{type:'agent',subject,revision:'initial',runs:1,tokens:null,usd:null});
+  const [limit]=pool.modelLimits.view().items;
+  assert.equal(limit.used.runs,1);
+  assert.deepEqual(limit.reached,['runs']);
+  const enqueue=(pin,agent)=>pool.create({pin,agent,priority:9,prompt}).id;
+  const limited=enqueue(nodes[0],agents[0]);
+  const alternate=enqueue(nodes[0],agents[2]);
+  const sameName=enqueue(nodes[1],agents[0]);
+  const capped=await list({cause:'quota',availability:'busy',pin:nodes[0]});
+  assert.equal(capped.causes.quota,1);
+  assert.deepEqual(capped.items.map(r=>r.id),[limited]);
+  const blocked=await read(limited+'/inspection');
+  assert.equal(blocked.cause,'quota');
+  assert.equal(blocked.summary.freeSlots,0);
+  assert.equal(blocked.options[0].candidate,null);
+  assert.equal(pool.claim(nodes[0]).job.id,alternate);
+  assert.equal(pool.get(limited).status,'queued');
+  assert.equal((await read(sameName+'/inspection')).cause,'capacity');
+  pool.finish({...leases[1],ok:true,output:'private-result'});
+  assert.equal((await read(sameName+'/inspection')).cause,'ready');
+  assert.equal(pool.claim(nodes[1]).job.id,sameName);
+  pool.modelLimits.change(master,{type:'agent',subject,revision:limit.revision,remove:true});
+  assert.equal((await list({cause:'quota'})).total,0);
+  assert.equal((await read(limited+'/inspection')).cause,'ready');
+  assert.equal(pool.claim(nodes[0]).job.id,limited);
   console.log(JSON.stringify({nodes:nodes.length,agents:nodes.length*agents.length,queued:seen.length,pages,
     counts,longWait:1400,largestPageBytes,readMs}));
 }finally{

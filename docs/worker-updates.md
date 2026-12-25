@@ -1,6 +1,6 @@
 # 在调度端升级一台或多台 Worker
 
-从 rc.91 起可在执行机控制台单独启用[远程管理清单和变更](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.102/docs/remote-center.md)。签名升级不会开启任何一项新授权。
+从 rc.91 起可在执行机控制台单独启用[远程管理清单和变更](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.103/docs/remote-center.md)。签名升级不会开启任何一项新授权。
 
 从 v1.0.0-rc.64 开始，管理员在[管理中心 → 版本与升级](http://127.0.0.1:4310/#management/versions)的「Worker 远程升级」区域管理运行在 Mac 上的后台执行程序。独立 Worker 使用原有出站心跳取回更新，无需给每台 Mac 新开端口或配置 GitHub 凭据。局域网、VPN 和公网 HTTPS 均沿用原接入方式。
 
@@ -11,7 +11,7 @@
 旧程序只能升级 OpenClaw，无法处理 Worker 自更新。先更新调度端，然后每台旧 Mac 只需完成一次引导。
 
 1. 在调度端暂停目标设备接单。等待运行任务、运维操作和补传全部结束，保留原 Worker 登录服务运行。
-2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.102/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.102)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
+2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.103/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.103)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
 3. 用原来运行 OpenClaw 的普通用户双击新包里的 `启用远程升级.command`。工具从 `local.clawpool.worker` 登录项识别原目录、节点和版本。核对后输入本机节点 ID，例如 `mini-01`。它使用随包提供的已签名程序，在原位置更新代码并请求登录服务重启。发生写入或请求重载错误时会尝试恢复旧文件。保留原登记、证书、密钥和补传目录。
 4. 等待管理页显示新版本、远程升级已授权或与目标版本一致。检查心跳、Gateway 与任务状态后恢复接单。引导结束时的终端提示只代表已请求重载。若没有新心跳，先从原目录检查登录项、日志和本地网络权限。
 

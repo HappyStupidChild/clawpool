@@ -39,6 +39,16 @@ try{
   await p.fill('#login [name=token]',admin);
   await tap('#login [type=submit]');
   await wait('[data-manage=workerConsole]');
+  assert.equal(await p.locator('#mgCenter .mgTabs').count(),0);
+  const catalog=await p.evaluate(()=>managementSections().map(item=>({
+    key:item.id,path:item.destination,listed:document.querySelectorAll('[data-manage="'+item.id+'"]').length,
+    alias:quickFeatures().find(f=>f.id===item.id)?.destination
+  })));
+  for(const item of catalog){
+    assert.equal(item.listed,1,item.key);
+    assert.equal(item.path,item.alias,item.key);
+  }
+  assert.equal(new Set(catalog.map(item=>item.path)).size,catalog.length);
   for(const [term,id] of [['远程管理','remote'],['模型中心','models'],['技能市场','skillMarket'],['动态并发','mgElastic']]){
     await p.fill('#mgSearch',term);
     await wait('[data-manage="'+id+'"]');
@@ -91,7 +101,7 @@ try{
   await wait('#mcRoot');
   for(const width of [1366,1081,860,741,390,320]){
     await p.setViewportSize({width,height:950});
-    await go('management','.mgTabs');
+    await go('management/notifications','.mgTabs');
     await verify('nav a,nav #more');await verify('.mgTabs a');
     await go('users','#orgTabs');await verify('#orgTabs a');await verify('#contextAction');
     await go('nodes/mini-0','.deviceTabs');await verify('.deviceTabs a');

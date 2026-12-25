@@ -242,12 +242,34 @@ function renderStudio(){
   async function reload(){
     list=await call('list');choices=list.choices;
   }
+  // Keep only unresolved writes in this page's authenticated session. A read
+  // after a confirmed start may fail independently of the start itself.
+  const pending=new Map();
+  async function submit(op,body){
+    if(!operationOnline())throw Error('请在连接恢复后再提交。');
+    const signature=JSON.stringify([op,body]);
+    const attempt=pending.get(signature)||{key:key(),op,body};
+    pending.set(signature,attempt);
+    try{
+      attempt.result??=await call(op,body,attempt.key);
+    }catch(e){
+      if(e.status&&e.status<500&&e.status!==408){pending.delete(signature);throw e;}
+      throw Error(op==='save'?'保存结果未确认，请到「我的画布」核对，或原样重试。':
+        '执行结果未确认，请核对「运行记录」。本页原样重试不会重复运行，修改输入将另行执行。');
+    }
+    if(op==='start'){
+      try{await detail(attempt.result.id);}
+      catch{throw Error('已启动流程 '+attempt.result.id.slice(0,8)+'，详情暂时不可用。原样重试只会重新读取详情。');}
+    }
+    pending.delete(signature);
+    return attempt.result;
+  }
   async function save(){
-    const result=await call('save',{base:draft.history?.[0]?.id||draft.id,name:draft.name,nodes:draft.nodes},key());
+    const result=await submit('save',{base:draft.history?.[0]?.id||draft.id,name:draft.name,nodes:draft.nodes});
     draft={...draft,...result,history:[result]};dirty=false;
     draw();
-    await reload();
-    return result;
+    try{await reload();}
+    catch{throw Error('已保存 v'+draft.version+'，列表刷新失败。请重新打开「我的画布」核对。'+(dlg.open?'本次尚未启动流程。':''));}
   }
   function confirmRun(single){
     if(!draft.nodes.length)throw Error('请先添加节点');
@@ -256,7 +278,13 @@ function renderStudio(){
       <section>${nodes.map(n=>`<div>${glyph(n.type)}<span>${esc(n.name)}<small>${esc(label(n)||kinds[n.type][0])}</small></span></div>`).join('')}</section>
       <label>本次输入<textarea id="stInput" rows="4" maxlength="16000" placeholder="填写任务或粘贴数据，不要填写密钥"></textarea></label>
       ${btn('execute','确认执行',single,'primary')}`);
+    const prior=!dirty&&[...pending.values()].reverse().find(x=>x.op==='start'&&x.body.version===draft.id&&x.body.single===single);
+    if(prior){
+      el('Input').value=prior.body.input;
+      err(Error((prior.result?'已启动，原样确认只重新读取详情。':'上次执行结果未确认，原样重试不会重复运行。')+'修改输入将另行执行。'));
+    }
   }
+  let readWarning='';
   function watch(){
     clearTimeout(poll);
     if(!here()||!run||run.status!=='active')return;
@@ -264,13 +292,24 @@ function renderStudio(){
       if(!here()||!run)return;
       if(dlg.open||busy)return watch();
       const id=run.id,seq=serial;
+      const current=()=>here()&&!dlg.open&&!busy&&seq===serial&&run?.id===id;
       try{
         const next=await call('detail',{id});
-        if(here()&&!dlg.open&&!busy&&seq===serial&&run?.id===id&&(next.revision!==run.revision||!!next.redacted!==!!run.redacted)){
-          run=next;draw();
-          if(run.status!=='active')await reload();
+        if(current()){
+          if(readWarning&&el('Alert').textContent===readWarning)err();
+          readWarning='';
+          if(next.revision!==run.revision||!!next.redacted!==!!run.redacted){
+            run=next;draw();
+            if(run.status!=='active')await reload();
+          }
         }
-      }catch(e){err(e);}
+      }catch(e){
+        if(current()){
+          readWarning=run.status!=='active'?'详情已更新，暂时无法刷新列表。':
+            e.status?e.message:'运行状态暂未同步，正在自动重试。';
+          err(Error(readWarning));
+        }
+      }
       if(seq===serial)watch();
     },2600);
   }
@@ -313,10 +352,9 @@ function renderStudio(){
     if(op==='save'){await save();el('Alert').textContent='已保存 v'+draft.version;return;}
     if(op==='run'||op==='single')return confirmRun(op==='single'?selected:'');
     if(op==='execute'){
-      const input=el('Input').value,requestId=formKey;
+      const input=el('Input').value;
       if(dirty||!draft.id)await save();
-      const result=await call('start',{version:draft.id,input,single:id,confirmed:true},requestId);
-      await detail(result.id);return;
+      return submit('start',{version:draft.id,input,single:id,confirmed:true});
     }
     if(['stop','approve','reject','retry'].includes(op)){
       const note={stop:'将停止后续节点并撤销待领取任务。已发出的请求和运行中任务可能继续。',approve:'请核对节点输入，通过后将继续执行下游步骤。',
@@ -351,6 +389,7 @@ function renderStudio(){
       openDraft(op==='clone'?{name:v.name.slice(0,65)+' 副本',nodes:v.nodes}:v,op==='clone'||v.history[0].id!==v.id);
     }
   }
+  dlg.oncancel=e=>{if(busy)e.preventDefault();};
   root.onclick=async e=>{
     if(busy||!here()||drag)return;
     const card=e.target.closest('[data-node]'),button=e.target.closest('[data-st]');
@@ -361,10 +400,13 @@ function renderStudio(){
       return;
     }
     busy=true;
+    const lock=dlg.open?dlg:el('Body');
+    lock.inert=true;
+    lock.setAttribute('aria-busy','true');
     try{
       await act(button.dataset.st,button.dataset.key);
     }catch(e){err(e);}
-    finally{busy=false;}
+    finally{lock.inert=false;lock.removeAttribute('aria-busy');busy=false;}
   };
   el('Shelf').ondragstart=e=>{
     const b=e.target.closest('[draggable]');

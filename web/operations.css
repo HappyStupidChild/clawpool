@@ -28,7 +28,8 @@
   display:flex; gap:0; align-items:center; padding-left:12px;
   border:1px solid #d3ddec; border-radius:9px; color:var(--muted);
 }
-.opText input { border:none; color:var(--ink); }
+:is(.opFind,#opFind,.opBar,.opFoot,#opFilters) :is(button,select,input:not([type=checkbox])) { min-height:var(--control-height); padding-block:8px; }
+:is(.opFind,#opFind,.opBar,.opFoot,#opFilters) .opText input { border:none; color:var(--ink); min-height:calc(var(--control-height) - 2px); }
 .opText:focus-within { outline:2px solid var(--blue); outline-offset:1px; }
 .opText input:focus { outline:none; }
 #opPage input:not([type=checkbox]),#opPage select { width:100%; }
@@ -58,11 +59,14 @@
 #opSummary span { display:flex; align-items:center; gap:6px; }
 #opSummary span:before { content:''; width:6px; height:6px; border-radius:50%; background:var(--tone); }
 #opSummary strong { color:var(--tone); font-size:24px; font-weight:650; line-height:1.2; }
-#opSummary :is([data-state=review],[data-state=failed]) { --tone:#bb3a4f; }
-#opSummary [data-state=pending] { --tone:#a65a0a; }
-#opSummary [data-state=queued] { --tone:#6f54ad; }
-#opSummary [data-state=running] { --tone:#295cca; }
-#opSummary [data-state=done] { --tone:#0d7e66; }
+#opSummary [data-state=pending] { --tone:var(--state-pending); }
+#opSummary [data-state=queued] { --tone:var(--state-queued); }
+#opSummary [data-state=rejected] { --tone:var(--state-failed); }
+#opSummary [data-state=running] { --tone:var(--state-running); }
+#opSummary [data-state=review] { --tone:var(--state-review); }
+#opSummary [data-state=failed] { --tone:var(--state-failed); }
+#opSummary [data-state=cancelled] { --tone:var(--state-neutral); }
+#opSummary [data-state=done] { --tone:var(--state-success); }
 #opResults { scroll-margin-top:90px; }
 .opCaption { margin:19px 1px 11px; }
 .opCaption span { padding-left:5px; color:var(--blue); font-size:15px; font-weight:600; }
@@ -84,9 +88,6 @@
 .opSubject a:hover { text-decoration:underline; }
 .opBrief>span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 #opPage .opBrief small { font-size:11px; color:#6a7e9a; }
-:is(#opPage,#opDialog) .pill.done { color:#0d755c; background:#e4f8ef; }
-:is(#opPage,#opDialog) .pill.pending { color:#924608; background:#fff1d8; }
-:is(#opPage,#opDialog) .pill.queued { color:#6844a1; background:#f3eeff; }
 .opDue { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:#566d8d; }
 :is(#opPage,#opDialog) .opDue .icon { width:13px; height:13px; }
 .opDue.urgent { color:#b73544; font-weight:600; }
@@ -98,7 +99,7 @@
 :is(#opPage,#opDialog) .opDecide:hover { background:#e4eeff; }
 :is(#opPage,#opDialog) [data-action=approve] { background:var(--blue); border-color:var(--blue); color:white; }
 :is(#opPage,#opDialog) [data-action=approve]:hover { background:#1848b6; }
-:is(#opPage,#opDialog) :is([data-action=reject],[data-action=cancelCommand]) { color:#ac3249; border-color:#ecd3d9; background:white; }
+:is(#opPage,#opDialog) :is([data-action=reject],[data-action=cancelCommand]) { color:var(--state-failed); border-color:#ecd3d9; background:white; }
 .opPaging { margin-top:14px; }
 #opDialog { padding:0; width:min(94vw,570px); max-height:92dvh; overflow:auto; }
 .opBar,.opFoot { position:sticky; z-index:1; background:white; padding:14px 20px; }
@@ -114,7 +115,7 @@
 .opTarget .opDue { margin-left:auto; }
 #opDetail p { font-size:13px; color:#4d607e; white-space:pre-wrap; }
 .opHero p { margin-top:9px; }
-#opDetail[data-status=review] .opHero p { color:#98353c; }
+#opDetail[data-status=review] .opHero p { color:var(--state-review); }
 #opDetail section { margin:0 20px; padding:15px 0; border-top:1px solid var(--rule); }
 #opDetail section:first-of-type { border-top:none; }
 #opDetail h3 { font-size:14px; margin:0 0 9px; }
@@ -153,7 +154,7 @@
   .opOwner span:before { content:'发起人 · '; color:#607592; font-size:12px; }
   .opActions>div { flex:1 1 auto; justify-content:flex-start; }
   .opActions { padding-top:4px; border-top:1px dashed #dfe8f5; }
-  #opPage .opActions button { min-height:39px; }
+  #opPage .opActions button { min-height:var(--control-height); }
   #opPage :is(input,select) { font-size:16px; }
   #opPage #opFilters :is(input,select) { font-size:16px; }
 }

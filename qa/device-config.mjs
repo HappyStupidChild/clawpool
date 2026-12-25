@@ -117,6 +117,52 @@ try{
   assert(!(await p.content()).includes(old));
   assert.match(await p.innerText('[data-dc-provider=hidden]'),/地址已隐藏/);
   await fit();
+  // A response from a previous connection must not replace a fresh read,
+  // re-enable an editor or turn a current issue into a stale success.
+  async function reconnectDuringRead(endpoint,reload,complete,change){
+    const url=base+'/api/device-config/'+endpoint, arrived=Promise.withResolvers(),release=Promise.withResolvers(),done=Promise.withResolvers();
+    let reads=0;
+    async function bounded(promise){
+      let timer;
+      try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timed out reading '+endpoint)),8500);})]);}
+      finally{clearTimeout(timer);}
+    }
+    const hold=async r=>{
+      if(++reads!==1)return r.fallback();
+      const res=await r.fetch(),body=await res.json();
+      if(endpoint==='read')body.items[0].configuration.writable=false;
+      else body.items[0].issues=['STALE_RESULT'];
+      arrived.resolve();await release.promise;
+      try{await r.fulfill({response:res,json:body});}finally{done.resolve();}
+    };
+    await p.route(url,hold);
+    try{
+      await p.tap(reload);
+      await bounded(arrived.promise);
+      if(!change)await controllerOffline(p,true);
+      const renewed=p.waitForResponse(r=>r.url()===url&&r.ok());
+      if(change)await change();else await controllerOffline(p,false);
+      await renewed;
+      await wait(complete);
+      assert.ok(reads>=2);
+    }finally{
+      release.resolve();await p.unroute(url,hold);if(reads)await bounded(done.promise);
+    }
+    await p.waitForFunction(()=>!syncing);
+    await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    assert.ok(!(await p.innerText('#managementPanel')).includes('STALE_RESULT'));
+    assert.equal(writes.length,0);
+  }
+  await reconnectDuringRead('read','#dcReload','[data-dc-id=local][data-dc-mode=one]:enabled');
+  assert.ok(await p.isEnabled('[data-dc-id=local][data-dc-mode=one]'));
+  const modelPanel='[data-dc-provider=local] details.dcModels';
+  await p.locator(modelPanel).evaluate(el=>{el.open=true;el.querySelector('summary').focus();});
+  await Promise.all([
+    p.waitForResponse(r=>r.url()===base+'/api/device-config/read'),
+    p.evaluate(()=>document.querySelector('#dcReload').click())
+  ]);
+  await wait('#dcReload:enabled');
+  assert.ok(await p.locator(modelPanel).evaluate(el=>el.open&&el.contains(document.activeElement)));
   await p.tap('[data-dc-tab=verify]');
   await wait('[data-verify-row=model]');
   assert.match(await p.innerText('[data-verify-row=model]'),/运行有差异/);
@@ -138,6 +184,18 @@ try{
   await fit();
   await p.fill('#dcSearch','one');
   assert.equal(await p.locator('.dcFleetRow').count(),1);
+  await reconnectDuringRead('overview','#dcSync','.dcFleetRow');
+  assert.equal(await p.inputValue('#dcSearch'),'one');
+  assert.equal(await p.locator('.dcFleetRow').count(),1);
+  assert.equal(await p.locator('.dcFleetRow a').count(),1);
+  const pause=async paused=>{
+    fleet.agentSettings('one','main',{paused,limit:null,roles:[]},'admin');
+    await p.evaluate(()=>refresh(false));
+  };
+  await reconnectDuringRead('overview','#dcSync','.dcFleetRow:has-text("当前策略下没有接单智能体")',()=>pause(true));
+  assert.ok(!(await p.innerText('#dcScan')).includes('共 0 台'));
+  await pause(false);await wait('#dcSync:enabled');
+  assert.ok(!(await p.innerText('#dcRows')).includes('当前策略下没有接单智能体'));
   await p.tap('.dcFleetRow a:last-child');
   await wait('[data-verify-row=model]');
   await p.tap('[data-dc-tab=provider]');

@@ -14,7 +14,8 @@
 #wfFilters,#wfFind { display:grid; align-items:center; gap:14px; padding:14px 18px; }
 #wfFilters { grid-template-columns:minmax(0,1fr) minmax(135px,20%) auto auto; }
 .wfFind { display:flex; align-items:center; gap:0; color:var(--muted); padding-left:13px; border:1px solid #d3ddec; border-radius:9px; }
-.wfFind input { border:none; color:var(--ink); }
+:is(#wfFilters,#wfFind,#wfFoot) :is(button,select,input:not([type=checkbox])) { min-height:var(--control-height); padding-block:8px; }
+:is(#wfFilters,#wfFind,#wfFoot) .wfFind input { border:none; color:var(--ink); min-height:calc(var(--control-height) - 2px); }
 .wfFind:focus-within { outline:2px solid var(--blue); outline-offset:1px; }
 .wfFind input:focus { outline:none; }
 #wfReset { padding-inline:7px; }
@@ -32,11 +33,11 @@
 #wfSummary strong { font-size:25px; line-height:1.25; color:var(--wfTone); font-weight:650; }
 #wfSummary span { display:flex; align-items:center; gap:7px; }
 #wfSummary span:before { content:''; width:7px; height:7px; border-radius:50%; background:var(--wfTone); }
-#wfSummary [data-state=running] { --wfTone:#2757c7; }
-#wfSummary [data-state=review] { --wfTone:#a4560c; }
-#wfSummary [data-state=succeeded] { --wfTone:#08775f; }
-#wfSummary [data-state=failed] { --wfTone:#b3394d; }
-#wfSummary [data-state=cancelled] { --wfTone:#65748a; }
+#wfSummary [data-state=running] { --wfTone:var(--state-running); }
+#wfSummary [data-state=review] { --wfTone:var(--state-review); }
+#wfSummary [data-state=failed] { --wfTone:var(--state-failed); }
+#wfSummary [data-state=cancelled] { --wfTone:var(--state-neutral); }
+#wfSummary [data-state=succeeded] { --wfTone:var(--state-success); }
 .wfCaption { font-size:12px; color:var(--muted); margin:14px 1px 10px; }
 .wfRow {
   display:grid; grid-template-columns:minmax(0,1.35fr) minmax(96px,.6fr) minmax(165px,.85fr) minmax(228px,1fr);
@@ -47,7 +48,6 @@
 .wfSource,.wfMeter,.wfLatest,.wfJob > div,#wfReceipt > div:first-child { display:grid; gap:4px; }
 .wfIdentity { gap:6px 11px; }
 .wfIdentity strong { font-size:15px; font-weight:650; }
-.wfIdentity .pill.review,.wfStep .pill.review { color:#954b0d; background:#fff1d9; }
 .wfLatest,.wfMeter > div { font-size:13px; }
 .wfMeter > div { gap:5px; color:var(--muted); }
 .wfMeter strong { color:var(--ink); font-weight:600; }

@@ -108,6 +108,9 @@ test('pending discovery survives restart and pause/resume, commissioning preserv
   const current=await node();
   assert.equal(current.name,'质检机');
   assert.equal(current.setupPending,true);
+  const check=(await api('device-config/overview',{nodes:['mini']})).items[0];
+  assert.equal(check.state,'attention');
+  assert.ok(check.issues.includes('待确认接单设置'));
   assert.deepEqual(current.agents,[]);
   assert.deepEqual(current.reportedAgents,['main']);
   assert.equal(current.ready,false);

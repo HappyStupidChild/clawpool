@@ -71,7 +71,6 @@ try{
   await p.tap('.obSelectSetup');
   await p.waitForSelector('#nodeEnrollment');
   assert.ok((await p.innerText('.machineTitle')).includes(name));
-  await p.tap('[data-action=commission]');
   await p.waitForSelector('#setupFilter');
   assert.equal(await p.locator('.setupChoice').count(),2);
   assert.ok(await p.isDisabled('#save'));
@@ -79,7 +78,12 @@ try{
   await p.tap('#setupGranted');
   await p.fill('#setupFilter','质量');
   assert.equal(await p.locator('.setupChoice:visible').count(),1);
+  assert.match(await p.innerText('#setupCount'),/筛选外已选 1/);
+  assert.ok(await p.isDisabled('#setupGranted'));
   await p.tap('.setupChoice input[value=qc]');
+  await p.fill('#setupFilter','写作');
+  await p.tap('#setupGranted');
+  assert.ok(await p.isChecked('.setupChoice input[value=qc]'));
   await p.fill('#setupFilter','');
   await p.selectOption('[name=setupLimit]','5');
   assert.match(await p.innerText('#setupHint'),/本机|放行/);
@@ -87,9 +91,19 @@ try{
     await p.setViewportSize({width,height:840});await fits();
   }
   if(process.argv.includes('--preview'))await p.screenshot({path:join(root,'confirm-mac.png')});
-  await beat(['writer']);await sync();
+  const commission=base+'/api/nodes/'+id+'/commission';
+  let submits=0;
+  await p.route(commission,async route=>{
+    submits++;
+    // Commit the actual operation, then lose the response.
+    const response=await route.fetch();
+    assert.equal(response.status(),200);
+    await route.abort('failed');
+  });
+  await beat(['writer']);
   await p.tap('#save');
   await p.waitForSelector('#editError:not(:empty)');
+  assert.equal(submits,0);
   assert.equal(node().setupPending,true);
   await p.tap('#editor .dialogHead button');
   await beat();await sync();
@@ -97,21 +111,24 @@ try{
   await p.tap('.setupChoice input[value=writer]');
   await p.tap('.setupChoice input[value=qc]');
   await p.selectOption('[name=setupLimit]','5');
-  const confirmed=p.waitForResponse(base+'/api/nodes/'+id+'/commission');
+  await beat(['qc','writer']);
   await p.tap('#save');
-  assert.equal((await confirmed).status(),200);
   await p.waitForSelector('#editor[open]',{state:'hidden'});
   await sync();
   assert.equal(await p.locator('[data-action=commission]').count(),0);
+  assert.equal(submits,1);
+  assert.match(await p.innerText('#nodeEnrollment .neApply'),/1 个成员待授权.*并发目标/);
   assert.equal(node().slots,3);
   assert.deepEqual(node().agents,['writer']);
   assert.deepEqual((await beat()).dispatchRequest,{agents:['qc'],slots:5});
   await beat(['writer','qc'],['writer','qc'],5);
   await sync();
+  assert.ok(await p.isHidden('#nodeEnrollment .neApply'));
+  assert.equal(submits,1);
   assert.equal(node().slots,5);
   assert.deepEqual(node().agents,['writer','qc']);
   assert.deepEqual(errors,[]);
-  console.log('PASS name, v2 handoff without main, first heartbeat gate, per-Mac selection, stale inventory, explicit grants and responsive layout');
+  console.log('PASS name, v2 direct setup, filtered selection, refreshed inventory, reordered agents, lost confirmation reconciliation, grant limits and responsive layout');
 }finally{
   await browser?.close();
   if(server.listening)await new Promise(resolve=>server.close(resolve));

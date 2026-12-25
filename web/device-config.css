@@ -108,8 +108,13 @@
 .dcCheck>div { min-width:0; }
 .dcCheck small { display:block; color:var(--muted); font-size:12px; margin:3px 0; }
 .dcFlag { display:inline-block; padding:4px 9px; border-radius:7px; color:var(--muted); background:#788da214; }
-.dcFlag[data-level=matched] { color:#086552; background:#def4ed; }
-.dcFlag[data-level=attention] { color:#914508; background:#fff1dc; }
+.dcFlag[data-level=matched] { color:var(--state-success); background:var(--state-success-bg); }
+.dcFlag:is([data-level=attention],[data-level=partial]) { color:var(--state-review); background:var(--state-review-bg); }
+.dcFlag:is([data-level=waiting],[data-level=running],[data-level=received]) { color:var(--state-running); background:var(--state-running-bg); }
+.dcFlag[data-level=queued] { color:var(--state-queued); background:var(--state-queued-bg); }
+.dcFlag:is([data-level=stale],[data-level=offline]) { color:var(--state-neutral); background:var(--state-neutral-bg); }
+#dcOverview .dcFleetRow a, #dcView .dcActions :is(button,a) { min-height:var(--control-height); }
+#dcOverview .dcFleetRow a { justify-content:end; }
 .dcCheck .dcChoices { display:flex; flex-wrap:wrap; grid-column:2/-1; gap:4px 14px; }
 #dcView .dcChoices button { min-height:32px; padding:0; }
 @media(max-width:1050px){

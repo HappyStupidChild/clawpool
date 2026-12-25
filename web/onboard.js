@@ -100,9 +100,12 @@ function startOnboarding(dialog,prepared=[]){
       leave(event,'setup');
       if(event.defaultPrevented||!active()||!setup.isConnected)return;
       const id=setup.closest('[data-ticket]').dataset.ticket;
-      if(!findNode(id)?.setupPending)return;
-      resetOnboarding();
-      location.hash='nodes/'+encodeURIComponent(id)+'/enrollment';
+      const n=findNode(id);
+      if(!n?.setupPending||!showEnrollment()||setup.dataset.generation!==pool.enrollmentRefs?.[id])return;
+      // Open only this ticket after the remaining-code warning was accepted.
+      history.pushState(null,'','#nodes/'+encodeURIComponent(id)+'/enrollment');
+      route();
+      if(!setupIssue(n))commissionEditor(n);
       return;
     }
     const action=event.target.closest('button[data-action]')?.dataset.action;
@@ -641,11 +644,12 @@ function trackOnboarding(session,c,tickets,results,active,settings){
           ++connected;
           if(node.setupPending===true){
             ++unconfigured;
-            describe(row,'pending','待勾选',`<div class="tools">
-              <button type="button" class="primary obSelectSetup">勾选接单设置</button>
-            </div>`);
+            const issue=stale?'等待调度端同步，恢复后再勾选。':setupIssue(node);
+            describe(row,'pending',issue?'待核对':'待勾选',issue?
+              `<p>${esc(issue)}</p><div class="tools">${action('node',id,'检查设备')}</div>`:
+              `<div class="tools"><button type="button" class="primary obSelectSetup" data-generation="${esc(ticket.inviteId)}">勾选接单设置</button></div>`);
           }else describe(row,'seen','已接入',`<div class="tools">${pill(nodeStatus(node))}${action('node',id,'检查设备')}
-            ${hasAgent(node)?action('firstJob',id,'准备测试任务'):''}</div>`);
+            ${!stale&&hasAgent(node)?action('firstJob',id,'准备测试任务'):''}</div>`);
         }else{
           ++claimed;
           describe(row,'claimed','已登记','<p>正在等待首次心跳。请检查执行机窗口是否仍在运行。</p>');

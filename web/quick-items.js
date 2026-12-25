@@ -15,21 +15,11 @@ function quickFeatures(){
     add('enroll','nodes','接入设备','添加 Mac，核对 Worker 入口','server','首次 注册 接入码 局域网 VPN 批量编号',()=>$('#addDevice').click());
     add('endpoints','nodes','接入地址','查看 Worker、手机管理和应用入口','plug','调度器 IP 网址 连接 手机地址 端口 域名 URL 证书 到期 换证 轮换 HTTPS 手机扫码 二维码',showEndpoints);
     screen('management','集中管理设备、服务和调度端','settingsGear','后台 设置 管理入口');
-    if(pool.ha)add('mgAvailability','management/availability','调度主备','查看主调度端和备用节点的在线状态','server','主备 高可用 备用 HA');
-    add('mgReliability','management','任务核查','业务编号、异常隔离、人工接管与补偿记录','events','可靠性 重试 超时 补传 防重');
+    for(const section of managementSections()){
+      const {id,destination,title,subtitle,icon,aliases}=section;
+      add(id,destination,title,subtitle,icon,aliases);
+    }
     screen('openclaw','集群实例、运行模板和智能体迁移','ocIcon','OpenClaw 配置 管理 迁移 模型');
-    add('mgHealing','management','自愈策略','配置受控重启、隔离、资源保护与诊断','server','恢复 自动 重启 网关 降载');
-    add('mgVerification','management','集群核验','核对设备保存值、运行差异和变更记录','controls','设置生效 配置漂移 诊断');
-    add('mgConfiguration','management','设备配置','管理模型、请求地址、密钥与 Mac 设置','settingsGear','OpenClaw API Key 供应商 渠道 Token 路由 轮换 临时防休眠');
-    if(!pool.demo)add('mgOncall','management','值班助手','持续跟踪设备、接管告警、对话授权与操作','events','运维 巡检 记忆 自动 研判');
-    if(!pool.demo)add('mgElastic','management','动态并发与资源画像','设备并发范围、资源样本与浏览器上限','controls','负载 容量 预测 桌面');
-    add('mgDispatch','management','调度策略','调整负载阈值、并发保留比例和磁盘提醒','controls','高负载 CPU 内存 降载 资源紧张');
-    add('mgStorage','management','存储配额','调整每个账号的资料和产出文件容量','file','知识库 额度 个人空间 容量');
-    add('mgServices','management','服务体检','检查容器、自启和必需服务范围','events','Docker Redis Temporal 监控 服务管理');
-    add('mgBackups','management','调度端备份','创建加密快照和验证备份','backupIcon','备份管理 数据库 校验');
-    if(!pool.demo)add('mgRollouts','management','分阶段升级','软件清单、发布计划、健康观察与停止','updateIcon','灰度 试点 Worker OpenClaw Node RustDesk');
-    add('mgVersions','management','版本与升级','检测和批量升级 Worker，核对 OpenClaw 升级授权','updateIcon','远程更新 WORKER_UPGRADES 授权');
-    add('mgNotices','management','通知设置','配置关注、离线、审批与到期提醒','bell','通知管理 手机推送');
     screen('certificates','查看 Caddy 证书链、续签记录和异常告警','certShield','TLS HTTPS 叶证书 根证书 到期 9443');
     screen('coverage','移出影响评估，检查员工与应用授权','flow','备用 授权覆盖 停机 影响 岗位 暂停接单 维护检查');
   }
@@ -54,8 +44,8 @@ function quickFeatures(){
   screen('following','跨设备跟进个人任务状态','bell','任务关注 关注任务 状态变化 提醒 未读 新动态');
   screen('sent','找回自己提交的手动任务和任务编号','jobs','我的派单 个人标题 最近提交 发出 手动派单');
   screen('results','查找、收藏、复制和下载已完成的任务结果','file','执行结果 成果 产物 保存 收藏 下载 TXT');
-  add('myArtifacts','results','我的产出文件','查找、下载、转交和移除任务文件','file','文件 存储 配额 交接 下载');
-  add('resultAttention','results','结果需核对','筛选已完成但返回内容可能不完整的任务','file',
+  add('myArtifacts','results/files','我的产出文件','查找、下载、转交和移除任务文件','file','文件 存储 配额 交接 下载');
+  add('resultAttention','results/?warning=any','结果需核对','筛选已完成但返回内容可能不完整的任务','file',
     '结果异常 核对结果 缺失 附件 空白 未传输 无效字符 截断');
   screen('progress','查看我的任务进度和等待原因','clock','排队 个人 结果');
   screen('connections','排查心跳、离线和 Worker 版本','server','升级 连不上 报到 故障');
@@ -64,14 +54,14 @@ function quickFeatures(){
   screen('executions','核对实际接单的设备和智能体','jobs','领取 历史 重试 补传');
   if(isAdmin()){
     if(!pool.demo){
-      add('orgDepartments','users','部门管理','维护部门、用户与设备的对应关系','orgIcon','组织 部门 归档 调岗');
-      add('orgPositions','users','岗位管理','按部门查看岗位授权和分配智能体','roleIcon','组织 职位 智能体 路由角色');
+      add('orgDepartments','users/departments','部门管理','维护部门、用户与设备的对应关系','orgIcon','组织 部门 归档 调岗');
+      add('orgPositions','users/positions','岗位管理','按部门查看岗位授权和分配智能体','roleIcon','组织 职位 智能体 路由角色');
     }
     add('targetGuides','users','派单说明','按部门设置员工看到的业务名称和说明','people','智能体 岗位 别名 使用说明',()=>openTargetGuides());
-    add('appExpiry','apps','到期巡检','查看即将到期和刚过期的应用令牌','clock','应用到期 过期 令牌 轮换');
-    add('appPaused','apps','暂停新单的应用','核对暂停状态，在对应应用中恢复新单','plug','恢复接单 维护 暂停接入');
-    add('appUnread','apps','未读绑定清单','核对签发或轮换后尚未读取清单的应用','plug','未联调 配置 接口 绑定');
-    add('appLimited','apps','额度已满的应用','核对每日提交与未完成任务的上限','usage','配额 限额 超限');
+    add('appExpiry','apps/?state=expiry','到期巡检','查看即将到期和刚过期的应用令牌','clock','应用到期 过期 令牌 轮换');
+    add('appPaused','apps/?state=paused','暂停新单的应用','核对暂停状态，在对应应用中恢复新单','plug','恢复接单 维护 暂停接入');
+    add('appUnread','apps/?state=unread','未读绑定清单','核对签发或轮换后尚未读取清单的应用','plug','未联调 配置 接口 绑定');
+    add('appLimited','apps/?state=limited','额度已满的应用','核对每日提交与未完成任务的上限','usage','配额 限额 超限');
     add('expiryNotices','apps','到期提醒','设置应用令牌的手机提醒','bell','应用到期通知 ntfy 推送',()=>expiryNotices.open());
     add('approvalNotices','apps','审批提醒','选择应用或运维待审请求的手机提醒','bell','审批通知 ntfy 待审 推送',()=>approvalNotices.open());
     screen('appOrders','查找各平台的原请求、审批决定和执行结果','jobs','审批历史 审批记录 审批编号 我的审批 原请求号 交付异常 工单追踪');
@@ -83,7 +73,7 @@ function quickFeatures(){
     add('audit','events','审计记录','按账号和时间核对操作','events','追溯 变更 日志',()=>openAudit());
   }
   if(staff){
-    add('outages','connections','离线巡检','持续离线、恢复心跳和反复中断的设备','server','掉线 失联 故障 离线记录 中断记录 网络');
+    add('outages','connections/?state=outages','离线巡检','持续离线、恢复心跳和反复中断的设备','server','掉线 失联 故障 离线记录 中断记录 网络');
     add('outageNotices','connections','离线提醒','设置 Mac 持续离线的手机提醒','bell','心跳 设备离线通知 失联 ntfy 推送',()=>outageNotices.open());
     add('capacity','connections','接单诊断','按设备查看空闲并发和智能体上限','server','并发已满 无空位 暂停 维护 接单能力 成员上限',()=>$('#cnCapacity')?.click());
     add('readiness','nodes','投产检查','检查版本、回传和标准试单','check','验收 部署 试单',()=>openReadiness());
@@ -196,8 +186,7 @@ function quickVisit(item){
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    const filters={orgDepartments:'/departments',orgPositions:'/positions',mgConfiguration:'/configuration',mgVerification:'/verification',mgHealing:'/healing',mgReliability:'/reliability',mgDispatch:'/dispatch',mgOncall:'/oncall',mgElastic:'/elastic',mgStorage:'/storage',mgServices:'/services',mgBackups:'/backups',mgVersions:'/versions',mgRollouts:'/rollouts',mgNotices:'/notifications',myArtifacts:'/files',resultAttention:'/?warning=any',appExpiry:'/?state=expiry',appPaused:'/?state=paused',appUnread:'/?state=unread',appLimited:'/?state=limited',outages:'/?state=outages'};
-    go('#'+entry.destination+(filters[entry.id]||''));
+    go('#'+entry.destination);
     return entry.open?.();
   }
   if(!portalId.test(id))return missing();

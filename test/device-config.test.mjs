@@ -38,7 +38,7 @@ async function setup(t){
   const prepared=report();
   prepared.claw.providers[0].apiKey=auth;prepared.claw.gateway.token=auth;prepared.reason=auth;
   beat(prepared);
-  return {api,operator,pool,beat};
+  return {api,operator,pool,beat,fleet};
 }
 const plan=()=>({targets:[{node,revision}],change:{type:'runtime',maxConcurrent:4},requestId:randomUUID()});
 test('config inventory is admin-only and isolated from the standard inventory and history',async t=>{
@@ -158,7 +158,7 @@ test('stale or absent evidence cannot be accepted, and older Worker reports do n
 });
 
 test('fleet overview separates partial reports and runtime differences without serializing credential details',async t=>{
-  const {api,beat,operator}=await setup(t);
+  const {api,beat,operator,fleet}=await setup(t);
   const r=report();
   r.claw.defaults.model='work/one';
   const body={nodes:[node,'other','new']};
@@ -174,6 +174,11 @@ test('fleet overview separates partial reports and runtime differences without s
   extra.activation.cli='work/one';
   beat(r,node,extra);
   assert.equal((await api('device-config/overview',body)).items[0].state,'observed');
+  fleet.agentSettings(node,'main',{paused:true,limit:null,roles:[]},master.id);
+  const paused=(await api('device-config/overview',body)).items[0];
+  assert.equal(paused.state,'attention');
+  assert.ok(paused.issues.includes('当前策略下没有接单智能体'));
+  fleet.agentSettings(node,'main',{paused:false,limit:null,roles:[]},master.id);
   const {diagnostics}= (await api('device-config/read',{nodes:[node]})).items[0];
   const proposal=plan();
   proposal.targets[0].diagnosisRevision=diagnostics.revision;

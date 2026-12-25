@@ -154,6 +154,10 @@
 #enroll .obBadge.pending { background:#fff1d9; color:#844308; }
 #invitations h3 span { min-width:0; overflow-wrap:anywhere; }
 #invitations .obSelectSetup { margin-top:10px; min-height:44px; }
+#nodeEnrollment .neApply { margin-top:12px; padding:12px 14px; border-radius:10px; background:#fff5de; color:#805007; font-size:13px; overflow-wrap:anywhere; }
+#nodeEnrollment .neApply p { margin:5px 0 0; color:inherit; }
+#nodeEnrollment details.neHelp summary { min-height:44px; padding:12px 0; color:var(--blue); cursor:pointer; }
+#setupCount,.setupChoice span,.setupIdentity { min-width:0; overflow-wrap:anywhere; }
 @media (max-width:365px) {
   #obMode label { gap:4px; }
   #obNames label { grid-template-columns:minmax(0,1fr); gap:3px; padding:6px; }

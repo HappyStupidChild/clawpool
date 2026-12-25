@@ -6,6 +6,21 @@
   --rule: #dfe6f2;
   --wash: #f3f6fb;
   --wide: 1360px;
+  --control-height: 40px;
+  --state-neutral: #52647a;
+  --state-neutral-bg: #edf1f5;
+  --state-queued: #6844a1;
+  --state-queued-bg: #f3eeff;
+  --state-pending: #494aba;
+  --state-pending-bg: #eef1ff;
+  --state-running: #2557bc;
+  --state-running-bg: #e9efff;
+  --state-review: #914805;
+  --state-review-bg: #fff1d9;
+  --state-success: #087358;
+  --state-success-bg: #e5f8f2;
+  --state-failed: #ab2c3d;
+  --state-failed-bg: #ffedef;
   font: 14px/1.55 "Avenir Next", -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   color: var(--ink);
   background: var(--wash);
@@ -35,7 +50,10 @@ button, a {
 }
 button { padding: 8px 14px; justify-content: center; }
 button:hover { background: #eff4ff; }
-button:disabled { opacity: .6; cursor: wait; }
+button:disabled { opacity: .6; cursor: not-allowed; }
+[aria-busy=true] button:disabled { cursor: wait; }
+/* Apply the shared size to primary actions, leaving inline tools and table controls compact. */
+:where(.actions > button,button.primary,#login button[type=submit]) { min-height:var(--control-height); }
 button.primary { background: var(--blue); border-color: var(--blue); color: white; }
 button.primary:hover { background: #1945bb; }
 .simple {
@@ -107,18 +125,20 @@ section + section { margin-top: 20px; }
   align-items: center;
   gap: 6px;
   border-radius: 16px;
-  background: #edf1f4;
-  color: #576970;
+  background: var(--state-neutral-bg);
+  color: var(--state-neutral);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   padding: 3px 9px;
 }
-.pill.online, .pill.succeeded { background: #e5f7ef; color: #08795f; }
-.pill.paused, .pill.queued { color: #925a0d; background: #fff4d9; }
-.pill.running { color: #2557bc; background: #e9efff; }
-.pill.review, .pill.failed, button[data-action="cancel"] { color: #b83443; }
-.pill.review, .pill.failed { background: #ffedef; }
+.pill.online, .pill.succeeded, .pill.done { color:var(--state-success); background:var(--state-success-bg); }
+.pill.queued { color:var(--state-queued); background:var(--state-queued-bg); }
+.pill.pending, .pill.maintenance { color:var(--state-pending); background:var(--state-pending-bg); }
+.pill.running { color:var(--state-running); background:var(--state-running-bg); }
+.pill.review, .pill.paused { color:var(--state-review); background:var(--state-review-bg); }
+.pill.failed, .pill.rejected, .pill.unhealthy { color:var(--state-failed); background:var(--state-failed-bg); }
+button[data-action="cancel"] { color:var(--state-failed); }
 .meter {
   display: grid;
   grid-template-columns: 32px 1fr 36px;
@@ -179,11 +199,18 @@ dialog { width: min(94vw,540px); max-height: 90dvh; }
 dialog::backdrop { background: #101e4066; }
 body:has(dialog[open]) { overflow: hidden; }
 .dialogHead { margin-bottom: 16px; }
-.dialogHead button { padding: 6px; color: var(--muted); }
-.dialogFoot { justify-content: end; }
+.dialogHead > :is(h2,h3) { min-width:0; overflow-wrap:anywhere; }
+.dialogHead button { padding:6px; color:var(--muted); min-height:var(--control-height); min-width:var(--control-height); flex:none; }
+.dialogFoot { justify-content:flex-end; flex-wrap:wrap; }
+.dialogFoot > button { min-height:var(--control-height); max-width:100%; overflow-wrap:anywhere; line-height:1.4; }
 form, details[open] { display: grid; gap: 14px; }
 label { display: grid; font-size: 13px; font-weight: 500; gap: 5px; min-width: 0; }
 input, select, textarea { padding: 9px 11px; font-size: 14px; font-weight: 400; width: 100%; min-width: 0; }
+/* Keep native choice controls, uploads and multiline fields at their intrinsic size. */
+:where(dialog, #login, #filters) :is(input:where(:not([type]),[type=text],[type=number],[type=email],[type=password],[type=url],[type=search]),select:where(:not([multiple],[size]))) {
+  min-height:var(--control-height);
+  padding-block:8px;
+}
 input::placeholder, textarea::placeholder { color:#596b84; opacity:1; }
 textarea { resize: vertical; }
 summary { font-size: 13px; color: var(--blue); }
@@ -277,7 +304,6 @@ header .sync { margin: 2px 0 0; }
 .spark.high { color:#db7624; }
 .spark span { color:var(--ink); font-size:13px; font-weight:550; min-width:34px; }
 .spark svg { flex:1; width:65%; max-height:31px; min-width:20px; }
-.pill.online, .pill.succeeded { background:#e5f8f2; color:#087a60; }
 .pill .dot { width:5px; height:5px; }
 .rackrow > .simple { color:#4c6287; font-size:12px; }
 .rackrow > .simple:hover { color:var(--blue); }

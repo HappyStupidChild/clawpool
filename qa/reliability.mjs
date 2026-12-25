@@ -6,7 +6,7 @@ import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
-import {launchPhone} from './phone-browser.mjs';
+import {controllerOffline,launchPhone} from './phone-browser.mjs';
 
 const root=join(import.meta.dirname,'../.local/tmp');
 mkdirSync(root,{recursive:true,mode:0o700});
@@ -100,8 +100,77 @@ try{
   await press('#save');
   await p.waitForSelector('#editor',{state:'hidden'});
   assert.equal(pool.workflows.list()[0].status,'running');
+  // Polls and reconnects refresh the applied query. Text still being
+  // entered must not become a server query without an explicit search.
+  const history=base+'/api/reliability/list',decide=base+'/api/reliability/decide';
+  const reads=[],writes=[];
+  p.on('request',r=>{
+    if(r.url()===history)reads.push(r.postDataJSON());
+    if(r.url()===decide)writes.push(r.postDataJSON().action);
+  });
+  await p.waitForFunction(()=>!submitting);
+  await Promise.all([p.waitForResponse(history),p.selectOption('#relScope','attention')]);
+  await p.fill('#relQuery','MAIL-827');
+  await Promise.all([p.waitForResponse(history),press('#relSearch button')]);
+  await p.waitForSelector('#relItems b:has-text("MAIL-827")');
+  await p.fill('#relQuery','草稿不应提交');
+  const poll=()=>p.evaluate(()=>{
+    const now=Date.now;
+    Date.now=()=>now()+20000;
+    try{document.querySelector('#managementPanel').refreshReliability();}
+    finally{Date.now=now;}
+  });
+  await p.waitForSelector('#relDraft');
+  const count=reads.length;
+  await Promise.all([p.waitForResponse(history),poll()]);
+  assert.equal(reads.length,count+1);
+  assert.equal(reads.at(-1).query,'MAIL-827');
+  await p.waitForSelector('#relCount:has-text("更新于")');
+
+  // Delay the pre-outage read until the scheduler is already disconnected.
+  const arrived=Promise.withResolvers(),release=Promise.withResolvers(),done=Promise.withResolvers();
+  await p.route(history,async route=>{
+    const response=await route.fetch();arrived.resolve();
+    await release.promise;
+    await route.fulfill({response});done.resolve();
+  },{times:1});
+  await press('#relReload');
+  try{
+    await arrived.promise;await controllerOffline(p,true);
+    await p.waitForSelector('[data-rel-review]',{state:'hidden'});
+  }finally{release.resolve();}
+  await done.promise;
+  assert.equal(await p.locator('[data-rel-review]').count(),0);
+  await Promise.all([p.waitForResponse(history),controllerOffline(p,false)]);
+  await p.waitForSelector('#relItems b:has-text("MAIL-827")');
+  assert.equal(await p.inputValue('#relQuery'),'草稿不应提交');
+  assert.ok(reads.every(x=>x.query!=='草稿不应提交'));
+
+  const openTake=async()=>{
+    await press('[data-rel-review]');
+    await p.selectOption('#editForm [name=decision]','take');
+    await p.fill('#editForm [name=note]','已核对发送记录');
+    await p.fill('#editForm [name=businessId]','MAIL-827');
+  };
+  await openTake();
+  await controllerOffline(p,true);
+  await Promise.all([p.waitForResponse(history),controllerOffline(p,false)]);
+  await p.waitForSelector('#relItems b:has-text("MAIL-827")');
+  await p.locator('#editForm').evaluate(f=>f.requestSubmit());
+  assert.equal(writes.length,0);
+  await p.keyboard.press('Escape');
+  await openTake();
+  await p.route(decide,async r=>{
+    const response=await r.fetch();assert.ok(response.ok());await r.abort();
+  },{times:1});
+  await press('#save');await p.waitForSelector('#editError:has-text("结果不明")');
+  await p.locator('#editForm').evaluate(f=>f.requestSubmit());
+  await p.waitForFunction(()=>!submitting);
+  assert.deepEqual(writes,['take']);
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('#relItems button:has-text("处理")');
   assert.deepEqual(errors,[]);
-  console.log('PASS business reference, intake safeguards, failure isolation, mobile takeover and verified retry');
+  console.log('PASS business reference, intake safeguards, failure isolation, mobile takeover, verified retry, filter draft, reconnect and lost decision receipt');
 }finally{
   await browser?.close();
   server.closeAllConnections();server.close();

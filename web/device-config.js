@@ -16,7 +16,12 @@ function deviceConfigView(panel){
   const focusId=hash.split('/')[2];
   let id=focusId||pool.nodes.find(n=>n.online)?.id||pool.nodes[0]?.id;
   const label=n=>agentWithId(n.name,n.id);
-  const identity=n=>JSON.stringify([n?.id,n?.name,n?.machine?.fingerprint,n?.workerVersion,pool.enrollmentRefs?.[n?.id]]);
+  let readNo=0,connection=0,disconnected=false;
+  // A response or confirmation from before a disconnect cannot authorize a later edit.
+  const identity=n=>JSON.stringify([connection,n?.id,n?.name,n?.machine?.fingerprint,n?.workerVersion,
+    n?.online,n?.setupPending,n?.machine?.managed,pool.enrollmentRefs?.[n?.id]]);
+  const observed=n=>JSON.stringify([n?.machine?.checkedAt,n?.machine?.gateway,n?.openCommand?.id,n?.openCommand?.status,
+    n?.cap,n?.slotCeiling,n?.delivery?.blocked,n?.delivery?.fault,n?.paused,n?.agents]);
   const changed='设备、授权或配置已变化，请关闭后重新读取。';
   const sourceNames={inline:'本机配置',env:'环境变量',file:'文件引用',exec:'外部程序',store:'密钥存储',
     managed:'ClawPool 托管',none:'未显式配置',unknown:'来源未确认'};
@@ -46,7 +51,7 @@ function deviceConfigView(panel){
     if(n.mock||!n.machine)return '尚未收到真实设备清单';
     if(commandBusy(n,'config.apply'))return '设备有运维操作待处理';
     if(n.machine.power?.pendingPower)return '已有电源计划';
-    if(n.delivery?.blocked)return n.delivery.fault?'回传队列异常，请检查执行机存储':'正在补传原结果，请稍后重试';
+    if(n.delivery?.blocked||n.delivery?.fault)return n.delivery.fault?'回传队列异常，请检查执行机存储':'正在补传原结果，请稍后重试';
     if(!c||c.protocol!==1)return '未收到配置报告，请检查 Worker 版本';
     if(type!=='mac'&&!c.writable)return c.reason||'本机未授权配置写入';
     if(type==='runtime'&&(!c.permissions?.runtime||!c.claw?.defaults))return '本机未授权调整运行参数';
@@ -190,12 +195,15 @@ function deviceConfigView(panel){
     const events=[...d.history.map(e=>[e.seenAt,e.field,'检测到保存值变化']),
       ...d.changes.map(e=>[e.createdAt,e.field,({submit:'提交修改',accept:'接受保存值',except:'标记例外'})[e.action]+' · '+e.actor])]
       .sort((a,b)=>b[0]-a[0]).slice(0,20);
-    const guide=stale?'设备离线或报告过期，以下为上次观测。':!d.gateway?'Gateway 健康检查未通过，请核对自启和运行状态。':
+    const waiting=rows.filter(x=>['queued','running','received'].includes(x.status)).length;
+    const guide=stale?'设备离线或报告过期，以下为上次观测。':n.setupPending?'接入尚未完成，请先确认接单设置。':
+      n.reportedAgents?.length&&!n.agents?.length?'当前策略下没有接单智能体。请核对接单范围和暂停状态。':!d.gateway?'Gateway 健康检查未通过，请核对自启和运行状态。':
       d.blocked?'结果补传异常，请先核对执行机存储和补传状态。':!d.workerEvidence?'未收到运行明细。请确认已登记的 Worker 为 rc.73 或更新版本。':
-      trouble.length?'请逐项核对差异，修改前先查看设备回执。':'本次未发现已确认的差异。';
+      trouble.length?'请逐项核对差异，修改前先查看设备回执。':waiting?'变更尚在执行，请等待回执和新报告，不要重复下发。':
+      !d.complete?'配置报告缺失、过期或不完整，请重新探测。':'本次未发现已确认的差异。';
     return `<section class="panel dcSection">
-      <div class="dcLine"><h2>配置生效核验</h2><span>${stale?'待刷新':trouble.length+' 项需处理'}</span></div>
-      <p>${esc(guide)}</p>
+      <div class="dcLine"><h2>配置生效核验</h2><span>${stale?'待刷新':trouble.length+' 项需处理'+(waiting?' · '+waiting+' 项应用中':'')}</span></div>
+      <p>${esc(guide)}${!stale&&!n.setupPending&&n.reportedAgents?.length&&!n.agents?.length?` <a href="#nodes/${esc(n.id)}/agents">查看智能体与技能</a>`:''}</p>
       ${cells({'当前调度并发':value(d.effectiveSlots),'本机授权上限':value(d.ceiling),'结果待补传':value(d.delivery,' 项'),'接单状态':stale?'待核对':d.paused?'已暂停':d.ready?'已就绪':'未就绪'})}
       <p>并发目标可覆盖本机默认值，资源池和负载策略仍会限制实际派单。模型状态来自 CLI，实际调用需另行试单。文件回读完成后，网关可能仍需重载。</p>
       ${[...trouble,...rows.filter(x=>!trouble.includes(x))].map(render).join('')}
@@ -234,9 +242,10 @@ function deviceConfigView(panel){
     get('Reload').disabled=!n||loading||off;
     const when=config?.checkedAt?date(config.checkedAt):'尚未收到报告';
     update(get('Summary'),n?`<a href="#nodes/${esc(id)}">${n.online?'在线':'离线'} · Worker ${esc(n.workerVersion||'未上报')} ${icon('next')}</a><p>${when}</p>`:'');
-    update(get('Note'),error?`<p class="notice">${esc(error)}</p>`:loading?'<p>正在读取设备报告…</p>':!n?'':`<p>${!n.online?'当前为上次报告。':''}
+    update(get('Note'),off?'<p class="notice">连接中断。恢复后自动重新读取报告，请先暂停修改。</p>':error?`<p class="notice">${esc(error)}</p>`:loading?'<p>正在读取设备报告…</p>':!n?'':`<p>${!n.online?'当前为上次报告。':''}
       ${config?.writable?'按本机授权调整设置。':esc(config?.reason||'仅可查看本机已上报的配置。')}
-      使用「重新探测」请求新心跳。<button type="button" class="simple" id="dcGuide">授权说明</button></p>`);
+      ${n.setupPending?`<a href="#nodes/${esc(id)}/enrollment">确认接单智能体和并发</a>`:
+      !n.online?'<a href="#connections">查看接入诊断</a>':commandBusy(n,'config.apply')?`<a href="#nodes/${esc(id)}/commands">查看未结束的运维操作</a>`:'「读取报告」查看已上报的配置，「重新探测」请求设备更新报告。'} <button type="button" class="simple" id="dcGuide">授权说明</button></p>`);
     for(const btn of view.querySelectorAll('[data-dc-tab]'))btn.setAttribute('aria-pressed',String(btn.dataset.dcTab===category));
     const report=category==='mac'?config?.mac:config?.claw;
     let content;
@@ -245,9 +254,15 @@ function deviceConfigView(panel){
     else if(!config)content=loading?'':empty('尚未收到详细配置。请核对 Worker 版本，旧版需先<a href="#management/versions">更新 Worker</a>。');
     else if(!report)content=empty('本次未取得'+(category==='mac'?' macOS ':' OpenClaw ')+'配置，请检查本机授权后重新探测。');
     else content=category==='provider'?providersView(n,report):category==='runtime'?runtimeView(n,report):macView(n,report);
-    const expanded=get('Body').querySelector('[data-log][open]');
-    update(get('Body'),content);
-    if(expanded)get('Body').querySelector('[data-log]')?.setAttribute('open','');
+    const body=get('Body');
+    const expanded=body.querySelector('[data-log][open]');
+    const modelsOpen=new Map([...body.querySelectorAll('.dcModels')].map(el=>[el.closest('[data-dc-provider]').dataset.dcProvider,el.open]));
+    update(body,content);
+    if(expanded)body.querySelector('[data-log]')?.setAttribute('open','');
+    for(const el of body.querySelectorAll('.dcModels')){
+      const key=el.closest('[data-dc-provider]').dataset.dcProvider;
+      if(modelsOpen.has(key))el.open=modelsOpen.get(key);
+    }
     update(get('Tools'),n?`<div class="dcActions"><button type="button" data-dc-command="backup">备份主配置</button>
       <button type="button" data-dc-command="gateway.restart">重启网关</button>
       <a href="#nodes/${esc(id)}/backups">配置备份</a><a href="#nodes/${esc(id)}/commands">运维记录</a>
@@ -259,16 +274,27 @@ function deviceConfigView(panel){
   }
   async function load(){
     if(loading||!live()||!findNode(id))return;
-    const start=identity(findNode(id));
+    const start=identity(findNode(id)),at=observed(findNode(id)),seq=++readNo;
     loading=true;error='';
+    get('Reload').disabled=true;
     if(!config)paint();
     try{
       const data=await read([id],true);
-      if(!current()||identity(findNode(id))!==start)return;
+      if(!live()||seq!==readNo||identity(findNode(id))!==start)return;
+      if(observed(findNode(id))!==at){
+        lastChecked=null;
+        error='设备状态已变化，正在核对新报告。';
+        return;
+      }
       config=data.configuration;diagnosis=data.diagnostics;
-      lastChecked=findNode(id)?.machine?.checkedAt;
-    }catch{error='无法读取配置，已禁止变更。请核对连接和权限后重试。';}
-    finally{loading=false;next=Date.now()+(category==='verify'?5000:30000);paint();}
+      lastChecked=at;
+    }catch{
+      if(seq===readNo)error='无法读取配置，已禁止变更。请核对连接和权限后重试。';
+    }finally{
+      if(seq===readNo){
+        loading=false;next=Date.now()+(lastChecked===null?0:category==='verify'?5000:30000);paint();
+      }
+    }
   }
 
   // A batch is limited to 50 devices. Keep the source first and resolve each
@@ -608,10 +634,19 @@ function deviceConfigView(panel){
     if(!current())return;
     if(!id)id=pool.nodes[0]?.id;
     const node=findNode(id),signature=identity(node);
-    if(seen!==signature){seen=signature;config=null;diagnosis=null;next=0;}
-    if(!live()&&$('#dcKey'))$('#dcKey').value='';
-    if(node&&live()&&!loading&&!editor.open&&(Date.now()>=next||!error&&lastChecked!==node.machine?.checkedAt))load();
-    paint();
+    if(document.hidden&&$('#warning').hidden)return;
+    if(!live()){
+      if(!disconnected){
+        disconnected=true;connection++;readNo++;loading=false;
+        if($('#dcKey'))$('#dcKey').value='';
+        if(editor.open&&$('#dcConfirm, #dcForm, #dcSelect'))$('#editError').textContent='连接中断，请关闭窗口，恢复后重新核对设备配置。';
+      }
+      paint();return;
+    }
+    disconnected=false;
+    if(seen!==signature){readNo++;loading=false;seen=signature;config=null;diagnosis=null;error='';next=0;}
+    if(node&&!loading&&!editor.open&&(Date.now()>=next||!error&&lastChecked!==observed(node)))load();
+    if(!loading||!config)paint();
   };
 }
 
@@ -623,8 +658,10 @@ function renderVerification(panel){
     sessionStorage.getItem(tokenKey)===token&&location.hash.split('/')[1]==='verification';
   const labels={attention:'需处理',offline:'离线',waiting:'应用中',partial:'证据不全',observed:'未发现差异'};
   const rank=Object.keys(labels);
-  let busy=false,stamp=0,snapshot=[],offset=0,revision='',error='';
-  const identity=()=>JSON.stringify(pool.nodes.map(n=>[n.id,n.machine?.fingerprint,pool.enrollmentRefs?.[n.id]]));
+  let busy=false,stamp=0,snapshot=[],offset=0,revision='',error='',generation=0,reading='';
+  const identity=()=>JSON.stringify(pool.nodes.map(n=>[n.id,n.machine?.fingerprint,pool.enrollmentRefs?.[n.id],
+    n.online,n.machine?.gateway,n.openCommand?.id,n.openCommand?.status,n.delivery?.blocked,n.delivery?.fault,
+    n.slotCeiling,n.cap,n.setupPending,n.workerVersion,n.agents]));
   panel.innerHTML=`<section class="panel dcSection" id="dcOverview">
     <div class="dcLine"><h2>集群配置核验</h2><button type="button" id="dcSync">${icon('refresh')} 刷新核验</button></div>
     <p>汇总最近一次心跳与配置报告。打开设备核对保存值、运行证据及变更记录。未发现差异不代表所有服务都已验证。</p>
@@ -638,42 +675,51 @@ function renderVerification(panel){
     if(!valid())return;
     const q=el('Search').value.trim().toLowerCase(),state=el('Filter').value;
     const matches=snapshot.filter(r=>(!state||r.state===state)&&[r.node,findNode(r.node)?.name].join(' ').toLowerCase().includes(q));
-    offset=Math.min(Math.max(offset,0),Math.max(0,Math.floor((matches.length-1)/20)*20));
+    if(!busy&&operationOnline()&&!error)offset=Math.min(Math.max(offset,0),Math.max(0,Math.floor((matches.length-1)/20)*20));
     el('Sync').disabled=busy||!operationOnline();
-    el('Prev').disabled=offset===0;
-    el('Next').disabled=offset+20>=matches.length;
-    el('Scan').textContent=!operationOnline()?'连接中断，恢复后请重新核验。':error|| (busy?'正在核对设备…':
+    el('Prev').disabled=busy||!operationOnline()||!!error||offset===0;
+    el('Next').disabled=busy||!operationOnline()||!!error||offset+20>=matches.length;
+    el('Scan').textContent=!operationOnline()?'连接中断，恢复后自动核验。':error|| (busy?'正在核对设备…':
       '核验于 '+date(stamp)+' · 共 '+snapshot.length+' 台，需处理 '+snapshot.filter(r=>r.state==='attention').length+
       ' 台，离线 '+snapshot.filter(r=>r.state==='offline').length+' 台 · 当前筛选 '+matches.length+' 台');
     update(el('Rows'),!operationOnline()||error?'':matches.slice(offset,offset+20).map(r=>{
       const n=findNode(r.node);
       if(!n)return '';
       const text=r.issues.join(' · ')||({waiting:'等待设备回执',partial:'核对 Worker 版本和配置报告'})[r.state]||'打开查看运行证据';
-      return `<article class="dcFleetRow"><div><a href="#management/configuration/${esc(r.node)}/verify">${esc(agentWithId(n.name,n.id))}</a>
+      return `<article class="dcFleetRow"><div><strong>${esc(agentWithId(n.name,n.id))}</strong>
         <small>${r.checkedAt?'探测于 '+date(r.checkedAt):'暂无探测时间'}</small></div>
         <div><span class="dcFlag" data-level="${r.state}">${labels[r.state]}</span></div>
         <div>${esc(text)}${r.exceptions?' · '+r.exceptions+' 项例外':''}
           ${r.lastChange?'<small>上次变化 '+date(r.lastChange)+'</small>':''}</div>
-        <a href="#management/configuration/${esc(r.node)}/verify">查看核验 ${icon('next')}</a></article>`;
+        <a href="#management/configuration/${esc(r.node)}/verify" aria-label="查看核验 · ${esc(agentWithId(n.name,n.id))}">查看核验 ${icon('next')}</a></article>`;
     }).join('')||(busy?'':'<p>没有匹配的设备。</p>'));
   }
   async function load(){
     if(!valid()||busy||!operationOnline())return;
     busy=true;error='';paint();
-    const start=identity(),ids=pool.nodes.map(n=>n.id),next=[];
+    const seq=++generation,start=identity(),ids=pool.nodes.map(n=>n.id),next=[];
+    reading=start;
+    const outdated=()=>!valid()||!operationOnline()||seq!==generation||start!==identity();
     try{
       for(let i=0;i<ids.length;i+=50){
-        if(!valid()||start!==identity())return;
+        if(outdated())return;
         const nodes=ids.slice(i,i+50);
         const {items}=await request('device-config/overview',{nodes});
         if(items?.length!==nodes.length||items.some((r,j)=>r.node!==nodes[j]||!rank.includes(r.state)))throw Error();
         next.push(...items);
       }
-      if(!valid()||start!==identity())return;
+      if(outdated())return;
       revision=start;
       snapshot=next.sort((a,b)=>rank.indexOf(a.state)-rank.indexOf(b.state)||a.node.localeCompare(b.node));
-    }catch{error='核验报告不完整，请检查连接并刷新。';snapshot=[];revision=start;}
-    finally{busy=false;stamp=Date.now();paint();}
+    }catch{
+      if(!outdated()){error='核验报告不完整，请检查连接并刷新。';snapshot=[];revision=start;}
+    }finally{
+      if(seq===generation){
+        busy=false;
+        if(outdated()){revision='';snapshot=[];if(valid())panel.refreshChecks();}
+        else {stamp=Date.now();paint();}
+      }
+    }
   }
   el('Sync').onclick=load;
   el('Search').oninput=el('Filter').onchange=()=>{offset=0;paint()};
@@ -681,9 +727,14 @@ function renderVerification(panel){
   el('Next').onclick=()=>{offset+=20;paint()};
   panel.refreshChecks=()=>{
     if(!valid())return;
-    if(!operationOnline())revision='';
-    if(revision!==identity())snapshot=[];
-    if(!busy&&(revision!==identity()||Date.now()-stamp>30000))load();
+    if(!operationOnline()){
+      generation++;busy=false;revision='';snapshot=[];paint();return;
+    }
+    const state=identity();
+    if(busy&&reading!==state){generation++;busy=false;revision='';}
+    const changed=revision!==state;
+    if(changed)snapshot=[];
+    if(!busy&&(changed||Date.now()-stamp>30000))load();
     paint();
   };
   panel.refreshChecks();

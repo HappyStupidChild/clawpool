@@ -2,6 +2,7 @@
 /* WebKit can render a native menu at 27px even with a 44px min-height.
    Keep list boxes at their own size and let larger type expand the control. */
 @media (max-width:1080px),(pointer:coarse) {
+  :root { --control-height:44px; }
   :where(select:not([multiple]):not([size])) { height:max(44px,2.75em); }
 }
 @media (max-width:1080px) {
@@ -13,8 +14,8 @@
   button,button.simple { min-height:40px; }
   .tick { min-height:36px; }
   .tick input,.rack .pick { width:19px; height:19px; }
-  .dialogHead button { width:44px; min-height:44px; flex:none; }
-  .dialogFoot button { min-height:44px; }
+  .dialogHead button,.dialogFoot button { min-height:var(--control-height); }
+  .dialogHead button:has(> .icon:only-child) { width:var(--control-height); }
   .topbar,#workspace { width:auto; margin-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right)); }
   .topbar { padding-top:max(12px,env(safe-area-inset-top)); }
   #workspace { padding-bottom:calc(36px + env(safe-area-inset-bottom)); }
@@ -73,7 +74,7 @@
   header > div:first-child { min-width:0; }
   header .sync { white-space:nowrap; }
   .actions { gap:6px; flex-wrap:wrap; }
-  .actions button { min-height:42px; padding:8px; }
+  .actions button { min-height:var(--control-height); padding:8px; }
   #toast { bottom:calc(var(--bar) + 10px); width:max-content; max-width:92vw; overflow-wrap:anywhere; }
   #filters { gap:8px; }
   #filters select { min-width:0; }
@@ -99,7 +100,7 @@
   dialog .pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
   dialog :is(label,form,fieldset,.pair > *,select,input,textarea,details,pre,code) { min-width:0; max-width:100%; }
   dialog .dialogHead { margin-bottom:12px; gap:10px; }
-  .dialogFoot { gap:10px; flex-wrap:wrap; }
+  .dialogFoot { gap:10px; }
   .dialogFoot button { flex:1 1 max-content; }
   dialog .dialogFoot .primary { flex-grow:2; }
   #editor .tools { gap:8px 12px; }

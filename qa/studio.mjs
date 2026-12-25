@@ -58,6 +58,10 @@ try{
   }
   await act('save');await wait('#stVersion:has-text("v1")');
   await act('run');await p.fill('#stInput','异常待核对');await act('execute');await wait('[data-state=approval]');
+  // Approval waits without a revision change. A successful read must clear an old network warning.
+  await p.route(origin+'/api/studio/detail',r=>r.abort(),{times:1});
+  await wait('#stAlert:has-text("暂未同步")');
+  await p.waitForFunction(()=>!document.querySelector('#stAlert').textContent);
   await pick('n2');await act('approve');await act('decide');await wait('#stVersion:has-text("已完成")');
   await pick('n5');assert.match(await p.innerText('#stProps'),/异常待核对/);
   await act('back');await wait('#stName');
@@ -75,8 +79,69 @@ try{
   await act('save');await wait('#stVersion:has-text("v1")');
   await act('market');await press('[data-st=use][data-key="1"]');
   await wait('[data-node=n1] strong:has-text("分发")');
+  // Lose only the acknowledgement. The real local transaction has committed.
+  await act('new');await wait('.stEmpty');
+  await press('[data-st=add][data-key=notify]');
+  await p.fill('#stName','网络恢复演练');
+  const save=origin+'/api/studio/save',start=origin+'/api/studio/start',detail=origin+'/api/studio/detail';
+  const dropFirst=async url=>{
+    const writes=[];
+    await p.route(url,async r=>{
+      const reply=await r.fetch();
+      assert.equal(reply.status(),200);
+      writes.push({key:r.request().headers()['idempotency-key'],id:(await reply.json()).id});
+      if(writes.length===1)return r.abort();
+      await r.fulfill({response:reply});
+    });
+    return writes;
+  };
+  const versions=await dropFirst(save);
+  await act('save');await wait('#stAlert:not(:empty)');
+  await act('save');await wait('#stVersion:has-text("v1")');
+  await p.unroute(save);
+  const starts=await dropFirst(start);
+  const payload='确认只写入一条站内通知';
+  await act('run');await p.fill('#stInput',payload);await act('execute');
+  await wait('#stError:not(:empty)');
+  await act('close');await act('run');
+  assert.equal(await p.inputValue('#stInput'),payload);
+  await act('execute');
+  await wait('#stVersion:has-text("已完成")');
+  await p.unroute(start);
+  for(const pair of [versions,starts]){
+    assert.equal(pair.length,2);
+    assert.ok(pair[0].key);
+    assert.deepEqual(pair[0],pair[1]);
+  }
+  assert.equal(pool.sql('SELECT COUNT(*) AS n FROM studio_versions WHERE name=?').get('网络恢复演练').n,1);
+  assert.equal(pool.sql('SELECT COUNT(*) AS n FROM studio_runs WHERE input=?').get(payload).n,1);
+  // A successful launch with a lost detail read only needs another read.
+  await act('back');await wait('#stName');await act('run');
+  const changed='只查询运行详情';
+  await p.fill('#stInput',changed);
+  const hold=Promise.withResolvers();
+  let runs=0;
+  await p.route(start,async r=>{
+    runs++;
+    const reply=await r.fetch();
+    await hold.promise;
+    await r.fulfill({response:reply});
+  });
+  await p.route(detail,r=>r.abort(),{times:1});
+  try{
+    await act('execute');await wait('#stDialog[aria-busy=true]');
+    assert(await p.locator('#stDialog').evaluate(el=>el.inert));
+    await p.keyboard.press('Escape');
+    assert(await p.isVisible('#stDialog'));
+  }finally{hold.resolve();}
+  await wait('#stError:has-text("已启动")');
+  assert.equal(runs,1);
+  await act('execute');await wait('#stVersion:has-text("已完成")');
+  assert.equal(runs,1);
+  assert.equal(pool.sql('SELECT COUNT(*) AS n FROM studio_runs WHERE input=?').get(changed).n,1);
+  await p.unroute(start);
   assert.deepEqual(errors,[]);
-  console.log('PASS studio canvas, branches, version recovery, mobile, runtime approval, single step, notification and wiring');
+  console.log('PASS studio canvas, branches, version recovery, mobile, runtime approval, single step, notification, wiring, lost acknowledgement and detail retry');
 }finally{
   await browser?.close();
   if(server.listening)await new Promise(resolve=>server.close(resolve));

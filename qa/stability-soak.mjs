@@ -2,7 +2,7 @@
 import {createPoolServer} from '../lib/http.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {randomBytes,createHash} from 'node:crypto';
-import {appendFileSync,mkdirSync,mkdtempSync,statfsSync,writeFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,mkdtempSync,statSync,statfsSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {join} from 'node:path';
@@ -25,7 +25,16 @@ let beats=0,jobs=0,cycles=0,maxCycleMs=0;
 const started=performance.now(),window=full?60_000:3500,first=[],last=[];
 let sampleDue=0,jobDue=0;
 const elapsed=()=>Math.floor(performance.now()-started);
-const metrics=()=>({releaseVersion,mode,at:new Date().toISOString(),elapsedMs:elapsed(),beats,jobs,cycles,maxCycleMs,...process.memoryUsage()});
+const bytes=path=>statSync(path,{throwIfNoEntry:false})?.size??0;
+const disk=()=>bytes(file)+bytes(file+'-wal')+bytes(file+'-shm');
+const startBytes=disk(),startCPU=process.cpuUsage();
+let peakBytes=startBytes,peakRss=0;
+function metrics(){
+  const memory=process.memoryUsage(),dbBytes=disk(),cpu=process.cpuUsage(startCPU);
+  peakBytes=Math.max(peakBytes,dbBytes);peakRss=Math.max(peakRss,memory.rss);
+  return {releaseVersion,mode,at:new Date().toISOString(),elapsedMs:elapsed(),beats,jobs,cycles,maxCycleMs,
+    ...memory,peakRss,dbBytes,dbGrowthBytes:dbBytes-startBytes,peakBytes,cpuMs:Math.round((cpu.user+cpu.system)/1000)};
+}
 try{
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
@@ -65,7 +74,7 @@ try{
       assert(fs.bavail*fs.bsize>2*1024**3,'Under 2 GiB free');
       assert.equal(pool.nodes().filter(n=>n.online).length,ids.length);
       const sample=metrics();
-      log(sample);
+      log({...sample,freeBytes:fs.bavail*fs.bsize});
       if(t>=3600_000&&first.length<60)first.push(sample.rss);
       last.push(sample.rss);
       if(last.length>60)last.shift();
