@@ -51,7 +51,7 @@ const optional=new Set([
     'progress-attention-mobile','results-attention-mobile','reuse','reuse-mobile','sent',
     'sent-mobile','storage-policy-mobile','target-guides','target-picker-mobile','trial-coverage','trial-coverage-mobile','worker-panel'
   ].map(name=>'docs/images/'+name+'.png'),
-  'docs/images/drive-devices.png','docs/images/workspace-share.png','docs/releases.md','docs/knowledge-center.md','docs/studio.md',
+  'docs/images/studio-wires.png','docs/images/drive-devices.png','docs/images/workspace-share.png','docs/releases.md','docs/knowledge-center.md','docs/studio.md',
   'lib/marketplace.mjs','web/marketplace.js','web/marketplace.css','docs/marketplace.md',
   'lib/analytics.mjs','web/analytics.js','web/analytics.css','docs/analytics.md',
   'lib/messages.mjs','web/messages.js','web/messages.css','docs/messages.md',

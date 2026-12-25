@@ -102,7 +102,7 @@ function renderStudio(){
   const edits=[];
   const serialize=()=>JSON.stringify({name:draft.name,nodes:draft.nodes});
   function clearEditHistory(){
-    chosen.clear();multiple=false;link='';branch='';drag=null;insertion=null;
+    clearWire();chosen.clear();multiple=false;link='';branch='';drag=null;insertion=null;
     savedGraph=dirty?'':serialize();lastTyped='';edits.length=0;position=-1;
   }
   function record(field){
@@ -120,7 +120,7 @@ function renderStudio(){
   function rewind(delta){
     const state=edits[position+delta];
     if(!state||run)return;
-    position+=delta;
+    clearWire();position+=delta;
     Object.assign(draft,JSON.parse(state.data));
     selected=state.selected;link='';branch='';multiple=false;chosen.clear();lastTyped='';
     draw();reveal(current());
@@ -144,25 +144,101 @@ function renderStudio(){
     const k=Math.max(32,Math.abs(b-x)/2);
     return 'M'+x+','+y+' C'+(x+k)+','+y+' '+(b-k)+','+t+' '+b+','+t;
   };
+  let wireKey='',changing='';
+  const limitPoint=v=>Math.round(Math.max(0,Math.min(v,5000)));
+  const routePoints=()=>draft.nodes.flatMap(n=>n.from.flatMap(e=>e.points||[]));
+  function clearWire(){wireKey='';changing='';}
+  function connection(pair){
+    const [from,to]=pair.split(':'),src=node(from),dest=node(to);
+    const edge=dest?.from.find(e=>e.id===from);
+    return src&&edge?{src,dest,edge}:null;
+  }
+  function ends(src,dest,edge){
+    return [{x:src.x+182,y:exitY(src,edge.when)},{x:dest.x-5,y:dest.y+45}];
+  }
+  function linePath(a,b,points){
+    if(!points?.length)return curve(a.x,a.y,b.x,b.y);
+    // Interpolate through each handle. Keep the two terminal tangents horizontal.
+    const path=[a,...points,b];
+    let d='M'+a.x+','+a.y;
+    for(let i=1;i<path.length;i++){
+      const p=path[i-1],q=path[i],before=path[i-2],after=path[i+1];
+      const k=Math.min(45,Math.hypot(q.x-p.x,q.y-p.y)*0.36);
+      const control=(x,y)=>{
+        const s=Math.min(1/6,k/(Math.hypot(x,y)||1));
+        return {x:x*s,y:y*s};
+      };
+      const u=before?control(q.x-before.x,q.y-before.y):{x:k,y:0};
+      const v=after?control(after.x-p.x,after.y-p.y):{x:k,y:0};
+      d+=' C'+(p.x+u.x)+','+(p.y+u.y)+' '+(q.x-v.x)+','+(q.y-v.y)+' '+q.x+','+q.y;
+    }
+    return d;
+  }
+  // When dragging a curved route, insert on the nearest segment in path order.
+  function segmentAt(a,b,points,pos){
+    if(!points.length)return 0;
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','path');
+    const [origin,...parts]=linePath(a,b,points).split(' C');
+    let start=origin,min=Infinity,at=0;
+    parts.forEach((part,i)=>{
+      svg.setAttribute('d',start+' C'+part);
+      const length=svg.getTotalLength(),steps=Math.max(6,Math.ceil(length/8));
+      for(let j=0;j<=steps;j++){
+        const p=svg.getPointAtLength(length*j/steps),distance=Math.hypot(pos.x-p.x,pos.y-p.y);
+        if(distance<min){min=distance;at=i;}
+      }
+      start='M'+part.split(' ').at(-1);
+    });
+    return at;
+  }
+  function drawWires(all){
+    const controls=[],paths=[];
+    if(run||!connection(wireKey))clearWire();
+    for(const dest of all)for(const edge of dest.from){
+      const src=node(edge.id);if(!src)continue;
+      const pair=src.id+':'+dest.id,active=wireKey===pair;
+      const [a,b]=ends(src,dest,edge),points=edge.points||[];
+      const color=active?'#2457db':edge.when==='yes'?'#17866b':edge.when==='no'?'#b25c24':'#758fbf';
+      const d=linePath(a,b,points);
+      paths.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${active?3:2}"/>
+        <path d="M${b.x-7},${b.y-5} l10 5 -10 5Z" fill="${color}"/>`);
+      if(run)continue;
+      paths.push(`<path d="${d}" data-wire="${pair}" fill="none" stroke="transparent" stroke-width="16"/>`);
+      let mid={x:(a.x+dest.x)/2,y:(a.y+b.y)/2};
+      if(points.length){
+        const marks=[a,...points,b],segments=linePath(a,b,points).split(' C').slice(1);
+        let max=-1;
+        segments.forEach((segment,i)=>{
+          const p=marks[i],q=marks[i+1],length=Math.hypot(q.x-p.x,q.y-p.y);
+          if(length<=max)return;
+          max=length;
+          const [u,v]=segment.split(' ').map(z=>z.split(',').map(Number));
+          mid={x:(p.x+3*u[0]+3*v[0]+q.x)/8,y:(p.y+3*u[1]+3*v[1]+q.y)/8};
+        });
+      }
+      controls.push(`<button type="button" data-st="insert" data-key="${pair}" class="stInsert"
+        data-left="${mid.x}" data-top="${mid.y}" aria-label="${src.id} 到 ${dest.id} 调整连线或插入节点" title="调整连线、插入节点或断开">+</button>`);
+      if(!active)continue;
+      const handle=(name,p,label,symbol)=>controls.push(`<button type="button" class="stHandle" data-handle="${name}" data-st="handle" data-key="${name}"
+        aria-pressed="${changing===name}" aria-label="${label}" title="${label}" data-left="${p.x}" data-top="${p.y}">${symbol}</button>`);
+      const close=Math.abs(b.x-a.x)<82&&Math.abs(b.y-a.y)<40;
+      handle('start',{x:a.x+19,y:a.y-(close?15:0)},'拖动或点选更换起点','');
+      handle('end',{x:b.x-10,y:b.y+(close?15:0)},'拖动或点选更换终点','');
+      points.forEach((p,i)=>handle(String(i),p,'拖动调整，点击删除控制点 '+(i+1),''));
+    }
+    return {paths:paths.join(''),controls:controls.join('')};
+  }
   function graph(field=''){
     record(field);
     const all=draft.nodes,plane=el('Plane'),view=el('View');
-    const w=Math.max(view.clientWidth/zoom+200,...all.map(n=>n.x+435));
-    const h=Math.max(view.clientHeight/zoom+150,...all.map(n=>n.y+280));
+    const points=routePoints();
+    const w=Math.max(view.clientWidth/zoom+200,...points.map(p=>p.x+100),...all.map(n=>n.x+435));
+    const h=Math.max(view.clientHeight/zoom+150,...points.map(p=>p.y+100),...all.map(n=>n.y+280));
     Object.assign(el('Size').style,{width:Math.floor(w*zoom)+'px',height:Math.floor(h*zoom)+'px'});
     Object.assign(plane.style,{width:w+'px',height:h+'px',transform:'scale('+zoom+')'});
-    const inserts=[];
-    const paths=all.flatMap(n=>n.from.map(e=>{
-      const a=node(e.id);if(!a)return '';
-      const x=a.x+182,y=exitY(a,e.when),b=n.x,t=n.y+45;
-      const color=e.when==='yes'?'#17866b':e.when==='no'?'#b25c24':'#758fbf';
-      if(!run)inserts.push(`<button type="button" data-st="insert" data-key="${e.id}:${n.id}" class="stInsert"
-        data-left="${(x+b)/2}" data-top="${(y+t)/2}" aria-label="${e.id} 到 ${n.id} 插入节点或断开连线" title="插入节点或断开连线">+</button>`);
-      return `<path d="${curve(x,y,b-5,t)}" fill="none" stroke="${color}" stroke-width="2"/>
-        <path d="M${b-12},${t-5} l10 5 -10 5Z" fill="${color}"/>`;
-    })).join('');
+    const {paths,controls}=drawWires(all);
     const active=selection();
-    plane.innerHTML=`<svg class="stWires" width="${w}" height="${h}" aria-hidden="true">${paths}<path id="stGhost" fill="none" stroke="#3266de" stroke-dasharray="6 4" stroke-width="2"/></svg>`+inserts.join('')+all.map(n=>{
+    plane.innerHTML=`<svg class="stWires" width="${w}" height="${h}" aria-hidden="true">${paths}<path id="stGhost" fill="none" stroke="#3266de" stroke-dasharray="6 4" stroke-width="2"/></svg>`+controls+all.map(n=>{
       const state=run?.states[n.id],desc=run?statuses[state?.status]||'本次未运行':label(n)||n.target&&'需重新选择资源'||
         (n.type==='condition'?n.value:n.type==='file'?n.filename:n.type==='timer'?n.mode==='at'?times(+n.value):n.value+' 秒':
           n.type==='transform'?({trim:'移除首尾空白',json:'提取 '+(n.value||'JSON'),replace:'替换文字',template:'模板拼接'})[n.mode]:'');
@@ -182,7 +258,7 @@ function renderStudio(){
     for(const b of plane.querySelectorAll('[data-node]')){
       const n=node(b.dataset.node);b.style.left=n.x+'px';b.style.top=n.y+'px';
     }
-    el('Help').textContent=link?'选择下游 · Esc 取消':Math.round(zoom*100)+'% · '+all.length+' 个节点 · '+
+    el('Help').textContent=changing?'选择新'+(changing==='start'?'起点':'终点')+' · Esc 取消':wireKey?'拖动端点改接 · 拖线调整 · 点控制点移除':link?'选择下游 · Esc 取消':Math.round(zoom*100)+'% · '+all.length+' 个节点 · '+
       (run?'点击查看变量':active.size>1||multiple?'已选 '+active.size+' 个':'拖动圆点连线');
     if(!run){
       el('Version').textContent=(draft.version?'v'+draft.version:'草稿')+(dirty?' · 未保存':'');
@@ -202,7 +278,9 @@ function renderStudio(){
   }
   function fit(editing=false){
     const v=el('View'),all=draft.nodes;
-    const width=Math.max(...all.map(n=>n.x+208),1),height=Math.max(...all.map(n=>n.y+112),1);
+    const points=routePoints();
+    const width=Math.max(...points.map(p=>p.x+20),...all.map(n=>n.x+208),1),
+      height=Math.max(...points.map(p=>p.y+20),...all.map(n=>n.y+112),1);
     zoom=Math.min(1,Math.max(narrow()&&editing?0.88:0.06,Math.min(v.clientWidth/width,v.clientHeight/height)));
     graph();v.scrollTo(0,0);
     if(narrow()&&editing)reveal(current());
@@ -382,7 +460,7 @@ function renderStudio(){
       <p>${src?esc(src.name)+(dest?' → '+esc(dest.name)+'。下游对该来源的变量引用将改为新节点。':' · 新节点将接收它的输出。'):'从流程输入开始一条新路径。'}</p>
       <div class="stChooser">${categories.flatMap(([,types])=>types).map(type=>
         `<button type="button" data-st="choose" data-key="${type}" ${draft.nodes.length>=32?'disabled':''}>${glyph(type)}${kinds[type][0]}</button>`).join('')}</div>
-      ${dest?btn('disconnect','断开这条连线'):''}`);
+      ${dest?`<div class="stAdjust">${btn('changeStart','改接起点')}${btn('changeEnd','改接终点')}${btn('straighten','恢复自动布线')}${btn('disconnect','断开这条连线')}</div>`:''}`);
   }
   function usedIds(){
     // A dangling reference after deletion must never silently bind to a new node.
@@ -456,9 +534,15 @@ function renderStudio(){
     const copies=structuredClone(items);
     for(const n of copies){
       n.id=mapping.get(n.id);n.name=Array.from(n.name).slice(0,34).join('')+' 副本';
-      for(const e of n.from)e.id=mapping.get(e.id)||e.id;
+      const placed=freePlace(n.x+24,n.y+125);
+      for(const edge of n.from)if(mapping.has(edge.id)){
+        edge.id=mapping.get(edge.id);
+        for(const p of edge.points||[]){
+          p.x=limitPoint(p.x+placed.x-n.x);p.y=limitPoint(p.y+placed.y-n.y);
+        }
+      }
       if(n.template)n.template=reference(n.template,mapping);
-      Object.assign(n,freePlace(n.x+24,n.y+125));draft.nodes.push(n);
+      Object.assign(n,placed);draft.nodes.push(n);
     }
     chosen.clear();for(const n of copies)chosen.add(n.id);
     multiple=copies.length>1;selected=copies[0].id;link='';branch='';dirty=true;
@@ -472,16 +556,97 @@ function renderStudio(){
     dirty=true;graph();props();
   }
   const nextBranch=id=>draft.nodes.some(n=>n.from.some(e=>e.id===id&&e.when==='yes'))?'no':'yes';
-  function wire(from,to,when=branch){
-    const src=node(from),dest=node(to);link='';branch='';
-    if(!src||!dest||from===to||dest.from.some(e=>e.id===from)){graph();props();return;}
-    if(dest.from.length>=16){graph();props();throw Error('每个节点最多连接 16 个上游');}
+  function selectWire(pair){
+    if(!connection(pair))return;
+    chosen.clear();multiple=false;link='';branch='';wireKey=pair;changing='';
+    graph();props();view.focus({preventScroll:true});
+  }
+  function validateEdge(src,dest,ignore){
+    if(!src||!dest||dest===src)throw Error('请连接两个不同的节点');
+    if(dest.from.some(e=>e!==ignore&&e.id===src.id))throw Error('两个节点已连接，不能重复连线');
+    if(dest.from.filter(e=>e!==ignore).length>=16)throw Error('每个节点最多连接 16 个上游');
     const stack=[src],seen=new Set();
     while(stack.length){
-      const m=stack.pop();
-      if(m===dest){graph();props();throw Error('不能创建循环连线，请使用循环节点');}
-      if(!seen.has(m)){seen.add(m);stack.push(...m.from.map(e=>node(e.id)));}
+      const n=stack.pop();
+      if(n===dest)throw Error('不能创建循环连线，请使用循环节点');
+      if(seen.has(n))continue;
+      seen.add(n);
+      for(const e of n.from)if(e!==ignore)stack.push(node(e.id));
     }
+  }
+  function reconnect(pair,handle,id,when){
+    const previous=connection(pair);if(!previous||run)return;
+    const {src,dest,edge}=previous;
+    const from=handle==='start'?node(id):src,to=handle==='end'?node(id):dest;
+    validateEdge(from,to,edge);
+    err();
+    const replaced={...edge,id:from.id};
+    if(from.type==='condition'){
+      if(!when&&!edge.when)throw Error('请选择条件节点的「是」或「否」出口');
+      replaced.when=when||edge.when;
+    }else delete replaced.when;
+    if(dest===to){
+      const template=dest.template&&reference(dest.template,new Map([[src.id,from.id]]));
+      if(template?.length>4000)throw Error('改接后输入模板超过 4000 字');
+      if(template)dest.template=template;
+      dest.from[dest.from.indexOf(edge)]=replaced;
+    }else{
+      dest.from.splice(dest.from.indexOf(edge),1);
+      to.from.push(replaced);
+      if(dest.template&&reference(dest.template,new Map([[src.id,'data']]))!==dest.template)
+        err(Error('原终点 '+dest.id+' 的模板仍引用 '+src.id+'，请用「检查」定位并修改后再运行。'));
+    }
+    selected=to.id;
+    selectWire(from.id+':'+to.id);
+  }
+  function adjustHandle(handle){
+    const spec=connection(wireKey);if(!spec||run)return;
+    if(handle==='start'||handle==='end')changing=handle===changing?'':handle;
+    else{
+      spec.edge.points.splice(Number(handle),1);
+      if(!spec.edge.points.length)delete spec.edge.points;
+      changing='';
+    }
+    graph();view.focus({preventScroll:true});
+  }
+  function moveWire(d,e){
+    const {edge,src,dest}=connection(d.pair),[a,b]=ends(src,dest,edge),p=point(e);
+    const points=structuredClone(edge.points||[]);
+    if(d.handle==='start')Object.assign(a,p);
+    else if(d.handle==='end')Object.assign(b,p);
+    else{
+      if(d.handle===undefined){
+        if(points.length>=8){d.full=true;return;}
+        d.at??=segmentAt(a,b,points,d.origin);
+        points.splice(d.at,0,{});
+      }
+      const pos={x:limitPoint(p.x),y:limitPoint(p.y)};
+      points[d.at??Number(d.handle)]=pos;d.points=points;
+    }
+    el('Ghost').setAttribute('d',linePath(a,b,points));
+  }
+  function finishWire(d,e,cancel){
+    el('Ghost').removeAttribute('d');
+    if(cancel)return;
+    if(!d.moved){if(!d.insert&&d.handle===undefined)selectWire(d.pair);return;}
+    const spec=connection(d.pair);if(!spec)return;
+    const target=document.elementFromPoint(e.clientX,e.clientY);
+    if(!target||!view.contains(target))return;
+    if(d.full){err(Error('每条连线最多 8 个控制点，点选已有控制点可移除。'));return;}
+    if(d.handle==='start'||d.handle==='end'){
+      const card=target.closest('[data-node],[data-port]');
+      if(!card){err(Error('请将端点拖到节点或连接口，原连线已保留。'));return;}
+      try{reconnect(d.pair,d.handle,card.dataset.node||card.dataset.port,d.handle==='start'?card.dataset.branch:'');}
+      catch(ex){err(ex);}
+    }else if(d.points){
+      if(target.closest('[data-node],[data-port]')){err(Error('请把控制点放在卡片外，方便再次调整。'));return;}
+      err();spec.edge.points=d.points;
+      selectWire(d.pair);
+    }
+  }
+  function wire(from,to,when=branch){
+    const src=node(from),dest=node(to);link='';branch='';clearWire();
+    try{validateEdge(src,dest);}catch(error){graph();props();throw error;}
     dest.from.push({id:from,...(src.type==='condition'?{when:when||nextBranch(from)}:{})});
     dirty=true;focusNode(to);
   }
@@ -595,7 +760,7 @@ function renderStudio(){
   async function detail(id,step){
     const result=await call('detail',{id});
     clearTimeout(poll);serial++;dlg.close();
-    chosen.clear();multiple=false;link='';branch='';drag=null;
+    clearWire();chosen.clear();multiple=false;link='';branch='';drag=null;
     run=result;draft={id:run.versionId,name:run.name,version:run.version,nodes:run.nodes};dirty=false;link='';
     selected=step||run.single||run.nodes.find(n=>['failed','approval'].includes(run.states[n.id]?.status))?.id||run.nodes[0].id;
     draw();fit(true);watch();
@@ -616,7 +781,7 @@ function renderStudio(){
     if(op==='add')return add(id);
     if(op==='help')return modal('画布操作',`<section class="stGuide">
       <p>点左侧节点可接到选定节点之后。直接拖入画布或双击空白处，可新建独立起点。</p>
-      <p>从卡片右边的圆点拖到另一张卡片，或点圆点后再点目标。条件的绿色出口为「是」，橙色为「否」。拖到空白处可接新节点。点击连线中间的加号可以插入节点或断开。</p>
+      <p>从卡片右边的圆点拖到另一张卡片，或点圆点后再点目标。条件的绿色出口为「是」，橙色为「否」。拖到空白处可接新节点。点击连线中间的加号可以插入节点或断开。</p><p>直接拖动线身绕开卡片。点线后拖动两端改接节点，拖动方块调整路径，点一下方块可移除。也可点加号选「改接起点」「改接终点」或「恢复自动布线」。</p>
       <p>拖空白处平移，按住 Ctrl 或 ⌘ 滚动缩放。Shift 点选或使用「多选」后一起移动、复制或删除。触屏也可在下游选择「添加上游」。</p>
       <p>⌘ / Ctrl + Z 撤销，Shift + Z 配合相同修饰键重做，⌘ / Ctrl + D 复制选中节点。Esc 取消连线或退出专注。编辑历史只保留在当前画布中。</p></section>`);
     if(op==='expand'){
@@ -630,6 +795,16 @@ function renderStudio(){
     if(op==='undo'||op==='redo')return rewind(op==='undo'?-1:1);
     if(op==='copyNodes')return duplicate();
     if(op==='arrange')return arrange();
+    if(op==='handle')return adjustHandle(id);
+    if(!run&&['changeStart','changeEnd','straighten'].includes(op)){
+      const pair=insertion.from+':'+insertion.to,spec=connection(pair);
+      if(!spec)throw Error('请重新选择连线');
+      dlg.close();
+      if(op==='straighten')delete spec.edge.points;
+      selectWire(pair);
+      if(op!=='straighten')adjustHandle(op==='changeStart'?'start':'end');
+      return;
+    }
     if(op==='insert'){
       const [from,to]=id.split(':');
       return picker({from,to});
@@ -700,6 +875,14 @@ function renderStudio(){
     const card=e.target.closest('[data-node]'),button=e.target.closest('[data-st]');
     if(!button&&!card)return;
     err();
+    if(changing&&(card||button?.dataset.port)){
+      try{reconnect(wireKey,changing,card?.dataset.node||button.dataset.port,changing==='start'?button?.dataset.branch:'');}
+      catch(ex){err(ex);}
+      return;
+    }
+    if(wireKey&&(card||!['handle','insert','plus','minus','fit','resetZoom','expand'].includes(button.dataset.st))){
+      clearWire();graph();
+    }
     if(card){
       try{
         if(link)wire(link,card.dataset.node);
@@ -737,7 +920,7 @@ function renderStudio(){
     try{add(type,x-90,y-45,{});}catch(e){err(e);}
   };
   view.ondblclick=e=>{
-    if(busy||run||!here()||e.target.closest('button'))return;
+    if(busy||run||!here()||e.target.closest('button,[data-wire]'))return;
     const {x,y}=point(e);
     try{picker({x:clamp(x-90),y:clamp(y-45)});}catch(e){err(e);}
   };
@@ -751,13 +934,24 @@ function renderStudio(){
     if(!draft||busy||drag||!e.isPrimary||e.button!==0)return;
     const port=e.target.closest('[data-port]'),card=e.target.closest('[data-node]');
     const base={pointer:e.pointerId,left:e.clientX,top:e.clientY};
+    const hit=e.target.closest('[data-wire],[data-handle],.stInsert');
+    if(hit&&!run){
+      drag={...base,pair:hit.dataset.wire||(hit.dataset.st==='insert'?hit.dataset.key:wireKey),
+        insert:hit.dataset.st==='insert',handle:hit.dataset.handle,origin:point(e)};
+      return;
+    }
+    if(!port&&!card&&!e.target.closest('button')&&wireKey){clearWire();graph();}
+    if(changing)return;
     if(port&&!run){
       drag={...base,port:port.dataset.port,when:port.dataset.branch};return;
     }
     if(card){
       if(run||link)return;
       const id=card.dataset.node,ids=chosen.has(id)?chosen:new Set([id]);
-      drag={...base,id,group:draft.nodes.filter(n=>ids.has(n.id)).map(n=>({n,x:n.x,y:n.y}))};
+      const group=draft.nodes.filter(n=>ids.has(n.id)).map(n=>({n,x:n.x,y:n.y}));
+      const bends=group.flatMap(({n})=>n.from.filter(edge=>ids.has(edge.id)).flatMap(edge=>edge.points||[]))
+        .map(n=>({n,x:n.x,y:n.y}));
+      drag={...base,id,group,bends};
       return;
     }
     if(e.target.closest('button')||e.pointerType==='touch')return;
@@ -770,26 +964,29 @@ function renderStudio(){
     if(!drag.moved){
       view.setPointerCapture(e.pointerId);drag.moved=true;view.classList.add('stMoving');
     }
-    if(drag.pan){
+    if(drag.pair)moveWire(drag,e);
+    else if(drag.pan){
       view.scrollTo(drag.x-dx,drag.y-dy);
     }else if(drag.port){
       const n=node(drag.port),p=point(e);
       el('Ghost').setAttribute('d',curve(n.x+182,exitY(n,drag.when),p.x,p.y));
     }else{
-      selected=drag.id;if(!chosen.has(selected))chosen.clear();
+      clearWire();selected=drag.id;if(!chosen.has(selected))chosen.clear();
       const xs=drag.group.map(x=>x.x),ys=drag.group.map(x=>x.y);
       const move=(d,values)=>Math.min(4000-Math.max(...values),Math.max(-Math.min(...values),Math.round(d/zoom)));
       const mx=move(dx,xs),my=move(dy,ys);
       for(const {n,x,y} of drag.group){n.x=x+mx;n.y=y+my;}
+      for(const {n,x,y} of drag.bends){n.x=limitPoint(x+mx);n.y=limitPoint(y+my);}
       graph();
     }
   };
   function finish(e,cancel){
     if(!drag||drag.pointer!==e.pointerId)return;
     const d=drag;drag=null;view.classList.remove('stMoving');
+    if(d.pair)return finishWire(d,e,cancel);
     if(!d.moved)return;
     if(d.id){
-      if(cancel)for(const {n,x,y} of d.group){n.x=x;n.y=y;}
+      if(cancel)for(const {n,x,y} of [...d.group,...d.bends]){n.x=x;n.y=y;}
       graph();props();
     }else if(d.port){
       el('Ghost').removeAttribute('d');
@@ -812,9 +1009,15 @@ function renderStudio(){
     const key=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey;
     let op;
     if(key==='escape'){
+      if(wireKey){clearWire();graph();return;}
       if(link||multiple||chosen.size){chosen.clear();multiple=false;link='';branch='';graph();props();return;}
       if(root.classList.contains('stWide'))op='expand';
     }else if(!run){
+      if((key==='delete'||key==='backspace')&&wireKey&&view.contains(e.target)){
+        const spec=connection(wireKey);if(!spec)return;
+        e.preventDefault();clearWire();selected=spec.dest.id;
+        spec.dest.from.splice(spec.dest.from.indexOf(spec.edge),1);graph();props();return;
+      }
       if(mod&&key==='z')op=e.shiftKey?'redo':'undo';
       if(mod&&key==='y')op='redo';
       if(mod&&key==='d'&&selected)op='copyNodes';
