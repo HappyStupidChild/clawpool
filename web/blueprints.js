@@ -181,11 +181,11 @@ function openBlueprints({nodes=[],source,planId}={}){
         <label>单个智能体并发上限<input name="limit" type="number" min="1" max="64" value="${esc(defaults.limit)}" placeholder="1 至 64，留空跟随本机"></label>
         <div class="bpField"><label for="bpRoles">路由角色</label>
           ${choices?`<select id="bpKnownRoles" aria-label="从岗位目录添加角色"><option value="">从岗位目录添加角色</option>${choices}</select>`:''}
-          <textarea id="bpRoles" name="roles" rows="2" spellcheck="false" placeholder="例如，research, writer">${esc(defaults.roles.join(', '))}</textarea>
+          <textarea id="bpRoles" name="roles" rows="2" spellcheck="false" placeholder="例如，research, writer">\n${esc(defaults.roles.join(', '))}</textarea>
           <small>目录只填入岗位 ID，也可手动输入，用逗号或空格分隔。应用时按每台设备所属部门匹配岗位。留空将清除原有角色。</small></div>
         <div class="bpField"><label for="bpSkills">必需技能</label>
           ${options.length?`<select id="bpKnownSkills" aria-label="添加已上报技能"><option value="">添加已上报技能</option>${selectItems(options)}</select>`:''}
-          <textarea id="bpSkills" name="skills" rows="3" spellcheck="false" placeholder="例如，news.digest">${esc(skills.join(', '))}</textarea>
+          <textarea id="bpSkills" name="skills" rows="3" spellcheck="false" placeholder="例如，news.digest">\n${esc(skills.join(', '))}</textarea>
           <small>也可填写准确的技能名称。留空不检查技能。角色和技能各限 32 个，用逗号或空格分隔。</small></div>
         <p class="bpIntro">方案全群共享。保存不会更改员工授权、设备设置或在途任务。应用时保留暂停状态，技能只核验，不安装或复制脚本。</p>
       </form>`,(plan?btn('Back','返回对比'):home())+'<button type="submit" form="bpCreate" class="primary" id="bpSave">保存并对比</button>');

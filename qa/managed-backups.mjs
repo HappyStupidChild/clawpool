@@ -299,9 +299,13 @@ try{
   await p.tap('#mbNext');await text('#mbCount','第 2 / 2 页');
   await fit(320,560);
   assert.equal(await p.locator('.mbRow').count(),1);
+  await p.tap('[data-mb-verify]');await confirm('verify');
+  await wait('[data-check=failed]');
+  await text('#mbVerification','本机校验通过 0 份 · 待校验 50 份 · 失败 1 份');
   await p.selectOption('#mbFilter','passed');await text('#mbList','本页没有');
   await p.selectOption('#mbFilter','all');
   await p.tap('#mbPrev');await text('#mbCount','第 1 / 2 页');
+  await text('#mbVerification','第 2 页查看失败记录');
   await p.selectOption('#mbPageNumber','2');await text('#mbCount','第 2 / 2 页');
   await p.tap(deletion);
   assert.ok(await p.isHidden('#mbLastWarning'));

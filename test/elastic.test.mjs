@@ -4,6 +4,9 @@ import {once} from 'node:events';
 import {randomBytes} from 'node:crypto';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
+import {capacity} from '../lib/monitoring.mjs';
+import {directory} from '../lib/directory.mjs';
+import {inspectDispatch,assessRoute,dispatchSnapshot} from '../lib/preflight.mjs';
 
 async function rig(t){
   let now=Date.UTC(2027,0,1);
@@ -33,7 +36,12 @@ async function rig(t){
     return {node,revision,fingerprint,policy:{...policy,enabled:true,base:2,...overrides}};
   };
   beat({seconds:0});
-  return {api,staff,beat,status,body,pool,fleet,now:()=>now};
+  const state=async()=>{
+    const rsp=await fetch('http://127.0.0.1:'+server.address().port+'/api/state',{headers:{authorization:'Bearer '+admin}});
+    assert.equal(rsp.status,200);
+    return rsp.json();
+  };
+  return {api,staff,beat,status,body,pool,fleet,state,now:()=>now};
 }
 
 
@@ -124,4 +132,56 @@ test('resource estimates require actual history and separate waiting roles from 
   const after=await api();
   assert.equal(after.hourly,after.free*60);
   assert.equal(after.items[0].agents[0].meanMs,60000);
+});
+
+test('saturated browser and desktop profiles report busy in dispatch previews, queues and the directory',async t=>{
+  const {api,beat,body,pool,state}=await rig(t);
+  const agents=['main','reader','desktop','second','office'];
+  beat({agents,machine:{agents:agents.map(id=>({id}))}});
+  await api(await body({base:6,browser:1,profiles:agents.slice(0,4).map((agent,i)=>({agent,kind:i<2?'browser':'desktop'}))}));
+  for(const agent of ['main','desktop']){
+    pool.create({agent,prompt:'占用资源'});
+    assert.equal(pool.claim('mini').job.agent,agent);
+  }
+  for(const [agent,desktop,match] of [['reader',false,/浏览器/],['second',false,/桌面/],['office',true,/桌面/]]){
+    const route={pin:'mini',agent,desktop};
+    const preview=inspectDispatch(pool,route);
+    assert.equal(preview.availability,'busy');
+    assert.match(preview.reason,match);
+    assert.equal(preview.options[0].candidate,null);
+    assert.equal(preview.summary.freeSlots,0);
+    assert.equal(assessRoute(dispatchSnapshot(pool),route,{detail:false}).summary.busy,1);
+    const page=directory(pool,master,{node:'mini',desktop,q:agent});
+    assert.equal(page.summary.busy,1);
+    assert.equal(page.summary.freeSlots,0);
+  }
+  assert.equal(inspectDispatch(pool,{agent:'office',pin:'mini'}).summary.freeSlots,4);
+  const mac=(await state()).nodes.find(n=>n.id==='mini');
+  assert.equal(mac.desktopBusy,true);
+  assert.equal(mac.machine.agents.find(a=>a.id==='reader').dispatch.availability,'busy');
+  assert.equal(mac.machine.agents.find(a=>a.id==='second').dispatch.availability,'busy');
+});
+test('the same browser pool and desktop count only once for a role or a filtered directory',async t=>{
+  const {api,beat,body,pool,fleet}=await rig(t);
+  const agents=['main','reader','desktop','second','office'];
+  beat({agents,machine:{agents:agents.map(id=>({id}))}});
+  for(const agent of agents.slice(0,4))fleet.agentSettings('mini',agent,
+    {paused:false,roles:['research'],limit:null},'admin');
+  await api(await body({base:6,browser:2,profiles:agents.slice(0,4).map((agent,i)=>({agent,kind:i<2?'browser':'desktop'}))}));
+  fleet.agentSettings('mini','office',{paused:true,roles:[],limit:null},'admin');
+  const route={pin:'mini',agent:'research',byRole:true};
+  for(const [before,next] of [[3,'main'],[2,'reader'],[1,'desktop'],[0,null]]){
+    const preview=inspectDispatch(pool,route);
+    assert.equal(preview.summary.freeSlots,before);
+    assert.equal(capacity(pool.nodes()[0]),before);
+    assert.equal((await api()).items[0].available,before);
+    assert.equal(assessRoute(dispatchSnapshot(pool),route,{detail:false}).summary.freeSlots,before);
+    assert.equal(directory(pool,master,{role:'research'}).summary.freeSlots,before);
+    assert.equal(directory(pool,master,{view:'roles'}).items[0].freeSlots,before);
+    assert.equal(inspectDispatch(pool,{...route,desktop:true}).summary.freeSlots,before?1:0);
+    if(next){
+      pool.create({agent:next,prompt:'执行'});
+      assert.equal(pool.claim('mini').job.agent,next);
+    }
+  }
 });

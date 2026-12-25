@@ -485,7 +485,7 @@ function devicePresence(n,full=false){
 function editRegions(){
   const {revision,rules}=pool.networkRegions;
   edit('设置网段地区',`<p>对所有设备生效。每行填写一个私网 IPv4 网段和地区，匹配时优先使用范围最小的网段。清空后保存可删除全部规则。</p>
-    <label>网段和地区<textarea name="rules" rows="6" placeholder="192.168.50.0/24 上海办公室">${esc(rules.join('\n'))}</textarea></label>
+    <label>网段和地区<textarea name="rules" rows="6" placeholder="192.168.50.0/24 上海办公室">\n${esc(rules.join('\n'))}</textarea></label>
     <p>只在调度端匹配，不向外部发送设备 IP。此结果仅供参考。</p>`,'保存规则',async data=>{
     await request('network-regions',{revision,rules:data.get('rules').split(/\r?\n/).map(x=>x.trim()).filter(Boolean)});
     return '网段地区已更新';

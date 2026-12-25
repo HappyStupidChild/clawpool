@@ -91,6 +91,9 @@
 
 ## 调试、版本与恢复
 
+- **离开画布**　有未保存的改动时，从侧栏、快速查找或返回键离开会要求确认。想要保留改动，请取消离开，再点「保存版本」。退出登录前请主动保存。
+- **核对下级流程**　检查、保存和启动时也会核对循环及子流程固定版本中的资源。例如子流程的文件已移入回收站，调度端会在主流程开始前提示引用位置。请恢复文件，或更新子流程后在上级改选新版本。单节点调试只核查选中节点及其子流程。
+- **末节点审批**　全部节点执行完或跳过后，同意末次审批即可结束。旧版若所有节点已完成或跳过，仍显示执行中，请打开运行详情，核对后点「确认完成」。这不会重做已完成的节点，但可能继续上级流程或触发已启用的完成事件。
 - 「调试此节点」会真实执行该节点，可能调用设备、发送资料、计费或写文件。每个上游变量都用本次填写的文本代替。若选中子流程或循环，会执行对应的子流程。
 - 「保存版本」生成不可变版本。打开历史版本并重新保存会生成一版新的当前流程。已启动的流程及子流程使用原版本。其他窗口已更新的版本会阻止覆盖保存。
 - 从「运行记录」查看失败节点。先核实原任务、文件、计费或外部单据，再决定是否重试。只重试选中的节点，已经完成的步骤保留。循环中的异常请进入对应子流程处理。停止会撤销待领取的任务，无法撤回已经发送的请求。
@@ -117,6 +120,6 @@ CLAWPOOL_STUDIO_ENDPOINTS=[{"id":"weekly","name":"提交周报","url":"https://r
 {"name":"到达通知","nodes":[{"id":"n1","name":"发给本人","type":"notify","x":40,"y":60,"from":[],"template":"收到 {{input}}"}]}
 ```
 
-用返回的 `id` 作为 `start` 的 `version`，提交 `input` 和 `confirmed: true`。单节点执行另传 `single`。用 `start` 的结果 `id` 查询 `detail`。`approve` 传运行 `id`、`revision`、`step` 和布尔值 `accept`。`retry` 传运行 `id`、`revision`、`step` 和 `confirmed: true`。`stop` 传主流程运行 `id` 和 `revision`。`seen` 传通知 `id`。
+用返回的 `id` 作为 `start` 的 `version`，提交 `input` 和 `confirmed: true`。单节点执行另传 `single`。用 `start` 的结果 `id` 查询 `detail`。`approve` 传运行 `id`、`revision`、`step` 和布尔值 `accept`。`retry` 传运行 `id`、`revision`、`step` 和 `confirmed: true`。`stop` 传主流程运行 `id` 和 `revision`。`seen` 传通知 `id`。旧版异常记录的 `complete` 传 `id`、`revision` 和 `confirmed: true`。
 
 交互设计参考 [Dify 工作流画布](https://github.com/langgenius/dify/tree/main/web/app/components/workflow)和 [n8n 子工作流](https://docs.n8n.io/flow-logic/subworkflows/)。使用 ClawPool 自有执行器，无需部署这些服务。

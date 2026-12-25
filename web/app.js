@@ -311,7 +311,7 @@ function markStale(){
 }
 
 function route() {
-  if (!pool) return;
+  if (!pool || $('#studio')?.navigating?.()) return false;
   resetTargetPicker();
   resetTargetGuides();
   resetApiGuide();

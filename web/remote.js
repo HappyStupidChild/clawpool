@@ -148,7 +148,7 @@ function renderRemoteCenter(){
     const r=report?.rows[i];
     if(reason(device)||!r?.ops.includes(op)||report.expires<=Date.now())throw Error('清单不可用，请重新读取');
     pending={key:key(),op,row:r,body:{topic:area,op,targets:[target(device)],query,ref:r.ref,source,confirmed:true}};
-    const field=op==='edit'?`<label>新内容<textarea id="rcValue" rows="12" maxlength="20000">${esc(report.text)}</textarea></label>`:
+    const field=op==='edit'?`<label>新内容<textarea id="rcValue" rows="12" maxlength="20000">\n${esc(report.text)}</textarea></label>`:
       op==='rename'?'<label>新身份名称<input id="rcValue" maxlength="48" autocomplete="off" placeholder="保留智能体 ID"></label>':'';
     const impact={startup:'此操作更改该 Mac 的登录启动项。',channels:'此操作对该渠道的所有账号生效。请按需重载 Gateway。',
       plugins:'操作可能影响工具和消息收发。请按需重载 Gateway。',cron:'此操作改变后续的自动执行计划。',

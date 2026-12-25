@@ -172,7 +172,7 @@ function renderKnowledgeCenter(){
     dept.onchange=type.onchange;type.onchange();
   }
   function write(r={}){
-    editorFor(r.doc?'编辑文档':'核对导入内容',nameInput(r.name)+`<label>正文<textarea name="body" rows="10" required>${esc(r.body||'')}</textarea></label>
+    editorFor(r.doc?'编辑文档':'核对导入内容',nameInput(r.name)+`<label>正文<textarea name="body" rows="10" required>\n${esc(r.body||'')}</textarea></label>
       ${source(r)}<p>保存到「${esc(b.title)}」，正文上限 512 KiB。${r.doc?'原版本会保留。':'保存后按本库的访问设置共享。'}</p>`,
       '保存并建立索引',async f=>['write',{...ref(),name:f.get('name').trim(),body:f.get('body'),doc:r.doc?.id,revision:r.doc?.revision,source:r.url}]);
   }

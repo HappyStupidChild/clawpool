@@ -78,7 +78,7 @@ function renderModels(){
       <label>OpenAI 兼容 API 基址<input type="url" required name="base" maxlength="320" value="${esc(c?.base||'')}" placeholder="https://api.example.com/v1"></label>
       <label>渠道密钥<input type="password" id="mcSecret" autocomplete="off" maxlength="1024" ${data.keyAvailable?'':'disabled'} placeholder="${c?.hasKey?'留空保留原密钥，填写则轮换':'可选，仅 HTTPS 可保存'}"></label>
       ${c?.hasKey?'<label><input type="checkbox" name="clear"> 清除调度端保存的密钥</label>':''}
-      <label>登记模型，每行一个 ID<textarea name="models" rows="3" placeholder="留空可在保存后使用发现模型">${esc((c?.models||[]).join('\n'))}</textarea></label>
+      <label>登记模型，每行一个 ID<textarea name="models" rows="3" placeholder="留空可在保存后使用发现模型">\n${esc((c?.models||[]).join('\n'))}</textarea></label>
       <label><input type="checkbox" name="enabled" ${!c||c.enabled?'checked':''}> 启用渠道</label>
       <b>允许分发到以下设备</b><div class="mcChecks">${nodes.map(n=>device(n,c&&granted(c,n))).join('')||'尚无已确认设备'}</div>
       <small>身份或部门变动的授权会失效。保存、停用和删除仅影响调度端，已安装的模型与密钥需另行更新。</small></div>`, '保存渠道',async f=>{

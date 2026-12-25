@@ -111,7 +111,7 @@ function renderTeams(force=false){
     const rows=last.map(m=>({...m}));
     const choose=()=>roster.map(a=>option(a.key,a.label+(a.ready?'':' · 暂不可接单'))).join('');
     dialog(t?'调整团队':'新建团队',`<label>团队名称<input name="name" required maxlength="64" value="${esc(t?.name||'')}"></label>
-      <label>团队约定<textarea name="memory" maxlength="1000" rows="2" placeholder="每轮共享，例如统一报告格式与引用规则">${esc(t?.memory||'')}</textarea></label>
+      <label>团队约定<textarea name="memory" maxlength="1000" rows="2" placeholder="每轮共享，例如统一报告格式与引用规则">\n${esc(t?.memory||'')}</textarea></label>
       <small>所有正式管理员和运维员可使用团队约定。不要填写凭据。调整只影响新项目。</small>
       <label>选择成员<select id="tmPick">${choose()||option('','没有已确认的智能体')}</select></label>
       <button type="button" id="tmAppend">加入团队</button>
@@ -209,7 +209,7 @@ function renderTeams(force=false){
     }
     if(op==='job')return void openScopedDetail(key,{fromQuick:true});
     const r=data,ref={id:r.id,flow:r.flow,revision:r.revision};
-    if(op==='memory')return dialog('更新项目记忆',`<label>从下一轮开始使用<textarea rows="6" name="memory" maxlength="1000">${esc(r.memory)}</textarea></label>`,'保存',op,f=>({...ref,memory:f.get('memory')}));
+    if(op==='memory')return dialog('更新项目记忆',`<label>从下一轮开始使用<textarea rows="6" name="memory" maxlength="1000">\n${esc(r.memory)}</textarea></label>`,'保存',op,f=>({...ref,memory:f.get('memory')}));
     if(op==='accept')return dialog('验收交付',`<p>请先查看汇总任务的完整结果。验收后项目结束。</p>
       <label>审核意见<textarea name="note" maxlength="500"></textarea></label>
       ${r.space?'<label><input type="checkbox" name="publish"> 将最终答复以 Markdown 文件写入项目根目录，所有有权成员可见</label>':''}`,
@@ -220,7 +220,7 @@ function renderTeams(force=false){
     const back=op==='return';
     dialog(back?'退回重做':'补充委派',`<p>来源 ${esc(from.key)} · 第 ${from.step} 步</p><label>接收成员<select name="to">
       ${r.team.members.map(x=>option(x.key,x.key+' · '+x.role,x.key===(suggestion?.to||(back?from.key:'')))).join('')}</select></label>
-      <label>具体要求<textarea rows="4" required name="note" maxlength="600">${esc(suggestion?.note||'')}</textarea></label>
+      <label>具体要求<textarea rows="4" required name="note" maxlength="600">\n${esc(suggestion?.note||'')}</textarea></label>
       <small>将完整来源成果、项目资料和记忆交给选定成员，新答复将由负责人汇总。请先核对建议内容及授权。</small>`,
       '确认派单',op,f=>({...ref,source:key,note:f.get('note'),to:f.get('to')}));
   }

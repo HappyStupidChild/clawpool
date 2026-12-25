@@ -181,14 +181,14 @@ function quickVisit(item){
     // Dispatch the existing router synchronously, then open a dialog on its
     // destination. No pending action survives Back, sign-out or account change.
     if(location.hash!==hash)history.pushState(null,'',hash);
-    route();
+    return route()!==false;
   }
   const {kind,id,node,byRole}=item;
   const missing=()=>toast('目标已变化，请刷新后重新查找。');
   if(kind==='feature'){
     const entry=quickFeatures().find(x=>x.id===id);
     if(!entry)return missing();
-    go('#'+entry.destination);
+    if(!go('#'+entry.destination))return;
     return entry.open?.();
   }
   if(!portalId.test(id))return missing();

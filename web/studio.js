@@ -9,9 +9,12 @@ function renderStudio(){
         <div id="stSize"><div id="stPlane"></div></div></div><footer id="stHint"></footer></section><section id="stProps"></section></div>
     <dialog id="stDialog" aria-labelledby="stHeading"></dialog></div>`;
   const root=$('#studio'),el=id=>root.querySelector('#st'+id),dlg=el('Dialog');
-  const here=()=>root.isConnected&&hash===location.hash&&page==='studio'&&owner===pool?.user.id&&
+  const ownsPage=()=>root.isConnected&&page==='studio'&&owner===pool?.user.id&&
     token===activeToken&&token===sessionStorage.getItem(tokenKey)&&canOpen('studio');
-  root.here=here;
+  const here=()=>ownsPage()&&hash===location.hash;
+  // During a cancelled history traversal a poll may arrive before the hash
+  // returns. Do not replace the live editor in that one-frame interval.
+  root.here=()=>here()||root.hasChanges?.();
   const categories=[
     ['调用能力',['agent','model','knowledge','browser','http']],
     ['数据处理',['transform']],
@@ -37,6 +40,21 @@ function renderStudio(){
   const key=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),v=>v.toString(16).padStart(8,'0')).join('');
   const narrow=()=>matchMedia('(max-width:760px)').matches;
   let draft,selected,run,choices,list,dirty=false,busy=false,link='',zoom=1,drag,poll,serial=0,formKey='';
+  // Same-document links, Back and quick search all reach route(), but none
+  // fire beforeunload. Never block a sign-out or a change of identity.
+  const address=location.href,entry=window.navigation?.currentEntry;
+  const discard=()=>confirm('离开会丢弃未保存的画布修改，确定继续吗？');
+  root.hasChanges=()=>dirty&&!run&&ownsPage();
+  root.navigating=()=>{
+    if(!root.hasChanges()||location.hash===hash)return false;
+    if(discard()){dirty=false;return false;}
+    const current=window.navigation?.currentEntry;
+    if(entry&&current&&entry.index>=0&&current.index!==entry.index){
+      // Keep the preceding history entry intact when cancelling Back.
+      history.go(entry.index-current.index);
+    }else history.replaceState(history.state,'',address);
+    return true;
+  };
   const node=id=>draft.nodes.find(n=>n.id===id);
   const current=()=>node(selected);
   const err=e=>{if(here())(dlg.open?el('Error'):el('Alert')).textContent=e?.message||'';};
@@ -83,6 +101,9 @@ function renderStudio(){
   function draw(){
     const target=run||draft;
     const count=list.inbox.filter(r=>!r.seen).length;
+    const complete=run?.status==='active'&&!run.redacted&&
+      Object.values(run.states).every(s=>['done','skipped'].includes(s.status))&&
+      Object.values(run.states).some(s=>s.approved===owner);
     el('Top').innerHTML=`<div>${btn('open','我的画布')}${btn('new','新建')}${btn('market','模板市场')}${btn('history','版本记录')}</div>
       <div>${btn('inbox','通知'+(count?' · '+count:''))}${btn('runs','运行记录')}<a href="#workflows">按步骤派单 · 常规工作流 ↗</a></div>`;
     el('Shelf').innerHTML=run?`<h3>执行轨迹</h3>${run.nodes.filter(n=>run.states[n.id]).map(n=>`
@@ -90,7 +111,7 @@ function renderStudio(){
       categories.map(([title,types])=>`<h3>${title}</h3>${types.map(k=>`<button type="button" data-st="add" draggable="true" data-key="${k}">${glyph(k)}${kinds[k][0]}</button>`).join('')}`).join('');
     el('Tools').innerHTML=`<div>${run?`<b>${esc(runLabel(run))}</b>`:`<input id="stName" aria-label="流程名称" value="${esc(draft.name)}" maxlength="72">`}
       <small id="stVersion">${run?statuses[run.status]:draft.version?'v'+draft.version:'草稿'}</small></div><div>${run?`
-        ${run.parent?btn('detail','返回主流程',run.parent):''}${btn('back','返回编辑')}${!run.parent&&['active','failed'].includes(run.status)?btn('stop','停止'):''}`:
+        ${run.parent?btn('detail','返回主流程',run.parent):''}${btn('back','返回编辑')}${complete?btn('complete','确认完成','','primary'):''}${!run.parent&&['active','failed'].includes(run.status)?btn('stop','停止'):''}`:
         btn('save','保存版本')+btn('run','运行流程','','primary')}</div>`;
     el('Edit').hidden=!!run;
     el('Edit').innerHTML=run?'':`${btn('undo','↶ 撤销')}${btn('redo','↷ 重做')}${btn('arrange','自动排版')}${btn('multi','多选')}${btn('copyNodes','复制')}${btn('deleteNodes','删除节点')}${btn('check','检查')}${btn('help','指南')}`;
@@ -391,7 +412,9 @@ function renderStudio(){
   const rangeField=(n,key,name,start,end,initial)=>`<label>${name}<select data-field="${key}">${
     Array.from({length:end-start+1},(_,i)=>opt(String(start+i),String(start+i),(n[key]??initial)===start+i)).join('')
   }</select></label>`;
-  const memo=(n,k,name,limit=512,rows=2)=>`<label>${name}<textarea rows="${rows}" maxlength="${limit}" data-field="${k}">${esc(n[k]??'')}</textarea></label>`;
+  // HTML consumes the first newline after a textarea's opening tag. Supply
+  // that newline ourselves so a literal leading newline stays editable.
+  const memo=(n,k,name,limit=512,rows=2)=>`<label>${name}<textarea rows="${rows}" maxlength="${limit}" data-field="${k}">\n${esc(n[k]??'')}</textarea></label>`;
   const showSeparator=value=>(value??'\n\n').replaceAll('\\','\\\\').replaceAll('\n','\\n').replaceAll('\t','\\t').replaceAll('\r','\\r');
   const readSeparator=value=>value.replace(/\\([\\nrt])/g,(_,k)=>({n:'\n',t:'\t',r:'\r','\\':'\\'})[k]);
   function separator(n){
@@ -471,6 +494,7 @@ function renderStudio(){
     const s=run.states[n.id];
     const summary=isStudioTarget(n)?studioTargetSummary(n):'';
     if(!s)return summary+'<p>单节点调试未运行此节点。</p>';
+    const retry=s.status==='failed'&&['active','failed'].includes(run.status);
     return `${summary}<b class="stStatus">${statuses[s.status]}${s.branch?' · '+(s.branch==='yes'?'是':'否'):''}</b>
       ${s.due?`<small>到时继续 · ${times(s.due)}</small>`:''}
       ${s.error?`<p class="stWarn">${esc(s.error)}</p>`:''}
@@ -484,7 +508,8 @@ function renderStudio(){
         ${s.sources?.length?`<details><summary>来源与版本</summary>${block('版本引用',JSON.stringify(s.sources,null,2))}</details>`:''}
         ${s.history?.length?`<details><summary>重试记录</summary>${block('先前请求',JSON.stringify(s.history,null,2))}</details>`:''}
         ${s.status==='approval'?`<div>${btn('approve','同意继续','','primary')}${btn('reject','拒绝并停止')}</div>`:''}
-        ${s.status==='failed'?btn('retry','核查后重试'):''}
+        ${retry?(s.children?'<small>请先查看各项子流程结果。汇总失败时请修正流程后另行运行。</small>':
+          s.history?.length>=10?'<small>已达 10 次重试上限，请核查并修正流程。</small>':btn('retry','核查后重试')):''}
         ${s.approved?`<small>已由 ${esc(s.approved)} 通过</small>`:''}`}`;
   }
   function outlets(n){
@@ -528,7 +553,7 @@ function renderStudio(){
         return `<div><span>${e.id} · ${esc(src.name)}</span>${src.type==='condition'?`<select aria-label="条件分支" data-when="${e.id}">${opt('yes','是',e.when==='yes')}${opt('no','否',e.when==='no')}</select>`:''}${n.from.length>1?`<div class="stOrder">${index?btn('sourceUp','上移',e.id):''}${index+1<n.from.length?btn('sourceDown','下移',e.id):''}</div>`:''}${btn('unlink','断开',e.id)}</div>`;
       }).join('')||'<small>接收流程输入</small>'}</section>
       ${sources.length?`<select id="stSource" aria-label="添加上游"><option value="">＋ 添加上游</option>${sources.map(x=>option(x.id,x.id+' · '+x.name)).join('')}</select>`:''}
-      ${n.type==='file'&&n.mode!=='save'?'':`<label>${templateLabels[n.type]||'输入模板'}<textarea rows="3" maxlength="4000" data-field="template" placeholder="留空沿用输入">${esc(n.template||'')}</textarea></label>
+      ${n.type==='file'&&n.mode!=='save'?'':`<label>${templateLabels[n.type]||'输入模板'}<textarea rows="3" maxlength="4000" data-field="template" placeholder="留空沿用输入">\n${esc(n.template||'')}</textarea></label>
       <small>{{input}} 原始输入　{{data}} 上游结果</small>
       <div>${['input','data',...n.from.map(e=>e.id)].map(k=>btn('var','{{'+k+'}}'+(node(k)?' · '+node(k).name:''),k)).join('')}</div>`}
       <div>${btn('link',link?'取消连线':'连接下游')}${btn('single','调试此节点')}</div>`}`;
@@ -618,7 +643,10 @@ function renderStudio(){
   }
   function usedIds(){
     // A dangling reference after deletion must never silently bind to a new node.
-    return new Set(draft.nodes.flatMap(n=>[n.id,...[...(n.template||'').matchAll(/\{\{\s*(n\d+)\s*\}\}/g)].map(m=>m[1])]));
+    const taken=new Set(draft.nodes.map(n=>n.id));
+    for(const n of draft.nodes)for(const field of inputTemplates(n))
+      for(const ref of field.template.matchAll(/\{\{\s*(n\d+)\s*\}\}/g))taken.add(ref[1]);
+    return taken;
   }
   function reserveId(taken){
     let i=1;while(taken.has('n'+i))i++;
@@ -638,6 +666,16 @@ function renderStudio(){
     throw Error('请先整理画布');
   }
   const reference=(value,remap)=>value?.replace(/\{\{\s*(n\d+)\s*\}\}/g,(s,k)=>remap.has(k)?'{{'+remap.get(k)+'}}':s);
+  // Rewiring must include the file node's temporarily hidden save template,
+  // without ever putting its inactive settings into the submitted graph.
+  function inputTemplates(n){
+    return [n,n.type==='file'&&n.mode!=='save'&&modesByNode.get(n)?.get('save')].filter(x=>x?.template);
+  }
+  function remapInputs(n,mapping){
+    const values=inputTemplates(n).map(field=>[field,reference(field.template,mapping)]);
+    if(values.some(([,text])=>text.length>4000))throw Error('修改后输入模板超过 4000 字，请先缩短模板');
+    for(const [field,text] of values)field.template=text;
+  }
   function add(type,x,y,spec){
     if(run||!Object.hasOwn(kinds,type))return;
     if(draft.nodes.length>=32)throw Error('最多 32 个节点');
@@ -651,8 +689,8 @@ function renderStudio(){
     const n={id,type,name:kinds[type][0],from,...pos,...opts};
     if(edge){
       const index=dest.from.indexOf(edge);
+      remapInputs(dest,new Map([[src.id,id]]));
       dest.from[index]={id,...(type==='condition'?{when:'yes'}:{})};
-      if(dest.template)dest.template=reference(dest.template,new Map([[src.id,id]]));
     }
     clearSelection();draft.nodes.push(n);dirty=true;
     if(edge){selected=id;arrange();}
@@ -686,6 +724,7 @@ function renderStudio(){
     if(draft.nodes.length+items.length>32)throw Error('复制后将超过 32 个节点，请减少选择');
     const taken=usedIds(),mapping=new Map(items.map(n=>[n.id,reserveId(taken)]));
     const copies=structuredClone(items);
+    for(const n of copies)remapInputs(n,mapping);
     for(const n of copies){
       n.id=mapping.get(n.id);n.name=Array.from(n.name).slice(0,34).join('')+' 副本';
       const placed=freePlace(n.x+24,n.y+125);
@@ -695,7 +734,6 @@ function renderStudio(){
           p.x=limitPoint(p.x+placed.x-n.x);p.y=limitPoint(p.y+placed.y-n.y);
         }
       }
-      if(n.template)n.template=reference(n.template,mapping);
       Object.assign(n,placed);draft.nodes.push(n);
     }
     chosen.clear();for(const n of copies)chosen.add(n.id);
@@ -755,9 +793,7 @@ function renderStudio(){
       replaced.when=when||edge.when;
     }else delete replaced.when;
     if(dest===to){
-      const template=dest.template&&reference(dest.template,new Map([[src.id,from.id]]));
-      if(template?.length>4000)throw Error('改接后输入模板超过 4000 字');
-      if(template)dest.template=template;
+      remapInputs(dest,new Map([[src.id,from.id]]));
       dest.from[dest.from.indexOf(edge)]=replaced;
     }else{
       dest.from.splice(dest.from.indexOf(edge),1);
@@ -1022,15 +1058,17 @@ function renderStudio(){
       if(dirty||!draft.id)await save();
       return submit('start',{version:draft.id,input,single:id,confirmed:true});
     }
-    if(['stop','approve','reject','retry'].includes(op)){
+    if(['stop','approve','reject','retry','complete'].includes(op)){
       const note={stop:'将停止后续节点并撤销待领取任务。已发出的请求和运行中任务可能继续。',approve:'请核对节点输入，通过后将继续执行下游步骤。',
+        complete:'旧版本已完成全部步骤，但运行状态尚未更新。确认后不会重做本次节点，可能触发上级流程或完成事件。',
         reject:'拒绝将停止整个流程，已完成的操作会保留。',retry:'可能重复计费或重复操作。请先到原系统核实执行结果，确认可以重新发送。'};
-      modal(({stop:'停止流程',approve:'同意审批',reject:'拒绝审批',retry:'重试节点'})[op],
+      modal(({stop:'停止流程',approve:'同意审批',reject:'拒绝审批',retry:'重试节点',complete:'确认完成旧版运行'})[op],
         `<p>${note[op]}</p>${['approve','reject'].includes(op)?block('待核对内容',run.states[selected].input):''}
           ${btn('decide','确认',op,'primary')}`);return;
     }
     if(op==='decide'){
-      await call(id==='reject'?'approve':id,{id:run.id,step:selected,revision:run.revision,accept:id==='approve',confirmed:true},formKey);
+      await call(id==='reject'?'approve':id,{id:run.id,revision:run.revision,confirmed:true,
+        ...(id==='complete'?{}:{step:selected,accept:id==='approve'})},formKey);
       return detail(run.id,selected);
     }
     if(['market','open','runs','inbox'].includes(op)){await reload();listModal(op);return;}
@@ -1041,7 +1079,7 @@ function renderStudio(){
         <div><span>v${h.version} · ${esc(h.name)}<small>${times(h.created)}</small></span>${btn('load','打开此版',h.id)}</div>`).join('')}</section>`);
       return;
     }
-    if(dirty&&!confirm('离开会丢弃未保存的修改，确定继续吗？'))return;
+    if(dirty&&!discard())return;
     if(op==='read'){
       const msg=list.inbox.find(m=>m.id===id);
       await call('seen',{id},formKey);msg.seen=1;
@@ -1217,3 +1255,6 @@ function renderStudio(){
   }).catch(e=>{if(here()){err(e);el('Top').innerHTML=btn('reload','重新加载');root.onclick=()=>{root.remove();renderStudio();};}});
 }
 document.addEventListener('keydown',e=>document.getElementById('studio')?.boardKey?.(e));
+window.addEventListener('beforeunload',event=>{
+  if(document.getElementById('studio')?.hasChanges?.()){event.preventDefault();event.returnValue=true;}
+});

@@ -543,7 +543,7 @@ function renderOnCall(panel){
       <label>助手人格<select name="persona">${Object.entries(data.personas).map(([k,v])=>
         `<option value="${k}" ${k===r.persona?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
       <p id="dutyStyle"></p>
-      <label>自定义提示（选填）<textarea name="prompt" rows="4" maxlength="600" placeholder="例如，按设备分组，列出下一步操作">${esc(r.prompt||'')}</textarea></label>
+      <label>自定义提示（选填）<textarea name="prompt" rows="4" maxlength="600" placeholder="例如，按设备分组，列出下一步操作">\n${esc(r.prompt||'')}</textarea></label>
       <p>请勿输入凭据。人格与提示随本会话的模型问题发送，不会授予权限。每个会话保留最近 50 轮，主动汇报发到总览。</p>
       ${r.id&&r.id!=='main'?'<button type="button" id="dutyDelete">删除此会话</button>':''}</div>`,
       create?'创建':'保存',async f=>{

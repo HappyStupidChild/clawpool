@@ -318,11 +318,43 @@ test('page through older snapshots without leaking paths, delete the chosen row 
   assert.equal(end.page,2);
   assert.equal(end.items.length,1);
   assert.equal(end.items[0].createdAt,start.items[0].createdAt-50);
+  // A copy whose timestamp no longer matches the sealed file is invalid.
+  await c.api('/verify',{id:end.items[0].id},202);
+  const pageOne=await c.idle();
+  assert.equal(pageOne.items.length,50);
+  assert.deepEqual(pageOne.verification,{passed:0,failed:1,pending:50,newest:null,firstFailedPage:2});
+  assert.equal((await c.api('?page=2')).items[0].failedAt,c.now);
   await c.api('/delete',removal(end.items[0]));
   const after=await c.api('?page=2');
   assert.equal(after.page,1);
   assert.deepEqual(after.items,catalog.items);
+  assert.deepEqual(after.verification,{passed:0,failed:0,pending:50,newest:null,firstFailedPage:null});
   assert.equal(after.lastSuccess,catalog.lastSuccess);
+});
+
+test('a verified manual copy remains visible to the backup warning across catalog pages',async t=>{
+  const c=await fixture(t);
+  await c.idle();
+  await c.api('/backup',{},202);
+  const row=(await c.idle()).items.find(item=>item.manual);
+  await c.api('/verify',{id:row.id},202);
+  await c.idle();
+  const name=c.files().find(x=>x.includes('manual-'));
+  for(let i=1;i<=50;i++){
+    const suffix=(row.createdAt+i)+'-'+i.toString(16).padStart(24,'0')+'.cps';
+    writeFileSync(join(c.dir,name.split('manual-')[0]+suffix),'sample',{mode:0o600});
+  }
+  const first=await c.api();
+  assert.ok(first.items.every(item=>!item.manual));
+  assert.equal(first.verification.passed,1);
+  assert.equal(first.verification.newest,row.createdAt);
+  assert.deepEqual(first.manual,(await c.api('?page=2')).items.find(x=>x.manual));
+  assert.equal(first.manual.verifiedAt,c.now);
+  writeFileSync(join(c.dir,name),'changed',{mode:0o600});
+  const fresh=await c.api();
+  assert.equal(fresh.verification.passed,0);
+  assert.equal(fresh.manual.verifiedAt,null);
+  assert.equal(fresh.verification.newest,null);
 });
 
 test('an in-process timer fires only the saved plan and never resurrects a disabled schedule',async t=>{

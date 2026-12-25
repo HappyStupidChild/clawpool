@@ -125,7 +125,7 @@ const organizationDirectory=(()=>{
         placeholder="${position?'例如 brief':'例如 市场部'}"></label>`}
       <p>${idLabel}保存后不可修改。${position?'同一部门内 ID 唯一，以字母或数字开头，可含下划线和短横线。':'员工、设备和部门月报沿用此标识。'}</p>
       <label>显示名称<input name="name" maxlength="64" required value="${esc(r?.name||r?.id)}" placeholder="${position?'例如 周报编辑':'例如 市场运营部'}"></label>
-      <label>说明（选填）<textarea name="description" rows="3" maxlength="240" placeholder="${position?'向员工说明岗位用途，最多 240 字':'仅供管理员核对，最多 240 字'}">${esc(r?.description)}</textarea></label>
+      <label>说明（选填）<textarea name="description" rows="3" maxlength="240" placeholder="${position?'向员工说明岗位用途，最多 240 字':'仅供管理员核对，最多 240 字'}">\n${esc(r?.description)}</textarea></label>
       <p>${position?'岗位显示名称和说明会向已获授权的员工展示，单独填写的派单说明优先。':'部门说明不向员工公开。修改显示名称后，原有派单范围不变。'}</p>
       </div>`,'保存'+type,data=>{
       const id=r?.id??data.get('id').trim(),name=data.get('name').trim(),description=data.get('description').trim();

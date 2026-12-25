@@ -202,8 +202,8 @@ function renderSkillMarket(){
       <div class="smPair">${input('title','显示名称',60)}${input('slug','技能 ID',56,copy?'readonly':'placeholder="cp-brief"')}
         ${input('category','分类',32)}${input('origin','来源 / 作者',120)}${input('license','使用许可',80)}
         ${input('changes','变更说明',300)}</div>
-      <label>使用场景 · 提供给模型<textarea name="description" maxlength="320" required rows="2">${esc(x.description)}</textarea></label>
-      <label>指令正文<textarea name="body" maxlength="20000" required rows="8">${esc(x.body)}</textarea></label>
+      <label>使用场景 · 提供给模型<textarea name="description" maxlength="320" required rows="2">\n${esc(x.description)}</textarea></label>
+      <label>指令正文<textarea name="body" maxlength="20000" required rows="8">\n${esc(x.body)}</textarea></label>
       <small>技能 ID 以 cp- 和小写字母开头，可包含小写字母、数字及单个连字符。打包后的正文最多 32 KiB。</small>
       <label class="smAgree"><input type="checkbox" required>我已核对使用许可和指令来源</label>`,'提交审核',async fd=>{
         const spec=Object.fromEntries(['title','slug','category','origin','license','description','changes','body'].map(k=>[k,fd.get(k).trim().replace(/\r\n?/g,'\n')]));

@@ -202,7 +202,7 @@ function renderApiCenter(){
         <div class="acActions">${button('restore','放弃草稿')}${button('review','核对并发布','primary',live()?'':'disabled')}</div></div>
       <div class="acControls"><label>允许的请求方式<select id="acMode">${opts(modes)}</select></label>
         <label>常用模板<select id="acTemplate"><option value="">选用模板替换当前草稿</option>${Object.entries(templates).map(([k,v])=>option(k,v.name)).join('')}</select></label></div>
-      ${on?`<label>固定任务说明<textarea id="acInstruction" rows="3" maxlength="2000" required placeholder="说明执行目的和预期结果，请勿填写凭据">${esc(d.instruction)}</textarea></label>
+      ${on?`<label>固定任务说明<textarea id="acInstruction" rows="3" maxlength="2000" required placeholder="说明执行目的和预期结果，请勿填写凭据">\n${esc(d.instruction)}</textarea></label>
       <div class="acBar"><h3>业务字段 · ${d.fields.length} / 12</h3>${button('add','添加字段','',d.fields.length>=12?'disabled':'')}</div>
       <div class="acFields">${d.fields.map((f,i)=>`<fieldset data-row="${i}"><legend>字段 ${i+1}</legend>
         <div class="acControls"><label>字段 ID<input name="id" required pattern="[A-Za-z][A-Za-z0-9_]{0,31}" maxlength="32" value="${esc(f.id)}" placeholder="subject"></label>
@@ -210,7 +210,7 @@ function renderApiCenter(){
         <label>类型<select name="type">${Object.entries(types).map(([k,n])=>option(k,n)).join('')}</select></label></div>
         <div class="acBar">${f.type==='text'?`<label>最大长度<input name="maxLength" type="number" min="1" max="8000" required value="${f.maxLength}"></label>`:
           f.type==='integer'?`<div class="acControls">${['min','max'].map(k=>`<label>${k==='min'?'最小值':'最大值'}<input type="number" name="${k}" required min="-1000000000" max="1000000000" value="${f[k]}"></label>`).join('')}</div>`:
-          f.type==='choice'?`<label>选项，每行一项<textarea name="options" rows="2" required maxlength="800">${esc(f.options.join('\n'))}</textarea></label>`:'布尔值'}
+          f.type==='choice'?`<label>选项，每行一项<textarea name="options" rows="2" required maxlength="800">\n${esc(f.options.join('\n'))}</textarea></label>`:'布尔值'}
           <div class="acActions"><label class="acCheck"><input type="checkbox" name="required" ${f.required?'checked':''}>必填</label>
             ${button('remove','移除','','data-rowid="'+i+'" '+(d.fields.length===1?'disabled':''))}</div></div>
         </fieldset>`).join('')}</div>`:'<p class="acNote">仅文本使用原有 prompt。发布后，之前版本的表单不能再提交新单。</p>'}

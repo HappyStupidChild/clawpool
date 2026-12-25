@@ -10,9 +10,11 @@ import {launchPhone} from './phone-browser.mjs';
 
 const root=join(import.meta.dirname,'../.local/tmp');
 mkdirSync(root,{recursive:true,mode:0o700});
-const tmp=mkdtempSync(join(root,'qa-cluster-'));
+const testRoot=process.env.TMPDIR?.startsWith(root+'/')?process.env.TMPDIR:root;
+const tmp=mkdtempSync(join(testRoot,'qa-cluster-'));
 process.env.TMPDIR=tmp;
-const now=Date.now(),key=()=>randomBytes(32).toString('base64url');
+let now=Date.now();
+const key=()=>randomBytes(32).toString('base64url');
 const admin=key(),ids=['mini-lab','mini-01','mini-02','mini-03'];
 const workers=Object.fromEntries(ids.map(id=>[id,key()]));
 const target={version:releaseVersion,sha256:'a'.repeat(64)};
@@ -90,6 +92,43 @@ try{
   pool.workflows.tick();
   const job=pool.claim(ids[3]).job;
   assert.match(job.prompt,/销售数据[\s\S]*顾客反馈/);
+  pool.finish({id:ids[3],jobId:job.id,lease:job.lease,ok:true,output:'完成'});
+  pool.workflows.tick();
+  await press('#wfClose');
+  // An administrator can inspect before the delay expires and leave the
+  // dialog open. Advancing time must not itself approve or dispatch a job.
+  async function openDelay(approval){
+    const step={agent:'main',pin:ids[1],prompt:'复核'};
+    const {id}=pool.workflows.start({name:'延迟',steps:[step,{...step,delaySeconds:1,approval}]},'admin');
+    const task=pool.claim(ids[1]).job;
+    pool.finish({id:ids[1],jobId:task.id,lease:task.lease,ok:true,output:'就绪'});
+    pool.workflows.tick();
+    await press('#wfRefresh');
+    await press('.wfRow[data-id="'+id+'"] [data-wf="detail"]');
+    await p.waitForSelector('.wfGate');
+    return id;
+  }
+  const delayed=await openDelay(true);
+  await press('#wfInspect');
+  await p.waitForSelector('#wfInspection:not([hidden])');
+  assert.ok(await p.isDisabled('#wfApprove'));
+  now+=1000;
+  await p.waitForSelector('#wfApprove:enabled',{timeout:5000});
+  assert.equal(pool.claim(ids[1]).job,null);
+  assert.equal(pool.sql('SELECT status FROM workflows WHERE id=?').get(delayed).status,'review');
+  await press('#wfApprove');
+  await p.waitForSelector('.wfGate:has-text("已通过")');
+  await press('#wfClose');
+  pool.workflows.tick();
+  const after=pool.claim(ids[1]).job;
+  assert.ok(after);
+  pool.finish({id:ids[1],jobId:after.id,lease:after.lease,ok:true,output:'已审批'});
+  pool.workflows.tick();
+  const cancelled=await openDelay(false);
+  pool.workflows.cancel(cancelled);
+  await press('#wfReload');
+  await p.waitForSelector('#wfDetail[data-status="cancelled"]');
+  assert.doesNotMatch(await p.innerText('.wfGate'),/定时等待/);
   assert.deepEqual(errors,[]);
   console.log('PASS parallel editor, fan-in, review, mobile administrator consent, cross-device handoff');
 }finally{

@@ -28,6 +28,7 @@ const key=()=>randomBytes(32).toString('base64url');
 const admin=key(),workers={'mini-test':key()};
 const {server,pool,fleet}=createPoolServer({admin,workers,file:':memory:',accountingEnv:{},recoveryEnv:{}});
 const failures=[],covered=new Set();
+const widths=process.argv.includes('--breakpoints')?[1366,1024,820,741,740,390,320]:[1366,320];
 let browser;
 try{
   fleet.heartbeat({id:'mini-test',instance:'qa',mock:false,cpu:10,memory:20,slots:2,tags:[],agents:['main'],running:[],
@@ -60,7 +61,9 @@ try{
     for(const item of listed)covered.add(item.path);
     assert.deepEqual(routes.filter(path=>!allowed.has(path)&&!['apps','appOrders','apiCenter'].includes(path)),[],'Review new routes before including them');
     const landing=listed[0];
-    for(const width of [1366,320]){
+    const quick=await p.evaluate(()=>quickFeatures().map(entry=>entry.destination));
+    assert.deepEqual(routes.filter(path=>!quick.includes(path)),[],role+' missing quick navigation');
+    for(const width of widths){
       await p.setViewportSize({width,height:width===320?690:900});
       for(const item of [...listed,landing]){
         context=role+' '+width+' '+item.path;
@@ -87,6 +90,8 @@ try{
           const issues=[],q=s=>document.querySelector(s);
           const current=[...document.querySelectorAll('#destinations [aria-current="page"]')];
           const content=q('#content');
+          const ids=[...content.querySelectorAll('[id]')].map(x=>x.id).filter(Boolean);
+          if(new Set(ids).size!==ids.length)issues.push('duplicate id in current view');
           if(!title||q('#title').textContent!==title)issues.push('title '+q('#title').textContent+' expected '+title);
           if(current.length!==1||current[0].hash!=='#'+path)issues.push('current '+current.map(a=>a.hash));
           if(q('#routeNotice')&&!q('#routeNotice').hidden)issues.push('unexpected fallback');
@@ -109,7 +114,7 @@ try{
   }
   assert.deepEqual([...covered].sort(),[...allowed].sort(),'untested local destination');
   assert.deepEqual(failures,[]);
-  console.log('PASS',covered.size,'distinct local routes at 1366 and 320 pixels');
+  console.log('PASS',covered.size,'distinct local routes at '+widths.join(', ')+' pixels');
 }finally{
   await browser?.close();
   server.close();

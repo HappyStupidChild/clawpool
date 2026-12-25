@@ -757,7 +757,7 @@ function addCap(initial={},preserve=false){
   const missing=chosen.filter(id=>!findNode(id));
   box.innerHTML=`<div class="tools"><h3></h3><button type="button" class="simple" data-copy-scope>复用派单范围</button>${action('capRemove','','移除')}</div>
     <label>公开能力 ID<input name="capId" required value="${esc(initial.id||'')}" placeholder="如 summarize" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-    <label>给外部平台的能力说明<textarea name="description" required rows="2" maxlength="240" placeholder="如 将用户提供的公开资料整理成简报，返回中文文本">${esc(initial.description||'')}</textarea></label>
+    <label>给外部平台的能力说明<textarea name="description" required rows="2" maxlength="240" placeholder="如 将用户提供的公开资料整理成简报，返回中文文本">\n${esc(initial.description||'')}</textarea></label>
     <div class="agMacs">
       <div class="agFilter" ${pool.nodes.length>3?'':'hidden'}>
         <input type="search" maxlength="120" data-mac-search autocomplete="off" autocapitalize="none" spellcheck="false"

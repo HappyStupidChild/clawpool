@@ -134,10 +134,10 @@ function managedBackupView(root){
   const bytes=formatSize;
   const when=ms=>ms==null?'暂无记录':date(ms);
   const checkOf=item=>item.failedAt!=null?'failed':item.verifiedAt!=null?'passed':'pending';
-  // The API returns at most 50 records. Never infer global verification
-  // coverage or the last verified copy from a single page of a larger set.
-  const onlyVerified=item=>item&&data.pages===1&&checkOf(item)==='passed'&&
-    data.items.every(row=>row.id===item.id||checkOf(row)!=='passed');
+  // The manual snapshot may be on a different page when it gets replaced.
+  const priorManual=()=>data.manual??itemFor(data.manualId);
+  const onlyVerified=item=>item&&checkOf(item)==='passed'&&(data.verification?data.verification.passed===1:
+    data.pages===1&&data.items.every(row=>row.id===item.id||checkOf(row)!=='passed'));
   const checkNames={pending:'待校验',failed:'校验失败',passed:'校验通过'};
   const receiptKey=task=>task?JSON.stringify([task.id,task.startedAt,task.finishedAt]):'';
   const operation=t=>t.action==='drill'?'恢复演练':t.action==='verify'?'校验':t.automatic?'自动备份':'手动备份';
@@ -251,15 +251,17 @@ function managedBackupView(root){
     const suffix=el('Find').value.trim().toLowerCase();
     const rows=data.items.filter(item=>['all',checkOf(item),item.manual?'manual':'auto'].includes(filter.value)&&
       item.id.slice(-8).includes(suffix));
-    const passed=data.items.filter(item=>checkOf(item)==='passed');
-    const failed=data.items.filter(item=>checkOf(item)==='failed').length;
-    const pending=data.items.length-passed.length-failed;
-    const newest=passed.reduce((at,item)=>Math.max(at,item.createdAt),0);
+    const checked=data.items.filter(item=>checkOf(item)==='passed');
+    const passed=data.verification?.passed??checked.length;
+    const failed=data.verification?.failed??data.items.filter(item=>checkOf(item)==='failed').length;
+    const pending=data.verification?.pending??(data.items.length-passed-failed);
+    const newest=data.verification?.newest??checked[0]?.createdAt;
+    const firstFailed=data.verification?.firstFailedPage;
     el('Verification').dataset.failed=String(!!failed);
-    text('Verification',data.items.length?(data.pages>1?'本页':'本机')+
-      '校验通过 '+passed.length+' 份 · 待校验 '+pending+' 份 · 失败 '+failed+' 份。'+
+    text('Verification',data.items.length?(data.pages>1&&!data.verification?'本页':'本机')+
+      '校验通过 '+passed+' 份 · 待校验 '+pending+' 份 · 失败 '+failed+' 份。'+
       (newest?'已通过校验的最新快照创建于 '+when(newest)+'。':'请先校验一份快照，确认有可用的恢复点。')+
-      (failed?'请保留失败的原文件并核对密钥。':''):'');
+      (failed?(firstFailed&&firstFailed!==data.page?'请到第 '+firstFailed+' 页查看失败记录。':'')+'请保留失败的原文件并核对密钥。':''):'');
     text('Count',data.pages>1?'共 '+data.count+' 份，第 '+data.page+' / '+data.pages+' 页。本页显示 '+rows.length+' / '+data.items.length+' 份。':
       '当前密钥下共 '+data.count+' 份，显示 '+rows.length+' 份。');
     const html=rows.map(item=>{
@@ -359,9 +361,9 @@ function managedBackupView(root){
       intro='请检查调度服务和快照目录。手动备份不会清除自动备份告警。';
     }else if(!d.autoCount){
       tone='unknown';title='等待下次自动备份';intro='未找到定时快照。现在也可以手动备份。';
-    }else if(d.items.some(item=>item.failedAt!=null)){
+    }else if(d.verification?.failed||d.items.some(item=>item.failedAt!=null)){
       tone='error';title='有快照校验失败';
-      intro='请在本页筛选「校验失败」并保留原文件，核对密钥和其他副本。';
+      intro=(d.verification?.firstFailedPage&&d.verification.firstFailedPage!==d.page?'请到第 '+d.verification.firstFailedPage+' 页':'请在本页')+'筛选「校验失败」并保留原文件，核对密钥和其他副本。';
     }else{
       intro='最近一次成功于 '+when(d.lastSuccess)+'。';
     }
@@ -435,7 +437,7 @@ function managedBackupView(root){
     const {action,id}=decision;
     if(action==='schedule')return !el('Save').disabled&&samePlan(decision.plan,planPayload())&&
       data?.schedule?.revision===decision.plan.revision;
-    if(action==='backup')return !blocked()&&decision.prior===data.manualId&&decision.priorCheck===copyStatus(itemFor(data.manualId));
+    if(action==='backup')return !blocked()&&decision.prior===data.manualId&&decision.priorCheck===copyStatus(priorManual());
     const item=itemFor(id);
     if(!item||item.revision!==decision.revision)return false;
     if(action==='delete')return !deleteBlocked(item)&&decision.lastCopy===(data.count===1)&&decision.priorCheck===copyStatus(item);
@@ -463,7 +465,7 @@ function managedBackupView(root){
     }else if(action==='backup'){
       if(blocked())return;
       decision.prior=data.manualId;
-      const prior=itemFor(data.manualId);
+      const prior=priorManual();
       decision.priorCheck=copyStatus(prior);
       title='立即创建加密快照？';
       message=(data.manualId?'完成后会替换上一份后台手动快照，编号末八位 '+data.manualId.slice(-8)+'。':'')+

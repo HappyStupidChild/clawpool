@@ -224,7 +224,7 @@ function renderAutomation(force=false){
           <h3>2 · 执行动作</h3>
           <label>收到事件后<select name="version">${option('','发送给自己 · 站内消息')+flowOpts}</select></label>
           <p id="auAction"></p>
-          <label><span id="auTextLabel">消息正文</span><textarea name="body" rows="3" maxlength="4000" required>${esc(c.body)}</textarea></label>
+          <label><span id="auTextLabel">消息正文</span><textarea name="body" rows="3" maxlength="4000" required>\n${esc(c.body)}</textarea></label>
           <div class="auButtons">${Object.entries({event:'事件',subject:'来源',value:'数值或状态',time:'时间 UTC'}).map(([k,v])=>buttonFor('variable','＋ '+v,k)).join('')}</div>
         </div>
         <div class="auBlock">

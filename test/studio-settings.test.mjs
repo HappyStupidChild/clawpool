@@ -71,6 +71,26 @@ test('draft check uses save-time validation without a receipt, mutation, dispatc
   assert.equal(p.sql('SELECT count(*) n FROM jobs').get().n,0);
 });
 
+test('a child with a withdrawn resource blocks check, save and launch before an earlier parent node can run',t=>{
+  const {p,studio,save,run}=fixture(t),space=p.drive.spaces(master)[0].id;
+  const file=p.drive.create(master,{space,name:'child.txt'},'file',Buffer.from('value'));
+  const child=save([node(1,'file',[],{name:'子流程文件',mode:'read',target:file.version,guard:file.id})]);
+  const groups=['loop','subflow'].map(type=>{
+    const nodes=[node(1,'notify'),node(2,type,[1],{name:'引用步骤',target:child.id,guard:child.flow})];
+    return {v:save(nodes),nodes};
+  });
+  const item=p.drive.item(master,file.id);
+  p.drive.handle(master,'trash',{id:item.id,revision:item.revision},randomUUID());
+  for(const {v,nodes} of groups){
+    assert.throws(()=>studio('check',{name:'检查',nodes}),/引用步骤.*子流程文件/);
+    assert.throws(()=>save(nodes),/引用步骤.*子流程文件/);
+    assert.throws(()=>run(v,'data'),/引用步骤.*子流程文件/);
+  }
+  assert.equal(p.sql('SELECT count(*) n FROM studio_runs').get().n,0);
+  assert.equal(p.sql('SELECT count(*) n FROM studio_messages').get().n,0);
+  assert.equal(run(groups[0].v,'data','n1').status,'done');
+});
+
 test('queue prioritizes configured agent and browser jobs and delivers timeouts while keeping defaults',t=>{
   const {p,save,run,target}=fixture(t);
   const agent=target('agent'),browser=target('browser'),pin=agent.target.split('/')[0];

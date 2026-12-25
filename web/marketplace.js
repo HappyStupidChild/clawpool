@@ -173,7 +173,7 @@ function renderMarketplace(force=false){
   const fieldRows=()=>draft.fields.map((f,i)=>`<div class="mpField">
     <div class="mpPair"><label>字段 ${i+1}<input class="mpLabel" value="${esc(f.label)}" maxlength="32" required></label>
     <label>类型<select class="mpType">${choices(types,f.type)}</select></label></div>
-    <label ${f.type==='select'?'':'hidden'}>选项，每行一项<textarea class="mpOpts" rows="3">${esc(f.options.join('\n'))}</textarea></label>
+    <label ${f.type==='select'?'':'hidden'}>选项，每行一项<textarea class="mpOpts" rows="3">\n${esc(f.options.join('\n'))}</textarea></label>
     <div class="mpBar"><label class="mpCheck"><input class="mpRequired" type="checkbox" ${f.required?'checked':''}>必填</label>
       ${flex(btn('up','上移',i,false,!i)+btn('down','下移',i,false,i===draft.fields.length-1)+btn('remove','删除',i))}</div></div>`).join('');
   function edit(){
@@ -183,10 +183,10 @@ function renderMarketplace(force=false){
       ${record.id?'':`<label>选择业务模板<select id="mpPreset">${option('','自定义应用')+starter.map(([name],i)=>option(i,name)).join('')}</select></label>`}
       <div class="mpPair"><label>应用名称<input id="mpName" maxlength="40" required value="${esc(draft.name)}"></label>
         <label>分类<select id="mpCategory">${choices(Object.fromEntries(options.categories.map(v=>[v,v])),draft.category)}</select></label></div>
-      <label>应用简介<textarea id="mpDescription" rows="2" required maxlength="180">${esc(draft.description)}</textarea></label>
+      <label>应用简介<textarea id="mpDescription" rows="2" required maxlength="180">\n${esc(draft.description)}</textarea></label>
       <label>执行目标<select id="mpTarget" required>${choices(targets,draft.target)}</select></label>
       <small>同名智能体可按设备固定。流程在发布时保存快照。支持智能体、文本处理、条件、审批、并行、汇合、定时与通知画布节点。指令会进入原任务，请勿填写凭据。</small>
-      <label>应用指令<textarea id="mpInstructions" rows="3" maxlength="2400" required>${esc(draft.instructions)}</textarea></label>
+      <label>应用指令<textarea id="mpInstructions" rows="3" maxlength="2400" required>\n${esc(draft.instructions)}</textarea></label>
       <label>附件设置<select id="mpAttachments">${choices(attachments,draft.attachments)}</select></label>
       <div><strong>可见部门</strong><p>不勾选表示全部部门可见。员工仍需具备相应派单权限。</p>
         <div class="mpFlex">${[...new Set([...options.departments,...draft.departments])].map(v=>`<label class="mpCheck"><input type="checkbox" name="mpDept" value="${esc(v)}" ${draft.departments.includes(v)?'checked':''}>${esc(v)}${options.departments.includes(v)?'':'（已失效）'}</label>`).join('')}</div></div>

@@ -117,7 +117,7 @@ function renderFlows(){
   status.value=$('#status').value;
   let filters={page:1,q:'',status:status.value};
   let dirty=false,loading=false,sequence=0,reading=0,checking=false,receipt='',sending=false,resume=false;
-  let dialog=null,modalId='',generation=0,cancelling=false,cancelTimer;
+  let dialog=null,modalId='',generation=0,cancelling=false,cancelTimer,approvalTimer;
   let snapshot=null,linked=location.hash.slice('#workflows/'.length);
   const session=flowSession={dispose,sync,refresh:reload,offline,create,inspect:showFlow,
     showing:id=>dialog?.open&&modalId===id};
@@ -538,6 +538,7 @@ function renderFlows(){
   function closeDialog(preserveLink=false){
     ++generation;
     clearTimeout(cancelTimer);
+    clearTimeout(approvalTimer);
     if(!preserveLink&&location.hash==='#workflows/'+modalId)history.replaceState(null,'','#workflows');
     if(selected?.fromFlow)selected=null;
     const old=dialog;
@@ -567,6 +568,7 @@ function renderFlows(){
   }
   function detailScreen(title,markup,foot=''){
     clearTimeout(cancelTimer);
+    clearTimeout(approvalTimer);
     $('#wfTitle').textContent=title;
     $('#wfBody').innerHTML=markup;
     $('#wfFoot').innerHTML=foot;
@@ -586,7 +588,7 @@ function renderFlows(){
     if(!visible()||!dialog?.open||cancelling)return;
     const ticket=detailScreen('步骤轨迹','<p class="wfEmpty">正在核对工作流…</p>');
     try{
-      const w=await request(flowPath(modalId));
+      const w=await request(flowPath(modalId)),receivedAt=performance.now();
       if(!current(ticket))return;
       if(w.id!==modalId||!Array.isArray(w.steps)||w.steps.length!==w.total)throw Error();
       if(review&&w.cancelGuard)return reviewCancel(w);
@@ -601,7 +603,7 @@ function renderFlows(){
         ${(w.gates||[]).map(g=>{
           const waiting=g.state==='waiting'&&flowActive(w)&&g.step===w.group.end+1;
           const label=g.state==='approved'?'已通过 · '+g.actor:g.state==='rejected'?'已拒绝 · '+g.actor:
-            waiting?'等待管理员审批':g.state==='delay'?(w.steps[g.step-1].jobId?'已结束等待':'定时等待'):'已结束';
+            waiting?'等待管理员审批':g.state==='delay'&&flowActive(w)&&!w.steps[g.step-1].jobId?'定时等待':'已结束';
           return `<div class="wfGate"><strong>第 ${g.step} 步 · ${esc(label)}</strong>
             <span>最早开始于 ${esc(date(g.readyAt))}</span>
             ${waiting&&isAdmin()?`<div id="wfInspection" hidden></div>
@@ -628,7 +630,29 @@ function renderFlows(){
           ].join('\n')).join('\n\n');
           box.hidden=false;
           $('#wfInspect').hidden=true;
-          $('#wfApprove').disabled=w.now<g.readyAt;
+          const button=$('#wfApprove');
+          // The workflow snapshot may predate inspection by minutes. Query the
+          // controller again at the deadline, without submitting any decision.
+          const checkTime=(now,remaining=g.readyAt-now)=>{
+            if(now>=g.readyAt){
+              button.textContent='通过并继续';
+              button.disabled=false;
+              return;
+            }
+            button.textContent='到时可手动通过';
+            approvalTimer=setTimeout(async()=>{
+              if(!current(displayed))return;
+              try{
+                const fresh=await request(flowPath(w.id));
+                if(!current(displayed))return;
+                const gate=fresh.gates?.find(item=>item.step===g.step);
+                if(fresh.id!==w.id||fresh.status!=='review'||gate?.state!=='waiting'||
+                  gate.revision!==g.revision||gate.readyAt!==g.readyAt)return readDetail();
+                checkTime(fresh.now);
+              }catch{if(current(displayed))detailError('未能确认审批时间，请重新读取轨迹。');}
+            },Math.max(500,remaining));
+          };
+          checkTime(w.now,g.readyAt-w.now-(performance.now()-receivedAt));
         }catch{if(current(displayed))detailError('未能核对待审步骤，请重新读取轨迹。');}
       };
       for(const [selector,decision] of [['#wfApprove','approve'],['#wfReject','reject']]){
