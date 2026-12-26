@@ -52,11 +52,16 @@ try{
       window.launches.push(['tap',a.href]);
     },true);
   });
-  const errors=[],requests=[];
+  const errors=[],requests=[],edits=[];
   let replacement;
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',async route=>{
     const r=route.request();
+    if(r.url()===base+'/api/remote/view'&&r.method()==='POST')return route.continue();
+    if(r.url()===base+'/api/nodes/'+id+'/remote'&&r.method()==='POST'){
+      edits.push(r.postDataJSON());
+      return route.continue();
+    }
     if(r.url()===connect&&r.method()==='POST'){
       requests.push(r.postDataJSON());
       if(replacement)return route.fulfill({json:replacement});
@@ -100,7 +105,7 @@ try{
     }
     await p.waitForFunction(n=>window.handled>n,before);
     assert.equal(requests.length,before+1);
-    assert.deepEqual(requests.at(-1),{reason:'例行巡检',expectedId:remoteId});
+    assert.deepEqual(requests.at(-1),{reason:'例行巡检',expectedId:remoteId,expectedFingerprint:'1'.repeat(64)});
   }
   await p.tap('.rdHelp summary');
   await p.evaluate(()=>refresh(false));
@@ -138,6 +143,41 @@ try{
   assert.deepEqual(await launched(),expected);
   assert.equal(await p.locator('a.launch').count(),0);
   console.log('PASS mismatched ID, unexpected URI parameter and delayed response after leaving the device dropped');
+
+  gate=null;
+  // The remote center has its own device selector, including the default
+  // device at #remote where there is no ID in the location.
+  for(const hash of ['remote','remote/'+id+'/plugins']){
+    await p.evaluate(hash=>{location.hash=hash},hash);await wait('#rcTools '+quick);
+    await tapQuick();
+    await wait('a.launch');
+    expected.push(['script',url]);
+    assert.deepEqual(await launched(),expected);
+    await p.tap('#editor .dialogHead [data-action=close]');
+  }
+  gate=Promise.withResolvers();
+  await tapQuick(true);
+  assert.deepEqual(await launched(),expected);
+  console.log('PASS remote center resolved selection, explicit device and stale response after navigation');
+
+  await p.evaluate(hash=>{location.hash=hash},summary);
+  await p.tap('[data-action="remote"]');await wait('#editor [name=remoteId]');
+  await p.fill('#editor [name=remoteId]','');
+  p.once('dialog',d=>d.dismiss());
+  await p.tap('#save');
+  await p.waitForSelector('#editor[open] #save:enabled');
+  assert.deepEqual(edits,[]);
+  const other='654321';
+  fleet.remote(id,{remoteId:other},false);
+  await p.fill('#editor [name=remoteId]','123456');
+  await p.tap('#save');
+  await wait('#editError:has-text("设备绑定已变化")');
+  assert.deepEqual(edits,[{remoteId:'123456',expectedId:remoteId,expectedFingerprint:'1'.repeat(64)}]);
+  assert.equal(await p.inputValue('#editor [name=remoteId]'),'123456');
+  await p.tap('#editor .dialogHead [data-action=close]');
+  await p.evaluate(()=>refresh(false));
+  await wait(quick+'[data-peer="'+other+'"]');
+  console.log('PASS cancel unbind keeps the editor and a competing update is preserved');
 
   await p.setViewportSize({width:1280,height:900});
   await p.tap('#logout');await login(operator);

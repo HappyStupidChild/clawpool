@@ -225,6 +225,28 @@ test('resource limits and agent permissions intersect. RustDesk is admin-only an
   await call('nodes/a/connect',quick,admin,409);
 });
 
+test('RustDesk stale editors cannot bind, replace or remove a changed desktop',async t=>{
+  const {call,beat}=await setup(t);
+  await beat('a');
+  const old='100200300',fresh='400500600',api='nodes/a/remote';
+  const first={remoteId:old,expectedId:'',expectedFingerprint:fp('a')};
+  await call(api,{...first,expectedFingerprint:fp('b')},admin,409);
+  await call(api,{...first,expectedFingerprint:''},admin,400);
+  await call(api,{...first,expectedId:null},admin,400);
+  await call(api,first);
+  await call(api,{...first,remoteId:fresh},admin,409);
+  await call(api,{...first,remoteId:fresh,expectedId:old});
+  await call(api,{...first,expectedId:old,remoteId:''},admin,409);
+  await call(api,{...first,expectedId:old,remoteId:'123456'},admin,409);
+  const state=await call('state');
+  assert.equal(state.nodes[0].remoteId,fresh);
+  assert.equal(state.events.filter(e=>e.kind==='绑定远程桌面').length,2);
+  assert.equal(state.events.filter(e=>e.kind==='解除远程桌面').length,0);
+  await call('nodes/a/connect',{reason:'例行巡检',expectedId:fresh,expectedFingerprint:fp('b')},admin,409);
+  await call(api,{...first,expectedId:fresh,remoteId:''});
+  assert.equal((await call('state')).nodes[0].remoteId,'');
+});
+
 test('a demo Worker runs through a lifecycle with a simulated outage, backup and recovery', async t=>{
   const {call,url,active}=await setup(t,true);
   active.push(startWorker({id:'a',agents:['main'],url,token:workers.a,mock:true,heartbeatMs:35,intervalMs:10,mockDelayMs:5}));

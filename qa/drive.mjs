@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
+import {master} from '../lib/access.mjs';
 import {localShare} from '../lib/worker-share.mjs';
 import {mkdirSync,mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -135,6 +136,20 @@ try{
   const sub=join(temp,'mini-02','workspace','ClawPool-Shared-mini-02');
   assert.equal(readFileSync(join(sub,'调研提纲-修订.md'),'utf8'),'补充访谈提纲');
   assert.equal(readFileSync(join(sub,'调研提纲.md'),'utf8'),'本周先梳理同类产品');
+  // An upload made while the dialog is open invalidates the whole folder.
+  const target='article:has-text("访谈记录")';
+  const parent=await p.getAttribute(target+' [data-dr=open]','data-id');
+  const {space}=pool.drive.item(master,parent);
+  await press(target+' [data-dr=more]');await click('trash');
+  const added=pool.transaction(()=>pool.drive.create(master,{parent,space,name:'新资料.md'},'file',Buffer.from('保留')));
+  await press('#save');
+  await p.waitForSelector('#editorTitle:has-text("操作未执行")');
+  assert.match(await p.innerText('#fields'),/内容已变更/);
+  assert.equal(await p.isVisible('#save'),false);
+  assert.equal(pool.drive.item(master,added.id).trash,'');
+  await press('#editor [data-action=close]');
+  await press(target+' [data-dr=more]');await click('trash');await save();
+  assert.equal(pool.drive.item(master,added.id,true).trash,parent);
   await press('article:has-text("调研提纲") [data-dr=send]');
   await p.selectOption('#fields [name=target]','mini-01/main');
   await p.fill('#fields [name=text]','按采购场景整理');

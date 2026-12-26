@@ -235,7 +235,7 @@ test('file choices show live paths and pinned version metadata without disclosin
   const old=create(space,first,'报告🐾'),other=create(space,second,'另一份');
   const trash=folder(space,'已删除');
   create(space,trash,'不可见');
-  drive.change(master,'trash',{id:trash,revision:1});
+  drive.change(master,'trash',{id:trash,revision:drive.item(master,trash).revision});
   const {file,folders}=studio('list').choices;
   assert.equal(file.length,2);
   assert.equal(folders.length,4);
@@ -295,4 +295,50 @@ test('file writes reject invalid names early and reserve the expanded length for
     assert.equal(output.name.length,160);
     assert.equal(Buffer.from(output.data,'base64').toString(),mode==='copy'?'source':'body');
   }
+});
+
+test('incomplete model outputs never reach downstream steps, even when usage is billable',async t=>{
+  const {p,save,run,target}=fixture(t);
+  const {analyze}=await import('../lib/oncall-bridge.mjs');
+  let calls=0,reply;
+  const usage={total_tokens:15,prompt_tokens:10,completion_tokens:5};
+  const local=createServer(async(req,res)=>{
+    for await(const _ of req){}
+    calls++;
+    res.end(JSON.stringify({...reply,usage}));
+  });
+  await new Promise(resolve=>local.listen(0,'127.0.0.1',resolve));
+  t.after(()=>local.close());
+  const base='http://127.0.0.1:'+local.address().port+'/v1',content='{"answer":"partial-text","intent":{"kind":"pause","node":"east"}}';
+  const c=p.modelCenter.save(master,{label:'隔离',provider:'local',base,devices:[],enabled:true,models:['unit']});
+  const model=target('model'),v=save([node(1,'model',[],model),node(2,'model',[1],model)]);
+  const cases=[
+    {finish_reason:'length',message:{content}},
+    {finish_reason:'content_filter',message:{content}},
+    {finish_reason:'stop',message:{content,refusal:'partial-text'}},
+    {finish_reason:null,message:{content}},
+    {message:{content,tool_calls:[{id:'call'}]}},
+    {message:{content,function_call:{name:'unfinished'}}},
+    {message:{content},error:{message:'partial-text'}},
+    {finish_reason:'stop',message:{content:'x'.repeat(16001)}}
+  ];
+  p.modelLimits.change(master,{type:'user',subject:'admin',runs:null,tokens:cases.length*15,usd:null,revision:'initial'});
+  for(const [i,{error,...choice}] of cases.entries()){
+    reply={choices:[choice],error};
+    const before=calls,r=run(v,'start');
+    for(let n=0;n<100&&p.studio.row(r.id).status==='active';n++){await delay(10);p.studio.tick();}
+    const row=p.studio.row(r.id);
+    assert.equal(row.status,'failed');
+    assert.equal(calls,before+1);
+    assert.doesNotMatch(JSON.stringify(row.states),/partial-text|xxxx/);
+    assert.match(row.states.n1.error,/模型|16000/);
+    assert.equal(p.modelLimits.view().items[0].used.tokens,15*(i+1));
+    if(i===cases.length-1)continue;
+    assert.equal((await p.modelCenter.probe(master,{...c,model:'unit'},()=>master,false)).health.ok,false);
+    await assert.rejects(analyze({base,timeout:3,kind:'compatible'},'unit',{}),/模型/);
+  }
+  assert.equal(p.sql('SELECT COUNT(*) AS n FROM studio_calls WHERE ok=0 AND tokens=15').get().n,cases.length);
+  const before=calls;
+  assert.equal(run(v,'again').status,'failed');
+  assert.equal(calls,before);
 });

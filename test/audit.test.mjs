@@ -173,6 +173,21 @@ test('remote binding, connection and vault actions exclude RustDesk IDs, vault U
   ]);
 });
 
+test('guarded vault changes preserve concurrent updates and store only current UUIDs',async t=>{
+  const {call,admin,history,beat}=await fixture(t);
+  await beat('alpha');
+  const api='nodes/alpha/vault',empty={login:'',recovery:'',remote:''},expected={...empty,fingerprint:'a'.repeat(64)};
+  const first={...empty,login:randomUUID()},second={...empty,remote:randomUUID()};
+  await call(api,{...first,expected:{...expected,unexpected:''}},admin,400);
+  await call(api,{...first,expected:{...expected,fingerprint:'b'.repeat(64)}},admin,409);
+  await call(api,{...first,expected});
+  await call(api,{...empty,expected},admin,409);
+  await call(api,{...second,expected},admin,409);
+  await call(api,{...second,expected:{...expected,...first}});
+  assert.deepEqual((await call('state')).nodes.find(n=>n.id==='alpha').vault,second);
+  protectedRows((await history()).rows,[first.login,second.remote,expected.fingerprint]);
+});
+
 test('descending sequence cursor ignores later insertions and legacy after remains ascending and capped',async t=>{
   const {history,call,pool,insert}=await fixture(t);
   pool.transaction(()=>{for(let i=0;i<503;i++)insert.run(now,'ops','commands','node-'+i);});

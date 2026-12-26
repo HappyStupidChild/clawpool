@@ -17,6 +17,11 @@ async function fixture(t) {
   await writeFile(path, `#!/usr/bin/env node
 const mode = require('node:fs').readFileSync(0, 'utf8');
 const result = { payloads:[{text:'answer'}], meta:{agentMeta:{usage:{total:12}}} };
+if (mode.startsWith('{')) {
+  const answer = JSON.parse(mode);
+  Object.assign(result.meta, answer.meta);
+  if (answer.payloads) result.payloads = answer.payloads;
+}
 if (mode === 'failed') result.payloads = [{text:'private', isError:true}];
 if (mode === 'empty') result.payloads = [];
 if (mode === 'timeoutPayload') result.payloads = [{isError:true,text:'private 运行超时'}];
@@ -66,6 +71,61 @@ test('only positive evidence of a failed turn or a launch failure yields ok:fals
   unknown(hung);
   assert.match(hung.output,/超时/);
   unknown(await run('hang', { signal:AbortSignal.timeout(100) }));
+});
+
+test('only final text is delivered, including when normal tool use affected external state', async t => {
+  const run = await fixture(t);
+  const interim = [{text:'private trace',isReasoning:true},{text:'private progress',isCommentary:true}];
+  unknown(await run(JSON.stringify({payloads:interim})));
+  for (const meta of [
+    {stopReason:'stop',livenessState:'working',hadPotentialSideEffects:true,replayInvalid:true},
+    {completion:{finishReason:'end_turn',refusal:false},pendingToolCalls:[]},
+    {stopReason:'toolUse',intentionalTerminalCompletion:'tool-batch'},
+  ]) {
+    const answer = await run(JSON.stringify({meta,payloads:[...interim,{text:'one'},{text:'two'}]}));
+    assert.equal(answer.ok, true);
+    assert.equal(answer.output, 'one\ntwo');
+    assert.equal(answer.usage.total, 12);
+  }
+});
+
+test('incomplete turns and failed turns with possible effects do not advance or replay a normal job', async t => {
+  const run = await fixture(t);
+  const pool = new Pool({demo:true});
+  t.after(() => pool.close());
+  for (const meta of [
+    {stopReason:'length'}, {completion:{finishReason:'max_tokens'}}, {completion:{refusal:true}},
+    {timeoutPhase:'provider'}, {stopReason:'tool_calls'}, {pendingToolCalls:[{name:'private'}]},
+    {yielded:true}, {continuationPending:true}, {livenessState:'paused'},
+    {error:{kind:'incomplete_turn',message:'private'}},
+    {error:{message:'private'},hadPotentialSideEffects:true}, {error:{message:'private'},replayInvalid:true},
+  ]) {
+    const prompt = JSON.stringify({meta,payloads:[{text:'private unfinished',isError:!!meta.error}]});
+    const body = await run(prompt);
+    unknown(body);
+    assert.equal(body.usage.total, 12);
+    pool.heartbeat({id:'mini',agents:['main'],tags:[],slots:1,mock:true,cpu:1,memory:1,running:[]});
+    const {id} = pool.create({agent:'main',prompt,maxAttempts:3});
+    const {job:claim} = pool.claim('mini');
+    assert.equal(claim.id,id);
+    pool.finish({...body,id:'mini',jobId:id,lease:claim.lease});
+    assert.equal(pool.get(id).status, 'review');
+    assert.equal(pool.claim('mini').job,null);
+  }
+});
+
+test('explicit terminal failures are not reported as successful text even with an outer ok status', async t => {
+  const run = await fixture(t);
+  for (const meta of [
+    {stopReason:'error'}, {completion:{stopReason:'error'}},
+    {terminalToolFailure:{code:'UNKNOWN_TOOL_ID'}}, {failureSignal:{kind:'execution_denied'}},
+    {agentTerminal:{agentSuccess:'false'}},
+  ]) {
+    const body = await run(JSON.stringify({meta,payloads:[{text:'private'}]}));
+    assert.equal(body.ok,false);
+    assert.equal(body.usage.total,12);
+    assert.doesNotMatch(body.output,/private/);
+  }
 });
 
 test('a connection restored after 30 seconds recovers the exact result without invoking the agent again', async () => {

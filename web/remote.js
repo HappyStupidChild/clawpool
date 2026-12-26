@@ -172,7 +172,27 @@ function renderRemoteCenter(){
     el('Pane').replaceChildren();latest=null;
     await load();
   }
+  function expireReport(){
+    if(!report||report.expires>Date.now())return;
+    // A batch selection is independent of the previous inventory. A draft
+    // belongs to the editor, but its expired source must never be submitted.
+    if(dlg.open&&!pending?.choices){
+      const field=el('Value');
+      if(field&&field.value!==field.defaultValue){
+        pending=null;
+        field.disabled=false;
+        field.readOnly=true;
+        dlg.querySelector('[data-rc=confirm]').disabled=true;
+        el('Error').textContent='清单已过期，草稿仅供复制。请先复制内容，再关闭窗口并重新读取，核对最新内容后再编辑。';
+      }else{
+        dlg.close();
+        el('Status').textContent='清单已过期，请重新读取后再操作。';
+      }
+    }
+    report=source=null;pane();clock=0;
+  }
   async function confirm(){
+    expireReport();
     if(!dlg.open||!pending)return;
     if(!pending.sent){
       if(pending.choices){
@@ -233,13 +253,14 @@ function renderRemoteCenter(){
   };
   root.oninput=e=>{if(e.target.id==='rcFilter'&&report){filter=e.target.value;table();}};
   root.isHere=here;
+  // #remote may use the first device without putting its ID in the URL.
+  // Validate the active selector again when the desktop link arrives.
+  root.isDesktopTarget=(id,peer)=>here()&&!el('Body').hidden&&device?.id===id&&
+    selected===id&&el('Device')?.value===id&&desktopPeer===peer;
   root.check=()=>{
     // The desktop ID arrives with the node snapshot, independently of inventory.
     if(here()&&!busy&&!dlg.open&&device&&!el('Body').hidden&&desktopPeer!==findNode(selected)?.remoteId)tools();
-    if(here()&&!busy&&report&&report.expires<=Date.now()){
-      if(dlg.open)dlg.close();
-      report=source=null;pane();clock=0;
-    }
+    if(here()&&!busy)expireReport();
     if(!busy&&here()&&!dlg.open&&Date.now()-clock>(device?.pending?1200:6000))run(()=>load(true));
   };
   run(async()=>{await load();el('Status').textContent='';});

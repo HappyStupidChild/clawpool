@@ -30,7 +30,7 @@ POWER_TARGETS='{"mini-01":{"provider":"homeassistant","fingerprint":"0123456789a
 ## 用 Bitwarden 分开保管凭据
 
 1. 使用企业自己的 [Bitwarden](https://github.com/bitwarden/server) 服务或已有组织保险库。用官方客户端为每台设备建立独立记录，分别保存授权登录账号及密码、FileVault 个人恢复密钥和应急远程访问凭据。企业已由 MDM 托管恢复密钥时，优先沿用既有保管与轮换机制，恢复项留空。不同用途分开授权，安排备用管理员和离线恢复手段。
-2. 在控制端环境中设置 `BITWARDEN_URL=https://vault.example.com`，只填写 HTTPS 根地址。重启控制端后进入「电源与安全 → 管理关联」。在已认证的 Bitwarden 网页中打开条目，只复制链接中标识该项目的 UUID。参见 [Bitwarden 条目链接](https://bitwarden.com/help/link-to-an-item/)。不要复制完整链接、密码或恢复密钥。留空并保存可解除对应关联。
+2. 在控制端环境中设置 `BITWARDEN_URL=https://vault.example.com`，只填写 HTTPS 根地址。重启控制端后进入「电源与安全 → 管理关联」。在已认证的 Bitwarden 网页中打开条目，只复制链接中标识该项目的 UUID。参见 [Bitwarden 条目链接](https://bitwarden.com/help/link-to-an-item/)。不要复制完整链接、密码或恢复密钥。留空并保存可解除对应关联。若编辑期间设备或关联发生变化，保存会被拒绝。请关闭弹窗并刷新页面，再核对三个用途的最新关联。
 3. 点击「前往保险库」并核对跳转域名。查看和使用密码、批准跨部门访问、MFA、撤销和轮换均由保险库负责。ClawPool 记录管理员请求链接的事件，不能证明用户实际看过某项秘密。不要向任务、聊天、脚本参数、日志或 SSH 命令中添加密码。远程桌面继续按 [RustDesk 独立授权](remote.md) 使用。
 4. 更换管理员或设备时检查保险库共享权限、撤销原授权并按制度轮换。注销动态设备或离线恢复数据库会清除 ClawPool 关联，不会删除保险库内的项目。服务地址变更时先确认域名和条目 ID 指向同一组织。
 

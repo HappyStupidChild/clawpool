@@ -118,7 +118,8 @@ test('Drive guards private files, folder cycles and versioned delivery through t
   const data=s=>Buffer.from(s).toString('base64');
   const dir=await api('drive/mkdir',{space,name:'项目'});
   const nested=await api('drive/mkdir',{space,parent:dir.id,name:'资料'});
-  await api('drive/move',{id:dir.id,revision:1,parent:nested.id},400);
+  const dirRevision=async(trash=false)=>(await api('drive/list',{space,trash})).items.find(x=>x.id===dir.id).revision;
+  await api('drive/move',{id:dir.id,revision:await dirRevision(),parent:nested.id},400);
   const upload={space,parent:dir.id,name:'周报.md',data:data('首版材料')},key=randomUUID();
   const doc=await api('drive/upload',upload,200,admin,key);
   assert.equal((await api('drive/upload',upload,200,admin,key)).id,doc.id);
@@ -142,14 +143,14 @@ test('Drive guards private files, folder cycles and versioned delivery through t
   await api('drive/prune',{id:doc.id,revision:(await get()).item.revision,version:newV.version,confirm:true});
   assert.equal((await get()).versions.length,2);
   const queued=await api('drive/send',{...send,revision:(await get()).item.revision});
-  await api('drive/trash',{id:dir.id,revision:1});
+  await api('drive/trash',{id:dir.id,revision:await dirRevision()});
   assert.equal(pool.sql('SELECT status FROM jobs WHERE id=?').get(queued.jobs[0]).status,'cancelled');
   await api('drive/read',{version:old.version},404);
   const recycled=(await api('drive/list',{trash:true})).items[0];
   await api('drive/restore',{id:dir.id,revision:recycled.revision});
   assert.equal((await get()).versions.length,2);
-  await api('drive/trash',{id:dir.id,revision:3});
-  await api('drive/purge',{id:dir.id,revision:4,confirm:true});
+  await api('drive/trash',{id:dir.id,revision:await dirRevision()});
+  await api('drive/purge',{id:dir.id,revision:await dirRevision(true),confirm:true});
   assert.equal((await api('drive/list')).quota.used,0);
 });
 test('Drive department and project boundaries apply on each read, including an already queued handoff',async t=>{
@@ -210,4 +211,63 @@ test('topic selection isolates context, resumes original native sessions only fo
   await api('edit',{room,revision:7,title:'移除成员',members:[target],pinned:false,archived:false});
   await topic('resume',8,{topic:original},409);
   assert.equal((await api('topics',{room})).items.filter(x=>x.compatible).length,1);
+});
+
+test('Drive refuses stale folder actions across editors before withdrawing queued handoffs',async t=>{
+  const {api,pool,admin}=await lab(t);
+  const editor=pool.access.issue({id:'designer',role:'operator'},master).token;
+  const {id:space}=await api('drive/project',{name:'产品设计',grants:[{id:'designer',role:'edit',department:null}]});
+  const mkdir=(name,parent='')=>api('drive/mkdir',{space,parent,name});
+  const {id:root}=await mkdir('共享资料'),{id:folder}=await mkdir('原稿',root),{id:dest}=await mkdir('定稿');
+  const ref=async id=>{
+    const {revision}=(await api('drive/history',{id})).item;
+    return {id,revision};
+  };
+  const beforeUpload=await ref(root);
+  const data=Buffer.from('交接文档').toString('base64');
+  const doc=await api('drive/upload',{space,parent:folder,name:'需求.md',data},200,editor);
+  const [a]=(await api('drive/targets')).targets;
+  const {jobs}=await api('drive/send',{...await ref(doc.id),target:a.key,device:a.device,text:'分析文档'},200,admin);
+  const status=()=>pool.sql('SELECT status FROM jobs WHERE id=?').get(jobs[0]).status;
+  await api('drive/trash',beforeUpload,409);
+  assert.equal(status(),'queued');
+  const beforeReplace=await ref(root);
+  await api('drive/replace',{...await ref(doc.id),data},200,editor);
+  await api('drive/trash',beforeReplace,409);
+  const beforeMove=await ref(root),beforeReceive=await ref(dest);
+  await api('drive/move',{...await ref(folder),parent:dest},200,editor);
+  await api('drive/trash',beforeMove,409);
+  await api('drive/trash',beforeReceive,409);
+  assert.equal(status(),'queued');
+  assert.equal((await api('drive/read',{version:doc.version})).data,data);
+  const beforeTrash=await ref(dest),request=randomUUID();
+  await api('drive/trash',beforeTrash,200,admin,request);
+  assert.equal((await api('drive/trash',beforeTrash,200,admin,request)).duplicate,true);
+  assert.equal(status(),'cancelled');
+});
+
+test('Drive folder withdrawal matches all versions and leaves unrelated queue entries alone',async t=>{
+  const {api,pool,members,take}=await lab(t);
+  const {id:space}=(await api('drive/list')).space;
+  const {id:parent}=await api('drive/mkdir',{space,name:'资料'});
+  const upload=(name,parent)=>api('drive/upload',{space,parent,name,data:Buffer.from(name).toString('base64')});
+  const first=await upload('报告.md',parent),another=await upload('预算.txt',parent);
+  const separate=await upload('报告.md','');
+  const revised=await api('drive/replace',{id:first.id,revision:2,data:Buffer.from('更新').toString('base64')});
+  const send=async files=>{
+    const {room}=await api('create',{members,title:'分析材料'});
+    return (await api('send',{room,revision:1,targets:[members[0]],text:'分析材料',files})).jobs[0];
+  };
+  const running=await send([first.version]);
+  assert.equal((await take('left')).id,running);
+  const old=await send([first.version]),mixed=await send([revised.version,another.version,separate.version]);
+  const other=await send([separate.version]);
+  const folder=(await api('drive/list',{space})).items.find(x=>x.id===parent);
+  await api('drive/trash',{id:parent,revision:folder.revision});
+  const state=id=>pool.sql('SELECT status FROM jobs WHERE id=?').get(id).status;
+  assert.equal(state(running),'running');
+  assert.equal(state(old),'cancelled');
+  assert.equal(state(mixed),'cancelled');
+  assert.equal(state(other),'queued');
+  assert.deepEqual(pool.sql('SELECT job FROM handoff_holds').all().map(x=>x.job).sort(),[running,old,mixed].sort());
 });

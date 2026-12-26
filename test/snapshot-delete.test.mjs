@@ -11,7 +11,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
 import {snapshot,startSnapshots} from '../lib/snapshot.mjs';
-import {deleteSnapshot,snapshotRevision} from '../lib/snapshot-delete.mjs';
+import {claimSnapshot,deleteSnapshot,snapshotRevision} from '../lib/snapshot-delete.mjs';
 
 const request=({id,revision},lastCopy=true)=>({id,revision,confirm:true,lastCopy});
 const temp=join(import.meta.dirname,'../.local/tmp');
@@ -204,4 +204,17 @@ test('final synchronous guard detects rotation, same-name substitution, changed 
   assert.equal(pool.sql('SELECT signature FROM snapshot_checks WHERE id=?').get(item.id).signature,signature);
   assert.equal(pool.sql("SELECT count(*) n FROM events WHERE kind='定时副本已清空'").get().n,0);
   assert.deepEqual(audit().map(row=>row.action),Array(3).fill(['snapshots/delete','snapshots/delete/failed']).flat());
+});
+
+test('manual deletion respects a local verification running outside the dashboard',async t=>{
+  const {dir,item,file,remove}=await fixture(t);
+  const workspace=claimSnapshot(dir,basename(file));
+  assert.ok(workspace);
+  const original=readFileSync(file);
+  try{
+    await remove(request(item),409);
+    assert.deepEqual(readFileSync(file),original);
+  }finally{rmSync(workspace,{recursive:true});}
+  await remove(request(item));
+  assert.deepEqual(readdirSync(dir),[]);
 });

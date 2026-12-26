@@ -80,7 +80,8 @@ try{
  const errors=[];
  p.setDefaultTimeout(5500);
  p.on('pageerror',err=>errors.push(err.message));
- p.on('dialog',d=>d.accept());
+ let dismiss=false;
+ p.on('dialog',d=>dismiss?d.dismiss():d.accept());
  p.on('response',r=>{if (r.status()>=400 && r.status()!==401 && !r.url().endsWith('/favicon.ico')) errors.push(new URL(r.url()).pathname+' '+r.status())});
  const click=sel=>p.locator(sel).first().click();
  const fill=(sel,text)=>p.locator(sel).fill(text);
@@ -112,6 +113,16 @@ try{
  };
 
  await p.goto(base+'/'); await signIn(admin);await wait('[data-action=node]');await click('[data-action=node]');
+ await click('.deviceTabs a[href$="/enrollment"]');
+ await click('[data-action=policy]');
+ await fill('#editor [name=limit]','4');
+ dismiss=true;
+ await click('#save');
+ await wait('#editor[open] #save:enabled');
+ assert.equal(await p.inputValue('#editor [name=limit]'),'4');
+ dismiss=false;
+ await close();
+ console.log('PASS cancelling policy confirmation preserves the editor and its values');
  await click('.deviceTabs a[href$="/agents"]');
  await wait('.agentRoster');
 
@@ -183,7 +194,17 @@ await refresh();
  assert.equal(await p.inputValue('#editor [name=login]'),'');
  await fill('#editor [name=login]',fake);
  assert.equal(await p.inputValue('#editor [name=login]'),fake);
+ const binding=p.waitForRequest(base+'/api/nodes/'+id+'/vault');
  await submit('nodes/'+id+'/vault');
+ const emptyRefs={login:'',recovery:'',remote:''},expected={...emptyRefs,fingerprint};
+ assert.deepEqual((await binding).postDataJSON().expected,expected);
+ await post('nodes/'+id+'/vault',{...emptyRefs,expected},admin,409);
+ await click('[data-action=vault]');
+ await fill('#editor [name=login]','');
+ dismiss=true;await click('#save');
+ await wait('#editor[open] #save:enabled');
+ assert.equal(await p.inputValue('#editor [name=login]'),'');
+ dismiss=false;await close();
  await post('nodes/'+id+'/vault',{login:'not-an-id',recovery:'',remote:''},admin,400);
  await click('[data-action=vaultOpen]');
  await wait('#editor .launch');

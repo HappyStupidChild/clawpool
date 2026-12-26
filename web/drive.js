@@ -85,7 +85,18 @@ function renderDrive(){
       try{
         const [op,body]=await submit(f);
         if(!ready())throw Error('连接已变化，请重新核对');
-        const result=await request('drive/'+op,body,id);
+        const form=$('#fields .drEditor');
+        let result;
+        try{result=await request('drive/'+op,body,id);}
+        catch(e){
+          if(e.status!==409||!['trash','restore','purge'].includes(op))throw e;
+          // A retry of this confirmation would still carry the stale revision.
+          // Reload the list but require a new explicit choice before resubmission.
+          if(current())await load();
+          if(current()&&form?.isConnected&&$('#editor').open)
+            info('操作未执行','<p>'+esc(e.message)+'</p><p>请关闭此窗口，核对最新列表后重新选择。</p>');
+          return false;
+        }
         if(!current())return;
         if(result.room){location.hash='chat/'+result.room;return '已提交，可在统一对话跟进';}
         if(op==='project')await jump({space:result.space});

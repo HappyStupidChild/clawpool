@@ -371,4 +371,12 @@ test('SSE transmits just the answer, cancellation aborts the request and stores 
   };
   assert.equal((await api('chat',{...ask,generation:'third'})).model,false);
   assert.doesNotMatch(JSON.stringify((await api('view')).messages),/隐藏内容|没有结束/);
+  control.stream=res=>{
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    const pending={choices:[{delta:{tool_calls:[{id:'still-running'}]},finish_reason:'stop'}]};
+    res.end(chunk('{"answer":"不完整建议","intent":{"kind":"pause"}}')+'data: '+JSON.stringify(pending)+'\n\ndata: [DONE]\n\n');
+  };
+  const last=await api('chat',{...ask,generation:'fourth'});
+  assert.equal(last.model,false);assert.equal(last.plan,undefined);
+  assert.doesNotMatch(JSON.stringify((await api('view')).messages),/不完整建议|still-running/);
 });

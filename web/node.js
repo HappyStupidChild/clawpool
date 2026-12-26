@@ -448,6 +448,7 @@ function powerEditor(n,kind) {
 
 function vaultEditor(n) {
   if (!pool.vaultEnabled || pool.demo || n.mock) return;
+  const expected={...n.vault,fingerprint:n.machine?.fingerprint};
   const labels = Object.entries(vaultPurposes).map(([key,label])=>`<label>${label}项目 UUID
     <input name="${key}" type="text" value="${validRef(n.vault?.[key])?esc(n.vault[key]):''}"
       placeholder="仅粘贴项目 UUID，留空解除关联" autocomplete="off" spellcheck="false">
@@ -460,8 +461,8 @@ function vaultEditor(n) {
         if (value!=='' && !validRef(value)) throw Error('仅允许保险库项目 UUID');
         refs[key]=value;
       }
-      if (Object.keys(refs).some(k=>n.vault?.[k] && !refs[k]) && !confirm('确定解除已清空的保险库关联？')) return;
-      await request(endpoint('nodes',n.id,'vault'),refs);
+      if (Object.keys(refs).some(k=>n.vault?.[k] && !refs[k]) && !confirm('确定解除已清空的保险库关联？')) return false;
+      await request(endpoint('nodes',n.id,'vault'),{...refs,expected});
       return '保险库关联已更新';
     });
   // Only allow a complete reference. Ignore unrecognised clipboard content before it reaches the field.

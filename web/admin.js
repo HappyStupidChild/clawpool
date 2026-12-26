@@ -1095,7 +1095,7 @@ function policyEditor() {
       if (!name || (!range && (name==='*' || groups.includes(name)))) throw Error('请输入未使用的分组名称');
       const body = {name,...rulesInput(d),maxSlots:d.get('limit')?Number(d.get('limit')):null,
         expected:Object.hasOwn(policies,name)?policies[name]:null};
-      if (!confirm(`确定更改${name==='*'?'全部节点':`分组「${name}」`}的调度规则？`)) return;
+      if (!confirm(`确定更改${name==='*'?'全部节点':`分组「${name}」`}的调度规则？`)) return false;
       await request('policies',body);
       return '调度策略已更新';
     });
@@ -1110,12 +1110,13 @@ function policyEditor() {
   select.onchange();
 }
 function remoteEditor(n) {
+  const expectedId=n.remoteId||'',expectedFingerprint=n.machine?.fingerprint;
   edit('绑定 RustDesk',`<p>${esc(n.id)} 仅保存公开设备 ID。请核对目标 Mac 的 RustDesk 客户端，不要填写密码。</p>
     <label>RustDesk ID<input type="text" name="remoteId" inputmode="numeric" pattern="[1-9][0-9]{5,15}" value="${esc(n.remoteId)}" placeholder="6 至 16 位数字" ${n.remoteId?'':'required'}></label>
     ${n.remoteId?'<p>清空 ID 后保存即可解除绑定。</p>':''}`,'保存绑定',async d=>{
       const remoteId = d.get('remoteId');
-      if (!remoteId && !confirm('确定解除这台设备的 RustDesk 绑定？')) return;
-      await request(endpoint('nodes',n.id,'remote'),{remoteId});
+      if (!remoteId && !confirm('确定解除这台设备的 RustDesk 绑定？')) return false;
+      await request(endpoint('nodes',n.id,'remote'),{remoteId,expectedId,expectedFingerprint});
       return remoteId?'已保存 RustDesk ID':'已解除绑定';
     });
 }
@@ -1123,10 +1124,13 @@ function remoteEditor(n) {
 async function openDesktop(n,reason,quick=false){
   if(!pool||!isAdmin()||pool.demo||!n?.remoteId||!operationOnline())throw Error('请先刷新设备绑定和管理端连接');
   const view=remoteView,account=activeToken,path=location.hash,{id,remoteId}=n;
+  const expectedFingerprint=n.machine?.fingerprint;
+  const selected=()=>page==='remote'?$('#rcHome')?.isDesktopTarget?.(id,remoteId):page==='nodes'&&deviceId===id;
   const current=()=>remoteView===view&&account===activeToken&&account===sessionStorage.getItem(tokenKey)&&
-    location.hash===path&&pool&&isAdmin()&&!pool.demo&&deviceId===id&&findNode(id)?.remoteId===remoteId&&operationOnline();
+    location.hash===path&&pool&&isAdmin()&&!pool.demo&&selected()&&findNode(id)?.remoteId===remoteId&&
+    findNode(id)?.machine?.fingerprint===expectedFingerprint&&operationOnline();
   if(!current())throw Error('设备绑定已变化，请重新核对');
-  const result=await request(endpoint('nodes',id,'connect'),{reason,expectedId:remoteId});
+  const result=await request(endpoint('nodes',id,'connect'),{reason,expectedId:remoteId,expectedFingerprint});
   if(!current()||(quick&&document.querySelector('dialog[open]')))return;
   const uri='rustdesk://connection/new/'+remoteId;
   if(!/^[1-9]\d{5,15}$/.test(remoteId)||result.id!==remoteId||result.url!==uri)

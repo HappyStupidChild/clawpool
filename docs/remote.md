@@ -41,7 +41,7 @@ docker compose -f ops/rustdesk.yaml ps
 
 1. 在管理员电脑和目标 Mac 安装已审核的客户端。在两端设置相同的 ID 服务器、Key 和中继服务器。ID 服务器填 `remote.example.com`，中继填 `remote.example.com:21117`，Key 填核对过的公钥。OSS 部署无需填写 Pro API。参阅[客户端配置](https://rustdesk.com/docs/en/self-host/client-configuration/)。
 2. 由目标 Mac 的授权用户按 [macOS 指南](https://rustdesk.com/docs/en/client/mac/) 允许必要的屏幕录制、辅助功能，按需启用输入监控。优先使用临时授权并关闭不需要的剪贴板和文件传输。需要无人值守时，在企业审批和凭据管理制度下单独配置客户端，使用每台设备独立的访问凭据。
-3. 管理员进入 **节点管理 → 设备详情 → 运行状态 → RustDesk 远程桌面**。核对实际设备名、指纹及对端客户端 ID 后绑定。只接受 6 至 16 位数字。无需在 Worker 设置 `WORKER_MANAGED`。
+3. 管理员进入 **节点管理 → 设备详情 → 运行状态 → RustDesk 远程桌面**。核对实际设备名、指纹及对端客户端 ID 后绑定。只接受 6 至 16 位数字。无需在 Worker 设置 `WORKER_MANAGED`。如果编辑期间设备指纹或绑定已经变化，保存或解绑会被拒绝。请关闭弹窗，刷新设备并核对新的绑定后再操作。
 4. 先暂停可能操作桌面的任务，等待排空。核对目标 ID。例行巡检可按一次按钮发起。其他任务请填写实际维护原因并按链接打开 RustDesk。若浏览器禁止应用链接，手动在客户端输入同一 ID。授权和断开操作均在 RustDesk 中完成。
 5. 维护完成后断开连接、复查客户端记录、检查 Gateway 健康与模型试单，再恢复接单。设备转交时同时解除绑定并撤销客户端权限。
 

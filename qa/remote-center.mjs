@@ -69,6 +69,32 @@ try{
   assert(await p.isDisabled('[data-rc=scan]'));
   assert.equal(await p.locator('#rcItems').count(),0);
   await p.selectOption('#rcSections','network');await wait('#rcPane h2:has-text("网络配置")');
+
+  // An in-memory workspace receipt. No files or native apps are accessed.
+  const node='mini-01',query={agent:'main',file:'IDENTITY.md'};
+  const extra={share:{mode:'write',revision:'d'.repeat(64),spaces:[{agent:query.agent,mode:'write'}]}};
+  f.beat(node,undefined,extra);
+  const {ids:[id]}=f.submit({...f.scan(),topic:'workspace',query});
+  assert.equal(f.beat(node,undefined,extra).command.id,id);
+  const inventory={text:'原始内容',rows:[{title:query.file,detail:query.agent,state:'可写',ref:'a'.repeat(64),ops:['edit']}]};
+  assert.equal(f.beat(node,{id,ok:true,message:'读取成功',inventory},extra).ack,id);
+  await p.evaluate(()=>{location.hash='remote/mini-01/workspace'});
+  await wait('[data-rc=edit]');await act('edit');await wait('#rcValue');
+  const draft='我正在编写的工作区内容';
+  await p.fill('#rcValue',draft);
+  await p.evaluate(expires=>{
+    Date.now=()=>expires+1;
+    document.querySelector('#rcHome').check();
+  },f.p.clock()+600_000);
+  assert(await p.isVisible('#rcConfirm[open] #rcValue'));
+  assert.equal(await p.inputValue('#rcValue'),draft);
+  assert.match(await p.innerText('#rcError'),/已过期/);
+  assert(await p.isDisabled('[data-rc=confirm]'));
+  assert.equal(await p.locator('#rcPane pre').count(),0);
+  await act('cancel');
+  await p.waitForSelector('#rcConfirm[open]',{state:'hidden'});
+  assert.equal(f.view().history[0].id,id);
+  console.log('PASS workspace expiry preserves the draft for copying and rejects stale changes');
   assert.deepEqual(errors,[]);
   console.log('PASS remote inventories, grant state, confirmation, receipts, batch selection and responsive navigation');
 }finally{
