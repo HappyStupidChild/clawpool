@@ -3,7 +3,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {master} from '../lib/access.mjs';
 import {localShare} from '../lib/worker-share.mjs';
-import {mkdirSync,mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,rmSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
 import {launchPhone} from './phone-browser.mjs';
@@ -186,7 +186,7 @@ try{
   await close();
   const selectReports=async()=>{
     await scans();
-    for(const i of [0,1])await selectFile(p.locator('#drRemoteRows input').nth(i));
+    for(const name of ['调研回执一.txt','调研回执二.txt'])await selectFile(p.locator('#drRemoteRows article:has-text("'+name+'") input[type=checkbox]'));
     await click('collect');
     await p.waitForSelector('#drScope [data-dr=commit]:enabled');
   };
@@ -201,7 +201,7 @@ try{
   assert.match(await p.innerText('#drFeedback'),/调度端已确认写入 2 项/);
   await click('openPool');await p.waitForSelector('#drList article:has-text("调研回执一")');
   await click('batchExport');
-  for(const i of [0,1])await selectFile(p.locator('#drPicks input').nth(i));
+  for(const name of ['调研回执一.txt','调研回执二.txt'])await selectFile(p.locator('#drPicks label:has-text("'+name+'") input[type=checkbox]'));
   await click('chooseDevice');
   await p.selectOption('#drNode',deviceKey('mini-02'));
   assert.equal(await p.locator('#drNode option[value="'+deviceKey('mini-01')+'"]').count(),0);
@@ -272,7 +272,7 @@ try{
   const left='.ftLeft',right='.ftRight';
   const row=(side,name)=>side+' .ftTable .ftRow:has-text("'+name+'")';
   const enterDir=async(side,name)=>{await press(row(side,name)+' .ftOpen');await settled();};
-  const pickFile=async(side,name)=>selectFile(p.locator(row(side,name)+' input[type=checkbox]'));
+  const pickItem=async(side,name)=>selectFile(p.locator(row(side,name)+' input[type=checkbox]'));
   const switchDevice=async id=>{
     await p.selectOption(right+' .ftSource',deviceKey(id));await settled();
     assert.equal(await p.inputValue(right+' .ftSource'),deviceKey(id));
@@ -299,13 +299,15 @@ try{
   await switchDevice('mini-02');
   await p.waitForSelector(row(right,'调研回执二.txt'));
   assert.doesNotMatch(await p.innerText('#drTransfer'),/qa-drive-|[.]local[/]tmp/);
-  await pickFile(left,'竞品清单.csv');
+  await pickItem(left,'竞品清单.csv');
   await p.waitForSelector(left+' .ftSend:enabled');
   for(const width of [320,390,740,741,820,1024,1440])await verifySize(width,width===1440?980:760);
   if(process.argv.includes('--preview')){
     await p.waitForSelector('#toast',{state:'hidden'});
     await p.evaluate(()=>{document.querySelector('#editor').scrollTop=0;});
+    await pickItem(left,'周报与交付');
     await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/drive-devices.png')});
+    await press(row(left,'周报与交付')+' input[type=checkbox]');
   }
   const copied=join(temp,'reports-mini-02','竞品清单.csv');
   await send(left,'已完成');
@@ -313,14 +315,14 @@ try{
   await p.waitForSelector(row(right,'竞品清单.csv'));
   writeFileSync(copied,'目标设备的新版');
   await press(right+' .ftReload');await settled();
-  await pickFile(left,'竞品清单.csv');await send(left,'已跳过');
+  await pickItem(left,'竞品清单.csv');await send(left,'已跳过');
   assert.equal(readFileSync(copied,'utf8'),'目标设备的新版');
   await switchDevice('mini-01');
   await enterDir(right,'华东区');
   await p.waitForSelector(row(right,'调研回执一.txt'));
   await press(right+' .ftUp');await settled();
   await p.waitForSelector(row(right,'华东区')+' .ftOpen');
-  if(await p.isEnabled(row(left,'调研提纲.md')+' input[type=checkbox]'))await pickFile(left,'调研提纲.md');
+  if(await p.isEnabled(row(left,'调研提纲.md')+' input[type=checkbox]'))await pickItem(left,'调研提纲.md');
   assert.equal(await p.isEnabled(left+' .ftSend'),false,'Read-only target cannot accept writes');
   await enterDir(left,'周报与交付');
   const scanAt=tasks.length;
@@ -328,7 +330,7 @@ try{
   await p.waitForSelector(row(right,'调研回执一.txt'));
   assert.deepEqual(tasks.slice(scanAt),['scan']);
   assert.match(await p.innerText(right+' .ftTable'),/华东区/);
-  for(const n of ['调研回执一.txt','调研回执二.txt'])await pickFile(right,n);
+  for(const n of ['调研回执一.txt','调研回执二.txt'])await pickItem(right,n);
   await verifySize(390,844);
   let go;
   holdRead=new Promise(resolve=>{go=resolve;});
@@ -341,7 +343,7 @@ try{
   await settled();
   assert.match(await p.innerText('#ftQueue'),/已停止/);
   assert.equal(await p.locator(left+' .ftRow').count(),0);
-  for(const n of ['调研回执一.txt','调研回执二.txt'])await pickFile(right,n);
+  for(const n of ['调研回执一.txt','调研回执二.txt'])await pickItem(right,n);
   await send(right,'已完成');
   await p.waitForSelector(row(left,'调研回执二.txt'));
   const listing=parent=>pool.drive.listing(master,{space:reportsSpace,parent}).items;
@@ -351,6 +353,60 @@ try{
   assert.deepEqual(Object.fromEntries(received),{'调研回执一.txt':'访谈','调研回执二.txt':'更新'});
   await press(left+' .ftUp');await settled();
   await p.waitForSelector(row(left,'访谈记录'));
+  // Add the tree only after screenshots and scan results have been checked.
+  // The read-only grant is a valid source, including empty subdirectories.
+  const sourceRoot=join(temp,'reports-mini-01','华东区'),outRoot=join(temp,'reports-mini-02');
+  mkdirSync(join(sourceRoot,'整理','留空'),{recursive:true,mode:0o700});
+  writeFileSync(join(sourceRoot,'整理','引用.md'),'第二级正文');
+  await press(right+' .ftUp');await settled();
+  await p.waitForSelector(row(right,'华东区')+' .ftOpen');
+  assert.equal(await p.isEnabled(right+' .ftNew'),false);
+  const chooseMixed=async side=>{
+    await pickItem(side,'华东区');
+    await pickItem(side,'不匹配.txt');
+    assert.ok(await p.isChecked(row(side,'华东区')+' input[type=checkbox]'));
+    assert.ok(await p.isChecked(row(side,'不匹配.txt')+' input[type=checkbox]'));
+  };
+  await chooseMixed(right);
+  await send(right,'已完成');
+  await p.waitForSelector(row(left,'华东区')+' .ftOpen');
+  const child=(item,name)=>{
+    const found=listing(item.id).find(r=>r.name===name);
+    assert.ok(found,'Missing '+name+' under '+item.name);
+    return found;
+  };
+  const content=r=>Buffer.from(pool.drive.version(master,r.head,true).data,'base64').toString('utf8');
+  const folderCopy=child(materials,'华东区'),nestedCopy=child(folderCopy,'整理');
+  assert.equal(content(child(materials,'不匹配.txt')),'忽略');
+  assert.equal(content(child(folderCopy,'调研回执一.txt')),'访谈');
+  assert.equal(content(child(nestedCopy,'引用.md')),'第二级正文');
+  const emptyCopy=child(nestedCopy,'留空');
+  assert.equal(emptyCopy.kind,'folder');
+  assert.deepEqual(listing(emptyCopy.id),[]);
+  // A same-name target blocks the entire folder, including new descendants.
+  writeFileSync(join(sourceRoot,'整理','引用.md'),'源端新版');
+  writeFileSync(join(sourceRoot,'追加.txt'),'不可合并');
+  await press(right+' .ftReload');await settled();
+  await pickItem(right,'华东区');await send(right,'已跳过');
+  assert.deepEqual(listing(folderCopy.id).map(r=>r.name).sort(),['整理','调研回执一.txt','调研回执二.txt'].sort());
+  assert.equal(content(child(nestedCopy,'引用.md')),'第二级正文');
+  await p.setViewportSize({width:1440,height:980});
+  await switchDevice('mini-02');
+  await chooseMixed(left);
+  await send(left,'已完成');
+  await p.waitForSelector(row(right,'华东区')+' .ftOpen');
+  const outFolder=join(outRoot,'华东区'),outFile=join(outFolder,'整理','引用.md');
+  assert.equal(readFileSync(join(outRoot,'不匹配.txt'),'utf8'),'忽略');
+  assert.equal(readFileSync(join(outFolder,'调研回执二.txt'),'utf8'),'更新');
+  assert.equal(readFileSync(outFile,'utf8'),'第二级正文');
+  assert.deepEqual(readdirSync(join(outFolder,'整理','留空')),[]);
+  writeFileSync(outFile,'设备侧新版');
+  pool.transaction(()=>pool.drive.create(master,{space:reportsSpace,parent:folderCopy.id,name:'不可合并.md'},'file',Buffer.from('补充')));
+  await press(left+' .ftReload');await settled();
+  await pickItem(left,'华东区');await send(left,'已跳过');
+  assert.equal(readFileSync(outFile,'utf8'),'设备侧新版');
+  assert.deepEqual(readdirSync(outFolder).sort(),['整理','调研回执一.txt','调研回执二.txt'].sort());
+
   if(!touch){
     // Give the browser picker an isolated origin-private directory. Reads,
     // writes and change checks use genuine File System Access handles.
@@ -372,9 +428,9 @@ try{
     await enterDir(left,'往来资料');
     await p.waitForSelector(row(left,'付款说明.txt'));
     assert.doesNotMatch(await p.innerText(left+' .ftTable'),/secret[.]txt|隐藏[.]txt|程序[.]sh/);
-    await pickFile(left,'付款说明.txt');await send(left,'已完成');
+    await pickItem(left,'付款说明.txt');await send(left,'已完成');
     assert.equal(readFileSync(join(temp,'reports-mini-02','付款说明.txt'),'utf8'),'电脑上的原始内容');
-    await pickFile(right,'调研回执二.txt');await send(right,'已完成');
+    await pickItem(right,'调研回执二.txt');await send(right,'已完成');
     await p.waitForSelector(row(left,'调研回执二.txt'));
     assert.equal(await p.evaluate(async()=>{
       const root=await navigator.storage.getDirectory();
@@ -382,13 +438,54 @@ try{
       const file=await sub.getFileHandle('调研回执二.txt');
       return (await file.getFile()).text();
     }),'更新');
-    await pickFile(right,'调研回执二.txt');await send(right,'已跳过');
+    await pickItem(right,'调研回执二.txt');await send(right,'已跳过');
     await press(left+' .ftUp');await settled();
     await p.waitForSelector(row(left,'往来资料'));
+    // An earlier snapshot must remain readable when a later subdirectory
+    // is inspected before any bytes are sent.
+    await p.evaluate(async()=>{
+      const root=await navigator.storage.getDirectory();
+      const dir=await root.getDirectoryHandle('本地往来'),sub=await dir.getDirectoryHandle('往来资料');
+      for(const name of ['春季','秋季']){
+        const d=await sub.getDirectoryHandle(name,{create:true}),h=await d.getFileHandle('清单.md',{create:true});
+        const writer=await h.createWritable();await writer.write(name);await writer.close();
+      }
+    });
+    await pickItem(left,'往来资料');await send(left,'已完成');
+    for(const name of ['春季','秋季'])assert.equal(readFileSync(join(outRoot,'往来资料',name,'清单.md'),'utf8'),name);
+    assert.equal(readFileSync(join(outRoot,'往来资料','付款说明.txt'),'utf8'),'电脑上的原始内容');
+    assert.doesNotMatch(readdirSync(join(outRoot,'往来资料')).join(','),/secret|隐藏|程序/);
+    await pickItem(right,'华东区');await send(right,'已完成');
+    assert.equal(await p.evaluate(async()=>{
+      const root=await navigator.storage.getDirectory(),dir=await root.getDirectoryHandle('本地往来');
+      const region=await dir.getDirectoryHandle('华东区'),nested=await region.getDirectoryHandle('整理');
+      await nested.getDirectoryHandle('留空');
+      return (await (await nested.getFileHandle('引用.md')).getFile()).text();
+    }),'设备侧新版');
   }
 
   await switchDevice('mini-02');
-  await p.setInputFiles(left+' input[type=file]',['说明甲.md','说明乙.md'].map(name=>({name,mimeType:'text/markdown',buffer:Buffer.from(name)})));
+  const localTree=join(temp,'本机整夹');
+  mkdirSync(join(localTree,'财务','季度'),{recursive:true,mode:0o700});
+  writeFileSync(join(localTree,'导言.md'),'首页');
+  writeFileSync(join(localTree,'财务','季度','清单.csv'),'物品,数量');
+  const priorTasks=tasks.length;
+  await p.setInputFiles(left+' .ftTreeInput',localTree);
+  await p.waitForSelector(row(left,'本机整夹')+' input[type=checkbox]:checked');
+  assert.equal(await p.locator(left+' .ftRow').count(),1);
+  assert.equal(tasks.length,priorTasks,'Selecting a folder does not start a transfer');
+  await send(left,'已完成');
+  assert.equal(readFileSync(join(outRoot,'本机整夹','导言.md'),'utf8'),'首页');
+  assert.equal(readFileSync(join(outRoot,'本机整夹','财务','季度','清单.csv'),'utf8'),'物品,数量');
+
+  const large=join(temp,'超出上限');mkdirSync(large,{mode:0o700});
+  for(let i=0;i<500;i++)writeFileSync(join(large,i+'.md'),'记录');
+  const before=tasks.length;
+  await p.setInputFiles(left+' .ftTreeInput',large);
+  await p.waitForSelector(row(left,'超出上限')+' input[type=checkbox]:checked');
+  await send(left,'超过 500 项');
+  assert.equal(tasks.length,before,'Preflight rejects an oversized tree before writing anything');
+  await p.setInputFiles(left+' input[type=file]:not([webkitdirectory])',['说明甲.md','说明乙.md'].map(name=>({name,mimeType:'text/markdown',buffer:Buffer.from(name)})));
   await p.waitForSelector(left+' .ftSend:enabled');
   assert.equal(await p.locator(left+' .ftRow input:checked').count(),2);
   await send(left,'已完成');
@@ -420,7 +517,7 @@ try{
   await save();await p.waitForSelector('#ccForm');
   assert.match(await p.innerText('#ccThread'),/采购场景/);
   assert.deepEqual(errors,[]);
-  console.log('PASS drive project, folder, versions, preview, rename, trash, dual pane, scan, bidirectional batch, stale grants, exit, agent handoff and responsive layout');
+  console.log('PASS drive project, folder, versions, preview, rename, trash, dual pane, scan, mixed folder and file batches, nested and empty directories, duplicate protection, stale grants, exit, agent handoff and responsive layout');
 }finally{
   clearInterval(pulse);await browser?.close();server.close();rmSync(temp,{recursive:true,force:true});
 }
