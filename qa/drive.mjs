@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomBytes,createHash} from 'node:crypto';
+import {randomBytes,createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {master} from '../lib/access.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
@@ -190,9 +190,9 @@ try{
     await settled();
     const item=pool.drive.listing(master,{}).items.find(row=>row.name==='季度盘点.csv');
     assert.ok(item);
-    pool.drive.handle(master,'trash',{id:item.id,revision:item.revision,confirm:true},key());
+    pool.drive.handle(master,'trash',{id:item.id,revision:item.revision,confirm:true},randomUUID());
     const trashed=pool.drive.item(master,item.id,true);
-    pool.drive.handle(master,'purge',{id:item.id,revision:trashed.revision,confirm:true},key());
+    pool.drive.handle(master,'purge',{id:item.id,revision:trashed.revision,confirm:true},randomUUID());
     await leave();
     worker.save(worker.state().revision,'write',['main'],'write',
       [{path:join(temp,'reports-'+id),label:'调研资料',mode:'write'}],'off');
