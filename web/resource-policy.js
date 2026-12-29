@@ -39,9 +39,193 @@ const renderResourcePolicy=(()=>{
       ${(dispatch?i.online:i.accounts)>i.rows.length?'<p>仅列前 30 项，优先显示'+(dispatch?'并发变化的设备':'配额使用率较高的账号')+'。</p>':''}`;
   }
 
+  // Transfer limits are a separate revision from account quotas. A preview or
+  // save in one form must never submit or discard edits in the other.
+  function transferEditor(root,current,offline){
+    const get=id=>root.querySelector('#rpTx'+id);
+    const MiB=2**20,GiB=2**30,TiB=2**40;
+    const amounts=[
+      ['maxBytes','设备传输单文件',MiB,TiB],
+      ['storageBytes','平台存储单文件',MiB,TiB],
+      ['attachmentBytes','单次任务附件合计',MiB,5*MiB],
+      ['uploadKiB','上传速率上限',64,MiB,true],
+      ['downloadKiB','下载速率上限',64,MiB,true]
+    ];
+    const units=rate=>rate?[[1,'KiB/s'],[1024,'MiB/s'],[MiB,'GiB/s']]:[[MiB,'MiB'],[GiB,'GiB'],[TiB,'TiB']];
+    const display=(v,rate)=>rate?v?formatSize(v*1024)+'/s':'不限':formatSize(v);
+    const groups=[
+      ['文档与表格','txt md pdf docx xlsx pptx rtf odt ods odp'],
+      ['数据','csv json tsv jsonl ndjson'],
+      ['图片','png jpg jpeg webp gif bmp tif tiff heic heif avif'],
+      ['音频','mp3 m4a aac wav flac ogg opus'],
+      ['视频','mp4 m4v mov avi mkv webm'],
+      ['压缩包','zip 7z rar tar gz bz2 xz']
+    ];
+    const amount=([key,label,,max,rate])=>{
+      const options=units(rate).filter(([unit])=>unit<=max);
+      return `<div class="rpTxField"><label for="rpTx-${key}">${label}</label>
+        <div class="rpTxAmount"><input id="rpTx-${key}" type="number" inputmode="decimal" name="${key}" required step="any" aria-describedby="rpTxHint-${key}">
+          ${options.length===1?'<span>MiB</span>':`<select id="rpTxUnit-${key}" aria-label="${label}单位">
+            ${options.map(([unit,name])=>`<option value="${unit}">${name}</option>`).join('')}</select>`}</div>
+          <small id="rpTxHint-${key}"></small></div>`;
+    };
+    root.innerHTML=`<div class="rpLine"><h2>${icon('controls')}文件传输策略</h2>
+      <button type="button" id="rpTxRead">${icon('refresh')}刷新策略</button></div>
+      <p>设备与平台互传时，单文件不能超过两端上限中的较小值。写入平台还需有足够的账号配额和磁盘空间。</p>
+      <form id="rpTxForm" hidden>
+        <div class="rpTxFields">
+          ${amounts.slice(0,3).map(amount).join('')}
+          <div class="rpTxField"><label for="rpTx-concurrency">每批并发文件数</label>
+            <select name="concurrency" id="rpTx-concurrency">${[1,2,3,4,5,6].map(n=>`<option value="${n}">${n} 个文件</option>`).join('')}</select>
+            <small id="rpTxHint-concurrency"></small></div>
+          ${amounts.slice(3).map(amount).join('')}
+        </div>
+        <p id="rpTxRate"></p>
+        <details id="rpTxKinds"><summary>允许传输的文件类型 <strong id="rpTxCount"></strong></summary>
+          <p>适用于设备互传和平台大文件写入。平台独立上传不超过 5 MiB 的文件沿用原有类型规则。调整类型不会影响已存文件下载。</p>
+          <div id="rpTxGroups"></div></details>
+        <div class="rpSafety">任务交接另有附件限制。每次任务的全部附件合计上限可设为 1–5 MiB。大文件请通过文件管理传输。</div>
+        <div class="rpLine"><div><button type="button" id="rpTxDefault">填入默认值</button><button type="button" id="rpTxUndo">撤销编辑</button></div>
+          <div><button type="submit" class="primary" id="rpTxSave">保存传输策略</button></div></div>
+      </form>
+      <p id="rpTxNote" role="status"></p>`;
+    let report=null,busy=false,stale=false,reading=false,due=0,seq=0;
+    const field=k=>get('-'+k),boxes=()=>[...get('Groups').querySelectorAll('input')];
+    const number=f=>f.valueAsNumber*Number(f.dataset.factor);
+    const amountValue=(k,v,scale)=>{
+      const f=field(k),unit=get('Unit-'+k),rate=k.endsWith('KiB');
+      const factor=scale??units(rate).filter(([size])=>v>=size).at(-1)?.[0]??(rate?1:MiB);
+      f.dataset.factor=unit?factor:MiB;
+      if(unit)unit.value=factor;
+      f.value=Number.isFinite(v)?String(v/Number(f.dataset.factor)):'';
+    };
+    const values=()=>({
+      ...Object.fromEntries(amounts.map(([k])=>[k,number(field(k))])),
+      concurrency:Number(field('concurrency').value),
+      extensions:boxes().filter(f=>f.checked).map(f=>f.value)
+    });
+    const different=(draft,base)=>Object.keys(draft).some(k=>k==='extensions'?
+      draft[k].length!==base[k].length||draft[k].some(ext=>!base[k].includes(ext)):draft[k]!==base[k]);
+    function note(message,error=false){
+      get('Note').textContent=message;
+      get('Note').classList.toggle('rpError',error);
+    }
+    function paint(draft){
+      for(const [k] of amounts)amountValue(k,draft[k]);
+      field('concurrency').value=draft.concurrency;
+      for(const box of boxes())box.checked=draft.extensions.includes(box.value);
+    }
+    function apply(data,retain){
+      const draft={...data};
+      if(retain&&report){
+        const local=values();
+        for(const [k,v] of Object.entries(local))if(k!=='extensions'&&v!==report[k])draft[k]=v;
+        // Merge only locally toggled checkboxes into the refreshed policy.
+        draft.extensions=data.availableExtensions.filter(x=>local.extensions.includes(x)!==report.extensions.includes(x)?
+          local.extensions.includes(x):data.extensions.includes(x));
+      }
+      report=data;stale=false;
+      const remaining=new Set(data.availableExtensions);
+      get('Groups').innerHTML=[...groups,['其他',[...remaining].join(' ')]].map(([label,text])=>{
+        const names=text.split(' ').filter(ext=>remaining.delete(ext));
+        return !names.length?'':`<fieldset><legend>${label}</legend><div>${names.map(ext=>
+          `<label><input type="checkbox" value="${esc(ext)}">${esc(ext)}</label>`).join('')}</div></fieldset>`;
+      }).join('');
+      get('Rate').textContent='浏览器写入调度端算上传，读取算下载。调度端按 '+formatSize(data.chunkBytes)+' 分块分别限速，填 0 表示不限速。';
+      get('Form').hidden=false;
+      paint(draft);
+    }
+    function sync(){
+      const locked=busy||offline()||!current();
+      get('Read').disabled=locked;
+      if(!report)return;
+      const draft=values(),changed=different(draft,report);
+      let valid=draft.extensions.length>0;
+      get('Count').textContent=valid?'已选 '+draft.extensions.length+' / '+report.availableExtensions.length:'至少选择一种类型';
+      get('Count').classList.toggle('rpError',!valid);
+      for(const [k,,min,max,rate] of amounts){
+        const v=draft[k],step=rate?1:MiB;
+        const reason=!Number.isSafeInteger(v/step)?'请输入可换算为整数 '+(rate?'KiB/s':'MiB')+' 的数值':
+          (v<min&&!(rate&&v===0)||v>max)?'范围 '+display(min,rate)+' – '+display(max,rate)+(rate?'，或填 0':''):'';
+        if(reason)valid=false;
+        field(k).setCustomValidity(reason);
+        const baseline=report[k]===report.defaults[k]?'默认 ':'当前 ';
+        get('Hint-'+k).textContent=reason||baseline+display(report[k],rate)+' · 范围 '+display(min,rate)+' – '+display(max,rate);
+        get('Hint-'+k).classList.toggle('rpError',!!reason);
+      }
+      get('Hint-concurrency').textContent=(report.concurrency===report.defaults.concurrency?'默认 ':'当前 ')+report.concurrency+' 个 · 范围 1 – 6 个';
+      for(const f of get('Form').querySelectorAll('input,select'))f.disabled=busy;
+      get('Undo').disabled=busy||!changed;
+      get('Default').disabled=busy||!different(draft,report.defaults);
+      get('Save').disabled=locked||!changed||stale||!valid;
+    }
+    function edit(){
+      if(!report||busy)return;
+      sync();
+      note(stale?'策略可能已变更，请刷新策略并核对保留的编辑。':different(values(),report)?'有未保存的策略调整。':'',stale);
+    }
+    async function run(save=false){
+      if(!current()||offline()||busy)return;
+      if(save&&(!report||stale||get('Save').disabled||!get('Form').reportValidity()))return;
+      const id=++seq,payload=save?{revision:report.revision,values:values()}:{};
+      busy=true;sync();note(save?'正在保存传输策略…':'正在读取传输策略…');
+      try{
+        const next=await request('drive/transfer-policy',payload);
+        if(id!==seq||!current())return;
+        apply(next,!save);
+        note(save?'传输策略已保存。':different(values(),report)?'已刷新策略并保留本地编辑，请核对后保存。':'');
+      }catch(e){
+        if(id!==seq||!current())return;
+        stale=!save||!e.status||e.status===409||e.status>=500;
+        note(save&&(!e.status||e.status>=500)?'未收到保存回执，请刷新策略核对当前值。':e.message,true);
+      }finally{
+        busy=false;due=Date.now()+30000;
+        if(current())sync();
+      }
+    }
+    async function poll(){
+      if(!current()||offline()||document.hidden||busy||reading||stale||Date.now()<due)return;
+      if(!report)return run();
+      const id=++seq;
+      reading=true;
+      try{
+        const next=await request('drive/transfer-policy',{});
+        if(id!==seq||!current()||next.revision===report.revision)return;
+        stale=true;
+        note('策略已在其他页面更新。请刷新策略，核对后再保存。',true);
+        sync();
+      }catch{
+        if(id===seq&&current()){
+          stale=true;note('暂时无法核对最新策略，请恢复连接后刷新。',true);sync();
+        }
+      }
+      finally{reading=false;due=Date.now()+30000;}
+    }
+    get('Read').onclick=()=>run();
+    get('Form').onsubmit=e=>{e.preventDefault();void run(true);};
+    get('Form').oninput=e=>{
+      if(e.target.id.startsWith('rpTxUnit-')){
+        const f=e.target.previousElementSibling;
+        amountValue(f.name,number(f),Number(e.target.value));
+      }
+      edit();
+    };
+    get('Form').addEventListener('focusout',e=>{
+      const group=e.target.closest('.rpTxAmount');
+      if(!group||group.contains(e.relatedTarget))return;
+      const f=group.querySelector('input'),v=number(f);
+      if(f.validity.valid)amountValue(f.name,v);
+    });
+    get('Undo').onclick=()=>{paint(report);edit();};
+    get('Default').onclick=()=>{paint(report.defaults);edit();};
+    void run();
+    return ()=>{sync();void poll();};
+  }
+
   let session;
   function mount(panel,section){
     const dispatch=section==='dispatch';
+    const transfers=!dispatch&&isAdmin()&&!pool.demo;
     const title=dispatch?'调度策略':'存储配额';
     const actor=pool.user.id,token=activeToken;
     let report=null,reviewed=null,busy=false,stale=false;
@@ -70,6 +254,7 @@ const renderResourcePolicy=(()=>{
           <p id="rpNote" role="status"></p>
         </form>
       </section>
+      ${transfers?'<section class="panel" id="rpTransfer"></section>':''}
       <section class="panel" id="rpImpact" hidden>
         <div class="rpLine"><h2 id="rpHeading"></h2><small id="rpTime"></small></div>
         <div id="rpRows"></div>
@@ -273,11 +458,12 @@ const renderResourcePolicy=(()=>{
       }
       edited();
     };
+    const syncTransfers=transfers&&transferEditor(get('Transfer'),current,offline);
     sync();void run('read');
-    return {root,sync(){sync();void refreshDisk();}};
+    return {root,current,sync(){sync();void refreshDisk();if(syncTransfers)syncTransfers();}};
   }
   return (panel,section)=>{
-    if(session?.root.isConnected&&session.root.parentNode===panel)session.sync();
+    if(session?.current()&&session.root.parentNode===panel)session.sync();
     else session=mount(panel,section);
   };
 })();

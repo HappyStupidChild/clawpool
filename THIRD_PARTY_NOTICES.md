@@ -4,6 +4,8 @@ ClawPool 原创代码见 [Apache-2.0](LICENSE) 与 [NOTICE](NOTICE)。以下第�
 
 感谢以下作者与社区。下表按 [ClawPool 源码清单](upstream/sources.lock.json) 的提交号链接到各版本的仓库、许可和关键声明。表中的作者和版权行用于识别项目，完整署名、文件级例外及再分发条件请查阅对应原文。
 
+**分块文件校验**　控制台中的 `web/sha256.js` 来自 [js-sha256](https://github.com/emn178/js-sha256) 的 [npm 0.11.1 版](https://www.npmjs.com/package/js-sha256/v/0.11.1)，采用包内 `build/sha256.min.js`，文件头附原版 MIT 许可全文。Copyright (c) 2014-2025 Chen, Yi-Cyuan。原始 npm 包的完整性摘要为 `sha512-o6WSo/LUvY2uC4j7mO50a2ms7E/EAdbP0swigLV+nzHKTTaYnaLIWJ02VdXrsJX0vGedDESQnLsOekr94ryfjg==`。
+
 **随控制台交付的代码**　[web/qrcode.js](web/qrcode.js) 改编自 Project Nayuki 的 QR Code generator v1.8.0。保留源文件头中的 MIT 版权、授权和免责声明。ClawPool 只保留接入二维码需要的功能，未将本项目的许可套用到这段上游代码。
 
 **知识库解析**　默认 Docker 构建从 Debian 安装 [Tesseract OCR](https://github.com/tesseract-ocr/tesseract)、中英文语言包和 [Poppler](https://poppler.freedesktop.org/) 命令行工具。Tesseract 由 Hewlett Packard、Google 等贡献，采用 Apache-2.0。Poppler 及组件包含 GPL 授权的代码。各软件包完整署名、许可和适用文件范围见镜像内 `/usr/share/doc/<包名>/copyright`。源码可按镜像中的包版本在 [Debian Sources](https://sources.debian.org/) 查找。ClawPool 通过独立命令调用这些工具。感谢相关项目及 Debian 维护者。

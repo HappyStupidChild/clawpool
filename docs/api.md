@@ -6,37 +6,37 @@
 
 正式管理员通过 POST /api/device-config/read 读取最多 50 个节点的脱敏配置，POST /api/device-config/apply 仅接受按设备版本绑定的结构化变更，新密钥需要逐台封装。操作可通过运维批次与回执查询。[授权与使用指南](https://github.com/HappyStupidChild/clawpool/blob/main/docs/device-config.md)
 
-管理员可在 `/api/oncall/plan` 提交 `kind: "staff.provision"`、`department` 和整数 `count`，再通过原有的 `confirm` 接口确认。返回的 `staffBatch` 对应员工档案的创建批次。见[权限与影响范围](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/operations-agent.md#部门组建和模型差异)。
+管理员可在 `/api/oncall/plan` 提交 `kind: "staff.provision"`、`department` 和整数 `count`，再通过原有的 `confirm` 接口确认。返回的 `staffBatch` 对应员工档案的创建批次。见[权限与影响范围](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/operations-agent.md#部门组建和模型差异)。
 
 ### 企业应用市场
 
-正式管理员、运维员与员工从管理入口 POST `/api/marketplace/` 下的操作。读操作 `list` 获取目录、收藏和近期运行，`form` 按 `id` 读取当前表单和个人文件，`history` 按 `page` 分页，`detail` 按运行 `id` 查看。管理员另可用 `editor` 获取选项，`manage` 按应用 `id` 和可选 `version` 读取配置及版本，`preview` 提交 `id`、`revision`、`config` 得到发布确认值。详见[应用市场指南](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/marketplace.md)。
+正式管理员、运维员与员工从管理入口 POST `/api/marketplace/` 下的操作。读操作 `list` 获取目录、收藏和近期运行，`form` 按 `id` 读取当前表单和个人文件，`history` 按 `page` 分页，`detail` 按运行 `id` 查看。管理员另可用 `editor` 获取选项，`manage` 按应用 `id` 和可选 `version` 读取配置及版本，`preview` 提交 `id`、`revision`、`config` 得到发布确认值。详见[应用市场指南](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/marketplace.md)。
 
 写入传独立 `Idempotency-Key`，请求重试须复用相同请求号和内容。`star` 传 `id,star`。`launch` 传 `id,revision,version,answers,files,upload,confirmed`，答案按字段顺序传字符串数组，文件为个人文件版本号数组，上传为 `null` 或含 `name,data` 的对象，数据为标准 Base64，确认值为 `true`。`stop` 传运行 `id,revision`。管理员用 `history` 的 `approval` 筛选待审，`decide` 另传 `step,accept`。`draft` 保存预览入参，`publish` 追加 `confirmation`，新建使用空 ID 与修订号 0。`withdraw` 按应用 `id,revision` 下架，`restore` 另传历史 `version` 和 `confirmed` 发布为新版本。
 
 ### 数据分析中心
 
-管理员和运维员通过管理入口 POST `/api/analytics/report`，使用 `report` 或 `details` 核对执行、费用与绩效。`export` 仅限管理员并写入审计。[参数与口径](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/analytics.md)
+管理员和运维员通过管理入口 POST `/api/analytics/report`，使用 `report` 或 `details` 核对执行、费用与绩效。`export` 仅限管理员并写入审计。[参数与口径](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/analytics.md)
 
 ### 消息中心
 
-员工、运维员与管理员可在管理入口 POST `/api/messages/` 下的 `list`、`channel`、`remind`、`seen`、`later`、`wake`、`finish`、`settings` 和 `test`。写入需 `Idempotency-Key`。审批仍须在来源模块执行。[参数与权限](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/messages.md)
+员工、运维员与管理员可在管理入口 POST `/api/messages/` 下的 `list`、`channel`、`remind`、`seen`、`later`、`wake`、`finish`、`settings` 和 `test`。写入需 `Idempotency-Key`。审批仍须在来源模块执行。[参数与权限](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/messages.md)
 
 ### 自动化中心
 
-管理员和运维员在管理入口 POST `/api/automation/` 下的 `list`、`preview`、`save`、`pause`、`archive`、`history`、`seen`。写入需 `Idempotency-Key`，保存规则需提交预览确认值。[接口及示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/automation.md#管理接口)
+管理员和运维员在管理入口 POST `/api/automation/` 下的 `list`、`preview`、`save`、`pause`、`archive`、`history`、`seen`。写入需 `Idempotency-Key`，保存规则需提交预览确认值。[接口及示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/automation.md#管理接口)
 
 ### 员工工作台
 
-正式员工通过管理入口调用 `/api/workbench/` 下的 `GET view`、`POST prepare`、`POST save`。保存常用任务需携带 `Idempotency-Key`。预填会重新核对当前授权，派单仍需单独提交。[员工工作台接口](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/workbench.md#管理接口)
+正式员工通过管理入口调用 `/api/workbench/` 下的 `GET view`、`POST prepare`、`POST save`。保存常用任务需携带 `Idempotency-Key`。预填会重新核对当前授权，派单仍需单独提交。[员工工作台接口](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/workbench.md#管理接口)
 
 ### 技能市场
 
-仅正式管理员通过管理入口 POST `/api/skill-market/` 下的 `view`、`propose`、`release`、`withdraw`、`dispatch`。写入操作和工作区检查都必须带独立的 `Idempotency-Key`。分发以设备、智能体和检查记录为准，每台独立回执。[字段、确认和重试规则](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/skill-market.md#管理接口)。
+仅正式管理员通过管理入口 POST `/api/skill-market/` 下的 `view`、`propose`、`release`、`withdraw`、`dispatch`。写入操作和工作区检查都必须带独立的 `Idempotency-Key`。分发以设备、智能体和检查记录为准，每台独立回执。[字段、确认和重试规则](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/skill-market.md#管理接口)。
 
 ### 远程管理
 
-[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/remote-center.md)。仅正式管理员使用管理入口 POST，拒绝 URL 查询参数。`/api/remote/view` 返回设备、当前授权范围、资源类型、操作记录和工作区文件名。`/api/remote/result` 按操作 `id` 取回本人仍有效的清单。
+[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/remote-center.md)。仅正式管理员使用管理入口 POST，拒绝 URL 查询参数。`/api/remote/view` 返回设备、当前授权范围、资源类型、操作记录和工作区文件名。`/api/remote/result` 按操作 `id` 取回本人仍有效的清单。
 
 提交 `/api/remote/submit` 需 `Idempotency-Key`。读取传 `targets`（1 至 50 个包含 `node` 和 `identity` 的对象）、`topic`、`op` 为 `scan` 和 `query`。一般查询传空对象。工作区逐台传 `agent` 和 `file`，配置比较逐台传 `backup`。变更只提交一个目标，沿用查询，`source` 为读取操作 ID，`ref`、`op` 从有效行及该行的 `ops` 中选择，附 `confirmed` 为真。只有改名和编辑传 `value`。返回 `ids`、`batchId` 和 `status`。设备心跳承载投递与回执。提交成功后应查询状态和新清单确认结果。
 
@@ -70,37 +70,37 @@
 
 改接来源时，调用方应同步更新目标模板中的直接引用。改接终点时，请同时核对原节点的模板。每个模板只能使用流程输入、`data` 和直接上游的节点变量。
 
-正式管理员和运维员使用 POST `/api/studio/list` 获取本人的流程、运行、通知和可用资源。`version` 和 `detail` 分别按 `id` 读取指定版本与执行记录。写操作 `save`、`start`、`approve`、`retry`、`complete`、`stop`、`seen` 必须携带 `Idempotency-Key`。审批、重试和停止需提交运行记录的当前 `revision`。仅旧版已经审批且所有节点均完成或跳过的运行，可向 `/api/studio/complete` 提交 `{id,revision,confirmed:true}`。这会结束当前运行，可能触发上级流程或完成事件。调度端仅向管理员提供模型和接口选项。见[节点、参数及回执规则](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/studio.md)。
+正式管理员和运维员使用 POST `/api/studio/list` 获取本人的流程、运行、通知和可用资源。`version` 和 `detail` 分别按 `id` 读取指定版本与执行记录。写操作 `save`、`start`、`approve`、`retry`、`complete`、`stop`、`seen` 必须携带 `Idempotency-Key`。审批、重试和停止需提交运行记录的当前 `revision`。仅旧版已经审批且所有节点均完成或跳过的运行，可向 `/api/studio/complete` 提交 `{id,revision,confirmed:true}`。这会结束当前运行，可能触发上级流程或完成事件。调度端仅向管理员提供模型和接口选项。见[节点、参数及回执规则](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/studio.md)。
 
 ### 员工档案
 
 管理员和运维员通过 POST `/api/staff/list` 获取档案、版本和岗位，`work` 按 `identity` 与页码 `page` 查询成果。其余接口限管理员。`options` 提供设备和最近创建记录。`preview` 接受 `department` 与 `rows`，每行包括 `node`、`agent`、`name`、`duties`、`role`、`model`，可选项提交空字符串。
 
-写入需提供 `Idempotency-Key`。`provision` 提交原预览请求 `spec`、返回的 `revision` 及 `confirmed: true`。`stop` 提交 `batch` 与确认标志。`save` 提交 `identity`、`revision`、`roles` 和去掉 `version` 的 `profile`。`rate` 提交 `identity`、`jobId`、`attempt`、`score`、`note` 和 `revision`，首次使用 `initial`。详见[员工档案](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/staff.md)。
+写入需提供 `Idempotency-Key`。`provision` 提交原预览请求 `spec`、返回的 `revision` 及 `confirmed: true`。`stop` 提交 `batch` 与确认标志。`save` 提交 `identity`、`revision`、`roles` 和去掉 `version` 的 `profile`。`rate` 提交 `identity`、`jobId`、`attempt`、`score`、`note` 和 `revision`，首次使用 `initial`。详见[员工档案](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/staff.md)。
 
 ### 团队协作
 
 管理员与运维员通过 POST `/api/teams/list` 查询团队、设备智能体、可编辑空间和可见项目，`detail` 按项目 `id` 读取轮次。`files` 接受项目空间 `space`、搜索词 `q` 和从 1 开始的 `page`。
 
-写入需使用 `Idempotency-Key`。`save` 保存团队或归档，成员从 `roster` 选择，提交 `key`、`identity`、`role`、`supervisor`。`start` 提交团队 ID `team`、团队版本 `revision`、`name`、`goal`、`memory`、`mode`（`parallel` 或 `serial`）、`space` 和版本 ID 数组 `files`。`memory`、`delegate`、`return`、`rerun`、`accept`、`close` 均需项目 `id`、`flow` 和当前 `revision`。委派与退回还需已完成的 `source` 任务、接收人 `to` 和要求 `note`。验收还需 `note` 与是否发布到空间的布尔值 `publish`。详见[协作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/teams.md)。
+写入需使用 `Idempotency-Key`。`save` 保存团队或归档，成员从 `roster` 选择，提交 `key`、`identity`、`role`、`supervisor`。`start` 提交团队 ID `team`、团队版本 `revision`、`name`、`goal`、`memory`、`mode`（`parallel` 或 `serial`）、`space` 和版本 ID 数组 `files`。`memory`、`delegate`、`return`、`rerun`、`accept`、`close` 均需项目 `id`、`flow` 和当前 `revision`。委派与退回还需已完成的 `source` 任务、接收人 `to` 和要求 `note`。验收还需 `note` 与是否发布到空间的布尔值 `publish`。详见[协作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/teams.md)。
 
 ### 业务模型中心
 
 仅正式管理员可 POST 到 `/api/models/` 下的 `view`、`save`、`remove`、`test`、`discover`、`route` 和 `deploy`。禁止查询参数。按 `view` 返回的 `id`、`revision` 修改渠道，`devices` 每项只传 `id` 与 `identity`。保留已保存密钥时传 `keep: true` 且不要提交新值。路由首次保存用 `revision: "initial"`，`chain` 每项含 `channel` 和 `model`。
 
-下发时提供 `Idempotency-Key`，先发 `nodes`、渠道 `id`、`revision`、`model` 和可选的 `agent`。下发默认主备则发 `nodes`、`route`、`routeRevision`。确认时原样保留参数，增加 `confirmed: true` 和返回的 `preview`，使用新的请求号。重试同一确认请求时复用确认时的请求号。使用[分发与撤销说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/models.md)核对每台设备。
+下发时提供 `Idempotency-Key`，先发 `nodes`、渠道 `id`、`revision`、`model` 和可选的 `agent`。下发默认主备则发 `nodes`、`route`、`routeRevision`。确认时原样保留参数，增加 `confirmed: true` 和返回的 `preview`，使用新的请求号。重试同一确认请求时复用确认时的请求号。使用[分发与撤销说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/models.md)核对每台设备。
 
-POST `/api/models/alignment` 读取值班范围内的通用首选模型差异。可传 `mode`（difference、all、change、same、blocked）、`q` 和 `page`。返回总计、缺少有效身份的设备数、每页最多 50 项和 `baseline`。使用本方案时，通过 `/api/models/deploy` 提交返回的 `id`、`revision`、`model`、`baseline` 与选择的 `nodes`、`agent`。仅可选择 change 行。确认时原样保留基准，范围、基准和目标变化后重新预览。对话摘要只显示 12 项，完整清单可翻页。详见[使用说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/models.md#值班范围模型差异)。
+POST `/api/models/alignment` 读取值班范围内的通用首选模型差异。可传 `mode`（difference、all、change、same、blocked）、`q` 和 `page`。返回总计、缺少有效身份的设备数、每页最多 50 项和 `baseline`。使用本方案时，通过 `/api/models/deploy` 提交返回的 `id`、`revision`、`model`、`baseline` 与选择的 `nodes`、`agent`。仅可选择 change 行。确认时原样保留基准，范围、基准和目标变化后重新预览。对话摘要只显示 12 项，完整清单可翻页。详见[使用说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/models.md#值班范围模型差异)。
 
 POST `/api/models/limits` 返回当前月、可选对象、用量和已达上限的项目。POST `/api/models/limit` 提交 `type`（`user`、`department`、`agent`）、`subject`、`revision`（新建用 `initial`）、`runs`、`tokens`、`usd`。不限的维度传 `null`。解除时只传对象、版本和 `remove: true`。与部门预算提醒分开管理。
 
 ### 调度主备
 
-仅在启用主备的调度端，正式管理员的 GET /api/state 返回 ha。包含当前主节点 owner、任期 epoch（十进制字符串）、持久化批次 revision、报到记录 members 及任期历史 history。POST /api/ha/handoff 提交三个字符串 epoch、target 和 confirm，后两项均填写在线备用节点名称。202 代表已提交切换申请。最终结果以新任期、健康检查和心跳为准。过期任期、错误确认、目标失联或未排空时拒绝。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/availability.md)。
+仅在启用主备的调度端，正式管理员的 GET /api/state 返回 ha。包含当前主节点 owner、任期 epoch（十进制字符串）、持久化批次 revision、报到记录 members 及任期历史 history。POST /api/ha/handoff 提交三个字符串 epoch、target 和 confirm，后两项均填写在线备用节点名称。202 代表已提交切换申请。最终结果以新任期、健康检查和心跳为准。过期任期、错误确认、目标失联或未排空时拒绝。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/availability.md)。
 
 ### 企业知识库
 
-正式管理员、运维和员工使用 POST /api/library/ 下列路径。除预览和读取操作外，写入必须提供唯一的 Idempotency-Key，重试复用同一请求号和内容。详见[使用与部署](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/knowledge-center.md)。
+正式管理员、运维和员工使用 POST /api/library/ 下列路径。除预览和读取操作外，写入必须提供唯一的 Idempotency-Key，重试复用同一请求号和内容。详见[使用与部署](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/knowledge-center.md)。
 
 - `view` 返回可见知识库、当前库文档、接收人、模板和配额。传 `base`、`page` 与 `hidden` 翻页或打开回收站。`save` 提交 `title`、`kind`、`department`、`grants` 和 `bindings`，更新附 `id` 与 `revision`。只有管理员能设置共享库。
 - `parse` 为本地文件或已允许网页生成预览，上传传 `name`、Base64 编码的 `data` 和可选 `lang`，网页传 `url`。`write` 提交 `name`、`body` 和可选来源 `source`。`import` 传已有知识资料编号 `file`。`folders` 按 `folder` 预览，`sync` 回传 `preview`、文件夹与文件编号数组 `items`。
@@ -109,7 +109,7 @@ POST `/api/models/limits` 返回当前月、可选对象、用量和已达上限
 
 ### 文件管理
 
-正式管理员、运维员和员工使用 POST /api/drive/ 下列路径，写操作传 Idempotency-Key。具体限制见[文件管理](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/drive.md)。
+正式管理员、运维员和员工使用 POST /api/drive/ 下列路径，常规写操作传 Idempotency-Key。分块传输按传输编号和偏移量核对，策略保存按 revision 核对。具体限制见[文件管理](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/drive.md)。
 
 | 接口 | 参数 |
 | --- | --- |
@@ -122,6 +122,14 @@ POST `/api/models/limits` 返回当前月、可选对象、用量和已达上限
 | members、project | 管理员管理项目空间。传 name、grants（id、department、role），修改另传 id、revision |
 | device | 正式管理员通过 op=devices 获取在线状态、目录权限和身份标记。list、read、put、mkdir、scan 传 node、identity、path 分段数组。可用 agent 指定工作区，或用 folder 指定 folders 中的不透明 ID，二者互斥。省略时操作设备专用目录。read 需 name、version，put 需 name、data。rc.112 起 list 回执的 skipped 为本层已过滤数量。仅 scan=true 的设备支持 scan，query 为可选的名称关键词。返回 items（含父路径 path）、scanned、truncated。每次操作由 Worker 心跳领取一次性编号，POST /api/worker/drive 完成取件和回执。 |
 | targets、send | targets 列出已授权接收者。send 传文件 id、revision、target、device 和 text，返回 room 及 jobs |
+
+#### 文件传输策略和分块协议
+
+- `POST /api/drive/transfer-policy` 用空对象读取。管理员保存时提交 `revision` 及完整的 `values`，包含设备上限 `maxBytes`、平台上限 `storageBytes`、任务附件总量 `attachmentBytes`、并发文件数 `concurrency`、分方向限速 `uploadKiB` 和 `downloadKiB`（KiB/s，0 不限），以及 `extensions` 小写扩展名数组。可从 `availableExtensions` 选择。版本过期返回 409。
+- 平台文件使用 `POST /api/drive/chunk`。管理员操作设备使用 `POST /api/drive/device`，先用 `devices` 确认目标支持 `chunks`。沿用设备身份、目录和路径参数。Worker 使用原 `/api/worker/drive` 领取和回复后续分块。单个请求体最多 7 MiB。旧版 `read`、`put` 和内联上传仍限 5 MiB。
+- 先用 `op=space` 查询 `freeBytes`。同一次传输使用同一个随机 `transfer`（32 字节转 64 位小写十六进制）、文件名 `name`、原始字节数 `size` 和 `policyRevision`。读源传 `version`，写平台传 `space`、`parent`，可带 `expected` 或用 `replace` 指定待更新的 id、revision。
+- 目标 `chunkOpen` 返回已确认的 `offset`。源 `chunkRead` 与目标 `chunkWrite` 按 4 MiB 对齐的字节偏移量传递 `data`（Base64）和原始块的 `sha256`（小写十六进制）。最后一块可以不足 4 MiB。源 `chunkHash` 可取整文件摘要。目标 `chunkCommit` 传整文件 `sha256`，核对回执再标记成功。放弃未完成的传输使用 `chunkAbort`。
+- 连接中断后核对目标并用同一身份、路径和编号重新打开。409 先核对策略、来源版本、目录和权限。413 检查容量。429 降低并发或稍后继续。遇到不确定的提交结果不要另起编号盲目重传。
 
 ### 统一对话
 
@@ -147,7 +155,7 @@ POST `/api/models/limits` 返回当前月、可选对象、用量和已达上限
 | incident | id、revision、take（布尔值），接管或交还 |
 | forget、clear | forget 使用本人偏好 id。clear 使用 thread、revision（current.revision）、confirm=true，清空本人指定会话与该会话待确认提议 |
 
-chat 可附带 file 对象，name 为文件名，data 为标准 Base64，限制见[附件说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/operations-agent.md#管理值班会话)。要求勾选模型分析且不会产生提议。单次模型问题还会携带会话表达偏好。
+chat 可附带 file 对象，name 为文件名，data 为标准 Base64，限制见[附件说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/operations-agent.md#管理值班会话)。要求勾选模型分析且不会产生提议。单次模型问题还会携带会话表达偏好。
 
 未勾选时省略 askModel 或传 false，明确本地指令始终优先。停巡或 share=false 时，单次分析不发送平台上下文，不采用模型的操作提议。巡检开启且 share=true 时才附带上下文。旧客户端缺少两个版本字段时，仅在巡检和共享均开启时保留原行为。digest 只用于自动研判。
 
@@ -248,7 +256,7 @@ rc.72 起，管理员和运维员可通过 `machine.fixedUpgradeVersions` 查看
 
 [管理中心的两页设置](https://github.com/HappyStupidChild/clawpool/blob/main/docs/operations.md#调整调度策略)由正式环境管理员维护。`GET /api/resource-policy` 返回 `dispatch` 和 `storage` 两个对象，各有独立的 `revision`、当前值 `values`、默认值 `defaults`、各字段上下限 `ranges`、最近操作人 `actor`、更新时间 `updatedAt`、采样时间 `now` 和影响估算 `impact`。初始修订号为 0，尚未保存时操作人和更新时间为空。
 
-存储报告中的 `disk` 返回数据卷总量 total、可用 free 和估算可分配 allocatable，均为字节。数据库在内存或卷信息不可用时 disk 为 null。配置宿主体检时，host 返回系统盘 total、free 和 checkedAt。宿主数据过期或缺失时 host、allocatable 均为 null。主备模式还会返回工作库剩余容量 haRemaining，allocatable 取较小值。详见[配额说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/operations.md#调整存储配额)。
+存储报告中的 `disk` 返回数据卷总量 total、可用 free 和估算可分配 allocatable，均为字节。数据库在内存或卷信息不可用时 disk 为 null。配置宿主体检时，host 返回系统盘 total、free 和 checkedAt。宿主数据过期或缺失时 host、allocatable 均为 null。主备模式还会返回工作库剩余容量 haRemaining，allocatable 取较小值。详见[配额说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/operations.md#调整存储配额)。
 
 先向 `POST /api/resource-policy/preview` 发送一个分类的完整设置。检查响应中的 `impact` 后，将同一请求体发给 `POST /api/resource-policy` 保存。两者均返回相应分类对象，预览时 `values` 仍为已保存值，`impact` 使用提交的新值。预览不写库、不占用执行位置。恢复默认设置也需要提交当前 `revision` 并将 `values` 设为该分类的 `defaults`。
 
@@ -918,7 +926,7 @@ JS
 ```
 
 - `includeShared` 默认开启。`steps` 使用从 1 开始的前序步骤编号，只能指向已经排在当前步骤前面的不同步骤。缺省取紧邻上一步，`[]` 不传递任何前序输出。`jobs` 与 `files` 可在步骤里单独添加，和共享来源按编号合并去重。不会传递前序指令、账号、登录会话或任意本机路径。
-- 每步合并后最多引用 6 个历史结果和 6 份资料，另可选择流程内前序结果。`context` 上限 4,000 个 UTF-16 码元。知识资料及 UTF-8 的 txt、md、csv、json 按全文传递，同一资料不可同时选作普通任务的 `knowledge` 节选。所有附加文本含标记合计上限 128,000 个 UTF-16 码元，独立于原指令限制。请同时考虑实际模型窗口。其余原始文件及前序产出按附件传递，共计最多 6 份、5 MiB。
+- 每步合并后最多引用 6 个历史结果和 6 份资料，另可选择流程内前序结果。`context` 上限 4,000 个 UTF-16 码元。知识资料及 UTF-8 的 txt、md、csv、json 按全文传递，同一资料不可同时选作普通任务的 `knowledge` 节选。所有附加文本含标记合计上限 128,000 个 UTF-16 码元，独立于原指令限制。请同时考虑实际模型窗口。其余原始文件及前序产出按附件传递，共计最多 6 份，大小合计默认 5 MiB，管理员可调低。
 - `publish` 只填写一个文件名，最多 100 个 UTF-16 码元，支持 pdf、docx、xlsx、pptx、png、jpg、jpeg、txt、md、csv、json。Worker 只接受指定位置新生成的 1 字节至 1 MiB 的独立常规文件和完整的文字结果。每位发起人的[产出文件额度](#调度策略与存储配额)默认 512 MiB，排队或执行中的每份产出预留 1 MiB。默认请保持不自动重放，只有确定重复执行安全时才声明 `safeToReplay`。
 - 在启动、步骤推进及领取时按需核对来源和权限。格式错误或非法引用返回 400，变更已接收请求的交接计划返回 409，不可用的结果、累计文本超限或无合适的文件 Worker 等情况返回 422。后续步骤才发现资料失效或输出超限时流程停止。`GET /api/workflows/{id}` 可返回 `handoffError`，发起人还可查看 `steps[].handoff` 清单。`GET /api/jobs/{id}` 向发起人返回交接摘要，资料仍有效时在指令后展示附加文字。
 - `GET /api/jobs/{id}/result` 中 `canHandoff:true` 表示当前账号可转交，`artifact` 返回可用产出文件元数据。发起人用 `GET /api/jobs/{id}/artifact` 取 `{name,size,data}`，`data` 为 Base64。`POST /api/jobs/{id}/artifact/delete` 发送 `{"confirmId":"任务ID"}` 移除产出，保留文字，随后标记 `artifactRemoved:true`。已撤回附件的结果无法再次转交。删除引用的资料或产出会阻止未领取的任务和后续重试，已经送达的副本无法撤回。下载和删除均有审计。
@@ -1558,7 +1566,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
 
 ### 首次上线和版本
 
-- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.112`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
+- 完整心跳 `POST /api/worker/heartbeat` 的顶层可带 `workerVersion`，例如 `1.0.0-rc.113`。`machine.version` 继续表示 OpenClaw 版本。未上报 Worker 版本时不得推断一致。
 - 管理员和运维员可从 `GET /api/state` 获取 `registeredNodes`、`controllerVersion`、上报的 `nodes[].workerVersion` 和 `evidence.trialSuccesses`。已签发但尚未兑换的接入码不属于登记名单。
 - 仅管理员可读取 `enrollments` 中已兑换、未上线节点的 `registrationId`。原登记确实无法继续时，调用 `POST /api/nodes/:id/withdraw` 传 `{"registrationId":"原登记标识","confirm":"原节点ID"}`。该操作使原 Worker 令牌失效。若已收到心跳、登记已更新或目标是静态节点，操作将被拒绝。确认撤销后，原 ID 可以重新签发接入码。
 
@@ -1575,7 +1583,7 @@ GET /api/readiness?sourceBatch=92f58cf0-45e4-41b4-9666-9d3793806b99&nodes=mini-0
   "count": 2,
   "recoveredAt": null,
   "retryAt": 1800000020001,
-  "version": "1.0.0-rc.112"
+  "version": "1.0.0-rc.113"
 }
 ```
 
@@ -1926,7 +1934,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 
 ### 首次连接和交接
 
-- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.112"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
+- 执行机先以 `Content-Type: application/json` 向 `POST /api/worker/hello` 发送 `{}`，成功返回 `{"service":"ClawPool","purpose":"worker","version":"1.0.0-rc.113"}`，版本随部署变化。此请求无凭据，不核验节点授权。实际登记走 `POST /api/enroll`，体内提供大小写完全匹配的 `id` 和独立接入码 `code`。
 - `GET /api/invitations/batches?page=1` 按签发顺序倒序返回 `page,total,items`，每页 20 批。可选 `node` 按节点 ID 精确匹配，不区分大小写。只有 rc.12 开始签发的批次有记录。
 - `GET /api/invitations/batches/:id` 返回 `actor,createdAt,expiresAt,expected,now,counts,items` 等。每行的 `state` 为 `waiting`、`expired`、`claimed`、`offline`、`review`、`ready` 或 `inactive`。对有心跳的设备可检查 `lastSeen,reason,mismatch,localSlots,effectiveSlots,missingAgents,extraAgents,missingTags,extraTags,restricted`。`expected` 仅记录配置预期，未提供时为 `null`。实际权限由 Worker 和调度策略共同决定。被替换、撤销或恢复隔离的旧批次记录不会跟随同名的新设备。
 
@@ -1942,7 +1950,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 ```json
 {
   "kind": "worker.update",
-  "version": "1.0.0-rc.112",
+  "version": "1.0.0-rc.113",
   "nodes": ["pilot", "office-a", "office-b"],
   "phases": [{"count": 1, "minutes": 30}, {"count": 2, "minutes": 60}],
   "cpu": 95, "memory": 92, "minSuccess": 95
@@ -1970,7 +1978,7 @@ Paperclip 注入 PAPERCLIP_API_URL、PAPERCLIP_API_KEY、PAPERCLIP_AGENT_ID、PA
 {"enabled":true,"min":1,"base":2,"max":4,"cpu":70,"memory":85,"browser":1,"profiles":[{"agent":"research","kind":"browser"}]}
 ```
 
-类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/dispatch.md#动态并发与资源画像)。
+类型包括 office、browser、analysis、build、model 和 desktop。省略的智能体按 office 处理。详细规则见[调度说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/dispatch.md#动态并发与资源画像)。
 
 ## OpenClaw 模板与迁移
 

@@ -260,3 +260,20 @@ test('late file reports are evidence only and never create a downloadable or reu
   await api('jobs/'+id+'/artifact',undefined,404);
   await api('jobs',{...b,handoff:{jobs:[id]}},422);
 });
+
+test('administrator can lower the attachment total without reducing the file transfer limit',async t=>{
+  const {api,upload,user}=await fixture(t);
+  const {defaults,revision}=await api('drive/transfer-policy',{});
+  const values={...defaults,attachmentBytes:1048576};
+  const actor=user('reviewer');
+  await api('drive/transfer-policy',{revision,values},403,actor);
+  const next=await api('drive/transfer-policy',{revision,values});
+  assert.equal(next.maxBytes,10*2**30);
+  assert.equal((await api('state',undefined,200,actor)).attachmentLimit,1048576);
+  const job={agent:'review',prompt:'检查',handoff:{files:[
+    upload('报价.pdf',Buffer.alloc(700000)),upload('明细.xlsx',Buffer.alloc(350000))
+  ]}};
+  assert.match((await api('jobs',job,400,actor)).error,/1 MiB/);
+  await api('drive/transfer-policy',{revision:next.revision,values:defaults});
+  await api('jobs',job,201,actor);
+});

@@ -69,3 +69,38 @@
 }
 #rpFields .rpQuotaHead { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 #rpFields .rpQuotaHead button { flex:none; font-size:13px; padding:5px 9px; color:var(--blue); }
+
+/* Transfer rules and account quotas have separate approvals and actions. */
+#rpTxForm { margin-top:14px; }
+#rpTxForm[hidden] { display:none; }
+#rpTransfer .rpTxFields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px 16px; }
+#rpTransfer .rpTxField { display:grid; align-content:start; gap:7px; }
+#rpTransfer .rpTxField label { display:block; font-size:14px; color:var(--ink); font-weight:600; }
+#rpTransfer .rpTxAmount { display:grid; grid-template-columns:minmax(0,1fr) 100px; gap:8px; }
+#rpTransfer .rpTxAmount span { display:grid; place-items:center; background:#f4f7fb; border:1px solid var(--rule); border-radius:9px; }
+#rpTransfer .rpTxField :is(input,select) { min-height:44px; padding:7px 10px; font-size:16px; min-width:0; }
+#rpTransfer input:invalid { border-color:#cf703e; }
+#rpTransfer .rpTxField small { line-height:1.6; }
+#rpTransfer .rpSafety { margin:0; line-height:1.65; font-size:13px; }
+#rpTransfer #rpTxRate,#rpTxKinds p { margin:0; color:#506789; font-size:13px; line-height:1.65; }
+#rpTxNote { color:#125866; font-weight:500; margin-top:12px; }
+#rpTxNote:empty { display:none; }
+#rpTransfer #rpTxKinds { display:block; padding:0 12px; border:1px solid var(--rule); border-radius:10px; }
+#rpTxKinds summary { line-height:24px; padding:10px 0; font-size:14px; font-weight:600; }
+#rpTxKinds summary strong { font-weight:500; margin-left:4px; font-size:13px; }
+#rpTxGroups fieldset { min-inline-size:0; padding:0; margin:14px 0; border:none; }
+#rpTxGroups legend { padding:0; font-size:13px; color:var(--ink); margin-bottom:6px; font-weight:600; }
+#rpTxGroups fieldset>div { display:grid; grid-template-columns:repeat(auto-fill,minmax(90px,1fr)); gap:6px; }
+#rpTxGroups label { display:flex; align-items:center; gap:6px; min-height:44px; padding:6px 8px; cursor:pointer;
+  border-radius:8px; color:#506789; border:1px solid var(--rule); }
+#rpTxGroups label:has(:checked) { background:#f1f6ff; color:#174aab; border-color:#c7dafc; }
+#rpTxGroups input { width:16px; height:16px; margin:0; padding:0; accent-color:var(--blue); }
+#rpTxForm .rpLine>div { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(108px,1fr); gap:8px; }
+#rpTxForm .rpLine button { width:100%; margin:0; }
+@container (max-width:820px) {
+  #rpTransfer .rpTxFields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@container (max-width:575px) {
+  #rpTransfer .rpTxFields { grid-template-columns:minmax(0,1fr); gap:14px; }
+  #rpTxForm .rpLine>div { width:100%; grid-auto-columns:minmax(0,1fr); }
+}

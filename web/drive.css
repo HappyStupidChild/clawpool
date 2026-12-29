@@ -187,3 +187,29 @@ dialog#editor:has(#drTransfer) { width:min(96vw,1320px); max-width:100%; max-hei
   #drTransfer .ftTools>button {padding-inline:7px}
   .ftTools {gap:4px}
 }
+
+/* Shared progress and recovery controls for device, relay and space copies. */
+.ftMeter:not([hidden]) { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:#f3f7ff; padding:10px 12px; margin:8px 0; border:1px solid #dce7fb; border-radius:10px; }
+.ftMeter>div { min-width:0; flex:1 1 300px; display:grid; gap:3px; overflow-wrap:anywhere; }
+.ftMeter progress { display:block; width:100%; height:10px; accent-color:#2457d1; }
+.ftStats { color:#1e4682; font-size:13px; font-variant-numeric:tabular-nums; }
+.ftMeter .ftSpace { margin:0; color:#506580; font-size:12px; line-height:1.5; }
+.ftMeter button,.drSingle button { padding:6px 12px; min-height:36px; height:auto; white-space:normal; }
+.ftMeter .ftRetry,.ftMeter .ftPause { color:#2354bf; border-color:#c3d5fa; }
+.ftMeter .ftDiscard,.drSingle .ftStop { color:#ad2939; }
+.drSingle { min-width:0; overflow-wrap:anywhere; }
+.drSingle .drActions { justify-content:space-between; }
+.drSingle .drActions span { flex:1 1 180px; }
+#drTransfer .ftTabs button[hidden],.ftMeter[hidden],.ftMeter button[hidden],.drSingle button[hidden] { display:none; }
+#ftPolicy { cursor:help; }
+#drTransfer label:has([data-invalid]) { opacity:.68; cursor:help; }
+#drTransfer .ftRow>span { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:540px){
+  .ftMeter:not([hidden]) { padding:8px; gap:6px; }
+  .ftMeter button { flex:1 1 auto; min-height:40px; }
+  .ftMeter>div { flex-basis:100%; }
+  .ftStats { font-size:12px; }
+}
+#drTransfer .ftGuide { margin:2px 0 0; padding:0; color:#506580; font-size:12px; }
+#drTransfer .ftGuide summary { cursor:pointer; color:#2455c1; font-weight:500; }
+#drTransfer #ftLimits { line-height:1.6; padding-top:6px; }

@@ -1,12 +1,14 @@
 # 在调度端升级一台或多台 Worker
 
+**rc.113 大文件互传**　调度端和参与传输的 Worker 都需更新。支持 4 MiB 分块、断点续传和整文件 SHA-256 校验。升级后保留原目录授权。旧版设备仍按 5 MiB 处理。
+
 **rc.112 整夹复制**　在调度端勾选整个文件夹，执行机按当前授权处理。升级后可见各级目录过滤项数。无需为已开放的目录重新授权。
 
-**rc.111 文件互传与查址**　先升级调度端，再更新 Worker 并重新打开执行机控制台。已有文件共享授权保持不变。[双栏文件互传](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/drive.md#扫描文件和双向发送)在调度端操作。自动查址默认关闭。
+**rc.111 文件互传与查址**　先升级调度端，再更新 Worker 并重新打开执行机控制台。已有文件共享授权保持不变。[双栏文件互传](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/drive.md#扫描文件和双向发送)在调度端操作。自动查址默认关闭。
 
 **rc.110 更新顺序**　先升级调度端，再在「管理中心 → 版本与升级」核对签名包，选空闲设备分批升级 Worker。更新后从设备详情核对回报版本。旧 Worker 仍可连接，只有升级后的执行机才会按[新规则](delivery.md#怎样判断-openclaw-已完成任务)排除被截断的答复、推理和进度消息。旧任务不自动重新执行或改判。
 
-从 rc.91 起可在执行机控制台单独启用[远程管理清单和变更](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.112/docs/remote-center.md)。签名升级不会开启任何一项新授权。
+从 rc.91 起可在执行机控制台单独启用[远程管理清单和变更](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.113/docs/remote-center.md)。签名升级不会开启任何一项新授权。
 
 从 v1.0.0-rc.64 开始，管理员在[管理中心 → 版本与升级](http://127.0.0.1:4310/#management/versions)的「Worker 远程升级」区域管理运行在 Mac 上的后台执行程序。独立 Worker 使用原有出站心跳取回更新，无需给每台 Mac 新开端口或配置 GitHub 凭据。局域网、VPN 和公网 HTTPS 均沿用原接入方式。
 
@@ -17,7 +19,7 @@
 旧程序只能升级 OpenClaw，无法处理 Worker 自更新。先更新调度端，然后每台旧 Mac 只需完成一次引导。
 
 1. 在调度端暂停目标设备接单。等待运行任务、运维操作和补传全部结束，保留原 Worker 登录服务运行。
-2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.112/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.112)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
+2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.113/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.113)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
 3. 用原来运行 OpenClaw 的普通用户双击新包里的 `启用远程升级.command`。工具从 `local.clawpool.worker` 登录项识别原目录、节点和版本。核对后输入本机节点 ID，例如 `mini-01`。它使用随包提供的已签名程序，在原位置更新代码并请求登录服务重启。发生写入或请求重载错误时会尝试恢复旧文件。保留原登记、证书、密钥和补传目录。
 4. 等待管理页显示新版本、远程升级已授权或与目标版本一致。检查心跳、Gateway 与任务状态后恢复接单。引导结束时的终端提示只代表已请求重载。若没有新心跳，先从原目录检查登录项、日志和本地网络权限。
 

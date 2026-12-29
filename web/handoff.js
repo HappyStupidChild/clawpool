@@ -9,6 +9,7 @@ const pendingFileFlags=new WeakMap();
 // The controller reserves at least one byte per pending, nonempty output.
 function handoffBudget(sources,contextUnits=0,upstream=0){
   const records=new Map();
+  const limit=typeof pool==='object'&&pool?.attachmentLimit||5*1024*1024;
   for(const list of sources)for(const row of list)records.set(row.key,row);
   let count=upstream,bytes=0,units=contextUnits,incomplete=upstream>0;
   for(const row of records.values()){
@@ -20,7 +21,7 @@ function handoffBudget(sources,contextUnits=0,upstream=0){
     if(Number.isSafeInteger(row.units))units+=row.units;
   }
   const problem=count>6?'合并后将交接 '+count+' 份附件，最多 6 份。请减少资料或含文件的前序结果。':
-    bytes+upstream>5*1024*1024?'合并后附件将超过 5 MiB，请减少资料或含文件的前序结果。':
+    bytes+upstream>limit?'合并后附件将超过 '+limit/1048576+' MiB，请减少资料或含文件的前序结果。':
     units>128000?'已知文本超过 128,000 字符，请减少来源或先生成摘要。':'';
   const detail=[count?'附件 '+count+' / 6 份':'',bytes?'已知大小 '+formatSize(bytes):'',
     units?'已知文本 '+units.toLocaleString('zh-CN')+' 字符':''].filter(Boolean).join(' · ');
@@ -52,7 +53,7 @@ function createHandoffPicker({root,mode,onChange,initial={},expanded=false}){
       ${ordinary?`<label>要求交付的文件名（可选）<input class="handoffPublish" maxlength="100"
         spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="例如 复核报告.pdf"></label>
         <p class="handoffHint">留空仅要求文字。填写后需新版 Worker 同时交付文字和一个 1 MiB 以内的文件。支持 PDF、DOCX、XLSX、PPTX、PNG、JPG、JPEG、TXT、MD、CSV、JSON。</p>`:''}
-      <p class="handoffHint">${mode==='shared'?'供工作流步骤共用。':mode==='step'?'仅用于当前步骤。':''}最多 6 条本人完整结果与 6 份资料。选择结果会一同交接产出文件。全文与来源标注合计限 128,000 字符，附件最多 6 份、合计 5 MiB，接收端需支持附件。</p>
+      <p class="handoffHint">${mode==='shared'?'供工作流步骤共用。':mode==='step'?'仅用于当前步骤。':''}最多 6 条本人完整结果与 6 份资料。选择结果会一同交接产出文件。全文与来源标注合计限 128,000 字符，附件最多 6 份、合计 ${(pool.attachmentLimit||5242880)/1048576} MiB，接收端需支持附件。</p>
       <div class="handoffTabs"><button type="button" data-handoff-kind="jobs">历史结果</button>
         <button type="button" data-handoff-kind="documents">资料与附件</button></div>
       <input type="search" class="handoffQuery" aria-label="搜索交接来源" autocomplete="off" maxlength="100">

@@ -4,11 +4,12 @@ import {once} from 'node:events';
 import {master} from '../lib/access.mjs';
 import {localShare} from '../lib/worker-share.mjs';
 import {mkdirSync,mkdtempSync,rmSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
 import {launchPhone} from './phone-browser.mjs';
 
-const root=join(import.meta.dirname,'../.local/tmp');
+const projectTmp=join(import.meta.dirname,'../.local/tmp');
+const root=process.env.TMPDIR&&resolve(process.env.TMPDIR).startsWith(projectTmp+'/')?resolve(process.env.TMPDIR):projectTmp;
 mkdirSync(root,{recursive:true,mode:0o700});
 const temp=mkdtempSync(join(root,'qa-drive-'));
 const key=()=>randomBytes(32).toString('base64url'),admin=key(),workers={'mini-01':key(),'mini-02':key()};
@@ -16,8 +17,22 @@ const now=Date.now();
 const {server,pool,fleet}=createPoolServer({file:':memory:',admin,workers,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
 const folders=new Map();
 let pulse,holdRead;
-const tasks=[];
-const beat=id=>({id,share:folders.get(id)?.report(),instance:'qa',mock:false,cpu:12,memory:25,slots:3,agents:['main'],tags:[],running:[],acceptsAttachments:true,chatProtocol:1,
+const tasks=[],chunks=[],legacy=new Set();
+let pauseAfterFirst,held=false;
+const isRead=op=>op==='read'||op==='chunkRead';
+const waitFor=async(check,name)=>{
+  for(let i=0;i<300;i++){
+    if(await check())return;
+    await new Promise(r=>setTimeout(r,50));
+  }
+  assert.fail('Timed out waiting for '+name);
+};
+const report=id=>{
+  const share=folders.get(id)?.report();
+  if(legacy.has(id))delete share.chunks;
+  return share;
+};
+const beat=id=>({id,share:report(id),instance:'qa',mock:false,cpu:12,memory:25,slots:3,agents:['main'],tags:[],running:[],acceptsAttachments:true,chatProtocol:1,
     machine:{fingerprint:createHash('sha256').update(id).digest('hex'),hostname:id,agents:[{id:'main',name:id==='mini-01'?'市场调研员':'质量审核员'}],
       checkedAt:now,skills:[],ready:true,gateway:true,managed:true,model:'internal/research',
       delegation:{create:false,agents:false,slots:false,models:false,skills:false,upgrades:false,allowedAgents:['main'],
@@ -57,7 +72,7 @@ try{
   const origin='http://127.0.0.1:'+server.address().port;
   let active=false;
   pulse=setInterval(async()=>{
-    if(active)return;
+    if(active||held)return;
     active=true;
     try{
       for(const [id,share] of folders){
@@ -70,12 +85,17 @@ try{
         if(!ticket)continue;
         const {task}=await post('drive',{ticket,step:'take'});
         tasks.push(task.op);
-        if(task.op==='read'&&holdRead)await holdRead;
-        await post('drive',{ticket,step:'finish',result:share.handle(task)});
+        if(isRead(task.op)&&holdRead)await holdRead;
+        const result=await share.handle(task);
+        if(task.op.startsWith('chunk'))chunks.push({name:task.name,op:task.op,offset:task.offset,next:result.offset,removed:result.removed});
+        if(task.op==='chunkWrite'&&task.name===pauseAfterFirst&&task.offset===0){
+          held=true;pauseAfterFirst=null;
+        }
+        await post('drive',{ticket,step:'finish',result});
       }
     }catch(e){errors.push(e.message);}
     finally{active=false;}
-  },200);
+  },100);
   await p.goto(origin+'/#drive');await p.fill('#login [name=token]',admin);await press('#login [type=submit]');
   const click=action=>press('[data-dr="'+action+'"]');
   const settled=()=>p.waitForFunction(()=>{
@@ -252,16 +272,17 @@ try{
   await close();
   // Do not write after the operator closes a pending transfer while reading.
   await selectReports();
-  const reads=tasks.filter(op=>op==='read').length;
+  const reads=tasks.filter(isRead).length;
   let release;
   holdRead=new Promise(resolve=>{release=resolve;});
   await click('commit');
+  await waitFor(()=>tasks.filter(isRead).length>reads,'a pending Worker read');
   await p.waitForSelector('#drReport small:has-text("读取中")');
   await close();release();holdRead=null;
   await p.waitForFunction(()=>!document.querySelector('#editor[open]'));
-  for(let i=0;i<30&&(tasks.filter(op=>op==='read').length===reads||active);i++)await new Promise(r=>setTimeout(r,80));
-  await new Promise(r=>setTimeout(r,300));
-  assert.equal(tasks.filter(op=>op==='read').length,reads+1);
+  await waitFor(()=>!active,'Worker read completion');
+  await new Promise(r=>setTimeout(r,400));
+  assert.ok([1,2].includes(tasks.filter(isRead).length-reads),'Only in-flight reads may complete');
   assert.equal(pool.drive.listing(master,{}).items.length,0);
   await press('#drPath button:has-text("调研材料")');await p.waitForSelector('#drList article:has-text("访谈记录")');
 
@@ -497,6 +518,149 @@ try{
   assert.equal(await p.locator('#ftQueue .ftJob').count(),0);
   await close();await p.setViewportSize({width:1440,height:980});
 
+
+  // Use actual Worker tickets and durable files. Hold the second chunk so
+  // pause happens after an acknowledged write, even on a fast loopback link.
+  p.setDefaultTimeout(20000);
+  const chunk=4*1024*1024;
+  const largeBody=randomBytes(2*chunk+177);
+  const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+  const expectedDigest=digest(largeBody);
+  const bigName='分块传输.pdf',bigSource=join(temp,bigName);
+  writeFileSync(bigSource,largeBody);
+  const fileInput=left+' input[type=file]:not([webkitdirectory])';
+  const pickLarge=async path=>{
+    await p.setInputFiles(fileInput,path);
+    await p.waitForSelector(left+' .ftSend:enabled');
+  };
+  await openTransfer();await switchDevice('mini-02');
+  assert.match(await p.innerText('#ftPolicy'),/并发/);
+  await pickLarge(bigSource);
+  pauseAfterFirst=bigName;
+  await press(left+' .ftSend');
+  await waitFor(()=>held,'first durable chunk');
+  await p.waitForFunction(()=>document.querySelector('.ftMeter progress')?.value>0);
+  await press('.ftPause');
+  assert.match(await p.innerText('.ftStats'),/已暂停|暂停中/);
+  await verifySize(390,844);
+  await verifySize(1440,980);
+  held=false;
+  await new Promise(r=>setTimeout(r,450));
+  assert.equal(readdirSync(outRoot).includes(bigName),false,'Do not expose partial files');
+  await press('.ftPause');
+  await settled();
+  assert.match(await p.innerText('#ftQueue'),/已完成.*续传/);
+  assert.equal(await p.locator('.ftMeter progress').evaluate(el=>el.value),100);
+  assert.equal(digest(readFileSync(join(outRoot,bigName))),expectedDigest);
+  const written=name=>chunks.filter(r=>r.name===name&&r.op==='chunkWrite').map(r=>r.offset);
+  assert.deepEqual(written(bigName),[0,chunk,2*chunk]);
+  assert.ok(chunks.some(r=>r.name===bigName&&r.op==='chunkOpen'&&r.next>0),'Resume must use an existing checkpoint');
+
+  // Cancel an already paused copy. Ensure the Worker removes its staging
+  // record, not merely that the dialog stops displaying the file.
+  const stopName='停止分块.pdf',stopPath=join(temp,stopName);
+  writeFileSync(stopPath,largeBody);
+  await pickLarge(stopPath);
+  pauseAfterFirst=stopName;
+  await press(left+' .ftSend');
+  await waitFor(()=>held,'first chunk before cancellation');
+  await p.waitForFunction(()=>document.querySelector('.ftMeter progress')?.value>0);
+  await press('.ftPause');await press('.ftStop');held=false;
+  await settled();
+  assert.match(await p.innerText('#ftQueue'),/已停止/);
+  assert.ok(chunks.some(r=>r.name===stopName&&r.op==='chunkAbort'&&r.removed));
+  assert.equal(readdirSync(outRoot).includes(stopName),false);
+
+  // Re-open the panel after an interrupted request and re-select the exact
+  // same source and destination. Only the unacknowledged suffix is sent.
+  const retryName='断线恢复.pdf',retrySource=join(temp,retryName);
+  writeFileSync(retrySource,largeBody);
+  const transferRoute='**/api/drive/device';
+  const dropSecond=async route=>{
+    const body=route.request().postDataJSON();
+    if(body?.op==='chunkWrite'&&body.name===retryName&&body.offset===chunk)return route.abort('failed');
+    await route.continue();
+  };
+  await p.route(transferRoute,dropSecond);
+  await pickLarge(retrySource);await press(left+' .ftSend');await settled();
+  await p.unroute(transferRoute,dropSecond);
+  await p.waitForSelector('.ftRetry');
+  assert.deepEqual(written(retryName),[0]);
+  assert.equal(readdirSync(outRoot).includes(retryName),false);
+  await close();await openTransfer();await switchDevice('mini-02');
+  await pickLarge(retrySource);await send(left,'续传');
+  assert.deepEqual(written(retryName),[0,chunk,2*chunk]);
+  assert.equal(digest(readFileSync(join(outRoot,retryName))),expectedDigest);
+
+  // A Worker to pool transfer must be byte-identical, including the tail.
+  await p.selectOption(left+' .ftSource',reportsSpace);await settled();
+  await pickItem(right,bigName);await send(right,'已完成');
+  const largeEntry=listing('').find(r=>r.name===bigName);
+  assert.equal(pool.drive.version(master,largeEntry.head,false,true).sha256,expectedDigest);
+  await close();
+  await p.waitForSelector('#drList article:has-text("访谈记录")');
+
+  // Exercise the main file-space editor separately from the dual panes.
+  const storedName='空间分块.pdf',storedPath=join(temp,storedName);
+  const mainRow='#drList article:has-text("'+storedName+'")';
+  writeFileSync(storedPath,largeBody);
+  await click('upload');await p.setInputFiles('#fields [name=file]',storedPath);await save();
+  await p.waitForSelector(mainRow);
+  const stored=child(materials,storedName);
+  assert.equal(pool.drive.version(master,stored.head,false,true).sha256,expectedDigest);
+  await press(mainRow+' [data-dr=preview]');await p.waitForSelector('.drPreview:has-text("下载后查看")');await close();
+  await press(mainRow+' [data-dr=send]');await p.waitForSelector('#editorTitle:has-text("超过交接上限")');await close();
+  const newBody=randomBytes(chunk+2*1024*1024+17);
+  writeFileSync(storedPath,newBody);
+  await press(mainRow+' [data-dr=more]');await click('replace');
+  await p.setInputFiles('#fields [name=file]',storedPath);await save();
+  const changed=child(materials,storedName);
+  assert.equal(changed.versions,2);
+  assert.equal(pool.drive.version(master,changed.head,false,true).sha256,digest(newBody));
+  if(!touch){
+    await p.evaluate(()=>{
+      window.showSaveFilePicker=async opts=>(await navigator.storage.getDirectory()).getFileHandle(opts.suggestedName,{create:true});
+    });
+    await press(mainRow+' [data-dr=download]');
+    // Wait for publication, not just creation of the empty picker handle.
+    await waitFor(()=>p.evaluate(async ({name,size})=>{
+      try{
+        const h=await (await navigator.storage.getDirectory()).getFileHandle(name);
+        return (await h.getFile()).size===size&&!document.querySelector('#editor').open;
+      }catch{return false;}
+    },{name:storedName,size:newBody.length}),'verified browser file download');
+    assert.equal(await p.evaluate(async name=>{
+      const h=await (await navigator.storage.getDirectory()).getFileHandle(name);
+      const hash=await crypto.subtle.digest('SHA-256',await (await h.getFile()).arrayBuffer());
+      return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    },storedName),digest(newBody));
+  }
+
+  await openTransfer();await switchDevice('mini-02');
+  await pickItem(left,storedName);await send(left,'已完成');
+  assert.equal(digest(readFileSync(join(outRoot,storedName))),digest(newBody));
+  await close();
+
+  // A legacy capability report keeps small copies usable but must never
+  // attempt to send a large request via the old base64 protocol.
+  legacy.add('mini-02');
+  pool.transaction(()=>fleet.heartbeat(beat('mini-02')));
+  await openTransfer();await switchDevice('mini-02');
+  assert.match(await p.innerText('#ftPolicy'),/旧版 Worker.*5 MiB/);
+  const legacyStart=tasks.length;
+  await p.setInputFiles(fileInput,bigSource);
+  assert.match(await p.innerText(left+' .ftBottom'),/5 MiB/);
+  assert.equal(await p.isEnabled(left+' .ftSend'),false);
+  assert.deepEqual(tasks.slice(legacyStart),[]);
+  const tiny='兼容传输.txt';
+  await p.setInputFiles(fileInput,{name:tiny,mimeType:'text/plain',buffer:Buffer.from('兼容小文件')});
+  await send(left,'已完成');
+  assert.equal(readFileSync(join(outRoot,tiny),'utf8'),'兼容小文件');
+  assert.ok(tasks.slice(legacyStart).includes('put'));
+  assert.ok(!tasks.slice(legacyStart).some(s=>s.startsWith('chunk')));
+  await close();
+
+
   // An upload made while the dialog is open invalidates the whole folder.
   const target='article:has-text("访谈记录")';
   const parent=await p.getAttribute(target+' [data-dr=open]','data-id');
@@ -517,7 +681,7 @@ try{
   await save();await p.waitForSelector('#ccForm');
   assert.match(await p.innerText('#ccThread'),/采购场景/);
   assert.deepEqual(errors,[]);
-  console.log('PASS drive project, folder, versions, preview, rename, trash, dual pane, scan, mixed folder and file batches, nested and empty directories, duplicate protection, stale grants, exit, agent handoff and responsive layout');
+  console.log('PASS drive project, folder, versions, preview, rename, trash, dual pane, scan, mixed folder and file batches, nested and empty directories, duplicate protection, stale grants, chunked upload, pause, cancel, reconnect, replace, legacy compatibility, exit, agent handoff and responsive layout');
 }finally{
   clearInterval(pulse);await browser?.close();server.close();rmSync(temp,{recursive:true,force:true});
 }
