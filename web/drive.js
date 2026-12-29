@@ -9,7 +9,7 @@ function renderDrive(){
     <aside><h3>文件空间</h3><div id="drSpaces"></div>
       <div id="drStorage"></div>
       <div class="drActions"><button data-dr="bin">回收站</button>${isAdmin()?'<button data-dr="project">新建项目</button>':''}</div>
-      ${isAdmin()?'<button type="button" id="drDevice" data-dr="devices">设备与工作区</button>':''}
+      ${isAdmin()?'<button type="button" id="drDevice" data-dr="devices" class="primary">文件互传</button>':''}
       <a href="#knowledge">企业知识库与问答 ↗</a><a href="#files">资料库 ↗</a></aside>
     <div class="drMain">
       <div id="drTools"></div>
@@ -35,6 +35,7 @@ function renderDrive(){
     update(get('Storage'),`<small>我的资料用量</small><progress value="${Math.min(q.used,q.limit)}" max="${q.limit}"></progress><small>${formatSize(q.used)} / ${formatSize(q.limit)}<br>含资料库、旧版本和回收站</small>`);
     update(get('Tools'),`<div class="drHeading"><h2>${esc(s.name)}${trash?' · 回收站':''}</h2><div class="drActions">
       ${s.type==='project'&&isAdmin()?btn('project','共享设置',s.id):''}
+      ${isAdmin()&&!trash&&items.some(f=>f.kind==='file')?btn('batchExport','发送到设备'):''}
       ${write?btn('mkdir','新建文件夹')+btn('import','从资料库复制')+btn('upload','上传文件','','class="primary"'):''}</div></div>
       <small>${trash?'还原将放回原目录。永久删除会同时清除历史版本。':s.type==='private'?'仅当前账号可见。':s.type==='project'?'项目成员按授权访问。编辑者可以整理项目中的所有文件。':'本部门成员及运维人员可以读取。上传者与管理员可以修改。'}</small>`);
     root.querySelector('[data-dr=bin]').textContent=trash?'返回文件':'回收站';
@@ -193,85 +194,490 @@ function renderDrive(){
         '确认',()=>[dr,{...ref(v.item),version:id,confirm:true}]);
     };
   }
-  async function remote(source){
-    const {devices}=await read('device',{op:'devices'});
-    if(!current())return;
-    const options=devices.flatMap(n=>[{...n,key:n.id},...(n.spaces||[]).map(s=>({...n,...s,key:n.id+'/'+s.agent,
-      label:n.agents.find(a=>a.id===s.agent)?.name||s.agent}))]).filter(n=>n.mode!=='off'&&(!source||n.mode==='write'));
-    info(source?'复制到设备 · '+source.name:'设备与智能体工作区',`<div class="drRemote">
-      <p>在执行机控制台开启「设备文件共享」。工作区只显示本机明确共享的子目录。支持预览 UTF-8 文本并编辑另存，不覆盖原件。每次操作等待心跳确认。</p>
-      <label>${source?'可写设备':'已授权设备'}<select id="drNode"><option value="">${options.length?'请选择设备':'暂无可用设备'}</option>
-      ${options.map(n=>`<option value="${esc(n.key)}" ${n.online?'':'disabled'}>${esc(n.key)} · ${esc(n.agent?'工作区 · '+n.label:n.name||'设备目录')} · ${n.mode==='read'?'只读':'可新增'}${!n.online?' · 离线':''}</option>`).join('')}</select></label>
-      <div id="drFolder"></div><p role="status" id="drFeedback"></p>
-      <div id="drRemoteRows"></div></div>`);
+
+  const maxBatch=20;
+  // Filter common sensitive names before a browser file body is read. Both
+  // ends of a transfer also enforce the independent Worker filename policy.
+  const localSensitive=/(?:^|[ ._-])(?:api[-_]?keys?|credentials?|access[-_]?keys?|passwords?|secrets?|tokens?|auth(?:orization)?|cookies?|private[-_]?keys?|keychains?|openclaw|id_(?:ed25519|rsa)|cp_[a-z0-9_-]{43}|sk-[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9_-]{16,})(?:[ ._-]|$)|密码|密钥|私钥|口令|令牌|凭据|^clawpool-(?:shared-|worker(?:$|[-_]))|\.share\.json$|^node_modules$/iu;
+  const excluded=s=>s.startsWith('.')||localSensitive.test(s.normalize('NFKC'))||
+    /^(?:identity|soul|memory|user|agents|tools|bootstrap|heartbeat)\.md$|\.(?:keychain-db|app|bundle|photoslibrary|photolibrary|mailbox|keychain)$/i.test(s);
+  const deviceFile=r=>r.size>0&&r.size<=5242880&&r.name.length<=140&&r.name===r.name.trim()&&
+    !excluded(r.name)&&!/[\\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(r.name)&&/\.(txt|md|csv|json|pdf|docx|xlsx|pptx|png|jpe?g|webp)$/i.test(r.name);
+  const nameKey=s=>s.normalize('NFC').toLowerCase();
+  const batchInfo=files=>files.length+' 个文件 · '+formatSize(files.reduce((n,f)=>n+f.size,0));
+  const sourceTitle=s=>[s.node?.caption||s.spaceName||'此电脑',...(s.path||[]),s.name].join(' / ');
+  const fileGuide='支持 TXT、MD、CSV、JSON、PDF、DOCX、XLSX、PPTX、PNG、JPG、JPEG、WEBP。每个文件非空且不超过 5 MiB。';
+  const asSource=r=>({name:r.name,size:r.size,version:r.head,spaceName:data.space.name});
+  function chooseFiles(title,files,caption,initial=false,preferred){
+    info(title,`<section class="drRemote"><p>${esc(caption)} 每批最多 ${maxBatch} 项，文件将放在同一目标目录。${fileGuide}</p>
+      <div id="drPicks">${files.map((r,i)=>`<label class="drChoice">
+        <input type="checkbox" value="${i}" ${deviceFile(r)?(initial&&files.length<=maxBatch?'checked':''):'disabled'}>
+        <span>${esc([...(r.path||[]),r.name].join(' / '))}<small>${formatSize(r.size)}${deviceFile(r)?'':' · 不支持此名称、格式或大小'}</small></span></label>`).join('')||'没有可发送的文件。'}</div>
+      <div class="drActions"><small role="status" id="drPicked"></small>${btn('chooseDevice','选择接收设备','','class="primary"')}</div></section>`);
+    const panel=$('#drPicks'),go=$('#fields [data-dr=chooseDevice]');
+    const chosen=()=>[...panel.querySelectorAll('input:checked')].map(c=>files[+c.value]);
+    panel.onchange=()=>{
+      const selected=chosen();
+      go.disabled=!selected.length||selected.length>maxBatch;
+      $('#drPicked').textContent=selected.length>maxBatch?'每批最多 '+maxBatch+' 项':batchInfo(selected);
+    };
+    go.onclick=()=>remote(chosen(),false,preferred);
+    panel.onchange();
+  }
+  function fromComputer(picker,preferred){
+    if(!picker.files.length)return;
+    const files=[];
+    // Do not read file bodies here. The browser selection is only a preview.
+    for(const file of picker.files){
+      const path=file.webkitRelativePath?.split('/').slice(0,-1)||[];
+      if(path.some(excluded)||excluded(file.name))continue;
+      files.push({file,name:file.name,size:file.size,path});
+      if(files.length>1000)break;
+    }
+    if(files.length>1000){info('请缩小选择范围','<p>本次选择超过 1000 项，请分批选择较小的目录。</p>');return;}
+    chooseFiles('从此电脑发送到设备',files,'已跳过隐藏项和常见敏感名称，请核对文件内容。仅发送勾选的文件，不保留目录层级。',!picker.webkitdirectory,preferred);
+  }
+  const directoryChoices=devices=>devices.flatMap(n=>[{...n,key:n.id,caption:n.id+' · '+(n.name||'共享目录')},
+          ...(n.folders||[]).map(s=>({...n,folder:s.id,label:s.label,mode:s.mode,key:n.id+'/folder/'+s.id,caption:n.id+' · 授权目录 · '+s.label})),
+          ...(n.spaces||[]).map(s=>({...n,...s,key:n.id+'/'+s.agent,caption:n.id+'/'+s.agent+' · 工作区 · '+(n.agents.find(a=>a.id===s.agent)?.name||s.agent)}))
+        ]).filter(n=>n.mode!=='off');
+  async function transfer(){
+    const btn=(c,title,content=esc(title))=>`<button type="button" class="${c}" title="${title}" aria-label="${title}">${content}</button>`;
+    const layout=left=>`<section class="ftSide ${left?'ftLeft':'ftRight'}" data-loading="true">
+      <div class="ftTitle">${icon(left?'mini':'server')}<b>${left?'本地与调度端':'远程执行机'}</b><span></span></div>
+      <select class="ftSource" aria-label="${left?'本地目录或文件空间':'设备与共享目录'}"></select>
+      <div class="ftBar">${btn('ftUp','返回上一级','↑')}<div class="ftPath"></div>${btn('ftReload','刷新目录',icon('refresh'))}${btn('ftNew','新建文件夹',icon('add'))}</div>
+      <div class="ftTools">${left?`${window.showDirectoryPicker?btn('ftDisk','本机文件夹'):''}${btn('ftFiles','本机文件')}<input type="file" multiple hidden>`:
+        `<input class="ftQuery" type="search" placeholder="搜索子目录" aria-label="按名称查找" maxlength="140">${btn('ftScan','扫描')}`}
+        ${btn('ftSend primary',left?'发送到执行机':'发送到左侧',left?'发送 →':'← 发送')}</div>
+      <div class="ftTable"></div><div class="ftBottom"><span role="status"></span><div></div></div>
+    </section>`;
+    info('文件互传',`<div id="drTransfer"><div class="ftPanels">${layout(true)}${layout(false)}</div>
+      <div class="ftTabs">${btn('ftPending','传输列表')}${btn('ftHistory','传输日志')}
+        <span role="status" id="ftCount"></span>${btn('ftStop','停止')}${btn('ftClear','清除已完成')}</div>
+      <div id="ftQueue" aria-live="polite"></div>
+      <div class="ftFoot"><small>批量复制最多 20 项 · 每个文件最多 5 MiB · 不覆盖同名文件</small><button type="button" id="drMore">预览、另存与设备间复制</button></div>
+    </div>`);
+    const box=$('#drTransfer'),live=()=>current()&&isAdmin()&&box.isConnected&&$('#editor').open;
+    const active=()=>live()&&ready();
+    const one=s=>box.querySelector(s),text=(el,t)=>{el.textContent=t;el.title=t;};
+    const panel=selector=>{
+      const host=one(selector),find=s=>host.querySelector(s);
+      return {host,find,select:find('.ftSource'),table:find('.ftTable'),note:find('.ftBottom span'),
+        path:[],items:[],selected:new Set(),options:[],page:1,loaded:false,loading:true};
+    };
+    const left=panel('.ftLeft'),right=panel('.ftRight'),sides=[left,right];
+    let running=false,stop=false,logs=false,queue=[],history=[],modified=false;
+    const record=()=>{if(modified&&current())void load();};
+    $('#editor').addEventListener('close',record,{once:true});
+    const nameOf=x=>typeof x==='string'?x:x.name;
+    const route=s=>[s.target?.caption||'目录',...s.path.map(nameOf)].join(' / ');
+    const parent=s=>s.path.at(-1)?.id||'';
+    const call=(s,op,more={})=>read('device',{op,node:s.target.id,identity:s.target.identity,agent:s.target.agent,
+      folder:s.target.folder,path:s.path,...more});
+    const status=()=>{
+      box.dataset.running=String(running);
+      one('#drMore').disabled=running;
+      for(const s of sides){
+        const other=s===left?right:left;
+        const blocked=s.loading||running,write=s.loaded&&s.target?.mode==='write';
+        s.host.dataset.loading=String(s.loading);
+        s.select.disabled=blocked||!s.options.length;
+        s.find('.ftUp').disabled=blocked||(!s.path.length&&!s.scan);
+        s.find('.ftNew').disabled=blocked||!write||s.scan;
+        s.find('.ftReload').disabled=blocked;
+        for(const el of s.host.querySelectorAll('.ftDisk,.ftFiles,.ftTable input:not([data-invalid]),.ftTable button,.ftPath button,.ftBottom button'))el.disabled=blocked;
+        if(s===right)for(const el of s.host.querySelectorAll('.ftScan,.ftQuery'))el.disabled=blocked||!s.target?.scan;
+        const send=s.find('.ftSend');
+        send.disabled=blocked||!s.loaded||!s.selected.size||s.selected.size>20||other.loading||!other.loaded||other.target?.mode!=='write'||other.scan;
+        send.title=other.scan?'请退出对面的扫描结果，选择目标目录':other.target?.mode==='read'?'目标只允许读取':s.selected.size>20?'每次最多选择 20 个文件':'复制到 '+route(other);
+        if(s.loaded&&!s.loading){
+          const selected=[...s.selected].map(i=>s.items[i]);
+          text(s.note,(s.hint?s.hint+' · ':'')+(selected.length?'已选 '+batchInfo(selected):s.total+' 项'));
+        }
+      }
+      one('.ftStop').hidden=!running;one('.ftStop').disabled=stop;one('.ftClear').disabled=running;
+    };
+    function draw(s){
+      const {path,items,target}=s;
+      const crumbs=['根目录',...path.map(nameOf)];
+      s.find('.ftPath').innerHTML=crumbs.map((x,i)=>`<button type="button" data-level="${i}" title="${esc(x)}">${esc(x)}</button>`).join('<span>/</span>');
+      s.find('.ftPath').scrollLeft=s.find('.ftPath').scrollWidth;
+      text(s.find('.ftTitle span'),target.mode==='write'?'可新增':target.kind==='files'?'仅发送':'只读');
+      s.find('.ftBottom div').innerHTML=s.pages>1?`${s.page>1?btn('ftPrev','上一页','‹'):''}${s.page}/${s.pages}${s.page<s.pages?btn('ftNext','下一页','›'):''}`:'';
+      s.table.innerHTML=`<div class="ftHead"><span>名称</span><span>大小</span><span>类型</span><span>修改时间</span></div>`+
+        (items.map((f,i)=>{
+          const filename=esc(f.name),hint=f.path?.length?esc(f.path.join(' / ')):'';
+          const when=f.updated?new Date(f.updated).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'—';
+          return `<div class="ftRow" data-index="${i}">
+            ${f.folder?`<button type="button" class="ftOpen" title="${filename}"><i></i><span>${filename}</span></button>`:
+              `<label title="${filename}"><input type="checkbox" ${deviceFile(f)?'':'disabled data-invalid'}><span>${filename}</span></label>`}
+            <span>${f.folder?'—':formatSize(f.size)}</span><span>${f.folder?'文件夹':esc(fileType(f.name))}</span><span>${when}</span>
+            ${hint?`<small>${hint}</small>`:''}</div>`;
+        }).join('')||'<p>此处没有可显示的文件</p>');
+      s.table.scrollTop=0;
+    }
+    function choose(s,key){
+      s.select.replaceChildren(...s.options.map(o=>new Option(o.caption+(o.unavailable?'':o.online===false?' · 离线':o.mode==='read'?' · 只读':''),o.key)));
+      for(const o of s.select.options)o.disabled=s.options[o.index].online===false;
+      s.target=s.options.find(x=>x.online!==false&&x.key===key)||s.options.find(x=>x.online!==false);
+      s.select.value=s.target?.key||'';
+    }
+    async function refresh(s,path=[],page=1,scan=false,devices=false){
+      if(!live())return;
+      s.path=path;s.scan=scan;s.page=page;s.loading=true;s.loaded=false;s.selected.clear();
+      s.table.textContent='';s.find('.ftBottom div').replaceChildren();s.find('.ftPath').textContent='';
+      text(s.note,'读取中…');status();
+      try{
+        if(devices){
+          const result=await read('device',{op:'devices'});
+          const prior=s.target;
+          s.options=directoryChoices(result.devices);
+          const ids=new Set(s.options.map(x=>x.id));
+          for(const n of pool.nodes||[]){
+            if(!n.mock&&!ids.has(n.id))s.options.push({id:n.id,key:'no-grant/'+n.id,online:false,unavailable:true,
+              caption:n.id+' · '+(!n.online?'离线':!n.machine?.managed?'未开受限管理':'未共享目录')});
+          }
+          choose(s,prior?.key);
+          if(prior&&(!s.target||prior.key!==s.target.key||prior.identity!==s.target.identity)){
+            s.target=null;s.select.value='';left.selected.clear();if(left.loaded)draw(left);
+            throw Error('设备或授权已变化，请重新选择并核对目录。');
+          }
+        }
+        const t=s.target;
+        if(!t){
+          const names=s.options.slice(0,8).map(n=>n.caption+(n.unavailable?'':' · 离线'));
+          s.table.innerHTML='<p>暂无可用的共享目录</p><p>'+names.map(esc).join('<br>')+'</p>'+
+            '<p>首次使用请在执行机控制台的「设备文件共享」选择目录并保存，随后点刷新。日常传输无需在执行机上确认。</p>';
+          s.find('.ftTitle span').textContent='等待共享';text(s.note,'请核对在线状态与目录授权');return;
+        }
+        s.pages=1;s.hint='';
+        if(t.kind==='pool'){
+          const v=await read('list',{space:t.id,parent:parent(s),page});
+          s.path=v.path;
+          const {name,type,revision}=v.space;
+          s.expected={type,name,revision,path:v.path};
+          s.items=v.items.map(f=>({...f,folder:f.kind==='folder',version:f.head}));
+          s.total=v.total;s.pages=Math.ceil(v.total/50);
+        }else{
+          const v=t.kind==='disk'?await t.disk.list(path):t.kind==='files'?{items:t.items}:
+            scan?await call(s,'scan',{query:s.find('.ftQuery').value.trim()}):await call(s,'list');
+          s.items=v.items;s.total=v.items.length;
+          s.hint=v.truncated?'结果不完整，请进入子目录':scan?'扫描结果 · ↑ 退出':'';
+        }
+        if(!live())return;
+        s.loaded=true;draw(s);
+      }catch(e){text(s.note,e.message);s.table.textContent=e.message;}
+      finally{s.loading=false;if(live())status();}
+    }
+    function progress(){
+      one('.ftPending').setAttribute('aria-pressed',String(!logs));one('.ftHistory').setAttribute('aria-pressed',String(logs));
+      one('#ftCount').textContent=queue.length?queue.filter(r=>r.finished).length+' / '+queue.length:'';
+      const rows=logs?history:queue;
+      one('#ftQueue').innerHTML=rows.map(r=>`<div class="ftJob" data-kind="${r.kind||''}"><b title="${esc(r.file.name)}">${esc(r.file.name)}</b><span title="${esc(r.route)}">${esc(r.route)}</span><span>${esc(r.message)}</span></div>`).join('')||
+        '<p>'+(logs?'暂无传输记录':'在一侧勾选文件，确认另一侧目录后点击发送。')+'</p>';
+    }
+    const key=()=>Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+    async function send(from,to){
+      if(!active()||running||from.find('.ftSend').disabled)return;
+      running=true;stop=logs=false;status();
+      const dest=to.target,src=from.target,seen=new Set(to.items.map(f=>nameKey(f.name)));
+      queue=[...from.selected].map(i=>({file:from.items[i],route:route(from)+' → '+route(to),message:'等待中'}));
+      try{
+        for(const r of queue){
+          const f=r.file,{name,version}=f;
+          let writing=false;
+          try{
+            if(!live())return;
+            if(stop||!active()){r.message='已停止';continue;}
+            if(seen.has(nameKey(name))){r.message='已跳过 · 同名';continue;}
+            r.message='读取中';progress();
+            const body=src.kind==='pool'?(await read('read',{version})).data:
+              src.kind==='files'?await bytes(f.file):src.kind==='disk'?await bytes(await src.disk.read(from.path,f)):
+              (await call(from,'read',{name,version,path:f.path||from.path})).data;
+            if(!live())return;
+            if(stop||!active()){r.message='已停止';continue;}
+            r.message='正在写入';writing=true;progress();
+            if(dest.kind==='pool'){
+              await request('drive/upload',{space:dest.id,parent:parent(to),expected:to.expected,name,data:body},key());modified=true;
+            }else if(dest.kind==='disk')await dest.disk.put(to.path,name,body);
+            else await call(to,'put',{name,data:body});
+            seen.add(nameKey(name));r.kind='done';r.message='已完成 · '+formatSize(f.size);
+          }catch(e){
+            r.kind='error';
+            if(writing&&(!e.status||e.status>=500)){stop=true;r.message='未确认，先核对目标 · '+e.message;}
+            else{r.message=/同名/.test(e.message)?'已跳过 · 同名':'失败 · '+e.message;if([401,403,409].includes(e.status))stop=true;}
+          }finally{
+            r.finished=true;
+            history.unshift({file:{name},message:r.message,route:r.route,kind:r.kind});
+            history.length=Math.min(100,history.length);if(live())progress();
+          }
+        }
+        if(live()){
+          from.selected.clear();draw(from);
+          if(queue.some(r=>r.kind==='done'))await refresh(to,to.path,to.page);
+        }
+      }finally{running=false;stop=false;if(live()){progress();status();}}
+    }
+    for(const s of sides){
+      const click=(selector,fn)=>{s.find(selector).onclick=()=>{if(active()&&!s.loading&&!running)void fn();};};
+      s.select.onchange=()=>{
+        s.target=s.options.find(t=>t.key===s.select.value);
+        void refresh(s);
+      };
+      click('.ftUp',()=>refresh(s,s.scan?s.path:s.path.slice(0,-1)));
+      click('.ftReload',()=>refresh(s,s.path,s.page,false,s===right));
+      click('.ftSend',()=>send(s,s===left?right:left));
+      click('.ftNew',async()=>{
+        const name=prompt('在 '+route(s)+' 新建文件夹')?.trim();if(!name)return;
+        s.loading=true;status();
+        try{
+          const t=s.target;
+          if(t.kind==='pool'){await request('drive/mkdir',{space:t.id,parent:parent(s),name},key());modified=true;}
+          else if(t.kind==='disk')await t.disk.mkdir(s.path,name);
+          else await call(s,'mkdir',{name});
+          await refresh(s,s.path);
+        }catch(e){s.loading=false;status();text(s.note,e.message);}
+      });
+      s.host.addEventListener('click',e=>{
+        if(!active()||s.loading||running)return;
+        const b=e.target.closest('button');
+        if(!b)return;
+        if(b.dataset.level!==undefined)void refresh(s,s.path.slice(0,+b.dataset.level));
+        if(b.matches('.ftPrev,.ftNext'))void refresh(s,s.path,s.page+(b.matches('.ftPrev')?-1:1));
+        if(b.matches('.ftOpen')){
+          const f=s.items[+b.closest('[data-index]').dataset.index];
+          void refresh(s,[...(f.path||s.path),s.target.kind==='pool'?{id:f.id,name:f.name}:f.name]);
+        }
+      });
+      s.table.onchange=e=>{
+        if(!e.target.matches('input[type=checkbox]'))return;
+        const i=+e.target.closest('[data-index]').dataset.index;
+        if(e.target.checked)s.selected.add(i);else s.selected.delete(i);status();
+      };
+    }
+    right.find('.ftScan').onclick=()=>refresh(right,right.path,1,true);
+    right.find('.ftQuery').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();right.find('.ftScan').click();}};
+    const local=t=>{
+      left.options=left.options.filter(x=>x.kind==='pool');left.options.unshift(t);
+      choose(left,t.key);void refresh(left);
+    };
+    if(left.find('.ftDisk'))left.find('.ftDisk').onclick=async()=>{
+      if(running||!active())return;
+      left.loading=true;status();
+      try{
+        const disk=await chooseDriveFolder(s=>!excluded(s),active);
+        if(active())local({kind:'disk',disk,mode:'write',caption:'本机 / '+disk.label,key:'$local'});
+        else{left.loading=false;status();}
+      }catch(e){
+        left.loading=false;status();
+        if(e.name!=='AbortError')text(left.note,e.message);
+      }
+    };
+    const picker=left.find('input[type=file]');
+    left.find('.ftFiles').onclick=()=>picker.click();
+    picker.onchange=()=>{
+      if(!active()||running||left.loading)return;
+      const files=Array.from(picker.files);picker.value='';
+      if(!files.length)return;
+      if(files.length>20||!files.every(deviceFile)){text(left.note,'每次最多选择 20 个文件。'+fileGuide);return;}
+      local({kind:'files',mode:'read',key:'$files',caption:'本机 / 已选文件',
+        items:files.map(f=>({name:f.name,size:f.size,updated:f.lastModified,file:f}))});
+      for(const c of left.table.querySelectorAll('input:enabled'))c.click();
+    };
+    one('.ftHistory').onclick=()=>{logs=true;progress();};
+    one('.ftPending').onclick=()=>{logs=false;progress();};
+    one('.ftClear').onclick=()=>{if(!running){if(logs)history=[];else queue=queue.filter(x=>!x.finished);progress();}};
+    one('.ftStop').onclick=()=>{stop=true;status();};
+    one('#drMore').onclick=()=>{if(!running&&active())void remote();};
+    progress();
+    left.options=data.spaces.map(x=>({...x,kind:'pool',key:x.id,caption:'调度端 / '+x.name,mode:x.role==='read'?'read':'write'}));
+    choose(left,data.space.id);
+    await Promise.all([refresh(left,data.trash?[]:data.path),refresh(right,[],1,false,true)]);
+  }
+
+  async function remote(sources=[],toPool=false,preferred){
+    const sending=sources.length>0;
+    const title=toPool?'存到调度端':sending?'复制到设备':'设备与智能体工作区';
+    info(title,`<div class="drRemote">
+      <fieldset id="drScope">
+        ${sending?`<details id="drPreview" open><summary>待发送 · ${batchInfo(sources)}</summary>
+          <ul>${sources.map(src=>'<li>'+esc(sourceTitle(src))+'</li>').join('')}</ul>
+          <small>保留原件。仅复制文件，不保留目录层级，同名项会跳过。传输过程中请保持此窗口打开。</small></details>`:
+          '<p>执行机控制台的「设备文件共享」可授权本机文件夹。管理员只能浏览已授权的目录，打开文件或发送时才读取内容。</p>'}
+        <label>${toPool?'调度端可写空间':sending?'目标设备与目录':'设备与授权目录'}<select id="drNode" disabled><option value="">正在读取…</option></select></label>
+        <div id="drFolder"></div>
+      </fieldset>
+      <div id="drProgress"><span role="status" id="drFeedback"></span><button type="button" id="drStop" hidden>停止后续传输</button></div>
+      <div id="drReport"></div><fieldset id="drEntries">
+        <div id="drSelection"></div><div id="drRemoteRows"></div></fieldset></div>`);
     const box=$('#fields .drRemote'),select=$('#drNode'),folder=$('#drFolder'),feedback=$('#drFeedback'),rows=$('#drRemoteRows');
-    const live=()=>current()&&box.isConnected&&$('#editor').open;
-    let node,path=[],items=[],running=false;
-    const call=(target,route,op,other={})=>read('device',{node:target.id,agent:target.agent,identity:target.identity,path:route,op,...other});
-    const contents=src=>src.node?call(src.node,src.path,'read',{name:src.name,version:src.version}):read('read',{version:src.version});
+    const scope=$('#drScope'),entries=$('#drEntries'),selection=$('#drSelection'),report=$('#drReport'),stop=$('#drStop');
+    const live=()=>current()&&isAdmin()&&box.isConnected&&$('#editor').open;
+    let node,path=[],items=[],running=false,options=[],dest,stopping=false,scanning=false;
+    const call=(target,route,op,other={})=>read('device',{node:target.id,agent:target.agent,folder:target.folder,identity:target.identity,path:route,op,...other});
+    const contents=src=>src.file?bytes(src.file):src.node?
+      call(src.node,src.path,'read',{name:src.name,version:src.version}).then(x=>x.data):read('read',{version:src.version}).then(x=>x.data);
     const perform=async fn=>{
       if(running||!live())return;
       box.setAttribute('aria-busy','true');
-      select.disabled=running=true;
-      feedback.textContent='正在等待执行机响应…';
+      entries.disabled=scope.disabled=running=true;
+      feedback.textContent=toPool?'正在读取文件空间…':'正在等待执行机响应…';
       try{const message=await fn();if(live())feedback.textContent=message||'';}
       catch(e){if(live())feedback.textContent=e.message;}
-      finally{select.disabled=running=false;box.removeAttribute('aria-busy');}
+      finally{entries.disabled=scope.disabled=running=false;box.removeAttribute('aria-busy');stop.hidden=true;}
     };
-    async function list(parts){
-      rows.replaceChildren();folder.replaceChildren();items=[];
-      const result=await call(node,parts,'list');
+    const itemPath=item=>item.path||path;
+    const remoteSource=item=>({node,name:item.name,size:item.size,version:item.version,path:itemPath(item)});
+    const rootName=()=>toPool?'根目录':node.folder?node.label:node.agent?node.agent+' · 工作区共享目录':'共享根目录';
+    const crumbs=()=>`<div class="drActions drCrumbs">${btn('dir',esc(rootName()),'0')}${path.map((part,i)=>btn('dir',esc(part),String(i+1))).join(' / ')}</div>`;
+    const picked=()=>[...rows.querySelectorAll('input:checked')].map(c=>remoteSource(items[+c.value]));
+    const pickSummary=()=>{
+      const selected=picked();
+      selection.querySelector('small').textContent=selected.length>maxBatch?'每批最多 '+maxBatch+' 项':batchInfo(selected);
+      for(const b of selection.querySelectorAll('button'))b.disabled=!selected.length||selected.length>maxBatch;
+    };
+    function showEntries(){
+      selection.innerHTML=sending||!items.some(f=>!f.folder)?'':`<small role="status"></small><div class="drActions">${btn('collect','存到调度端','','class="primary"')}${btn('relay','复制到设备')}</div>`;
+      rows.innerHTML=items.map((r,i)=>`<article class="drEntry">
+        <label class="drChoice">${sending||r.folder?'':`<input type="checkbox" value="${i}">`}
+          <span><b>${esc(r.name)}</b><small>${r.folder?'文件夹':formatSize(r.size)+' · '+date(r.updated)}</small>
+          ${scanning?'<small>'+esc([rootName(),...itemPath(r)].join(' / '))+'</small>':''}</span></label>
+        <div class="drActions">${r.folder?btn('enter','进入',String(i)):sending?'':(scanning?btn('locate','定位',String(i)):'')+
+          (/\.(txt|md|csv|json)$/i.test(r.name)&&r.size<=262144?btn('text',node.mode==='write'?'预览与编辑':'预览',String(i)):'')+
+          btn('receive','下载',String(i))+btn('keep','存到个人文件',String(i))+btn('forward','复制到设备',String(i))}</div></article>`).join('')||'<p>没有可显示的项目。</p>';
+      if(selection.firstChild)pickSummary();
+    }
+    rows.onchange=pickSummary;
+    async function list(parts,query){
+      rows.replaceChildren();folder.replaceChildren();selection.replaceChildren();items=[];dest=null;
+      scanning=query!==undefined;
+      const result=await call(node,parts,scanning?'scan':'list',scanning?{query}:{});
       if(!live())return;
       path=parts;items=result.items;
-      folder.innerHTML=`<div class="drActions">${btn('dir',node.agent?esc(node.agent)+' · 工作区共享目录':'共享根目录','0')}${path.map((part,i)=>btn('dir',esc(part),String(i+1))).join(' / ')}</div>
-        ${node.mode==='write'?`<label>新目录名称<input id="drNewName" maxlength="140" list="drAgentFolders" placeholder="输入名称或选择智能体编号"></label>
+      folder.innerHTML=crumbs()+(sending?'':node.scan?`<div class="drActions drScan"><input id="drQuery" maxlength="140" type="search" placeholder="按文件名筛选，可留空" aria-label="文件名筛选">${btn('scan','扫描含子目录')}${scanning?btn('reset','退出扫描'):''}</div>`:'<small>新版 Worker 可扫描子目录。</small>')+
+        (scanning?`<p class="drScanResult">已检查 ${result.scanned} 项，匹配 ${items.length} 项。${result.truncated?'仅显示部分结果。请进入子目录缩小范围，并核对读取权限。':''}</p>`:'')+
+        (node.mode==='write'&&!scanning?`<label>新目录名称<input id="drNewName" maxlength="140" list="drAgentFolders" placeholder="输入名称或选择智能体编号"></label>
         <datalist id="drAgentFolders">${node.agents.map(a=>`<option value="${esc(a.id)}">${esc(a.name||a.id)}</option>`).join('')}</datalist>
-        <div class="drActions">${btn('newdir','新建文件夹')}${source?btn('commit','确认复制到此目录','','class="primary"'):btn('put','从电脑上传')}<input type="file" id="drLocalFile" hidden></div>`:''}`;
-      rows.innerHTML=items.map((r,i)=>`<article><b>${esc(r.name)}</b> <small>${r.folder?'文件夹':formatSize(r.size)+' · '+date(r.updated)}</small>
-        <div class="drActions">${r.folder?btn('enter','进入',String(i)):source?'':(/\.(txt|md|csv|json)$/i.test(r.name)&&r.size<=262144?btn('text',node.mode==='write'?'预览与编辑':'预览',String(i)):'')+btn('receive','下载',String(i))+btn('keep','存到个人文件',String(i))+btn('forward','复制到设备',String(i))}</div></article>`).join('')||'<p>目录中没有可显示的文件。</p>';
-      const f=$('#drLocalFile');
-      if(f)f.onchange=()=>{
-        const file=f.files[0];
-        if(!file)return;
-        void perform(async()=>{
-          const data=await bytes(file);
-          if(!live())return;
-          await call(node,path,'put',{name:file.name,data});
-          await list(path);
-          return '已上传到设备共享目录。';
-        });
+        <div class="drActions">${btn('newdir','新建文件夹')}${sending?btn('commit','确认复制到此目录','','class="primary"'):btn('put','从电脑上传')+('webkitdirectory' in document.createElement('input')?btn('pickFolder','从电脑选文件夹'):'')}
+          <input type="file" id="drLocalFile" multiple hidden><input type="file" id="drLocalFolder" webkitdirectory multiple hidden></div>`:'');
+      if($('#drQuery')){
+        $('#drQuery').value=query||'';
+        $('#drQuery').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();folder.querySelector('[data-dr=scan]').click();}};
+      }
+      for(const file of folder.querySelectorAll('input[type=file]'))file.onchange=()=>{
+        if(live()&&file.isConnected&&!running)fromComputer(file,{node,path});
       };
+      showEntries();
+    }
+    async function controller(parent='',number=1){
+      rows.replaceChildren();folder.replaceChildren();dest=null;
+      const result=await read('list',{space:node.id,parent,page:number});
+      if(!live())return;
+      const {type,name,revision}=result.space;
+      path=result.path.map(a=>a.name);items=result.items;
+      dest={space:node.id,parent,expected:{type,name,revision,path:result.path}};
+      folder.innerHTML=crumbs()+`<p>${type==='private'?'仅本人可见。':'此空间的成员将按共享权限访问这些文件。'}文件占用本人资料配额。</p>
+        <div class="drActions">${btn('commit','确认存到此目录','','class="primary"')}</div>
+        <div class="drActions">${number>1?btn('dirPage','上一页',String(number-1)):''}${number*50<result.total?btn('dirPage','下一页',String(number+1)):''}</div>`;
+      rows.innerHTML=items.filter(r=>r.kind==='folder').map(r=>`<article class="drEntry"><b>${esc(r.name)}</b>${btn('enterPool','进入',r.id)}</article>`).join('')||'<small>此页没有子文件夹。</small>';
+    }
+    stop.onclick=()=>{stopping=true;stop.disabled=true;stop.textContent='正在停止，等待回执';};
+    async function transfer(){
+      if(!sending||sources.length>maxBatch||!ready()||!live())throw Error('请核对文件数量与网络');
+      const target=node,route=path,endpoint=dest;
+      if(toPool?!endpoint:target.mode!=='write')throw Error('请重新选择可写位置');
+      // Only send an explicitly chosen, immutable version. Once a write was
+      // issued, a network interruption must not trigger an automatic replay.
+      entries.hidden=scope.hidden=true;
+      feedback.textContent='正在传输…';
+      report.innerHTML=`<b>${esc([target.caption,...route].join(' / '))}</b>
+        <p>关闭窗口会停止后续传输，已发送的操作可能完成。连接中断时，请先核对目标目录。</p>
+        ${sources.map(src=>'<article>'+esc(sourceTitle(src))+'<small>等待发送</small></article>').join('')}`;
+      $('#editor').scrollTop=0;
+      stop.hidden=false;
+      const counts=new Map(),states=report.querySelectorAll('small');
+      for(const src of sources)counts.set(nameKey(src.name),(counts.get(nameKey(src.name))||0)+1);
+      let sent=0,skipped=0,failed=0,uncertain=0;
+      for(const [i,src] of sources.entries()){
+        if(!live())return;
+        const row=states[i],name=src.name,key=nameKey(name);
+        if(stopping||!ready()){row.textContent='未发送';skipped++;continue;}
+        if(counts.get(key)>1||items.some(r=>nameKey(r.name)===key)){
+          row.textContent=counts.get(key)>1?'已跳过，所选文件中有重名，请分别发送':'已跳过，目标目录有同名项';
+          skipped++;continue;
+        }
+        let writing=false;
+        try{
+          feedback.textContent='正在处理 '+(i+1)+' / '+sources.length;
+          row.textContent='读取中';
+          const data=await contents(src);
+          if(!live())return;
+          if(stopping||!ready()){row.textContent='未发送';skipped++;continue;}
+          row.textContent='等待写入回执';writing=true;
+          if(toPool)await request('drive/upload',{...endpoint,name,data},Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'));
+          else await call(target,route,'put',{name,data});
+          row.textContent='已确认写入';row.className='drWritten';sent++;
+        }catch(e){
+          if(!live())return;
+          if(writing&&(!e.status||e.status>=500)){
+            uncertain++;stopping=true;row.textContent='写入未确认，请检查目标目录。';
+          }else{
+            failed++;row.textContent='未完成 · '+e.message;
+            if(!e.status||[401,403,429].includes(e.status)||e.status>=500||toPool&&e.status===409&&!e.message.includes('同名'))stopping=true;
+          }
+        }
+      }
+      if(!live())return;
+      stop.hidden=true;
+      if(toPool){
+        if(sent||uncertain)await load();
+        if(live())report.insertAdjacentHTML('beforeend',btn('openPool','打开目标目录'));
+      }else report.insertAdjacentHTML('beforeend',btn('openDevice','查看目标目录'));
+      return (toPool?'调度端已确认':'目标设备已确认')+'写入 '+sent+' 项，跳过 '+skipped+' 项，失败 '+failed+' 项，待核对 '+uncertain+' 项。';
     }
     select.onchange=()=>{
+      if(running||!live())return;
       node=options.find(a=>a.key===select.value);
-      if(node)void perform(()=>list([]));
-      else{folder.replaceChildren();rows.replaceChildren();feedback.textContent='';}
+      if(node)return void perform(()=>toPool?controller():list([]));
+      folder.replaceChildren();rows.replaceChildren();selection.replaceChildren();feedback.textContent='';
     };
     box.onclick=e=>{
       const b=e.target.closest('button[data-dr]');
-      if(!b||!node||running)return;
+      if(!b||!node||running||!live())return;
       const {dr,id}=b.dataset,item=items[+id];
-      if(dr==='put')return $('#drLocalFile').click();
-      if(dr==='forward')return void perform(()=>remote({...item,node,path}));
+      if(dr==='put'||dr==='pickFolder')return $(dr==='put'?'#drLocalFile':'#drLocalFolder').click();
+      if(dr==='forward')return void remote([remoteSource(item)]);
+      if(dr==='collect'||dr==='relay')return void remote(picked(),dr==='collect');
+      if(dr==='openPool'){
+        $('#editor').close();
+        return void jump({space:dest.space,parent:dest.parent});
+      }
+      if(dr==='openDevice')return void remote([],false,{node,path});
       void perform(async()=>{
+        if(dr==='commit')return transfer();
+        if(toPool){
+          if(dr==='dir')return controller(+id?dest.expected.path[+id-1].id:'');
+          if(dr==='dirPage')return controller(dest.parent,+id);
+          if(dr==='enterPool')return controller(id);
+          return;
+        }
         if(dr==='dir')return list(path.slice(0,+id));
-        if(dr==='enter')return list([...path,item.name]);
+        if(dr==='enter')return list([...itemPath(item),item.name]);
+        if(dr==='locate')return list(itemPath(item));
+        if(dr==='scan')return list(path,$('#drQuery').value.trim());
+        if(dr==='reset')return list(path);
         if(dr==='newdir'){
           await call(node,path,'mkdir',{name:$('#drNewName').value});
-          await list(path);return '已在设备上创建目录。';
+          if(live())await list(path);
+          return '已在设备上创建目录。';
         }
-        if(dr==='commit'){
-          const {data}=await contents(source);
-          if(!live())return;
-          await call(node,path,'put',{name:source.name,data});
-          await list(path);return '目标设备已确认写入 '+source.name;
-        }
-        const {data}=await contents({...item,node,path});
+        const src=remoteSource(item),data=await contents(src);
         if(!live())return;
         if(dr==='text'){
           const content=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(data),c=>c.charCodeAt(0)));
           if(content.includes('\0'))throw Error('无法作为文本打开，请下载核对。');
-          const writable=node.mode==='write',label=node.key+' · '+item.name;
+          const writable=node.mode==='write',label=node.caption+' · '+item.name;
           const body=`<div class="drRemote"><label>文本内容<textarea id="drRemoteText" rows="12" name="text" ${writable?'':'readonly'}></textarea></label>
             ${writable?`<label>另存文件名<input name="copyName" required maxlength="140" value="${esc(item.name.replace(/(\.[^.]+)$/,'-修订$1'))}"></label>
             <small>在相同目录创建新文件。不会替换原件，保存前请核对文件名和内容。</small>`:''}</div>`;
@@ -280,8 +686,8 @@ function renderDrive(){
             if(!name||!text||name===item.name||!/\.(txt|md|csv|json)$/i.test(name))throw Error('请输入新的文本文件名和正文。');
             if(!ready())throw Error('请检查登录和网络');
             const data=await bytes(new File([text],name,{type:'text/plain'}));
-            if(!ready())return;
-            await call(node,path,'put',{name,data});return '已另存 '+name;
+            if(!ready()||!$('#editor').open||!$('#drRemoteText'))return false;
+            await call(node,src.path,'put',{name,data});return '已另存 '+name;
           });
           else info(label,body);
           $('#drRemoteText').value=content;
@@ -295,17 +701,42 @@ function renderDrive(){
         }
         if(dr==='keep'){
           const space=await read('list',{});
-          if(!live())return;
+          if(!live()||!ready())return;
           const key=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
           await request('drive/upload',{space:space.space.id,name:item.name,data},key);
-          await load();return '已存到个人文件根目录，可从那里发给智能体。';
+          if(live())await load();return '已存到个人文件根目录，可从那里发给智能体。';
         }
       });
     };
+    await perform(async()=>{
+      if(toPool){
+        const {spaces}=await read('list',{});
+        options=spaces.filter(s=>s.role!=='read').map(s=>({...s,key:s.id,online:true,caption:s.name+' · '+scopeName(s)}));
+      }else{
+        const {devices}=await read('device',{op:'devices'});
+        options=directoryChoices(devices).filter(n=>!sending||n.mode==='write');
+      }
+      if(!live())return;
+      select.innerHTML=`<option value="">${options.length?(toPool?'请选择空间':'请选择设备'):'暂无可用位置'}</option>`+
+        options.map(n=>`<option value="${esc(n.key)}" ${n.online?'':'disabled'}>${esc(n.caption)}${toPool?'':n.mode==='read'?' · 只读':' · 可新增'}${!n.online?' · 离线':''}</option>`).join('');
+      select.disabled=false;
+      if(!options.length&&!toPool)return '请在执行机控制台授权'+(sending?'「允许读取和新增」':'目录')+'，并等待下一次心跳。';
+      if(toPool){
+        node=options.find(n=>n.type==='private');select.value=node.key;
+        return controller();
+      }
+      if(preferred){
+        node=options.find(n=>n.online&&n.key===preferred.node.key&&n.identity===preferred.node.identity);
+        if(!node)return '设备状态或授权已变化，请重新核对。';
+        select.value=node.key;return list(preferred.path);
+      }
+    });
   }
+
   async function act(op,id,r){
-    if(op==='devices')return remote();
-    if(op==='export')return remote({name:r.name,version:r.head,size:r.size});
+    if(op==='devices')return transfer();
+    if(op==='batchExport')return chooseFiles('发送调度端文件',data.items.filter(f=>f.kind==='file').map(asSource),'选择本页要发送的文件，复制选中的版本。');
+    if(op==='export')return deviceFile(r)?remote([asSource(r)]):info('无法发送','<p>'+fileGuide+'请检查文件名长度和格式。</p>');
     if(op==='reload')return load();
     if(op==='space')return jump({space:id});
     if(op==='open')return jump({parent:id});
@@ -360,4 +791,152 @@ function renderDrive(){
   get('Search').onsubmit=e=>{e.preventDefault();if(!busy)void load({q:e.target.elements[0].value.trim(),page:1});};
   root.refreshDrive=()=>{if(ready()&&!busy&&!loading&&!$('#editor').open&&!document.hidden&&Date.now()>=next)void load();};
   void load();
+}
+
+
+// Handles live only in this transfer dialog. Never persist the user's selection.
+async function chooseDriveFolder(validName,live){
+  const check=(ok,message='文件或目录已变化，请重新选择并刷新')=>{if(!ok)throw Error(message);};
+  const active=()=>check(live(),'账号或页面已切换，传输已停止');
+  active();
+  check(typeof window.showDirectoryPicker==='function','此浏览器或连接不支持文件夹访问，请使用文件选择或下载');
+  const root=await window.showDirectoryPicker({mode:'readwrite'});
+  active();
+  const label=root.name,maxSize=5*1024*1024;
+  const allowed=name=>typeof name==='string'&&name.length>0&&name.length<=140&&validName(name)&&
+    !/^(?:\.|\s|clawpool-(?:shared-|worker\b)|node_modules$)|[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|\s$|\.share\.json$|(?:^|[ ._-])(?:credentials?|passwords?|tokens?|api[-_]?keys?|secrets?|auth|cookies?|private[-_]?keys?|keychains?|openclaw)(?:[ ._-]|$)|密码|密钥|私钥|令牌|凭据|^(?:identity|soul|memory|user|agents|tools|bootstrap|heartbeat)\.md$|\.(?:app|bundle|photoslibrary|photolibrary|keychain)$/iu.test(name.normalize('NFKC'));
+  const supported=name=>allowed(name)&&/\.(txt|md|csv|json|pdf|docx|xlsx|pptx|png|jpe?g|webp)$/i.test(name);
+  check(allowed(label)&&!/^(?:system|library|applications|users|volumes|bin|etc|home|root|usr|private|windows|program files)$/i.test(label),
+    '请选择普通业务文件夹，避开系统目录、隐藏目录和私密文件');
+  const same=async(a,b)=>check(a===b||await a.isSameEntry(b));
+  const child=async(h,parts)=>{
+    if(root.resolve){
+      const relative=await root.resolve(h);
+      check(relative&&relative.length===parts.length&&relative.every((s,i)=>s===parts[i]));
+    }
+    active();
+  };
+  let dirs=new Map(),files=new Map(),writing=false;
+  const route=path=>{
+    check(Array.isArray(path)&&path.length<=16&&path.every(allowed),'目录层级或名称不符合要求');
+    return [...path];
+  };
+  async function open(parts){
+    active();
+    check(root.name===label);
+    if(root.queryPermission)check(await root.queryPermission({mode:'readwrite'})==='granted','文件夹授权已失效，请重新选择');
+    let dir=root;
+    const key=[];
+    for(const name of parts){
+      active();
+      dir=await dir.getDirectoryHandle(name);
+      key.push(name);
+      const old=dirs.get(key.join('/'));
+      if(old)await same(dir,old);
+    }
+    await child(dir,parts);
+    return dir;
+  }
+  const verify=async(dir,parts)=>{await same(dir,await open(parts));active();};
+  async function list(path){
+    const parts=route(path),dir=await open(parts),items=[],nextFiles=new Map(),nextDirs=new Map();
+    for(let i=1;i<=parts.length;i++){
+      const key=parts.slice(0,i).join('/');
+      if(dirs.has(key))nextDirs.set(key,dirs.get(key));
+    }
+    if(parts.length)nextDirs.set(parts.join('/'),dir);
+    let count=0,truncated=false;
+    for await(const [name,h] of dir.entries()){
+      active();
+      if(++count>3000){truncated=true;break;}
+      if(!allowed(name)||name!==h.name)continue;
+      if(h.kind==='directory'){
+        if(parts.length===16){truncated=true;continue;}
+        nextDirs.set([...parts,name].join('/'),h);
+        items.push({name,folder:true});
+      }else if(h.kind==='file'&&supported(name)){
+        let file;
+        try{file=await h.getFile();}catch{truncated=true;continue;}
+        if(!file.size||file.size>maxSize)continue;
+        const version=crypto.randomUUID();
+        nextFiles.set(version,{h,file,key:[...parts,name].join('/')});
+        items.push({name,folder:false,size:file.size,updated:file.lastModified,version});
+      }
+    }
+    await verify(dir,parts);
+    dirs=nextDirs;files=nextFiles;
+    items.sort((a,b)=>Number(b.folder)-Number(a.folder)||a.name.localeCompare(b.name));
+    return {items,truncated};
+  }
+  async function read(path,item){
+    const parts=route(path),prior=files.get(item?.version);
+    check(prior&&supported(item.name)&&prior.key===[...parts,item.name].join('/'));
+    const dir=await open(parts),h=await dir.getFileHandle(item.name);
+    await same(h,prior.h);
+    await child(h,[...parts,item.name]);
+    const file=await h.getFile();
+    check(file.size===prior.file.size&&file.lastModified===prior.file.lastModified);
+    await verify(dir,parts);
+    return prior.file;
+  }
+  async function create(path,name,bytes){
+    const parts=route(path);
+    check(!writing,'请等待当前写入完成');
+    check(bytes?supported(name):parts.length<16&&allowed(name),'请检查文件名、扩展名或目录层级');
+    writing=true;
+    let writer;
+    try{
+      const dir=await open(parts);
+      const conflict='目标已有同名文件或目录，请先改名';
+      try{await dir.getFileHandle(name);throw Error(conflict);}
+      catch(e){if(e.name!=='NotFoundError')throw Error(conflict);}
+      active();
+      if(!bytes){
+        const folder=await dir.getDirectoryHandle(name,{create:true});
+        await child(folder,[...parts,name]);
+        await verify(dir,parts);
+        return;
+      }
+      // The browser has no atomic create-only flag. Check the new empty file
+      // before opening, then again before committing. Never remove on failure.
+      const h=await dir.getFileHandle(name,{create:true});
+      await child(h,[...parts,name]);
+      const empty=await h.getFile();
+      check(empty.size===0,conflict);
+      active();
+      writer=await h.createWritable({mode:'exclusive'});
+      active();
+      await writer.write(bytes);
+      await verify(dir,parts);
+      await same(h,await dir.getFileHandle(name));
+      const before=await h.getFile();
+      check(before.size===0&&before.lastModified===empty.lastModified,conflict);
+      active();
+      await writer.close();writer=null;
+      await verify(dir,parts);
+      const saved=await dir.getFileHandle(name);
+      await same(h,saved);
+      const file=await saved.getFile();
+      const warning='写入后核对失败，请检查目标目录，勿重复发送';
+      check(file.size===bytes.length,warning);
+      const result=new Uint8Array(await file.arrayBuffer());
+      check(result.length===bytes.length&&result.every((v,i)=>v===bytes[i]),warning);
+      active();
+    }finally{
+      if(writer)try{await writer.abort();}catch{}
+      writing=false;
+    }
+  }
+  async function put(path,name,data){
+    active();
+    const invalid='文件为空、格式有误或超过 5 MiB';
+    check(typeof data==='string'&&data.length>0&&data.length<=6990508,invalid);
+    let raw;
+    try{raw=atob(data);}catch{throw Error(invalid);}
+    check(raw.length&&raw.length<=maxSize&&btoa(raw)===data,invalid);
+    const bytes=new Uint8Array(raw.length);
+    for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+    return create(path,name,bytes);
+  }
+  return {label,list,read,put,mkdir:(path,name)=>create(path,name)};
 }

@@ -48,8 +48,10 @@ try{
   const request=await beat(data);
   assert.equal(request.addressAt,now);
   assert.ok(request.locationRequest);
-  await beat({...data,locationAck:request.locationRequest,fix:{...data.fix,address:'上海市黄浦区人民广场附近'}});
+  await beat({...data,addressHours:6,locationAck:request.locationRequest,fix:{...data.fix,addressUpdated:now,address:'上海市黄浦区人民广场附近'}});
   await page.waitForFunction(()=>document.querySelector('.devicePresence').innerText.includes('人民广场附近'));
+  assert.match(await card.innerText(),/每 6 小时/);
+  assert.match(await card.innerText(),/地址查询时间/);
   const setSite=async text=>{
     await page.click('[data-action=deviceSite]');
     await page.fill('#editForm [name=site]',text);

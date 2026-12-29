@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdirSync,mkdtempSync,writeFileSync,symlinkSync,linkSync,rmSync,readFileSync} from 'node:fs';
+import {renameSync,mkdirSync,mkdtempSync,writeFileSync,symlinkSync,linkSync,rmSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {shareReport} from '../lib/device-shares.mjs';
 import {localShare} from '../lib/worker-share.mjs';
 import {createPoolServer} from '../lib/http.mjs';
 import {master} from '../lib/access.mjs';
@@ -11,11 +12,12 @@ const key=()=>randomBytes(32).toString('base64url');
 function setup(t){
   const tmp=join(import.meta.dirname,'../.local/tmp');
   mkdirSync(tmp,{recursive:true,mode:0o700});
-  const home=mkdtempSync(join(tmp,'share-')),dir=join(home,'ops');
+  const area=mkdtempSync(join(tmp,'share-')),home=join(area,'worker'),dir=join(home,'ops');
+  mkdirSync(home,{mode:0o700});
   mkdirSync(dir,{mode:0o700});
-  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  t.after(()=>rmSync(area,{recursive:true,force:true}));
   const root=join(home,'ClawPool-Shared-mini'),token=key();
-  return {share:localShare(dir,'mini','https://example.test',token),home,dir,root,token};
+  return {area,share:localShare(dir,'mini','https://example.test',token),home,dir,root,token};
 }
 test('Device folders require local grants, reject stale versions and never follow links or overwrite existing files',t=>{
   const {share,root,dir}=setup(t);
@@ -31,9 +33,9 @@ test('Device folders require local grants, reject stale versions and never follo
   assert.throws(()=>api('put',{name:'script.sh',data:sample}));
   api('mkdir',{name:'材料'});
   const first=api('list').items.find(a=>a.name===name);
-  assert.equal(api('read',first).data,sample);
+  assert.equal(api('read',{name,version:first.version}).data,sample);
   writeFileSync(join(root,name),'新内容更长');
-  assert.throws(()=>api('read',first));
+  assert.throws(()=>api('read',{name,version:first.version}));
   writeFileSync(join(dir,'private.md'),'outside');
   symlinkSync(join(dir,'private.md'),join(root,'shortcut.md'));
   symlinkSync(dir,join(root,'other'));
@@ -48,8 +50,10 @@ test('Device folders require local grants, reject stale versions and never follo
   assert.equal(share.report(),undefined);
 });
 test('Authenticated heartbeat delivers a one-use file request, checks identity and returns file bytes outside inventory',async t=>{
-  const {share,root,token}=setup(t),admin=key();
-  share.save('initial','write');
+  const {area,share,root,token}=setup(t),admin=key();
+  const external=join(area,'local-confidential-path'),label='销售报表';
+  mkdirSync(external,{mode:0o700});
+  share.save('initial','write',[],'off',[{path:external,label,mode:'write'}]);
   const {server,pool}=createPoolServer({file:':memory:',admin,workers:{mini:token},accountingEnv:{},recoveryEnv:{}});
   const operator=pool.access.issue({id:'op',role:'operator'},master).token;
   server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -62,17 +66,24 @@ test('Authenticated heartbeat delivers a one-use file request, checks identity a
     return v;
   };
   const endpoint={id:'mini',instance:'worker1'};
-  const beat=()=>api('worker/heartbeat',{...endpoint,agents:['main'],tags:[],slots:1,cpu:10,memory:20,mock:false,
-    share:share.report(),running:[],machine:{managed:true,ready:true,gateway:true,fingerprint:'a'.repeat(64),agents:[{id:'main'}],
+  const beat=(report=share.report())=>api('worker/heartbeat',{...endpoint,agents:['main'],tags:[],slots:1,cpu:10,memory:20,mock:false,
+    share:report,running:[],machine:{managed:true,ready:true,gateway:true,fingerprint:'a'.repeat(64),agents:[{id:'main'}],
       skills:[],hostname:'mini',checkedAt:Date.now()}},token);
   await beat();
   const devices={op:'devices'};
   await api('drive/device',devices,operator,403);
-  const {identity}=(await api('drive/device',devices,admin)).devices[0];
+  const {identity,scan,folders}=(await api('drive/device',devices,admin)).devices[0];
+  assert.equal(scan,true);
+  const folder=folders[0].id;
+  assert.deepEqual(folders,[{id:folder,label,mode:'write'}]);
+  assert.ok(!JSON.stringify(pool.nodes()).includes(external));
+  const state=await fetch('http://127.0.0.1:'+server.address().port+'/api/state',{headers:{authorization:'Bearer '+operator}});
+  assert.equal(state.status,200);assert.equal((await state.json()).nodes[0].machine.share,undefined);
   const route={node:'mini',identity,path:[]};
   await api('drive/device',{...route,identity:'outdated',op:'list'},admin,409);
-  const call=async d=>{
-    const req=api('drive/device',{...route,...d},admin);
+  const call=async (d,malformed=false)=>{
+    const status=malformed?400:200;
+    const req=api('drive/device',{...route,...d},admin,status);
     let ticket;
     for(let i=0;i<8&&!ticket;i++)ticket=(await beat()).shareTicket;
     assert.ok(ticket);
@@ -80,7 +91,8 @@ test('Authenticated heartbeat delivers a one-use file request, checks identity a
     const {task}=await api('worker/drive',take,token);
     await api('worker/drive',take,token,409);
     const result=share.handle(task);
-    await api('worker/drive',{...endpoint,ticket,step:'finish',result},token);
+    if(malformed)result.items[0].path=['..'];
+    await api('worker/drive',{...endpoint,ticket,step:'finish',result},token,status);
     await api('worker/drive',take,token,409);
     return req;
   };
@@ -90,7 +102,28 @@ test('Authenticated heartbeat delivers a one-use file request, checks identity a
   const {items}=await call({op:'list'});
   assert.equal(items.length,1);
   assert.equal((await call({op:'read',name,version:items[0].version})).data,data);
+  await api('drive/device',{...route,op:'scan',folder,agent:'main'},admin,400);
+  await api('drive/device',{...route,op:'scan',folder:randomUUID()},admin,403);
+  await api('drive/device',{...route,op:'scan',folder,query:'..//'},admin,400);
+  await call({op:'mkdir',folder,name:'订单'});
+  const path=['订单'];
+  await call({op:'put',folder,path,name,data});
+  assert.equal(readFileSync(join(external,...path,name)).toString('base64'),data);
+  const query={op:'scan',folder,query:'研究'};
+  await call(query,true);
+  const scanned=await call(query);
+  assert.equal(scanned.scanned,2);assert.equal(scanned.truncated,false);
+  assert.equal(scanned.items.length,1);
+  assert.deepEqual(scanned.items[0].path,path);
+  assert.ok(!JSON.stringify(scanned).includes(data));
+  const {version}=scanned.items[0];
+  assert.equal((await call({op:'read',folder,name,path,version})).data,data);
   assert.ok(!JSON.stringify(pool.nodes()).includes(data));
+  await beat({mode:'write',revision:share.report().revision});
+  const [legacy]=(await api('drive/device',devices,admin)).devices;
+  assert.equal(legacy.scan,false);
+  assert.deepEqual(legacy.folders,[]);
+  await api('drive/device',{...route,op:'scan',identity:legacy.identity},admin,409);
 });
 
 test('workspace folders have separate grants, exclude unrelated agent files and withdraw on directory drift',t=>{
@@ -115,4 +148,70 @@ test('workspace folders have separate grants, exclude unrelated agent files and 
   assert.equal(share.report().spaces,undefined);
   assert.throws(()=>share.save(share.state().revision,'off',['main'],'read'));
   assert.throws(()=>share.handle({...task,revision:share.report().revision,agent:'main'}));
+});
+
+test('disk folder grants are local, separate, revocable and bound to the directory and enrollment',t=>{
+  const {area,dir,share,token,home}=setup(t);
+  const folder=join(area,'Disk'),child=join(folder,'Team'),other=join(area,'reports');
+  for(const d of [folder,child,other,join(area,'private-keys'),join(area,'.hidden')])mkdirSync(d,{mode:0o700});
+  symlinkSync(folder,join(area,'alias'));
+  const grant=(path,label='销售报表')=>({path,label,mode:'read'});
+  const save=(...folders)=>share.save(share.state().revision,'off',[],'off',folders);
+  for(const path of ['/',dir,area,home,join(area,'private-keys'),join(area,'.hidden'),join(area,'alias'),join(area,'missing'),folder+'/../Disk'])
+    assert.throws(()=>save(grant(path)));
+  assert.throws(()=>save(grant(folder),grant(child,'子目录')));
+  assert.throws(()=>save(grant(folder),grant(other)));
+  assert.throws(()=>save(grant(folder,'/Users/路径')));
+  assert.throws(()=>save(...Array(9).fill(grant(folder))));
+  const selected=save(grant(folder),{...grant(other,'回传'),mode:'write'});
+  const {revision,folders}=share.report();
+  assert.equal(selected.folders[0].path,folder);
+  assert.equal(shareReport({...share.report(),folders:selected.folders}).folders[0].path,undefined);
+  assert.equal(shareReport({...share.report(),folders:[...folders,folders[1]]}),undefined);
+  assert.equal(shareReport({mode:'read',revision}).scan,undefined);
+  assert.equal(localShare(dir,'mini','https://elsewhere.test',token).report(),undefined);
+  assert.throws(()=>share.save(selected.revision,'off'));
+  assert.throws(()=>save({...folders[0],path:other}));
+  const read={folder:folders[0].id,revision,path:[]},write={...read,folder:folders[1].id};
+  const data=Buffer.from('hi').toString('base64'),put={name:'报告.txt',op:'put',data};
+  assert.throws(()=>share.handle({...read,...put}));
+  assert.throws(()=>share.handle({...read,op:'list',agent:'main'}));
+  assert.throws(()=>share.handle({op:'list',revision,path:[]}));
+  assert.deepEqual(share.handle({...write,...put}),{created:true});
+  assert.throws(()=>share.handle({...write,...put}));
+  save({...folders[0],label:'财务'},folders[1]);
+  assert.throws(()=>share.handle({...write,op:'scan'}));
+  renameSync(folder,join(area,'old'));
+  mkdirSync(folder,{mode:0o700});
+  assert.deepEqual(share.report().folders,[folders[1]]);
+  assert.throws(()=>save(folders[0]));
+  assert.throws(()=>share.handle({...read,revision:share.report().revision,op:'list'}));
+  save();assert.equal(share.report(),undefined);
+  assert.equal(readFileSync(join(other,put.name),'utf8'),'hi');
+});
+
+test('disk scans confine traversal, filter private files, return metadata only and cap partial results',t=>{
+  const {area,dir,share}=setup(t);
+  const root=join(area,'Docs'),child=join(root,'团队'),below=join(child,'Orders');
+  for(const d of [root,child,below,join(root,'.hidden')])mkdirSync(d,{mode:0o700});
+  share.save('initial','off',[],'off',[{path:root,label:'交付资料',mode:'write'}]);
+  const {revision,folders}=share.report();
+  const request=(op,d={})=>share.handle({revision,folder:folders[0].id,op,path:[],...d});
+  const name='invoice-1.csv',content='confidential detail';
+  writeFileSync(join(below,name),content);
+  for(const file of ['.hidden/private.csv','auth-profiles.json','passwords.txt','cookies.json','key.pem','credentials.json','OpenClaw.json','MEMORY.md','照片.app','run.sh'])
+    writeFileSync(join(root,file),content);
+  const source=join(dir,'private.md');writeFileSync(source,content);
+  symlinkSync(source,join(root,'shortcut.md'));symlinkSync(dir,join(root,'other'));linkSync(source,join(root,'copy.md'));
+  assert.deepEqual(request('list').items,[{name:'团队',folder:true}]);
+  assert.deepEqual(request('scan').items.map(f=>f.name),['团队','Orders',name]);
+  assert.deepEqual(request('scan',{query:' ＩＮVoICE ',path:['团队']}).items.map(f=>f.path),[['团队','Orders']]);
+  assert.ok(!JSON.stringify(request('scan')).includes(content));
+  for(const path of [['.hidden'],['other'],['..'],[dir],Array(17).fill('a')])assert.throws(()=>request('scan',{path}));
+  for(const query of [[],null,'a'.repeat(141),'\n'])assert.throws(()=>request('scan',{query}));
+  assert.throws(()=>request('put',{name:'passwords.json',data:'YQ=='}));
+  for(let i=0;i<510;i++)writeFileSync(join(child,i+'.txt'),'1');
+  const cut=request('scan');
+  assert.ok(cut.truncated);assert.ok(cut.items.length<=500);assert.ok(cut.scanned<=5000);
+  assert.equal(request('scan',{query:'invoice',path:['团队','Orders']}).items.length,1);
 });

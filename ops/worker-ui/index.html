@@ -182,7 +182,18 @@
             <span class="badge" id="locationBadge"></span>
           </div>
           <dl id="locationInfo"></dl>
-          <p>默认开启。请在 macOS「隐私与安全性 → 定位服务」允许 ClawPool Location。Worker 运行期间每小时及管理员刷新时获取一次，关闭面板后仍可更新。管理员可按需将三位小数的坐标交给 Apple 地图查询参考地址。定位和参考地址均在采集后 24 小时失效。</p>
+          <p>默认开启。请在 macOS「隐私与安全性 → 定位服务」允许 ClawPool Location。Worker 运行期间每小时及管理员刷新时获取一次，关闭面板后仍可更新。定位记录满 24 小时失效。</p>
+          <div id="addressOptions" hidden>
+            <label for="addressHours">参考地址更新</label>
+            <select id="addressHours" aria-describedby="addressHelp">
+              <option value="0">仅管理员手动查询</option>
+              <option value="1">每 1 小时</option>
+              <option value="6">每 6 小时</option>
+              <option value="12">每 12 小时</option>
+            </select>
+            <p id="addressHelp">自动更新会将保留三位小数的经纬度发给 Apple 地图，并向调度端管理员显示参考地址。定位变化时提前查询。选择仅手动可停止自动查询。</p>
+            <div class="actions"><button type="button" id="saveAddress" disabled>保存地址更新设置</button></div>
+          </div>
           <p id="locationHint" role="status"></p>
           <div class="actions">
             <button type="button" id="shareFix">开启自动定位</button>
@@ -191,9 +202,15 @@
         </section>
         <section class="card" id="fileShareCard" hidden>
           <h2>设备文件共享</h2>
+          <h3>共享本机文件夹</h3>
+          <p>选择最多 8 个业务文件夹。保存后，管理员可按名称扫描所选文件夹及子目录，并读取合规文件。调度端只显示别名和共享范围内的相对路径。请勿选择含私人资料或凭据的目录。</p>
+          <div id="diskGrants"></div>
+          <button id="addDiskGrant" type="button">选择本机文件夹</button>
+          <p>移除或修改后请在下方确认保存。目录受 macOS 保护时，后台 Worker 可能无法访问。建议使用独立的业务目录。</p>
+          <h3>专用共享目录</h3>
           <p id="fileSharePath"></p>
-          <p>管理员可以读取或新增文档与图片。只共享明确授权的专用子目录，不允许覆盖、删除或控制其他路径。授权前请移走敏感文件。关闭后保留本地文件。</p>
-          <label for="fileShareMode">共享权限</label>
+          <p>此项仅控制安装目录下的专用子目录。各项授权独立，关闭后保留本地文件。所有共享均不允许覆盖或删除文件。</p>
+          <label for="fileShareMode">专用目录权限</label>
           <select id="fileShareMode"><option value="off">关闭</option><option value="read">允许读取</option><option value="write">允许读取和新增</option></select>
           <label for="workspaceShareMode">智能体工作区共享</label>
           <select id="workspaceShareMode"><option value="off">关闭</option><option value="read">允许读取</option><option value="write">允许读取和新增</option></select>

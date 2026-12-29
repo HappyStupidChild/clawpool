@@ -3,10 +3,10 @@ import {execFile} from 'node:child_process';
 import {createHmac,randomBytes} from 'node:crypto';
 import {lstatSync,readFileSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
-import {join} from 'node:path';
+import {basename,join} from 'node:path';
 import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
-const releaseVersion='1.0.0-rc.110'; // Panel can update independently of the root loader.
+const releaseVersion='1.0.0-rc.111'; // Panel can update independently of the root loader.
 import {cliEnvironment} from '../lib/machine.mjs';
 import {openClawRelease,newerOpenClaw} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
@@ -135,7 +135,18 @@ async function delegationView(id){
     return {revision,grants:{create,agents,slots,models,skills,upgrades}};
   }catch{return null}
 }
-function manager(clock){
+function pickedStamp(path){
+  const st=lstatSync(path,{bigint:true,throwIfNoEntry:false});
+  ensure(st?.isDirectory()&&st.uid===BigInt(process.getuid()),'请选自己拥有的真实文件夹。');
+  return [st.dev,st.ino,st.birthtimeNs].join('/');
+}
+async function chooseFolder(){
+  const script='POSIX path of (choose folder with prompt "选择要共享的业务文件夹。请勿选择个人资料或含密钥的目录。")';
+  const {stdout}=await execute('/usr/bin/osascript',['-e',script],{...options,timeout:90000});
+  return stdout.replace(/\/?\n$/,'');
+}
+function manager(clock,picker){
+  const picks=new Map();
   let pending;
   const revisionKey=random();
   function profile(id){
@@ -181,8 +192,8 @@ function manager(clock){
         network={addresses:env.WORKER_REPORT_IP==='0'?null:primaryAddress()};
         try{
           const store=locationStore(dir,id,env.POOL_URL,env.WORKER_TOKEN);
-          const {enabled,fix}=store.nativeState(clock());
-          Object.assign(network,{enabled,fix});
+          const {enabled,fix,addressHours,request}=store.nativeState(clock());
+          Object.assign(network,{enabled,fix,addressHours,locationRevision:String(request??'off')});
         }
         catch{network.issue=true;}
       }
@@ -202,7 +213,7 @@ function manager(clock){
         try{
           const {localShare}=await import('../lib/worker-share.mjs');
           const state=localShare(dir,id,config.url,selected.current.env.WORKER_TOKEN).state();
-          share={mode:state.mode,revision:state.revision,spaces:state.spaces?.map(s=>s.agent)||[],access:state.access||'off'};
+          share={mode:state.mode,revision:state.revision,folders:(state.folders||[]).map(({id,label,mode,path})=>({id,label,mode,leaf:basename(path)})),spaces:state.spaces?.map(s=>s.agent)||[],access:state.access||'off'};
         }catch{}
       }
       let remote=null;
@@ -216,14 +227,25 @@ function manager(clock){
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='location'){
-      fields(body,['id','revision','enabled']);
+      fields(body,['id','revision','enabled','addressHours','locationRevision']);
       const {current,config}=profile(body.id);
       ensure(config.revision===body.revision&&typeof body.enabled==='boolean','请重新检测后再操作。');
       const store=locationStore(dir,config.id,current.env.POOL_URL,current.env.WORKER_TOKEN);
       try{
-        store.setNative(body.enabled);
-        return {enabled:body.enabled,fix:null};
-      }catch{fail('未能更改定位设置，请检查本机目录权限。')}
+        const hours=body.addressHours??0;
+        if(![0,1,6,12].includes(hours)||(!body.enabled&&hours))fail('请选择有效的参考地址更新方式。');
+        if(body.enabled&&(hours||body.locationRevision!==undefined)){
+          const prior=store.nativeState(clock());
+          ensure((!hours||prior.enabled)&&body.locationRevision===String(prior.request??'off'),
+            '定位设置已变化，请重新检测后再试。');
+        }
+        store.setNative(body.enabled,hours);
+        const {enabled,fix,addressHours,request}=store.nativeState(clock());
+        return {enabled,fix,addressHours,locationRevision:String(request??'off')};
+      }catch(e){
+        if(e instanceof EnrollmentError)throw e;
+        fail('未能更改定位设置，请检查本机目录权限。');
+      }
     }
     if(action==='check'){
       fields(body,['config','scope','ca','slotCeiling','followAgents']);
@@ -285,8 +307,21 @@ function manager(clock){
       saveRemote(dir,config.id,body.remoteRevision,body.grants);
       return {message:'远程管理授权已保存，将在下一次心跳同步。'};
     }
+    if(action==='pickFolder'){
+      fields(body,['id','revision','shareRevision']);
+      const {config}=profile(body.id);
+      ensure(config.managed&&config.revision===body.revision,'请先重新检测本机登记。');
+      let path;
+      try{path=await picker();}
+      catch{fail('已取消选择或无法打开 macOS 文件夹选择器。');}
+      ensure(path?.startsWith('/')&&basename(path)&&profile(body.id).config.revision===body.revision,'选择无效或设备已变化。');
+      const pick=random();
+      if(picks.size>=32)picks.delete(picks.keys().next().value);
+      picks.set(pick,{path,stamp:pickedStamp(path),id:body.id,revision:body.revision,grant:body.shareRevision});
+      return {pick,leaf:basename(path)};
+    }
     if(action==='share'){
-      fields(body,['id','revision','shareRevision','mode','confirm','spaces','access']);
+      fields(body,['id','revision','shareRevision','mode','confirm','spaces','access','folders']);
       const {config,current}=profile(body.id);
       ensure(config.managed&&body.confirm===config.id&&body.revision===config.revision,'请核对当前登记、受限管理和节点 ID。');
       try{
@@ -301,9 +336,17 @@ function manager(clock){
           if(!Array.isArray(entries)||!entries.every(x=>typeof x?.id==='string'))throw Error();
           ensure(profile(body.id).config.revision===config.revision,'请刷新本机配置。');
         }
-        localShare(dir,config.id,config.url,current.env.WORKER_TOKEN,()=>entries).save(body.shareRevision,body.mode,body.spaces,body.access);
-      }catch{fail('共享目录无法保存，请检查授权版本、安装目录和写入权限。智能体应使用独立且真实存在的工作区目录。');}
-      return {message:body.mode==='off'&&!body.spaces?.length?'已关闭设备文件共享，原有文件保留。':'已开启专用目录共享，下一次心跳会自动上报。'};
+        const folders=body.folders?.map(f=>{
+          const {label,mode}=f;
+          if(f.id)return {id:f.id,label,mode};
+          const g=picks.get(f.pick);
+          ensure(g&&g.id===config.id&&g.revision===config.revision&&g.grant===body.shareRevision&&g.stamp===pickedStamp(g.path),'请重新选择共享文件夹。');
+          return {path:g.path,label,mode};
+        });
+        localShare(dir,config.id,config.url,current.env.WORKER_TOKEN,()=>entries).save(body.shareRevision,body.mode,body.spaces,body.access,folders);
+        picks.clear();
+      }catch{fail('共享目录无法保存。请重新检测，检查目录所有者、权限、重叠、名称或路径。不能共享主目录、系统目录、Worker 安装目录或链接。');}
+      return {message:body.mode==='off'&&!body.spaces?.length&&!body.folders?.length?'已关闭设备文件共享，原有文件保留。':'已保存共享范围，下一次心跳会自动上报。'};
     }
     if(action==='delegation'){
       fields(body,['id','revision','delegationRevision','grants','confirm']);
@@ -397,9 +440,9 @@ async function requestBody(req){
   catch{fail('请发送有效的 JSON 对象。')}
 }
 
-export async function startPanel({clock=Date.now,idleMs=1800000}={}){
+export async function startPanel({clock=Date.now,idleMs=1800000,picker=chooseFolder}={}){
   checkDir();
-  const action=manager(clock),key=random();
+  const action=manager(clock,picker),key=random();
   let origin,working=false,timer;
   const server=createServer({requestTimeout:15000,headersTimeout:10000},async(req,res)=>{
     const send=(status,data,type='application/json')=>{
@@ -416,7 +459,7 @@ export async function startPanel({clock=Date.now,idleMs=1800000}={}){
         const [file,type]=assets.get(req.url);
         return send(200,readFileSync(join(dir,'worker-ui',file)),type);
       }
-      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|location|upgrades|policy|delegation|remote|share|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
+      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|location|upgrades|policy|delegation|remote|share|pickFolder|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
       if(req.headers.origin!==origin||req.headers.authorization!=='Bearer '+key||
          !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||
          (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();

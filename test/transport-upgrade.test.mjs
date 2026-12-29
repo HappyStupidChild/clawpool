@@ -236,6 +236,15 @@ test('network observations are admin-only, scoped to accepted heartbeats and kep
   assert.equal((await node()).presence.requested,true);
   await beat('mac1',{},headers,{presence:{...presence,locationAck:requested.locationRequest}});
   assert.equal((await node()).presence.requested,false);
+  await beat('mac1',{},headers,{presence:{...presence,addressLookup:true,addressBusy:true,addressHours:6}});
+  assert.equal((await node()).presence.resolving,true);
+  assert.equal((await node()).presence.addressHours,6);
+  await api('nodes/mac1/locate',{addressAt:now},undefined,409);
+  await beat('mac1',{},headers,{presence:{...presence,addressLookup:true,addressHours:-99}});
+  assert.equal((await node()).presence.addressHours,null);
+  await beat('mac1',{},headers,{presence:{...presence,addressLookup:true,addressHours:1,
+    fix:{...fix,address:'示例街道',addressUpdated:now}}});
+  assert.equal((await node()).presence.fix.addressUpdated,now);
   const data={site:'上海办公室 A 区',revision:0};
   const path='nodes/mac1/site';
   await api(path,data);
@@ -243,7 +252,7 @@ test('network observations are admin-only, scoped to accepted heartbeats and kep
   await api(path,data,undefined,409);
   for(const who of [operator,employee,viewer]){
     const visible=await state(who);
-    assert.doesNotMatch(JSON.stringify(visible),/192\.168\.50\.27|上海办公室 A 区|121\.479/);
+    assert.doesNotMatch(JSON.stringify(visible),/192\.168\.50\.27|上海办公室 A 区|示例街道|121\.479/);
     await api(path,{site:'',revision:1},who,403);
     await api('nodes/mac1/locate',{},who,403);
     await api('network-regions',{revision:1,rules:[]},who,403);

@@ -3,7 +3,7 @@ import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {master} from '../lib/access.mjs';
 import {localShare} from '../lib/worker-share.mjs';
-import {mkdirSync,mkdtempSync,rmSync,readFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createPoolServer} from '../lib/http.mjs';
 import {launchPhone} from './phone-browser.mjs';
@@ -15,7 +15,8 @@ const key=()=>randomBytes(32).toString('base64url'),admin=key(),workers={'mini-0
 const now=Date.now();
 const {server,pool,fleet}=createPoolServer({file:':memory:',admin,workers,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
 const folders=new Map();
-let pulse;
+let pulse,holdRead;
+const tasks=[];
 const beat=id=>({id,share:folders.get(id)?.report(),instance:'qa',mock:false,cpu:12,memory:25,slots:3,agents:['main'],tags:[],running:[],acceptsAttachments:true,chatProtocol:1,
     machine:{fingerprint:createHash('sha256').update(id).digest('hex'),hostname:id,agents:[{id:'main',name:id==='mini-01'?'市场调研员':'质量审核员'}],
       checkedAt:now,skills:[],ready:true,gateway:true,managed:true,model:'internal/research',
@@ -29,7 +30,15 @@ try{
     const workspace=join(temp,id,'workspace');
     mkdirSync(workspace,{mode:0o700});
     const s=localShare(dir,id,'http://127.0.0.1:4310',workers[id],()=>[{id:'main',workspace}]);
-    s.save('initial','write',['main'],'write');folders.set(id,s);
+    const grants=join(temp,'reports-'+id);
+    mkdirSync(grants,{mode:0o700});
+    if(id==='mini-01'){
+      const nested=join(grants,'华东区');mkdirSync(nested,{mode:0o700});
+      writeFileSync(join(nested,'调研回执一.txt'),'访谈');
+      writeFileSync(join(nested,'调研回执二.txt'),'更新');
+      writeFileSync(join(grants,'不匹配.txt'),'忽略');
+    }else writeFileSync(join(grants,'调研回执一.txt'),'原件');
+    s.save('initial','write',['main'],'write',[{path:grants,label:'调研资料',mode:id==='mini-01'?'read':'write'}]);folders.set(id,s);
     pool.transaction(()=>fleet.heartbeat(beat(id)));
   }
   server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -37,6 +46,11 @@ try{
   const touch=process.argv.includes('--webkit');
   const p=await browser.newPage({hasTouch:touch,viewport:{width:1400,height:960},serviceWorkers:'block'});
   const press=s=>touch?p.tap(s):p.click(s);
+  const selectFile=async field=>{
+    if(!touch)return field.check();
+    if(!await field.isChecked())await field.tap();
+    assert.ok(await field.isChecked());
+  };
   const errors=[];
   p.on('pageerror',e=>errors.push(e.message));
   p.setDefaultTimeout(7500);
@@ -55,6 +69,8 @@ try{
         const {shareTicket:ticket}=await post('heartbeat',beat(id));
         if(!ticket)continue;
         const {task}=await post('drive',{ticket,step:'take'});
+        tasks.push(task.op);
+        if(task.op==='read'&&holdRead)await holdRead;
         await post('drive',{ticket,step:'finish',result:share.handle(task)});
       }
     }catch(e){errors.push(e.message);}
@@ -62,6 +78,13 @@ try{
   },200);
   await p.goto(origin+'/#drive');await p.fill('#login [name=token]',admin);await press('#login [type=submit]');
   const click=action=>press('[data-dr="'+action+'"]');
+  const settled=()=>p.waitForFunction(()=>{
+    const panel=document.querySelector('#drTransfer');
+    return panel&&panel.dataset.running!=='true'&&!panel.querySelector('[data-loading="true"]')&&
+      panel.querySelector('.ftLeft .ftSource')?.value&&panel.querySelector('.ftRight .ftSource')?.value;
+  });
+  const openTransfer=async()=>{await click('devices');await settled();};
+  const advanced=async()=>{await openTransfer();await press('#drMore');};
   const save=async()=>{await press('#save');await p.waitForSelector('#editor',{state:'hidden'});};
   await p.waitForSelector('#drSpaces button');
   await click('project');await p.fill('#fields [name=name]','市场调研小组');await save();
@@ -110,12 +133,8 @@ try{
   await p.selectOption('#drNode','mini-01');await click('commit');
   await p.waitForFunction(()=>document.querySelector('#drFeedback')?.textContent.includes('目标设备已确认'));
   await press('#editor [data-action=close]');
-  await click('devices');await p.selectOption('#drNode','mini-01');
+  await advanced();await p.selectOption('#drNode','mini-01');
   await p.waitForSelector('#drRemoteRows [data-dr=forward]');
-  if(process.argv.includes('--preview')){
-    await p.waitForSelector('#toast',{state:'hidden'});
-    await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/drive-devices.png')});
-  }
   await click('forward');await p.waitForFunction(()=>document.querySelector('#drNode')?.value==='');
   await p.selectOption('#drNode','mini-02');
   await p.fill('#drNewName','main');await click('newdir');
@@ -124,18 +143,263 @@ try{
   await p.waitForFunction(()=>document.querySelector('#drFeedback')?.textContent.includes('目标设备已确认'));
   assert.equal(readFileSync(join(temp,'mini-02','ClawPool-Shared-mini-02','main','调研提纲.md'),'utf8'),'本周先梳理同类产品');
   await press('#editor [data-action=close]');
-  await click('devices');await p.selectOption('#drNode','mini-01');
+  await advanced();await p.selectOption('#drNode','mini-01');
   await click('forward');await p.waitForFunction(()=>document.querySelector('#drNode')?.value==='');
   await p.selectOption('#drNode','mini-02/main');await click('commit');
   await p.waitForFunction(()=>document.querySelector('#drFeedback')?.textContent.includes('目标设备已确认'));
   await press('#editor [data-action=close]');
-  await click('devices');await p.selectOption('#drNode','mini-02/main');
+  await advanced();await p.selectOption('#drNode','mini-02/main');
   await press('#drRemoteRows [data-dr=text]');
   assert.equal(await p.inputValue('#drRemoteText'),'本周先梳理同类产品');
   await p.fill('#drRemoteText','补充访谈提纲');await save();
   const sub=join(temp,'mini-02','workspace','ClawPool-Shared-mini-02');
   assert.equal(readFileSync(join(sub,'调研提纲-修订.md'),'utf8'),'补充访谈提纲');
   assert.equal(readFileSync(join(sub,'调研提纲.md'),'utf8'),'本周先梳理同类产品');
+  // Use real loopback tickets and isolated temporary folders for each device.
+  const deviceKey=id=>id+'/folder/'+folders.get(id).state().folders[0].id;
+  const selectDir=async id=>{
+    await advanced();await p.selectOption('#drNode',deviceKey(id));
+    await p.waitForSelector('#drQuery:enabled');
+    assert.doesNotMatch(await p.innerText('#fields'),/qa-drive-|[.]local[/]tmp/);
+  };
+  const close=()=>press('#editor [data-action=close]');
+  const transferred=()=>p.waitForSelector('#drReport button');
+  const checkFit=async width=>{
+    await p.setViewportSize({width,height:width===320?640:940});
+    assert.ok(await p.evaluate(()=>['#editor','#fields','.drRemote'].every(s=>{
+      const box=document.querySelector(s);return box.scrollWidth<=box.clientWidth+1;
+    })),'Transfer overflow at '+width);
+  };
+  const scans=async()=>{
+    await selectDir('mini-01');
+    assert.equal(await p.locator('#drLocalFile').count(),0);
+    const before=tasks.length;
+    await p.fill('#drQuery','调研');await click('scan');
+    await p.waitForSelector('.drScanResult');
+    assert.equal(await p.locator('#drRemoteRows input:enabled').count(),2);
+    assert.match(await p.innerText('#drRemoteRows'),/华东区/);
+    assert.deepEqual(tasks.slice(before),['scan']);
+    for(const width of [320,390,768,1440])await checkFit(width);
+  };
+  await scans();
+  await click('locate');await p.waitForSelector('#drFolder button:has-text("华东区")');
+  await close();
+  const selectReports=async()=>{
+    await scans();
+    for(const i of [0,1])await selectFile(p.locator('#drRemoteRows input').nth(i));
+    await click('collect');
+    await p.waitForSelector('#drScope [data-dr=commit]:enabled');
+  };
+  await selectReports();
+  const reportsSpace=await p.getAttribute('#drSpaces button[aria-pressed=true]','data-id');
+  await p.selectOption('#drNode',reportsSpace);
+  await click('enterPool');
+  await p.waitForSelector('#drFolder button:has-text("调研材料")');
+  await press('#drRemoteRows article:has-text("访谈记录") button');
+  await p.waitForSelector('#drFolder button:has-text("访谈记录")');
+  await checkFit(320);await click('commit');await transferred();
+  assert.match(await p.innerText('#drFeedback'),/调度端已确认写入 2 项/);
+  await click('openPool');await p.waitForSelector('#drList article:has-text("调研回执一")');
+  await click('batchExport');
+  for(const i of [0,1])await selectFile(p.locator('#drPicks input').nth(i));
+  await click('chooseDevice');
+  await p.selectOption('#drNode',deviceKey('mini-02'));
+  assert.equal(await p.locator('#drNode option[value="'+deviceKey('mini-01')+'"]').count(),0);
+  await click('commit');await transferred();
+  assert.match(await p.innerText('#drFeedback'),/写入 1 项，跳过 1 项/);
+  assert.equal(readFileSync(join(temp,'reports-mini-02','调研回执一.txt'),'utf8'),'原件');
+  assert.equal(readFileSync(join(temp,'reports-mini-02','调研回执二.txt'),'utf8'),'更新');
+  await click('openDevice');
+  await p.setInputFiles('#drLocalFile',['导入一.csv','导入二.csv'].map(name=>({name,mimeType:'text/csv',buffer:Buffer.from('区域,华东')})));
+  assert.equal(await p.locator('#drPicks input:checked').count(),2);
+  await click('chooseDevice');
+  await click('commit');await transferred();
+  assert.match(await p.innerText('#drFeedback'),/写入 2 项/);
+  assert.equal(readFileSync(join(temp,'reports-mini-02','导入二.csv'),'utf8'),'区域,华东');
+  await close();
+  await p.setViewportSize({width:1440,height:980});
+  // Local folder selection must not read or send files automatically.
+  const sample=join(temp,'本机资料');mkdirSync(sample,{mode:0o700});
+  for(const file of ['演示.txt','不发出.txt','secret.txt','.隐藏.txt'])writeFileSync(join(sample,file),'测试');
+  await selectDir('mini-02');
+  const beforePick=tasks.length;
+  await p.setInputFiles('#drLocalFolder',sample);
+  await p.waitForSelector('#drPicks');
+  assert.equal(await p.locator('#drPicks input').count(),2);
+  assert.equal(await p.locator('#drPicks input:checked').count(),0);
+  assert.equal(tasks.length,beforePick);
+  await selectFile(p.locator('#drPicks label:has-text("演示") input'));
+  await click('chooseDevice');await click('commit');await transferred();
+  assert.match(await p.innerText('#drFeedback'),/写入 1 项/);
+  assert.equal(readFileSync(join(temp,'reports-mini-02','演示.txt'),'utf8'),'测试');
+  await close();
+  // A changed project grant must invalidate the pending transfer.
+  await selectReports();
+  await p.selectOption('#drNode',reportsSpace);
+  await p.waitForSelector('#drScope [data-dr=commit]:enabled');
+  const project=pool.drive.space(master,reportsSpace);
+  pool.transaction(()=>pool.drive.project(master,{id:reportsSpace,revision:project.revision,name:project.name,grants:[]}));
+  await click('commit');await transferred();
+  assert.match(await p.innerText('#drReport'),/共享范围或目录已变化/);
+  assert.match(await p.innerText('#drFeedback'),/写入 0 项/);
+  await close();
+  await selectReports();
+  let resume;
+  holdRead=new Promise(resolve=>{resume=resolve;});
+  await click('commit');await press('#drStop');resume();holdRead=null;await transferred();
+  assert.match(await p.innerText('#drFeedback'),/写入 0 项，跳过 2 项/);
+  assert.equal(pool.drive.listing(master,{}).items.length,0);
+  await close();
+  // Do not write after the operator closes a pending transfer while reading.
+  await selectReports();
+  const reads=tasks.filter(op=>op==='read').length;
+  let release;
+  holdRead=new Promise(resolve=>{release=resolve;});
+  await click('commit');
+  await p.waitForSelector('#drReport small:has-text("读取中")');
+  await close();release();holdRead=null;
+  await p.waitForFunction(()=>!document.querySelector('#editor[open]'));
+  for(let i=0;i<30&&(tasks.filter(op=>op==='read').length===reads||active);i++)await new Promise(r=>setTimeout(r,80));
+  await new Promise(r=>setTimeout(r,300));
+  assert.equal(tasks.filter(op=>op==='read').length,reads+1);
+  assert.equal(pool.drive.listing(master,{}).items.length,0);
+  await press('#drPath button:has-text("调研材料")');await p.waitForSelector('#drList article:has-text("访谈记录")');
+
+  // The primary transfer panel must complete both directions without leaving
+  // the controller. Use the real heartbeat bridge and temporary local folders.
+  await p.setViewportSize({width:1440,height:980});
+  await openTransfer();
+  const left='.ftLeft',right='.ftRight';
+  const row=(side,name)=>side+' .ftTable .ftRow:has-text("'+name+'")';
+  const enterDir=async(side,name)=>{await press(row(side,name)+' .ftOpen');await settled();};
+  const pickFile=async(side,name)=>selectFile(p.locator(row(side,name)+' input[type=checkbox]'));
+  const switchDevice=async id=>{
+    await p.selectOption(right+' .ftSource',deviceKey(id));await settled();
+    assert.equal(await p.inputValue(right+' .ftSource'),deviceKey(id));
+  };
+  const send=async(side,status)=>{
+    await press(side+' .ftSend');
+    await p.waitForSelector('#ftQueue:has-text("'+status+'")');
+    await settled();
+  };
+  const verifySize=async(width,height)=>{
+    await p.setViewportSize({width,height});
+    assert.ok(await p.evaluate(()=>{
+      const panels=['#editor','#fields','#drTransfer','.ftLeft','.ftRight','.ftLeft .ftTable','.ftRight .ftTable']
+        .map(s=>document.querySelector(s));
+      const [,,,left,right,a,b]=panels;
+      if(innerWidth>=1360&&(left.getBoundingClientRect().right>right.getBoundingClientRect().left+1||
+        Math.abs(a.getBoundingClientRect().top-b.getBoundingClientRect().top)>1))return false;
+      return panels.every(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1);
+    }),'File transfer layout '+width);
+  };
+  assert.equal(await p.inputValue(left+' .ftSource'),reportsSpace);
+  if(await p.isVisible(row(left,'调研材料')+' .ftOpen'))await enterDir(left,'调研材料');
+  await p.waitForSelector(row(left,'竞品清单.csv'));
+  await switchDevice('mini-02');
+  await p.waitForSelector(row(right,'调研回执二.txt'));
+  assert.doesNotMatch(await p.innerText('#drTransfer'),/qa-drive-|[.]local[/]tmp/);
+  await pickFile(left,'竞品清单.csv');
+  await p.waitForSelector(left+' .ftSend:enabled');
+  for(const width of [320,390,740,741,820,1024,1440])await verifySize(width,width===1440?980:760);
+  if(process.argv.includes('--preview')){
+    await p.waitForSelector('#toast',{state:'hidden'});
+    await p.evaluate(()=>{document.querySelector('#editor').scrollTop=0;});
+    await p.screenshot({animations:'disabled',path:join(import.meta.dirname,'../docs/images/main/drive-devices.png')});
+  }
+  const copied=join(temp,'reports-mini-02','竞品清单.csv');
+  await send(left,'已完成');
+  assert.equal(readFileSync(copied,'utf8'),'产品,目标客群\n甲,中小团队');
+  await p.waitForSelector(row(right,'竞品清单.csv'));
+  writeFileSync(copied,'目标设备的新版');
+  await press(right+' .ftReload');await settled();
+  await pickFile(left,'竞品清单.csv');await send(left,'已跳过');
+  assert.equal(readFileSync(copied,'utf8'),'目标设备的新版');
+  await switchDevice('mini-01');
+  await enterDir(right,'华东区');
+  await p.waitForSelector(row(right,'调研回执一.txt'));
+  await press(right+' .ftUp');await settled();
+  await p.waitForSelector(row(right,'华东区')+' .ftOpen');
+  if(await p.isEnabled(row(left,'调研提纲.md')+' input[type=checkbox]'))await pickFile(left,'调研提纲.md');
+  assert.equal(await p.isEnabled(left+' .ftSend'),false,'Read-only target cannot accept writes');
+  await enterDir(left,'周报与交付');
+  const scanAt=tasks.length;
+  await p.fill(right+' .ftQuery','调研');await press(right+' .ftScan');await settled();
+  await p.waitForSelector(row(right,'调研回执一.txt'));
+  assert.deepEqual(tasks.slice(scanAt),['scan']);
+  assert.match(await p.innerText(right+' .ftTable'),/华东区/);
+  for(const n of ['调研回执一.txt','调研回执二.txt'])await pickFile(right,n);
+  await verifySize(390,844);
+  let go;
+  holdRead=new Promise(resolve=>{go=resolve;});
+  try{
+    await press(right+' .ftSend');await p.waitForSelector('#drTransfer[data-running=true]');
+    assert.equal(await p.isEnabled('#drMore'),false);
+    assert.equal(await p.isEnabled(left+' .ftSource'),false);
+    await press('.ftStop');
+  }finally{go();holdRead=null;}
+  await settled();
+  assert.match(await p.innerText('#ftQueue'),/已停止/);
+  assert.equal(await p.locator(left+' .ftRow').count(),0);
+  for(const n of ['调研回执一.txt','调研回执二.txt'])await pickFile(right,n);
+  await send(right,'已完成');
+  await p.waitForSelector(row(left,'调研回执二.txt'));
+  const listing=parent=>pool.drive.listing(master,{space:reportsSpace,parent}).items;
+  const materials=listing('').find(r=>r.name==='调研材料');
+  const destination=listing(materials.id).find(r=>r.name==='周报与交付');
+  const received=listing(destination.id).map(r=>[r.name,Buffer.from(pool.drive.version(master,r.head,true).data,'base64').toString('utf8')]);
+  assert.deepEqual(Object.fromEntries(received),{'调研回执一.txt':'访谈','调研回执二.txt':'更新'});
+  await press(left+' .ftUp');await settled();
+  await p.waitForSelector(row(left,'访谈记录'));
+  if(!touch){
+    // Give the browser picker an isolated origin-private directory. Reads,
+    // writes and change checks use genuine File System Access handles.
+    await p.evaluate(async()=>{
+      const root=await navigator.storage.getDirectory();
+      const dir=await root.getDirectoryHandle('本地往来',{create:true});
+      const sub=await dir.getDirectoryHandle('往来资料',{create:true});
+      for(const name of ['付款说明.txt','secret.txt','.隐藏.txt','程序.sh']){
+        const file=await sub.getFileHandle(name,{create:true}),writer=await file.createWritable();
+        await writer.write('电脑上的原始内容');await writer.close();
+      }
+      window.showDirectoryPicker=async opts=>{
+        if(opts.mode!=='readwrite')throw Error('Read/write selection required');
+        return dir;
+      };
+    });
+    await switchDevice('mini-02');
+    await press(left+' .ftDisk');await settled();
+    await enterDir(left,'往来资料');
+    await p.waitForSelector(row(left,'付款说明.txt'));
+    assert.doesNotMatch(await p.innerText(left+' .ftTable'),/secret[.]txt|隐藏[.]txt|程序[.]sh/);
+    await pickFile(left,'付款说明.txt');await send(left,'已完成');
+    assert.equal(readFileSync(join(temp,'reports-mini-02','付款说明.txt'),'utf8'),'电脑上的原始内容');
+    await pickFile(right,'调研回执二.txt');await send(right,'已完成');
+    await p.waitForSelector(row(left,'调研回执二.txt'));
+    assert.equal(await p.evaluate(async()=>{
+      const root=await navigator.storage.getDirectory();
+      const dir=await root.getDirectoryHandle('本地往来'),sub=await dir.getDirectoryHandle('往来资料');
+      const file=await sub.getFileHandle('调研回执二.txt');
+      return (await file.getFile()).text();
+    }),'更新');
+    await pickFile(right,'调研回执二.txt');await send(right,'已跳过');
+    await press(left+' .ftUp');await settled();
+    await p.waitForSelector(row(left,'往来资料'));
+  }
+
+  await switchDevice('mini-02');
+  await p.setInputFiles(left+' input[type=file]',['说明甲.md','说明乙.md'].map(name=>({name,mimeType:'text/markdown',buffer:Buffer.from(name)})));
+  await p.waitForSelector(left+' .ftSend:enabled');
+  assert.equal(await p.locator(left+' .ftRow input:checked').count(),2);
+  await send(left,'已完成');
+  for(const name of ['说明甲.md','说明乙.md'])assert.equal(readFileSync(join(temp,'reports-mini-02',name),'utf8'),name);
+  await press('.ftHistory');
+  assert.match(await p.innerText('#ftQueue'),/已跳过/);
+  assert.match(await p.innerText('#ftQueue'),/已停止/);
+  await press('.ftPending');await press('.ftClear');
+  assert.equal(await p.locator('#ftQueue .ftJob').count(),0);
+  await close();await p.setViewportSize({width:1440,height:980});
+
   // An upload made while the dialog is open invalidates the whole folder.
   const target='article:has-text("访谈记录")';
   const parent=await p.getAttribute(target+' [data-dr=open]','data-id');
@@ -156,7 +420,7 @@ try{
   await save();await p.waitForSelector('#ccForm');
   assert.match(await p.innerText('#ccThread'),/采购场景/);
   assert.deepEqual(errors,[]);
-  console.log('PASS drive project, folder, versions, preview, rename, trash, agent handoff and responsive layout');
+  console.log('PASS drive project, folder, versions, preview, rename, trash, dual pane, scan, bidirectional batch, stale grants, exit, agent handoff and responsive layout');
 }finally{
   clearInterval(pulse);await browser?.close();server.close();rmSync(temp,{recursive:true,force:true});
 }

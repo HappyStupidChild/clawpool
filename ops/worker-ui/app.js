@@ -446,18 +446,34 @@ function paintLocation(data){
     ['设备 IP',ip?ip+'（'+type+'）':network.addresses===null?'不上报':'未检测到'],
     ['系统定位',fix?fix.lat+' / '+fix.lon:network.enabled?'等待 Worker 上报':'已关闭'],
     ...(fix?.address?[['参考地址',fix.address]]:[]),
+    ...(fix?.addressUpdated?[['地址查询时间',new Date(fix.addressUpdated).toLocaleString('zh-CN')]]:[]),
+    ...(network.enabled?[['地址更新',network.addressHours?'每 '+network.addressHours+' 小时':'仅手动']]:[]),
     ...(fix?[['定位时间',new Date(fix.at).toLocaleString('zh-CN')]]:[])
   ]);
   $('clearFix').hidden=!network.enabled&&!network.issue;
   $('shareFix').hidden=!!network.enabled;
+  $('addressOptions').hidden=!network.enabled||!!network.issue;
+  $('addressHours').value=String(network.addressHours||0);
+  $('saveAddress').disabled=true;
 }
-async function toggleLocation(enabled){
+async function toggleLocation(enabled,addressHours=0){
   const {id,revision}=status.config;
-  const result=await api('location',{id,revision,enabled});
+  const result=await api('location',{id,revision,enabled,addressHours,locationRevision:status.network.locationRevision});
   Object.assign(status.network,result,{issue:false});
   paintLocation(status);
   return enabled?'已开启，Worker 将在下次成功心跳时请求系统定位。':'已关闭并清除，本机下一次成功心跳后调度端生效。';
 }
+$('addressHours').onchange=()=>{
+  $('saveAddress').disabled=Number($('addressHours').value)===(status.network.addressHours||0);
+};
+$('saveAddress').onclick=()=>{
+  const hours=Number($('addressHours').value);
+  if(hours&&!confirm('允许本机按计划向 Apple 地图发送三位小数的经纬度，查询参考地址并与调度端管理员共享？'))return;
+  return run('正在保存参考地址更新设置…',async()=>{
+    await toggleLocation(true,hours);
+    return (hours?'已开启参考地址自动更新。':'已关闭自动更新，仍允许管理员手动查询。')+'下次成功心跳后将重新定位。';
+  });
+};
 $('shareFix').onclick=()=>run('正在开启定位…',()=>toggleLocation(true));
 $('clearFix').onclick=()=>run('正在关闭定位…',()=>toggleLocation(false));
 function render(data, preserve=false) {
@@ -690,6 +706,29 @@ const delegationOptions={
 const delegationDialog=$('delegationDialog'),delegationKeys=Object.keys(delegationOptions);
 let editingDelegation;
 $('workspaceShareMode').onchange=()=>{$('workspaceShares').hidden=$('workspaceShareMode').value==='off';};
+function addGrantRow(f){
+  const row=document.createElement('article'),head=document.createElement('div'),title=document.createElement('b');
+  const pair=document.createElement('div'),label=document.createElement('label'),mode=document.createElement('label');
+  const input=document.createElement('input'),select=document.createElement('select'),remove=document.createElement('button');
+  title.textContent=f.leaf;
+  remove.type='button';remove.className='plain danger';remove.textContent='移除';
+  remove.onclick=()=>{row.remove();$('addDiskGrant').disabled=false;};
+  head.className='line';head.append(title,remove);
+  input.maxLength=48;input.value=f.label;input.autocomplete='off';input.placeholder='给管理员看的名称';
+  label.append('共享别名',input);
+  select.append(new Option('只允许读取','read'),new Option('允许读取和新增','write'));select.value=f.mode;
+  mode.append('访问权限',select);
+  pair.className='pair';pair.append(label,mode);row.append(head,pair);
+  row.grant=()=>({...(f.id?{id:f.id}:{pick:f.pick}),label:input.value.trim(),mode:select.value});
+  $('diskGrants').append(row);
+  $('addDiskGrant').disabled=$('diskGrants').childElementCount>=8;
+}
+$('addDiskGrant').onclick=()=>run('请在 macOS 窗口中选择业务文件夹…',async()=>{
+  const {id,revision}=status.config;
+  const f=await api('pickFolder',{id,revision,shareRevision:status.share.revision});
+  addGrantRow({...f,label:f.leaf.slice(0,48),mode:'read'});
+  return '请核对别名与权限，在下方输入本机节点 ID 并保存。';
+});
 $('fileShareApply').onclick=()=>{
   if(!status?.config?.managed||!status.share)return;
   const {id,revision}=status.config,confirm=$('fileShareConfirm').value;
@@ -697,8 +736,12 @@ $('fileShareApply').onclick=()=>{
   const shareRevision=status.share.revision,mode=$('fileShareMode').value;
   const access=$('workspaceShareMode').value,spaces=access==='off'?[]:[...$('workspaceShares').querySelectorAll('input:checked')].map(c=>c.value);
   if(access!=='off'&&(spaces.length<1||spaces.length>16)){feedback('请勾选 1 至 16 个工作区。',true);return;}
+  const folders=Array.from($('diskGrants').children,row=>row.grant());
+  if(folders.some(f=>!f.label)||new Set(folders.map(f=>f.label.normalize('NFKC').toLowerCase())).size!==folders.length){
+    feedback('请为每个共享文件夹填写不同的别名。',true);return;
+  }
   run('正在核对本机目录和共享授权…',async()=>{
-    const r=await api('share',{id,revision,shareRevision,mode,confirm,spaces,access});
+    const r=await api('share',{id,revision,shareRevision,mode,confirm,spaces,access,folders});
     return afterWrite(id,r.message);
   });
 };
@@ -735,6 +778,8 @@ function showDelegation({config,delegation,share,openclaw,remote}){
     };
     $('localRemoteOptions').onchange=sync;sync();
   }
+  $('diskGrants').replaceChildren();$('addDiskGrant').disabled=false;
+  for(const f of share?.folders||[])addGrantRow(f);
   $('fileShareCard').hidden=!config?.managed||!share;
   if(config?.managed&&share){
     set('fileSharePath','节点 '+config.id+' · Worker 安装目录下的 ClawPool-Shared-'+config.id+' · 单个文件上限 5 MiB');

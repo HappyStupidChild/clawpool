@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
-import {appendFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {launchPhone} from './phone-browser.mjs';
 import {workerFixture} from './worker-fixture.mjs';
 import {writeDispatchNotice} from '../lib/dispatch-settings.mjs';
 import {loadDelegation} from '../lib/worker-delegation.mjs';
 
-const {panel,config,code,home,file,read,close}=await workerFixture();
+const grantHome=mkdtempSync(join(import.meta.dirname,'../.local/tmp/pick-'));
+const business=join(grantHome,'季度资料');
+mkdirSync(business,{mode:0o700});
+const {panel,config,code,home,file,read,close}=await workerFixture({picker:()=>business});
 let browser;
 try{
   browser=await launchPhone(home);
@@ -95,6 +98,19 @@ try{
   assert.ok(await p.isHidden('#delegationEdit'));
   const token=read().WORKER_TOKEN;
   assert.match(await p.textContent('#locationInfo'),/设备 IP/);
+  assert.equal(await p.inputValue('#addressHours'),'0');
+  await p.selectOption('#addressHours','6');
+  p.once('dialog',d=>d.dismiss());
+  await p.tap('#saveAddress');
+  assert.equal(await p.inputValue('#addressHours'),'6');
+  assert.match(await p.textContent('#locationInfo'),/仅手动/);
+  p.once('dialog',d=>d.accept());
+  await p.tap('#saveAddress');
+  await ready();
+  await p.tap('#refresh');
+  await ready();
+  assert.equal(await p.inputValue('#addressHours'),'6');
+  assert.match(await p.textContent('#locationInfo'),/每 6 小时/);
   await p.tap('#clearFix');
   await ready();
   assert.match(await p.textContent('#locationBadge'),/已关闭/);
@@ -104,6 +120,7 @@ try{
   await p.tap('#shareFix');
   await ready();
   assert.match(await p.textContent('#locationBadge'),/自动定位开启/);
+  assert.equal(await p.inputValue('#addressHours'),'0');
   writeDispatchNotice(join(home,'ops'),config.id,{slots:6,agents:['qc']});
   await p.tap('#refresh');
   await ready();
@@ -206,6 +223,8 @@ try{
     assert.equal(await p.locator('#localRemoteOptions input:checked').count(),Number(enabled));
   }
   assert.equal(await p.inputValue('#fileShareMode'),'off');
+  await p.tap('#addDiskGrant');await ready();
+  await p.fill('#diskGrants input','部门季报');
   await p.selectOption('#workspaceShareMode','write');
   await p.tap('#workspaceShares input[value=main]');
   await p.selectOption('#fileShareMode','read');
@@ -215,6 +234,8 @@ try{
   assert.equal(await p.inputValue('#workspaceShareMode'),'write');
   assert(await p.isChecked('#workspaceShares input[value=main]'));
   if(process.argv.includes('--preview'))await p.locator('#fileShareCard').screenshot({path:join(import.meta.dirname,'../docs/images/main/workspace-share.png')});
+  assert.equal(await p.inputValue('#diskGrants input'),'部门季报');
+  await p.tap('#diskGrants button');
   await p.selectOption('#workspaceShareMode','off');
   await p.selectOption('#fileShareMode','off');
   await p.fill('#fileShareConfirm',config.id);
@@ -278,5 +299,5 @@ try{
   console.log('Worker 控制台接入、复查、编辑、升级授权、握手与关闭通过。');
 }finally{
   await browser?.close();
-  await close();
+  await close();rmSync(grantHome,{recursive:true,force:true});
 }

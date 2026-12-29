@@ -436,7 +436,7 @@ function startupView(n,m){
 function addressStatus(p){
   if(!p.addressLookup)return '升级 Worker 至 rc.71 后可查询';
   if(p.resolving)return '正在查询…';
-  if(p.addressFailed)return '地址暂时无法解析，请稍后重试';
+  if(p.addressFailed)return p.addressHours?'地址查询失败，将自动重试':'地址暂时无法解析，请稍后重试';
   return '待查询';
 }
 function devicePresence(n,full=false){
@@ -447,12 +447,14 @@ function devicePresence(n,full=false){
   const states={denied:'未允许定位',restricted:'系统限制定位',permission:'等待本机授权',servicesOff:'系统定位服务已关闭',
     helperError:'定位组件无法启动',storage:'定位文件异常',timeout:'获取位置超时',unavailable:'暂时无法确定位置',
     waiting:'等待系统定位',locating:'正在定位',ready:'已获取位置',off:'本机已关闭'};
-  const busy=p?.requested||p?.native==='locating';
+  const busy=p?.requested||p?.resolving||p?.native==='locating';
   const status=p?.resolving?'正在查询参考地址':p?.requested?'已提交刷新，等待设备回应':states[p?.native]||(!p?'等待心跳':'需要更新 Worker');
   const rows={
     '设备 IP':ip?ip+'（'+ipType+'）':(p?.hidden?'设备已关闭 IP 上报':p?.addresses?'未检测到物理网卡地址':p?'等待 Worker 上报':'等待设备上线'),
     '安装位置':n.site||'未填写',
     ...(fix?{'参考地址':fix.address||addressStatus(p)}:{}),
+    ...(p?.addressHours!=null?{'地址更新':p.addressHours?'每 '+p.addressHours+' 小时 · 位置变化时提前查询':'仅手动'}:{}),
+    ...(fix?.addressUpdated?{'地址查询时间':date(fix.addressUpdated)}:{}),
     ...(!fix&&p?.region?{'网段推测地区':p.region}:{}),
     '自动定位':p?.automatic===false?'本机已关闭':p?.automatic?'已开启':'未上报',
     'macOS 定位':status,
@@ -471,6 +473,7 @@ function devicePresence(n,full=false){
     ${infoRows(rows)}
     ${fix?.address?'<p>地址由 Apple 地图根据坐标推算，具体楼栋和工位请核对安装位置。</p>':''}
     <p>${help}</p>
+    ${full&&p?.addressLookup?'<p>在执行机控制台「网络与位置」可设置参考地址更新。查询时，执行机将三位小数的坐标提交给 Apple 地图。</p>':''}
     ${p?.panel==='manual'?'<p class="notice">本机控制台未同步，请用最新版首次启用包修复。</p>':''}
     <div class="tools presenceActions">
       ${live&&p.addressLookup&&fix&&!fix.address&&!busy?
