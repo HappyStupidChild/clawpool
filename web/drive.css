@@ -118,6 +118,14 @@ dialog#editor:has(#drTransfer) { width:min(96vw,1320px); max-width:100%; max-hei
 .ftTitle svg { color:#285adb; width:20px; height:20px; }
 .ftTitle span:not(:empty) { margin-left:auto; background:#e7f7f1; color:#087351; padding:3px 9px; font-size:12px; border-radius:9px; }
 .ftSource { width:100%; }
+#editor:has(#drTransfer,#drOpening) #editorTitle { min-width:0; overflow-wrap:anywhere; }
+.ftNotice { padding:16px 18px; line-height:1.65; color:#304868; font-size:14px; }
+.ftTable .ftNotice p { margin:5px 0; color:#526984; text-align:left; }
+.ftUpgrade:not([hidden]) { display:block; width:fit-content; margin:0 0 4px; color:#2455c1; }
+.ftNotice a { display:inline-flex; font-weight:600; color:#2455c1; padding:5px 0; }
+.ftNotice small { color:#586780; font-size:13px; }
+.ftSide:has(.ftNotice) .ftTitle span { color:#865107; background:#fff3db; }
+.ftTitle span { overflow-wrap:anywhere; }
 #drTransfer .ftBar>button { width:35px; flex:none; padding:5px; font-size:18px; }
 .ftPath { flex:1; border-radius:7px; background:#f2f6fc; gap:2px; color:#7d8da8; overflow:auto; }
 #drTransfer .ftPath button { background:none; color:#365580; padding-inline:7px; white-space:nowrap; border:none; flex:none; }

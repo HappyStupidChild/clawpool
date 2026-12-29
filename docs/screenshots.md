@@ -1,4 +1,4 @@
-# ClawPool v1.0.0-rc.113 界面图册
+# ClawPool v1.0.0-rc.114 界面图册
 
 按功能选择电脑或手机截图。表中的「—」表示本页未收录该尺寸的截图。可用按钮随账号角色、设备状态和本机授权变化。
 
@@ -45,12 +45,14 @@
 
 ## 接入与投产
 
-「接入诊断」刻意让一台旧版 Worker 与 rc.113 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
+「接入诊断」刻意让一台旧版 Worker 与 rc.114 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
 
 | 功能 | 电脑 | 手机 |
 | --- | --- | --- |
 | 批量接入设备 | [电脑](images/onboard.png) | [手机](images/onboard-mobile.png) |
-| 执行机控制台 | [电脑](images/worker-panel.png) | — |
+| 执行机控制台 · 本机配置 | [电脑](images/worker-panel.png) | [手机](images/worker-panel-mobile.png) |
+| 执行机控制台 · 文件与网络 | [电脑](images/worker-files.png) | [手机](images/worker-files-mobile.png) |
+| 执行机控制台 · 管理与升级 | [电脑](images/worker-access.png) | [手机](images/worker-access-mobile.png) |
 | OpenClaw 升级策略和状态 | [电脑](images/openclaw-upgrade.png) | [手机](images/openclaw-upgrade-mobile.png) |
 | 执行机控制台的稳定版托管 | — | [手机](images/worker-upgrade.png) |
 | 接入待办概览 | — | [手机](images/enrollment-overview-mobile.png) |
@@ -92,6 +94,9 @@
 | 项目管理 | [电脑](images/projects.png) | [手机](images/projects-mobile.png) |
 | 团队协作 | [电脑](images/teams.png) | [手机](images/teams-mobile.png) |
 | 独立值班实例 | [电脑](images/oncall-observer.png) | [手机](images/oncall-observer-mobile.png) |
+| 设备详情 · 文件互传入口 | [电脑](images/device-entry.png) | [手机](images/device-entry-mobile.png) |
+| 磁盘清单与访问提示 | [电脑](images/device-inventory.png) | — |
+| 指定设备双栏互传 | [电脑](images/device-volumes.png) | [手机](images/device-volumes-mobile.png) |
 | 双栏文件互传与整夹复制 | [电脑](images/drive-devices.png) | — |
 | 目录和工作区授权 | — | [手机](images/workspace-share.png) |
 | 值班模型接入 | [电脑](images/oncall-model.png) | [手机](images/oncall-model-mobile.png) |

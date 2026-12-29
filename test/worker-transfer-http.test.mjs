@@ -43,7 +43,7 @@ async function isolatedWorker(){
   try{return (await import(entry.href)).startWorker;}finally{hook.deregister();}
 }
 
-test('real Worker heartbeat and fast poll exchange two opposite multi-block HTTP transfers',
+for(const disks of [false,true])test('real Worker heartbeat and fast poll exchange two opposite multi-block HTTP transfers via '+(disks?'disks':'legacy folders'),
   {timeout:30000},async t=>{
   const startWorker=await isolatedWorker(),admin=key(),workers={alpha:key(),beta:key()};
   const tmp=join(import.meta.dirname,'../.local/tmp/rc113');
@@ -91,10 +91,16 @@ test('real Worker heartbeat and fast poll exchange two opposite multi-block HTTP
   for(const [id,token] of Object.entries(workers)){
     const directory=join(area,id),ops=join(directory,'ops');
     mkdirSync(ops,{recursive:true,mode:0o700});
-    localShare(ops,id,url,token).save('initial','write');
-    roots[id]=join(directory,'ClawPool-Shared-'+id);
+    if(disks){
+      roots[id]=join(area,'volume-'+id);
+      mkdirSync(roots[id],{mode:0o700});
+      localShare(ops,id,url,token).save('initial','off',[],'off',[],'write');
+    }else{
+      localShare(ops,id,url,token).save('initial','write');
+      roots[id]=join(directory,'ClawPool-Shared-'+id);
+    }
     writeFileSync(join(roots[id],sources[id].name),sources[id].data);
-    clients.push(startWorker({id,token,url,directory,agents:['main'],slots:1,
+    clients.push(startWorker({id,token,url,directory,volumeSource:()=>disks?[{path:roots[id],label:'本机磁盘',home:true}]:[],agents:['main'],slots:1,
       intervalMs:50,heartbeatMs:350,log:line=>logs.push(line)}));
   }
   const devices={op:'devices'};
@@ -104,13 +110,13 @@ test('real Worker heartbeat and fast poll exchange two opposite multi-block HTTP
   for(let i=0;i<100&&Object.keys(routes).length<2;i++){
     const result=await post('drive/device',devices);
     for(const entry of result.devices)if(entry.online&&entry.chunks)
-      routes[entry.id]={node:entry.id,identity:entry.identity,path:[]};
+      routes[entry.id]={node:entry.id,identity:entry.identity,path:[],...(disks?{folder:entry.folders.find(f=>f.volume&&f.mode==='write').id}:{})};
     if(Object.keys(routes).length<2)await sleep(30);
   }
   assert.deepEqual(Object.keys(routes).sort(),['alpha','beta'],logs.join('\n'));
   const call=(id,op,args={},status=200)=>post('drive/device',{...routes[id],op,...args},status);
   await call('alpha','list',{identity:routes.beta.identity},409);
-  await call('alpha','list',{agent:'not-granted'},403);
+  await call('alpha','list',{agent:'not-granted',folder:undefined},403);
   await call('beta','chunkOpen',{name:'large.pdf',size:maxBytes+1,transfer:key()},400);
   async function copy(from,to){
     const {name,data}=sources[from],final=join(roots[to],name);

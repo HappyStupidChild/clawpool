@@ -18,6 +18,10 @@
     </symbol>
     <symbol id="sync" viewBox="0 0 24 24"><path d="M20 10a8.3 8.3 0 1 0-.8 7M20 4v6h-6"/></symbol>
     <symbol id="exit" viewBox="0 0 24 24"><path d="M12 3v8m-5-5a8.5 8.5 0 1 0 10 0"/></symbol>
+    <symbol id="drive" viewBox="0 0 24 24"><path d="M3 14l3-9h12l3 9M6 14h12a3 3 0 0 1 0 6H6a3 3 0 0 1 0-6ZM7 17h1m3 0h1"/></symbol>
+    <symbol id="location" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></symbol>
+    <symbol id="screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 9l2 2-2 2m5 0h4"/></symbol>
+    <symbol id="update" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2-5.5L20 9m-5 0h5V4M9 13l3-3 3 3m-3-3v7"/></symbol>
     <symbol id="monitor" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
     <symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h4m5 0h7M4 17h7m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="13.5" cy="17" r="2.5"/></symbol>
     <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6q0 5-8 9-8-4-8-9V6zm-3 9 2 2 4-4"/></symbol>
@@ -40,149 +44,232 @@
     <noscript>请启用 JavaScript 后再打开执行机控制台。</noscript>
     <p id="notice" role="status" tabindex="-1" hidden></p>
     <p id="error" role="alert" tabindex="-1" hidden></p>
-    <div class="layout" id="workspace" hidden>
-      <section class="card" id="editor" aria-labelledby="heading">
-        <div class="line sectionHead">
-          <h2 id="heading"><svg class="icon" aria-hidden="true"><use href="#settings"/></svg><span id="configTitle">接入配置</span></h2>
-          <span id="stage" class="badge"></span>
-        </div>
-        <div id="startupRisk" class="attention" role="alert" hidden>
-          <strong>请先检查安装目录</strong>
-          <p id="startupRiskText"></p>
+    <div id="workspace" hidden>
+      <div class="panelBar">
+        <div id="panelTabs" role="tablist" aria-label="执行机设置" hidden>
+          <button type="button" role="tab" id="configTab" aria-controls="configPanel" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="#settings"/></svg>本机配置</button>
+          <button type="button" role="tab" id="filesTab" aria-controls="filesPanel" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#drive"/></svg>文件与网络</button>
+          <button type="button" role="tab" id="accessTab" aria-controls="accessPanel" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>管理与升级</button>
         </div>
         <div id="profileRow" hidden>
           <label for="profile">本机已登记节点</label>
           <select id="profile" autocomplete="off"></select>
         </div>
-        <p id="pick" hidden>请选择已有节点，查看接单范围和登录服务。</p>
-        <div id="edit">
-          <div id="importRow">
-            <label for="json">调度端单行配置</label>
-            <p id="presetIssue" class="attention" role="alert" hidden></p>
-            <textarea id="json" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="49152" placeholder="在「接入设备」复制配置后粘贴，也可以直接填写下方表单。"></textarea>
-            <div class="actions">
-              <button type="button" id="applyJson">应用配置</button>
-              <button type="button" id="importFile"><svg class="icon" aria-hidden="true"><use href="#import"/></svg>从文件导入</button>
-              <input type="file" id="configFile" accept=".json,.txt" hidden>
+      </div>
+      <div class="layout" id="configPanel">
+        <section class="card" id="editor" aria-labelledby="heading">
+          <div class="line sectionHead">
+            <h2 id="heading"><svg class="icon" aria-hidden="true"><use href="#settings"/></svg><span id="configTitle">接入配置</span></h2>
+            <span id="stage" class="badge"></span>
+          </div>
+          <div id="startupRisk" class="attention" role="alert" hidden>
+            <strong>请先检查安装目录</strong>
+            <p id="startupRiskText"></p>
+          </div>
+          <p id="pick" hidden>请选择已有节点，查看接单范围和登录服务。</p>
+          <div id="edit">
+            <div id="importRow">
+              <label for="json">调度端单行配置</label>
+              <p id="presetIssue" class="attention" role="alert" hidden></p>
+              <textarea id="json" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="49152" placeholder="在「接入设备」复制配置后粘贴，也可以直接填写下方表单。"></textarea>
+              <div class="actions">
+                <button type="button" id="applyJson">应用配置</button>
+                <button type="button" id="importFile"><svg class="icon" aria-hidden="true"><use href="#import"/></svg>从文件导入</button>
+                <input type="file" id="configFile" accept=".json,.txt" hidden>
+              </div>
+            </div>
+            <div class="pair">
+              <div>
+                <label for="nodeId">节点 ID</label>
+                <input id="nodeId" maxlength="64" placeholder="如 mini-01" autocomplete="off" spellcheck="false" autocapitalize="off">
+              </div>
+              <div>
+                <label for="url">调度端 Worker 入口</label>
+                <input id="url" type="url" maxlength="2048" placeholder="https://主机地址:端口" autocomplete="off" spellcheck="false" autocapitalize="off">
+              </div>
+            </div>
+            <div id="caRow">
+              <label class="tick"><input type="checkbox" id="internal">使用内部 CA</label>
+              <div id="caImport" hidden>
+                <button id="importCa" type="button"><svg class="icon" aria-hidden="true"><use href="#import"/></svg>选择公有根证书</button>
+                <input id="caFile" type="file" accept=".crt,.pem" hidden>
+                <p id="caHint">仅接受 PEM 格式的公有根证书。</p>
+              </div>
+            </div>
+            <p id="authInfo" hidden></p>
+            <p id="registrationHint" class="attention" hidden>接入配置仅用于登记。请先确认本机允许的智能体和并发。采用「连接后勾选」时，设备上线后还需在调度端勾选智能体并开启接单。新增授权或提高可调上限需在本机确认。</p>
+            <details id="caDetails" hidden><summary>内部 CA 指纹 · SHA-256</summary><code id="fingerprint"></code></details>
+            <section id="dispatchNotice" aria-labelledby="dispatchTitle" hidden>
+              <div class="line"><h3 id="dispatchTitle">调度端申请扩大接单范围</h3><span id="noticeTime" class="sub"></span></div>
+              <dl id="noticeScope"></dl>
+              <p id="noticeHint"></p>
+              <button type="button" id="applyDispatch">填入建议</button>
+            </section>
+            <label class="tick" for="followAgents">
+              <input type="checkbox" id="followAgents" autocomplete="off" aria-describedby="followHint">
+              自动跟随本机全部智能体
+            </label>
+            <p id="followHint">开启后，本机允许已发现和今后新增的智能体接单，不额外授予管理权限。超过 256 个时退回手动名单。</p>
+            <div class="line agentLine">
+              <label id="agentTitle" for="agentSearch">手动接单名单</label>
+              <span id="agentCount" aria-live="polite"></span>
+            </div>
+            <div class="chooser">
+              <div class="searchRow">
+                <svg class="icon" aria-hidden="true"><use href="#search"/></svg>
+                <input type="search" id="agentSearch" placeholder="搜名称、ID、模型或填新 ID" maxlength="120" autocomplete="off" spellcheck="false" autocapitalize="off">
+                <button id="addAgent" class="plain" type="button" hidden>添加 ID</button>
+              </div>
+              <div id="agents" role="group" aria-labelledby="agentTitle"></div>
+            </div>
+            <p id="missing" class="attention" hidden></p>
+            <p id="agentHint"></p>
+            <p id="managedHint" class="attention" hidden>本机已启用受限管理。重载 Worker 后，手动名单的调整也会改变受限管理可操作的智能体范围，请核对后保存。</p>
+            <div class="pair capacityFields">
+              <div>
+                <label for="slots">本机默认并发</label>
+                <input id="slots" type="number" inputmode="numeric" min="1" max="64" step="1" required aria-describedby="slotHint">
+              </div>
+              <div>
+                <label for="slotCeiling">控制端可调上限 <span class="sub">可选</span></label>
+                <input id="slotCeiling" type="number" inputmode="numeric" min="1" max="64" step="1" placeholder="跟随本机默认值" aria-describedby="slotHint">
+              </div>
+            </div>
+            <p id="slotHint" aria-live="polite"></p>
+            <div class="tagsField">
+              <label for="tags">能力标签 <span class="sub">可选</span></label>
+              <input id="tags" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="多个标签用逗号分隔" maxlength="16640">
+            </div>
+            <div class="actions" id="tagOptions" role="group" aria-label="已知标签" hidden></div>
+            <p id="scopeNote"></p>
+            <div class="actions submitRow">
+              <button id="check" class="primary" type="button">检查接入条件 <svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
+              <button id="save" class="primary" type="button" hidden>保存配置</button>
+              <button id="reset" type="button" hidden>还原修改</button>
+              <button id="probe" type="button" hidden>检测调度端</button>
+            </div>
+            <div id="probeResult" role="status" hidden>
+              <p id="probeMessage"></p>
+              <dl id="probeFacts"></dl>
             </div>
           </div>
-          <div class="pair">
-            <div>
-              <label for="nodeId">节点 ID</label>
-              <input id="nodeId" maxlength="64" placeholder="如 mini-01" autocomplete="off" spellcheck="false" autocapitalize="off">
-            </div>
-            <div>
-              <label for="url">调度端 Worker 入口</label>
-              <input id="url" type="url" maxlength="2048" placeholder="https://主机地址:端口" autocomplete="off" spellcheck="false" autocapitalize="off">
-            </div>
-          </div>
-          <div id="caRow">
-            <label class="tick"><input type="checkbox" id="internal">使用内部 CA</label>
-            <div id="caImport" hidden>
-              <button id="importCa" type="button"><svg class="icon" aria-hidden="true"><use href="#import"/></svg>选择公有根证书</button>
-              <input id="caFile" type="file" accept=".crt,.pem" hidden>
-              <p id="caHint">仅接受 PEM 格式的公有根证书。</p>
+          <div id="review" hidden>
+            <h3>预检通过，请核对授权范围</h3>
+            <dl id="summary"></dl>
+            <label for="code">一次性接入码</label>
+            <input type="password" id="code" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="只粘贴管理员为本机签发的 32 位接入码">
+            <p id="limit"></p>
+            <div class="actions submitRow">
+              <button type="button" class="primary" id="enroll">确认登记本机</button>
+              <button type="button" id="back">返回修改</button>
             </div>
           </div>
-          <p id="authInfo" hidden></p>
-          <p id="registrationHint" class="attention" hidden>接入配置仅用于登记。请先确认本机允许的智能体和并发。采用「连接后勾选」时，设备上线后还需在调度端勾选智能体并开启接单。新增授权或提高可调上限需在本机确认。</p>
-          <details id="caDetails" hidden><summary>内部 CA 指纹 · SHA-256</summary><code id="fingerprint"></code></details>
-          <section id="dispatchNotice" aria-labelledby="dispatchTitle" hidden>
-            <div class="line"><h3 id="dispatchTitle">调度端申请扩大接单范围</h3><span id="noticeTime" class="sub"></span></div>
-            <dl id="noticeScope"></dl>
-            <p id="noticeHint"></p>
-            <button type="button" id="applyDispatch">填入建议</button>
+        </section>
+        <div class="stack">
+          <section class="card" aria-labelledby="deviceName">
+            <div class="device">
+              <svg class="machine" viewBox="0 0 88 66" aria-hidden="true">
+                <path d="M6 31q0-6 7-10l24-13q7-4 15 0l24 13q6 4 6 9v12q0 5-7 8L52 62q-8 4-16 0L13 50q-7-3-7-8Z" fill="#133967" opacity=".14"/>
+                <path d="M6 26h76v12q0 4-5 7L51 58q-7 4-14 0L11 45q-5-3-5-7Z" fill="#81a1bf"/>
+                <path d="M44 31h38v7q0 4-5 7L51 58q-4 2-7 2Z" fill="#577998"/>
+                <path d="M10 20 37 6q7-4 14 0l27 14q8 5 0 10L51 44q-7 4-14 0L10 30q-8-5 0-10Z" fill="#eaf4ff" stroke="#fff" stroke-width="1.5"/>
+                <path d="m34 25 10 5 10-5M34 22l10-5 10 5-10 5z" fill="#7595b3" stroke="#7595b3" stroke-width="1.4"/>
+                <path d="m19 41 7 3.6" stroke="#263f5d" stroke-width="2.4" stroke-linecap="round"/>
+                <circle cx="68" cy="43" r="2" fill="#aefee7"/>
+              </svg>
+              <div><h2 id="deviceName"></h2><p id="chip"></p></div>
+            </div>
+            <dl id="resources"></dl>
+            <div class="line divider">
+              <h2><svg class="icon" aria-hidden="true"><use href="#monitor"/></svg>本机检测</h2>
+              <span class="badge" id="localReady"></span>
+            </div>
+            <dl id="detection"></dl>
+            <ul id="issues" hidden></ul>
           </section>
-          <label class="tick" for="followAgents">
-            <input type="checkbox" id="followAgents" autocomplete="off" aria-describedby="followHint">
-            自动跟随本机全部智能体
-          </label>
-          <p id="followHint">开启后，本机允许已发现和今后新增的智能体接单，不额外授予管理权限。超过 256 个时退回手动名单。</p>
-          <div class="line agentLine">
-            <label id="agentTitle" for="agentSearch">手动接单名单</label>
-            <span id="agentCount" aria-live="polite"></span>
-          </div>
-          <div class="chooser">
-            <div class="searchRow">
-              <svg class="icon" aria-hidden="true"><use href="#search"/></svg>
-              <input type="search" id="agentSearch" placeholder="搜索名称、ID 或模型，也可输入新 ID" maxlength="120" autocomplete="off" spellcheck="false" autocapitalize="off">
-              <button id="addAgent" class="plain" type="button" hidden>添加 ID</button>
+          <section class="card" aria-labelledby="servicesTitle">
+            <h2 id="servicesTitle"><svg class="icon" aria-hidden="true"><use href="#monitor"/></svg>登录与恢复</h2>
+            <dl id="services">
+              <dt>Worker</dt><dd><span class="badge" id="workerState"></span></dd>
+              <dt>Gateway</dt><dd><span class="badge" id="gatewayState"></span></dd>
+              <dt>RustDesk</dt><dd><span class="badge" id="remoteState"></span></dd>
+            </dl>
+            <p id="serviceHint"></p>
+            <p id="heartbeatHint">进程运行只说明程序已启动。请在调度端「节点管理」核对最近心跳和接单状态。</p>
+            <div id="workerPermission" class="divider" hidden>
+              <h3>Worker 远程升级</h3>
+              <p id="workerPermissionHint"></p>
+              <div class="actions">
+                <button id="allowUpdates" type="button">允许远程升级</button>
+                <button id="denyUpdates" type="button" class="danger">关闭远程升级</button>
+              </div>
             </div>
-            <div id="agents" role="group" aria-labelledby="agentTitle"></div>
-          </div>
-          <p id="missing" class="attention" hidden></p>
-          <p id="agentHint"></p>
-          <p id="managedHint" class="attention" hidden>本机已启用受限管理。重载 Worker 后，手动名单的调整也会改变受限管理可操作的智能体范围，请核对后保存。</p>
-          <div class="pair capacityFields">
-            <div>
-              <label for="slots">本机默认并发</label>
-              <input id="slots" type="number" inputmode="numeric" min="1" max="64" step="1" required aria-describedby="slotHint">
+            <div class="actions" id="serviceActions" hidden>
+              <button id="install" type="button" class="primary">安装登录自启</button>
+              <button id="repair" type="button">修复并重载</button>
+              <button id="uninstall" type="button" class="danger">停用自启</button>
+              <button id="gateway" type="button">安装 Gateway 自启</button>
             </div>
-            <div>
-              <label for="slotCeiling">控制端可调上限 <span class="sub">可选</span></label>
-              <input id="slotCeiling" type="number" inputmode="numeric" min="1" max="64" step="1" placeholder="跟随本机默认值" aria-describedby="slotHint">
-            </div>
-          </div>
-          <p id="slotHint" aria-live="polite"></p>
-          <div class="tagsField">
-            <label for="tags">能力标签 <span class="sub">可选</span></label>
-            <input id="tags" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="多个标签用逗号分隔" maxlength="16640">
-          </div>
-          <div class="actions" id="tagOptions" role="group" aria-label="已知标签" hidden></div>
-          <p id="scopeNote"></p>
-          <div class="actions submitRow">
-            <button id="check" class="primary" type="button">检查接入条件 <svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
-            <button id="save" class="primary" type="button" hidden>保存配置</button>
-            <button id="reset" type="button" hidden>还原修改</button>
-            <button id="probe" type="button" hidden>检测调度端</button>
-          </div>
-          <div id="probeResult" role="status" hidden>
-            <p id="probeMessage"></p>
-            <dl id="probeFacts"></dl>
-          </div>
+            <details id="privacyGuide">
+              <summary>macOS 15 及以上 · 本地网络权限</summary>
+              <p>通过局域网连接时，终端可以访问调度端，登录服务仍可能被系统拦截。若出现 EHOSTUNREACH，请同时检查网络和权限。</p>
+              <p>打开「系统设置 → 隐私与安全性 → 本地网络」，核对并允许这台 Mac 上运行 Worker 的 node。未弹出提示也请检查此列表。再点「检查接入条件」或「检测调度端」。</p>
+            </details>
+            <details>
+              <summary>服务与授权说明</summary>
+              <p>每个 macOS 用户只需一个 Worker，登录后启动。重启后仍需解锁并登录。</p>
+              <p>RustDesk 的远控权限需在客户端和 macOS 中单独确认。</p>
+              <p>启停受限管理、更改调度端、电源权限或结果补传，请打开本机「配置执行机.command」。已启用受限管理时，可在「OpenClaw 升级授权」单独编辑允许升级的版本。</p>
+            </details>
+          </section>
         </div>
-        <div id="review" hidden>
-          <h3>预检通过，请核对授权范围</h3>
-          <dl id="summary"></dl>
-          <label for="code">一次性接入码</label>
-          <input type="password" id="code" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="只粘贴管理员为本机签发的 32 位接入码">
-          <p id="limit"></p>
-          <div class="actions submitRow">
-            <button type="button" class="primary" id="enroll">确认登记本机</button>
-            <button type="button" id="back">返回修改</button>
+      </div>
+      <div class="layout" role="tabpanel" id="filesPanel" aria-labelledby="filesTab" hidden>
+        <section class="card" id="fileShareCard" aria-labelledby="shareTitle" hidden>
+          <div class="line">
+            <h2 id="shareTitle"><svg class="icon" aria-hidden="true"><use href="#drive"/></svg>设备文件共享</h2>
+            <span id="volumeBadge" class="badge"></span>
           </div>
-        </div>
-      </section>
-
-      <aside>
-        <section class="card" aria-labelledby="deviceName">
-          <div class="device">
-            <svg class="machine" viewBox="0 0 88 66" aria-hidden="true">
-              <path d="M6 31q0-6 7-10l24-13q7-4 15 0l24 13q6 4 6 9v12q0 5-7 8L52 62q-8 4-16 0L13 50q-7-3-7-8Z" fill="#133967" opacity=".14"/>
-              <path d="M6 26h76v12q0 4-5 7L51 58q-7 4-14 0L11 45q-5-3-5-7Z" fill="#81a1bf"/>
-              <path d="M44 31h38v7q0 4-5 7L51 58q-4 2-7 2Z" fill="#577998"/>
-              <path d="M10 20 37 6q7-4 14 0l27 14q8 5 0 10L51 44q-7 4-14 0L10 30q-8-5 0-10Z" fill="#eaf4ff" stroke="#fff" stroke-width="1.5"/>
-              <path d="m34 25 10 5 10-5M34 22l10-5 10 5-10 5z" fill="#7595b3" stroke="#7595b3" stroke-width="1.4"/>
-              <path d="m19 41 7 3.6" stroke="#263f5d" stroke-width="2.4" stroke-linecap="round"/>
-              <circle cx="68" cy="43" r="2" fill="#aefee7"/>
-            </svg>
-            <div><h2 id="deviceName"></h2><p id="chip"></p></div>
+          <p>自动识别启动磁盘和外置盘。只需设置一次，下次挂载的磁盘也沿用这项权限。</p>
+          <ul id="volumeList" aria-label="已识别磁盘及当前权限"></ul>
+          <label for="volumeMode">磁盘访问</label>
+          <select id="volumeMode" aria-describedby="volumeHint">
+            <option value="off">仅识别磁盘</option>
+            <option value="read">允许读取</option>
+            <option value="write">允许读取和新增</option>
+          </select>
+          <p id="volumeHint"></p>
+          <p>仅限当前用户拥有且 macOS 允许访问的文件。隐藏项、系统目录和受保护的私人资料不参与传输。不会覆盖或删除已有文件。</p>
+          <details id="shareExtras">
+            <summary>单独设置文件夹与智能体工作区</summary>
+            <p>下列授权独立生效。切换为「仅识别磁盘」不会关闭这些权限。</p>
+            <h3>指定文件夹</h3>
+            <p>最多添加 8 个业务文件夹。管理员可按名称扫描其子目录，只会看到别名和相对路径。请勿选择含私人资料或凭据的目录。</p>
+            <div id="diskGrants"></div>
+            <button id="addDiskGrant" type="button">选择本机文件夹</button>
+            <label for="fileShareMode">专用目录权限</label>
+            <select id="fileShareMode"><option value="off">关闭</option><option value="read">允许读取</option><option value="write">允许读取和新增</option></select>
+            <p id="fileSharePath"></p>
+            <label for="workspaceShareMode">智能体工作区共享</label>
+            <select id="workspaceShareMode"><option value="off">关闭</option><option value="read">允许读取</option><option value="write">允许读取和新增</option></select>
+            <p>每个工作区仅共享其中的 ClawPool-Shared-节点ID 文件夹，最多选择 16 个工作区。</p>
+            <div id="workspaceShares" hidden></div>
+          </details>
+          <p id="shareExtraStatus"></p>
+          <div class="confirmRow">
+            <label for="fileShareConfirm">输入本机节点 ID 确认</label><input id="fileShareConfirm" maxlength="64" autocomplete="off">
+            <button id="fileShareApply" class="primary" type="button">保存文件共享设置</button>
           </div>
-          <dl id="resources"></dl>
-          <div class="line divider">
-            <h2><svg class="icon" aria-hidden="true"><use href="#monitor"/></svg>本机检测</h2>
-            <span class="badge" id="localReady"></span>
-          </div>
-          <dl id="detection"></dl>
-          <ul id="issues" hidden></ul>
         </section>
         <section class="card" id="locationCard" aria-labelledby="locationTitle" hidden>
           <div class="line">
-            <h2 id="locationTitle">网络与位置</h2>
+            <h2 id="locationTitle"><svg class="icon" aria-hidden="true"><use href="#location"/></svg>网络与位置</h2>
             <span class="badge" id="locationBadge"></span>
           </div>
+          <p id="fileShareUnavailable" class="attention" hidden></p>
           <dl id="locationInfo"></dl>
-          <p>默认开启。请在 macOS「隐私与安全性 → 定位服务」允许 ClawPool Location。Worker 运行期间每小时及管理员刷新时获取一次，关闭面板后仍可更新。定位记录满 24 小时失效。</p>
+          <p>系统定位默认开启。请在 macOS「隐私与安全性 → 定位服务」允许 ClawPool Location。</p>
+          <details><summary>定位频率与有效期</summary><p>Worker 运行期间每小时及管理员刷新时获取一次，关闭面板后仍可更新。定位记录满 24 小时失效。</p></details>
           <div id="addressOptions" hidden>
             <label for="addressHours">参考地址更新</label>
             <select id="addressHours" aria-describedby="addressHelp">
@@ -197,117 +284,69 @@
           <p id="locationHint" role="status"></p>
           <div class="actions">
             <button type="button" id="shareFix">开启自动定位</button>
-            <button type="button" id="clearFix" hidden>关闭并清除</button>
+            <button type="button" class="danger" id="clearFix" hidden>关闭并清除</button>
           </div>
         </section>
-        <section class="card" id="fileShareCard" hidden>
-          <h2>设备文件共享</h2>
-          <h3>共享本机文件夹</h3>
-          <p>选择最多 8 个业务文件夹。保存后，管理员可按名称扫描所选文件夹及子目录，并读取合规文件。调度端只显示别名和共享范围内的相对路径。请勿选择含私人资料或凭据的目录。</p>
-          <div id="diskGrants"></div>
-          <button id="addDiskGrant" type="button">选择本机文件夹</button>
-          <p>移除或修改后请在下方确认保存。目录受 macOS 保护时，后台 Worker 可能无法访问。建议使用独立的业务目录。</p>
-          <h3>专用共享目录</h3>
-          <p id="fileSharePath"></p>
-          <p>此项仅控制安装目录下的专用子目录。各项授权独立，关闭后保留本地文件。所有共享均不允许覆盖或删除文件。</p>
-          <label for="fileShareMode">专用目录权限</label>
-          <select id="fileShareMode"><option value="off">关闭</option><option value="read">允许读取</option><option value="write">允许读取和新增</option></select>
-          <label for="workspaceShareMode">智能体工作区共享</label>
-          <select id="workspaceShareMode"><option value="off">关闭</option><option value="read">允许读取</option><option value="write">允许读取和新增</option></select>
-          <p>每个选中工作区仅共享其中的 ClawPool-Shared-节点ID 文件夹。最多 16 个，独立于上方设备目录。调度端不能浏览工作区根目录。</p>
-          <div id="workspaceShares" hidden></div>
-          <label for="fileShareConfirm">输入本机节点 ID 确认</label><input id="fileShareConfirm" maxlength="64" autocomplete="off">
-          <div class="actions"><button id="fileShareApply" type="button">保存文件共享设置</button></div>
-        </section>
-        <section class="card" id="localRemoteCard" hidden>
-          <h2>远程管理授权</h2>
+      </div>
+      <div class="layout" role="tabpanel" id="accessPanel" aria-labelledby="accessTab" hidden>
+        <section class="card" id="localRemoteCard" aria-labelledby="remoteTitle" hidden>
+          <h2 id="remoteTitle"><svg class="icon" aria-hidden="true"><use href="#screen"/></svg>远程管理授权</h2>
           <p>管理员只能读取和操作本机勾选的范围。按需授权，每次变更需要在这里确认。关闭清单时一并取消对应的操作。</p>
           <div id="localRemoteOptions"></div>
           <p>工作区的额外授权可读取或编辑选中智能体根目录的八个指定 Markdown 文件，可能影响智能体行为。请先核对文件内容和共享名单。登录项可能需要系统自动化许可。</p>
-          <label for="localRemoteConfirm">输入本机节点 ID 确认</label>
-          <input id="localRemoteConfirm" maxlength="64" autocomplete="off">
-          <div class="actions"><button id="localRemoteSave" type="button">保存远程管理授权</button></div>
-        </section>
-        <section class="card" id="delegationCard" aria-labelledby="delegationTitle" hidden>
-          <div class="line">
-            <h2 id="delegationTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>调度端托管</h2>
-            <span id="delegationBadge" class="badge"></span>
-          </div>
-          <p id="delegationHint"></p>
-          <p id="delegationEnabled" hidden></p>
-          <div id="delegationActions" class="actions" hidden>
-            <button id="delegationEdit" type="button" aria-haspopup="dialog">编辑托管范围</button>
+          <div class="confirmRow">
+            <label for="localRemoteConfirm">输入本机节点 ID 确认</label>
+            <input id="localRemoteConfirm" maxlength="64" autocomplete="off">
+            <button id="localRemoteSave" class="primary" type="button">保存远程管理授权</button>
           </div>
         </section>
-        <section class="card" id="policyCard" aria-labelledby="policyTitle" hidden>
-          <div class="line">
-            <h2 id="policyTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>设备配置授权</h2>
-            <span id="policyBadge" class="badge"></span>
-          </div>
-          <p id="policyHint"></p>
-          <dl id="policyScope" hidden></dl>
-          <div id="policyActions" class="actions" hidden>
-            <button id="policyEdit" type="button" aria-haspopup="dialog">编辑授权</button>
-          </div>
-        </section>
-        <section class="card" id="upgradeCard" aria-labelledby="upgradeTitle" hidden>
-          <div class="line">
-            <h2 id="upgradeTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>OpenClaw 升级授权</h2>
-            <span class="badge" id="upgradeState"></span>
-          </div>
-          <p id="upgradeHint"></p>
-          <dl id="upgradeSummary" hidden>
-            <dt>当前版本</dt><dd id="clawCurrent"></dd>
-            <dt>最新版本</dt><dd id="clawLatest"></dd>
-            <dt>升级策略</dt><dd>官方稳定版托管</dd>
-            <dt>升级状态</dt><dd id="clawStatus"></dd>
-          </dl>
-          <div id="upgradeActions">
-            <button type="button" id="stableAccess" class="primary" aria-haspopup="dialog">开启稳定版托管</button>
-            <details id="upgradeAdvanced">
-              <summary>高级设置</summary>
-              <p>固定版本授权清单与稳定版托管独立生效。清空清单会保留当前托管策略。</p>
-              <div id="upgradeList" aria-label="本机授权的固定版本"></div>
-              <div class="actions"><button type="button" id="upgradeEdit" aria-haspopup="dialog">编辑固定版本</button></div>
-            </details>
-          </div>
-        </section>
-        <section class="card" aria-labelledby="servicesTitle">
-          <h2 id="servicesTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>登录与恢复</h2>
-          <dl id="services">
-            <dt>Worker</dt><dd><span class="badge" id="workerState"></span></dd>
-            <dt>Gateway</dt><dd><span class="badge" id="gatewayState"></span></dd>
-            <dt>RustDesk</dt><dd><span class="badge" id="remoteState"></span></dd>
-          </dl>
-          <p id="serviceHint"></p>
-          <p id="heartbeatHint">进程运行只说明程序已启动。请在调度端「节点管理」核对最近心跳和接单状态。</p>
-          <div id="workerPermission" hidden>
-            <h3>Worker 远程升级</h3>
-            <p id="workerPermissionHint"></p>
-            <div class="actions">
-              <button id="allowUpdates" type="button">允许远程升级</button>
-              <button id="denyUpdates" type="button" class="danger">关闭远程升级</button>
+        <div class="stack">
+          <section class="card" id="delegationCard" aria-labelledby="delegationTitle" hidden>
+            <div class="line">
+              <h2 id="delegationTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>调度端托管</h2>
+              <span id="delegationBadge" class="badge"></span>
             </div>
-          </div>
-          <div class="actions" id="serviceActions" hidden>
-            <button id="install" type="button" class="primary">安装登录自启</button>
-            <button id="repair" type="button">修复并重载</button>
-            <button id="uninstall" type="button" class="danger">停用自启</button>
-            <button id="gateway" type="button">安装 Gateway 自启</button>
-          </div>
-          <details id="privacyGuide">
-            <summary>macOS 15 及以上 · 本地网络权限</summary>
-            <p>通过局域网连接时，终端可以访问调度端，登录服务仍可能被系统拦截。若出现 EHOSTUNREACH，请同时检查网络和权限。</p>
-            <p>打开「系统设置 → 隐私与安全性 → 本地网络」，核对并允许这台 Mac 上运行 Worker 的 node。未弹出提示也请检查此列表。再点「检查接入条件」或「检测调度端」。</p>
-          </details>
-          <details>
-            <summary>服务与授权说明</summary>
-            <p>每个 macOS 用户只需一个 Worker，登录后启动。重启后仍需解锁并登录。</p>
-            <p>RustDesk 的远控权限需在客户端和 macOS 中单独确认。</p>
-            <p>启停受限管理、更改调度端、电源权限或结果补传，请打开本机「配置执行机.command」。已启用受限管理时，可在「OpenClaw 升级授权」单独编辑允许升级的版本。</p>
-          </details>
-        </section>
-      </aside>
+            <p id="delegationHint"></p>
+            <p id="delegationEnabled" hidden></p>
+            <div id="delegationActions" class="actions" hidden>
+              <button id="delegationEdit" type="button" aria-haspopup="dialog">编辑托管范围</button>
+            </div>
+          </section>
+          <section class="card" id="policyCard" aria-labelledby="policyTitle" hidden>
+            <div class="line">
+              <h2 id="policyTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>设备配置授权</h2>
+              <span id="policyBadge" class="badge"></span>
+            </div>
+            <p id="policyHint"></p>
+            <dl id="policyScope" hidden></dl>
+            <div id="policyActions" class="actions" hidden>
+              <button id="policyEdit" type="button" aria-haspopup="dialog">编辑授权</button>
+            </div>
+          </section>
+          <section class="card" id="upgradeCard" aria-labelledby="upgradeTitle" hidden>
+            <div class="line">
+              <h2 id="upgradeTitle"><svg class="icon" aria-hidden="true"><use href="#update"/></svg>OpenClaw 升级授权</h2>
+              <span class="badge" id="upgradeState"></span>
+            </div>
+            <p id="upgradeHint"></p>
+            <dl id="upgradeSummary" hidden>
+              <dt>当前版本</dt><dd id="clawCurrent"></dd>
+              <dt>最新版本</dt><dd id="clawLatest"></dd>
+              <dt>升级策略</dt><dd>官方稳定版托管</dd>
+              <dt>升级状态</dt><dd id="clawStatus"></dd>
+            </dl>
+            <div id="upgradeActions">
+              <button type="button" id="stableAccess" class="primary" aria-haspopup="dialog">开启稳定版托管</button>
+              <details id="upgradeAdvanced">
+                <summary>高级设置</summary>
+                <p>固定版本授权清单与稳定版托管独立生效。清空清单会保留当前托管策略。</p>
+                <div id="upgradeList" aria-label="本机授权的固定版本"></div>
+                <div class="actions"><button type="button" id="upgradeEdit" aria-haspopup="dialog">编辑固定版本</button></div>
+              </details>
+            </div>
+          </section>
+        </div>
+      </div>
     </div>
     <footer>仅限本机使用。空闲 30 分钟后面板服务自动退出，关闭面板不会停止 Worker。</footer>
   </main>

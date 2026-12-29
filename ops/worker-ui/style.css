@@ -14,7 +14,7 @@
 body, h1, h2, h3, p, dl, dd { margin: 0; }
 body { overflow-wrap: anywhere; }
 [hidden], .symbols { display: none !important; }
-.wrap { width: min(1080px, 92%); margin: 0 auto; }
+.wrap { width: min(1180px, 93%); margin: 0 auto; }
 header { color: #fff; background: #122c4a; }
 .bar, .brand, .line, .actions, h2, .tick, .device, .searchRow, .agent, button {
   display: flex; align-items: center; gap: 9px;
@@ -53,8 +53,56 @@ footer { padding: 18px 0 32px; font-size: 12px; }
   #notice[data-pending]::before { animation: rotate 1s linear infinite; }
   @keyframes rotate { to { transform: rotate(360deg); } }
 }
-.layout { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(322px, 1fr); gap: 20px; align-items: start; }
-aside { display: grid; gap: 18px; }
+/* Registered nodes use three independent views. Keep the node picker visible
+   in each view and let a single available card use the entire row. */
+.panelBar, #panelTabs, #profileRow { display: flex; align-items: center; }
+.panelBar { gap: 14px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 18px; }
+.panelBar:not(:has(> :not([hidden]))) { display: none; }
+#panelTabs { flex-wrap: wrap; padding: 4px; gap: 3px; border: 1px solid #d4e0eb; background: #e6edf4; border-radius: 13px; }
+#panelTabs button { -webkit-tap-highlight-color: transparent; min-height: 38px; padding: 6px 15px; border-color: transparent; color: var(--muted); background: none; }
+#panelTabs button[aria-selected=false]:hover { color: var(--blue); background: #ffffff87; }
+#panelTabs [aria-selected=true] {
+  background: white; color: #056251; box-shadow: 0 2px 5px #213d5b18,0 1px 1px #213d5b08;
+}
+#profileRow { max-width: 100%; gap: 10px; }
+#profileRow label { margin: 0; color: var(--muted); flex: none; }
+#profileRow select { width: auto; min-width: 148px; max-width: 250px; font-weight: 600; padding-block: 7px; }
+#profileRow select:disabled { opacity: 1; appearance: none; background: #fff; border-color: var(--line); cursor: default; }
+.layout, .stack { display: grid; gap: 18px; align-items: start; }
+.layout { grid-template-columns: minmax(0, 1.55fr) minmax(332px, 1fr); }
+#filesPanel { grid-template-columns: 1.12fr 1fr; }
+#accessPanel { grid-template-columns: 1.4fr 1fr; }
+#filesPanel:has(> [hidden]), #accessPanel:has(#localRemoteCard[hidden]) { grid-template-columns: minmax(0,1fr); }
+#accessPanel:has(#localRemoteCard[hidden]) .stack { grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr)); }
+#filesPanel:has(> [hidden]) .card { width: min(100%,740px); margin-inline: auto; }
+.layout .line { flex-wrap: wrap; row-gap: 6px; }
+#accessPanel .badge { max-width: 100%; }
+#serviceActions:not(:has(:not([hidden]))), .actions:empty { display: none; }
+#workerPermission button, #serviceActions button { min-height: 38px; font-size: 13px; }
+#workerPermission h3 { color: var(--ink); }
+#services, #locationInfo, #policyScope, #upgradeSummary { padding: 12px 14px; border-radius: 10px; background: var(--light); }
+#locationInfo { margin-bottom: 14px; }
+#addressOptions { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+#addressOptions .actions { margin-bottom: 0; }
+#addressOptions:not([hidden]) + #locationHint[hidden] + .actions { margin-top: 8px; }
+#fileShareCard .confirmRow, #localRemoteCard .confirmRow {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 7px 10px;
+  padding-top: 17px; border-top: 1px solid var(--line); margin-top: 17px;
+}
+.confirmRow label { grid-column: 1/-1; margin: 0; }
+.confirmRow button { min-height: 42px; }
+#volumeList { list-style: none; margin: 14px 0 16px; padding: 0; background: var(--light); border-radius: 10px; max-height: 234px; overflow: auto; }
+#volumeList li { display: flex; align-items: center; justify-content: space-between; padding: 10px 13px; gap: 10px; }
+#volumeList li+li { border-top: 1px solid var(--line); }
+#volumeList li span:first-child { color: var(--ink); font-weight: 600; }
+#volumeList .badge { white-space: nowrap; flex: none; }
+#shareExtras { padding: 7px 12px; background: var(--light); border: 1px solid var(--line); border-radius: 10px; }
+#shareExtras summary { font-weight: 600; }
+#shareExtraStatus { color: var(--teal); }
+#workspaceShares, #localRemoteOptions { grid-template-columns: repeat(auto-fit,minmax(min(100%,237px),1fr)); }
+#localRemoteOptions label:has(input[value=market]) { grid-column: 1/-1; }
+#localRemoteOptions label:has(:disabled) { color: var(--muted); background: var(--light); font-weight: 400; cursor: default; }
+#localRemoteOptions input:disabled { cursor: not-allowed; }
 .card {
   padding: 22px 24px; background: #fff; border: 1px solid var(--line); border-radius: 16px;
   box-shadow: 0 3px 9px #19345004, 0 1px 2px #19345006;
@@ -106,10 +154,9 @@ input:focus-visible:not([type="checkbox"]), textarea:focus-visible, select:focus
 }
 label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 13px; }
 .tick { margin: 14px 0 0; cursor: pointer; width: fit-content; }
-#profileRow { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 #importRow { padding: 14px; background: var(--light); border-radius: 11px; }
 #importRow .actions { margin-top: 9px; }
-#importRow button, #caImport button, #serviceActions button { padding: 6px 12px; min-height: 35px; font-size: 13px; }
+#importRow button, #caImport button, #serviceActions button { padding: 6px 12px; min-height: 38px; font-size: 13px; }
 #caImport { margin-top: 12px; }
 #caHint, .sub, #agentCount { color: var(--muted); font-weight: 400; font-size: 12px; }
 summary { font-size: 13px; color: var(--blue); padding-block: 5px; }
@@ -197,9 +244,25 @@ dialog::backdrop { background: #09203966; }
 #upgradeTarget { color:var(--ink); }
 dialog label { margin-top: 16px; }
 dialog .actions { justify-content: flex-end; margin-top: 20px; }
+@media (max-width: 1050px) {
+  .layout, #accessPanel { grid-template-columns: minmax(0,1.34fr) minmax(326px,1fr); gap: 14px; }
+  .stack { gap: 14px; }
+  .card { padding: 18px; }
+  #localRemoteOptions { grid-template-columns: 1fr 1fr; }
+}
 @media (max-width: 850px) {
   .wrap { width: min(660px, 92%); }
-  .layout { grid-template-columns: minmax(0, 1fr); }
+  .layout, #filesPanel, #accessPanel { grid-template-columns: minmax(0, 1fr); }
+  .panelBar { flex-direction: column-reverse; gap: 10px; margin-bottom: 12px; }
+  #panelTabs, #profileRow { width: 100%; }
+  #profileRow select { min-width: 0; max-width: none; flex: 1; }
+  #panelTabs { flex-wrap: nowrap; }
+  .panelBar:has(#panelTabs:not([hidden])) {
+    position: sticky; top: 0; z-index: 1; padding-block: 7px; background: #f2f6fa;
+  }
+  #workspace[aria-busy] .panelBar { position: static; }
+  #workspace :is(button,input,textarea,select,summary,.sectionHead) { scroll-margin-top: 124px; }
+  #panelTabs button { padding: 7px 3px; flex: 1; min-height: 43px; }
   .title { margin: 20px 0 16px; }
   input, select, textarea, #json { font-size: 16px; }
   button, #importRow button, #caImport button, #serviceActions button, #close { min-height: 42px; }
@@ -207,6 +270,15 @@ dialog .actions { justify-content: flex-end; margin-top: 20px; }
 @media (max-width: 570px) {
   .wrap { width: calc(100% - 28px); }
   .bar { min-height: 60px; gap: 10px; }
+  #panelTabs button { font-size: 13px; }
+  #panelTabs .icon { display: none; }
+  #localRemoteOptions { grid-template-columns: 1fr; }
+  #profileRow label { font-size: 12px; }
+  #fileShareCard .confirmRow, #localRemoteCard .confirmRow { grid-template-columns: 1fr; }
+  .confirmRow button { min-height: 44px; }
+  #volumeList li { padding: 9px 10px; }
+  #shareExtras { padding-inline: 9px; }
+  #serviceActions button, #workerPermission button, #addressOptions button, #locationCard .actions button { flex: 1 1 auto; min-height: 43px; }
   .brand { font-size: 18px; gap: 6px; }
   .brand svg { width: 27px; height: 27px; }
   #version { font-size: 11px; }
@@ -232,6 +304,9 @@ dialog .actions { justify-content: flex-end; margin-top: 20px; }
   footer { padding-bottom: max(28px,env(safe-area-inset-bottom)); }
 }
 
+@media (max-height: 550px) {
+  .panelBar:has(#panelTabs:not([hidden])) { position: static; }
+}
 :is(#fileShareCard,#localRemoteCard) :is(p,select) { margin-bottom:12px; }
 :is(#workspaceShares,#localRemoteOptions):not([hidden]) { display:grid; gap:7px; margin:0 0 14px; max-height:220px; overflow:auto; }
 #localRemoteOptions:not([hidden]) { max-height:none }

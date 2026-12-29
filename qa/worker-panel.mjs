@@ -9,7 +9,12 @@ import {loadDelegation} from '../lib/worker-delegation.mjs';
 const grantHome=mkdtempSync(join(import.meta.dirname,'../.local/tmp/pick-'));
 const business=join(grantHome,'季度资料');
 mkdirSync(business,{mode:0o700});
-const {panel,config,code,home,file,read,close}=await workerFixture({picker:()=>business});
+const {panel,config,code,home,file,read,close}=await workerFixture({
+  withPolicy:true,picker:()=>business,volumeSource:()=>[
+    {label:'启动磁盘 · 当前用户',path:grantHome,home:true},
+    {label:'项目资料盘',path:business,readOnly:true}
+  ]
+});
 let browser;
 try{
   browser=await launchPhone(home);
@@ -19,6 +24,7 @@ try{
   await p.route('**/api/status',async route=>{
     const response=await route.fetch(),data=await response.json();
     if(data.network)data.network.addresses=['192.168.50.27'];
+    data.system.hostname='Mac mini';
     await route.fulfill({response,json:data});
   });
   const errors=[];
@@ -29,9 +35,19 @@ try{
     if(await p.isVisible('#error'))throw Error(await p.textContent('#error'));
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   };
+  const tab=async name=>{
+    const button=p.locator('#'+name+'Tab');
+    await button.tap();
+    assert.equal(await button.getAttribute('aria-selected'),'true');
+    assert.equal(await p.locator('[role=tab][aria-selected=true]').count(),1);
+    assert.equal(await p.locator('[role=tabpanel]:visible').count(),1);
+    assert.ok(await p.isVisible('#'+name+'Panel'));
+    assert.equal(p.url(),panel.origin+'/');
+  };
   await p.goto(panel.url);
   await ready();
   assert.equal(p.url(),panel.origin+'/');
+  assert.ok(await p.isHidden('#panelTabs'));
   assert.ok(await p.isChecked('#agents input[value=main]'));
   const suggested=await p.inputValue('#slots');
   const invitation={format:'clawpool-worker-v2',id:config.id,url:config.url,internal:false};
@@ -93,9 +109,15 @@ try{
   assert.equal(await p.isVisible('#registrationHint'),false);
   assert.equal(await p.inputValue('#code'),'');
   assert.equal(await p.isChecked('#agents input[value=qc]'),false);
+  await p.focus('#configTab');
+  await p.keyboard.press('ArrowLeft');
   assert.ok(await p.isVisible('#upgradeCard'));
+  assert.ok(await p.locator('#accessTab').evaluate(el=>el===document.activeElement));
   assert.ok(await p.isHidden('#upgradeEdit'));
   assert.ok(await p.isHidden('#delegationEdit'));
+  await p.keyboard.press('Home');
+  assert.ok(await p.isVisible('#configPanel'));
+  await tab('files');
   const token=read().WORKER_TOKEN;
   assert.match(await p.textContent('#locationInfo'),/设备 IP/);
   assert.equal(await p.inputValue('#addressHours'),'0');
@@ -109,6 +131,7 @@ try{
   await ready();
   await p.tap('#refresh');
   await ready();
+  assert.ok(await p.isVisible('#filesPanel'));
   assert.equal(await p.inputValue('#addressHours'),'6');
   assert.match(await p.textContent('#locationInfo'),/每 6 小时/);
   await p.tap('#clearFix');
@@ -121,6 +144,7 @@ try{
   await ready();
   assert.match(await p.textContent('#locationBadge'),/自动定位开启/);
   assert.equal(await p.inputValue('#addressHours'),'0');
+  await tab('config');
   writeDispatchNotice(join(home,'ops'),config.id,{slots:6,agents:['qc']});
   await p.tap('#refresh');
   await ready();
@@ -170,12 +194,16 @@ try{
   }
   appendFileSync(file,'WORKER_MANAGED=1\nWORKER_UPGRADES=2026.12.16\n');
   await p.tap('#refresh');await ready();
-  assert.match(await p.innerText('#upgradeList'),/2026\.12\.16/);
   await p.fill('#tags','local-change');
+  await tab('access');
+  assert.match(await p.innerText('#upgradeList'),/2026\.12\.16/);
   await p.tap('#upgradeEdit');
   await p.waitForSelector('#error');
   assert.ok(await p.isHidden('#upgradeDialog'));
+  assert.ok(await p.isVisible('#configPanel'));
+  assert.equal(await p.inputValue('#tags'),'local-change');
   await p.tap('#reset');
+  await tab('access');
   await p.tap('#upgradeEdit');
   assert.equal(await p.inputValue('#upgradeVersions'),'2026.12.16');
   await p.fill('#upgradeVersions','latest');
@@ -222,7 +250,29 @@ try{
     assert.equal(await p.isChecked(rcScope('market')),enabled);
     assert.equal(await p.locator('#localRemoteOptions input:checked').count(),Number(enabled));
   }
+  await tab('files');
+  assert.ok(await p.isHidden('#addDiskGrant'));
+  assert.equal(await p.inputValue('#volumeMode'),'off');
+  assert.match(await p.innerText('#volumeList'),/启动磁盘/);
+  assert.ok(!(await p.innerText('#volumeList')).includes(grantHome));
+  await p.selectOption('#volumeMode','read');
+  await tab('access');
+  const alert=p.waitForEvent('dialog');
+  p.once('dialog',d=>d.dismiss());
+  await p.tap('#refresh');
+  assert.match((await alert).message(),/设备文件共享/);
+  await tab('files');
+  assert.equal(await p.inputValue('#volumeMode'),'read');
+  await p.fill('#fileShareConfirm',config.id);
+  await p.tap('#fileShareApply');await ready();
+  assert.equal(await p.inputValue('#volumeMode'),'read');
   assert.equal(await p.inputValue('#fileShareMode'),'off');
+  await p.selectOption('#volumeMode','write');
+  await p.fill('#fileShareConfirm',config.id);
+  await p.tap('#fileShareApply');await ready();
+  assert.equal(await p.inputValue('#volumeMode'),'write');
+  assert.deepEqual(await p.locator('#volumeList .badge').allTextContents(),['允许读取和新增','允许读取']);
+  await p.tap('#shareExtras summary');
   await p.tap('#addDiskGrant');await ready();
   await p.fill('#diskGrants input','部门季报');
   await p.selectOption('#workspaceShareMode','write');
@@ -241,6 +291,11 @@ try{
   await p.fill('#fileShareConfirm',config.id);
   await p.tap('#fileShareApply');await ready();
   assert.equal(await p.inputValue('#fileShareMode'),'off');
+  await p.tap('#shareExtras summary');
+  await tab('access');
+  await p.tap('#policyEdit');
+  assert.ok(await p.isVisible('#policyDialog'));
+  await p.tap('#policyCancel');
   await p.tap('#stableAccess');
   assert.equal(await p.locator('#delegationOptions input:checked').count(),1);
   assert.equal(await p.isChecked('#delegation-upgrades'),true);
@@ -283,15 +338,27 @@ try{
   assert.ok(!Object.values(delegated()).some(Boolean));
   assert.ok(read().WORKER_TOKEN===token);
   assert.equal(read().WORKER_UPGRADES,'2026.12.17,2026.12.17-1');
+  await p.reload();await ready();
+  assert.equal(await p.inputValue('#volumeMode'),'write');
   const html=await p.content();
   assert.ok(!html.includes(token)&&!html.includes(code)&&!html.includes('private-path'));
-  for(const width of [320,768,1220]){
-    await p.setViewportSize({width,height:1120});
-    await ready();
-  }
-  if(process.argv.includes('--preview')){
-    await p.evaluate(()=>{document.querySelector('#deviceName').textContent='Mac mini';window.scrollTo(0,0)});
-    await p.screenshot({fullPage:true,path:join(import.meta.dirname,'../.local/tmp/worker-panel.png')});
+  for(const width of [320,390,570,768,851,1040,1220,1512]){
+    await p.setViewportSize({width,height:920});
+    for(const [name,shot] of [['files','worker-files'],['access','worker-access'],['config','worker-panel']]){
+      await tab(name);await ready();
+      const issues=await p.locator('#workspace .card:visible,#panelTabs,#profileRow').evaluateAll(items=>
+        items.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.id||el.className));
+      assert.deepEqual(issues,[],name+' '+width);
+      if(width>=851){
+        const heights=await p.locator('#'+name+'Panel > :visible').evaluateAll(cols=>cols.map(c=>c.offsetHeight));
+        assert.equal(heights.length,2);
+        assert.ok(Math.min(...heights)>Math.max(...heights)*0.55,name+' '+width+' '+heights);
+      }
+      if(process.argv.includes('--preview')&&(width===390||width===1220)){
+        await p.evaluate(()=>window.scrollTo(0,0));
+        await p.screenshot({fullPage:true,path:join(import.meta.dirname,'../.local/tmp',shot+(width===390?'-mobile':'')+'.png')});
+      }
+    }
   }
   await p.tap('#close');
   await p.waitForSelector('#workspace',{state:'hidden'});

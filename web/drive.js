@@ -1,11 +1,15 @@
 'use strict';
-function renderDrive(){
-  if(page!=='drive'||!canOpen('drive'))return;
-  const initialSpace=location.hash.split('/')[1]||'';
-  if($('#driveRoot')?.refreshDrive&&$('#driveRoot').dataset.from===initialSpace)return $('#driveRoot').refreshDrive();
+function renderDrive(onDevice=''){
+  if(!canOpen('drive'))return;
+  if(onDevice){
+    if(!isAdmin()||page!=='nodes'||onDevice!==deviceId||!findNode(onDevice)||$('#editor').open)return;
+  }else if(page!=='drive')return;
+  const initialSpace=onDevice?'':location.hash.split('/')[1]||'';
+  if(!onDevice&&$('#driveRoot')?.refreshDrive&&$('#driveRoot').dataset.from===initialSpace)return $('#driveRoot').refreshDrive();
   const host=$('#content'),owner=pool.user.id,auth=activeToken;
-  views.delete(host);
-  host.innerHTML=`<section id="driveRoot" class="panel">
+  function mount(){
+    views.delete(host);
+    host.innerHTML=`<section id="driveRoot" class="panel">
     <aside><h3>文件空间</h3><div id="drSpaces"></div>
       <div id="drStorage"></div>
       <div class="drActions"><button data-dr="bin">回收站</button>${isAdmin()?'<button data-dr="project">新建项目</button>':''}</div>
@@ -17,8 +21,11 @@ function renderDrive(){
       <div id="drPath"></div><div role="alert" id="drError"></div>
       <div id="drList">正在读取文件…</div><div id="drPages"></div>
     </div></section>`;
-  const root=$('#driveRoot'),get=id=>root.querySelector('#dr'+id);
-  const current=()=>root.isConnected&&page==='drive'&&canOpen('drive')&&owner===pool?.user.id&&auth===activeToken&&auth===sessionStorage.getItem(tokenKey);
+    return $('#driveRoot');
+  }
+  const root=onDevice?null:mount(),get=id=>root.querySelector('#dr'+id);
+  const current=()=>owner===pool?.user.id&&auth===activeToken&&auth===sessionStorage.getItem(tokenKey)&&canOpen('drive')&&
+    (onDevice?page==='nodes'&&deviceId===onDevice&&isAdmin()&&$('#editor').open&&!!findNode(onDevice):page==='drive'&&root.isConnected);
   const ready=()=>current()&&operationOnline();
   const btn=(op,text,id='',extra='')=>`<button type="button" data-dr="${op}" data-id="${esc(id)}" ${extra}>${text}</button>`;
   const date=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
@@ -26,7 +33,7 @@ function renderDrive(){
   const fileType=name=>name.includes('.')?name.split('.').at(-1).toUpperCase().slice(0,6):'文件';
   const scopeName=s=>({private:'本人',project:'项目',department:'部门'})[s.type];
   const roleLabel={manage:'管理',edit:'读写',read:'只读'};
-  root.dataset.from=initialSpace;
+  if(root)root.dataset.from=initialSpace;
   let data,state={...(initialSpace?{space:initialSpace}:{}),parent:'',trash:false,page:1,q:''},sequence=0,busy=false,next=0,loading=false;
   function draw(){
     const {space:s,spaces,quota:q,items,path,trash,total}=data;
@@ -57,6 +64,7 @@ function renderDrive(){
     return v;
   }
   async function load(change={}){
+    if(onDevice)return;
     const i=++sequence;
     loading=true;
     const query={...state,...change};
@@ -483,26 +491,30 @@ function renderDrive(){
     if(files.length>1000){info('请缩小选择范围','<p>本次选择超过 1000 项，请分批选择较小的目录。</p>');return;}
     chooseFiles('从此电脑发送到设备',files,'已跳过隐藏项和常见敏感名称，请核对文件内容。仅发送勾选的文件，不保留目录层级。',!picker.webkitdirectory,preferred);
   }
-  const directoryChoices=devices=>devices.flatMap(n=>[{...n,key:n.id,caption:n.id+' · '+(n.name||'共享目录')},
-          ...(n.folders||[]).map(s=>({...n,folder:s.id,label:s.label,mode:s.mode,key:n.id+'/folder/'+s.id,caption:n.id+' · 授权目录 · '+s.label})),
-          ...(n.spaces||[]).map(s=>({...n,...s,key:n.id+'/'+s.agent,caption:n.id+'/'+s.agent+' · 工作区 · '+(n.agents.find(a=>a.id===s.agent)?.name||s.agent)}))
-        ]).filter(n=>n.mode!=='off');
+  const directoryChoices=devices=>devices.flatMap(n=>{
+    const dirs=(n.folders||[]).map(s=>({...n,folder:s.id,label:s.label,mode:s.mode,volume:s.volume===true,
+      key:n.id+'/folder/'+s.id,caption:n.id+(s.volume?' · ':' · 文件夹 · ')+s.label}));
+    const spaces=(n.spaces||[]).map(s=>({...n,...s,key:n.id+'/'+s.agent,
+      caption:n.id+'/'+s.agent+' · 工作区 · '+(n.agents.find(a=>a.id===s.agent)?.name||s.agent)}));
+    return [...dirs.filter(s=>s.volume),{...n,key:n.id,caption:n.id+' · '+(n.name||'共享目录')},
+      ...dirs.filter(s=>!s.volume),...spaces].filter(s=>s.volume||s.mode!=='off');
+  });
   async function transfer(){
     const btn=(c,title,content=esc(title))=>`<button type="button" class="${c}" title="${title}" aria-label="${title}">${content}</button>`;
     const layout=left=>`<section class="ftSide ${left?'ftLeft':'ftRight'}" data-loading="true">
       <div class="ftTitle">${icon(left?'mini':'server')}<b>${left?'本地与调度端':'远程执行机'}</b><span></span></div>
-      <select class="ftSource" aria-label="${left?'本地目录或文件空间':'设备与共享目录'}"></select>
+      <select class="ftSource" aria-label="${left?'本地目录或文件空间':'设备、磁盘与目录'}"></select>
       <div class="ftBar">${btn('ftUp','返回上一级','↑')}<div class="ftPath"></div>${btn('ftReload','刷新目录',icon('refresh'))}${btn('ftNew','新建文件夹',icon('add'))}</div>
       <div class="ftTools">${left?`${window.showDirectoryPicker?btn('ftDisk','打开目录'):''}${btn('ftFiles','选文件')}${btn('ftTree','选文件夹')}<input type="file" multiple hidden><input class="ftTreeInput" type="file" webkitdirectory multiple hidden>`:
         `<input class="ftQuery" type="search" placeholder="搜索子目录" aria-label="按名称查找" maxlength="140">${btn('ftScan','扫描')}`}
         ${btn('ftSend primary',left?'发送到执行机':'发送到左侧',left?'发送 →':'← 发送')}</div>
       <div class="ftTable"></div><div class="ftBottom"><span role="status"></span><div></div></div>
     </section>`;
-    info('文件互传',`<div id="drTransfer"><div class="ftPanels">${layout(true)}${layout(false)}</div>
+    info(onDevice?'文件互传 · '+onDevice:'文件互传',`<div id="drTransfer"><div class="ftPanels">${layout(true)}${layout(false)}</div>
       <div class="ftTabs">${btn('ftPending','传输列表')}${btn('ftHistory','传输日志')}
         <span role="status" id="ftCount"></span>${btn('ftStop','停止')}${btn('ftClear','清除已完成')}</div>
       ${meter}<div id="ftQueue"></div>
-      <div class="ftFoot"><div><small>可选 20 项 · 展开后最多 500 项 · 同名跳过</small>
+      <div class="ftFoot"><div>${onDevice?'<a class="ftUpgrade" hidden href="#management/versions">升级 Worker 以识别磁盘 ↗</a>':''}<small>可选 20 项 · 展开后最多 500 项 · 同名跳过</small>
         <details class="ftGuide"><summary id="ftPolicy"></summary><div id="ftLimits"></div></details></div><button type="button" id="drMore">预览、另存与设备间复制</button></div>
     </div>`);
     const box=$('#drTransfer'),live=()=>current()&&isAdmin()&&box.isConnected&&$('#editor').open;
@@ -543,7 +555,7 @@ function renderDrive(){
       const halt=one('.ftStop');
       halt.textContent=halt.title=canStream()?'取消传输':'停止';
       halt.setAttribute('aria-label',halt.textContent);
-      one('#drMore').disabled=running;
+      one('#drMore').disabled=running||!!onDevice&&(!right.loaded||right.loading);
       for(const s of sides){
         const other=s===left?right:left;
         const blocked=s.loading||running,write=s.loaded&&s.target?.mode==='write';
@@ -553,7 +565,7 @@ function renderDrive(){
         s.find('.ftNew').disabled=blocked||!write||s.scan;
         s.find('.ftReload').disabled=blocked;
         for(const el of s.host.querySelectorAll('.ftDisk,.ftFiles,.ftTree,.ftTable input:not([data-invalid]),.ftTable button,.ftPath button,.ftBottom button'))el.disabled=blocked;
-        if(s===right)for(const el of s.host.querySelectorAll('.ftScan,.ftQuery'))el.disabled=blocked||!s.target?.scan;
+        if(s===right)for(const el of s.host.querySelectorAll('.ftScan,.ftQuery'))el.disabled=blocked||!s.loaded||!s.target?.scan;
         const send=s.find('.ftSend');
         send.disabled=blocked||!s.loaded||!s.selected.size||s.selected.size>20||other.loading||!other.loaded||other.target?.mode!=='write'||other.scan;
         send.title=other.scan?'请退出对面的扫描结果，选择目标目录':other.target?.mode==='read'?'目标只允许读取':s.selected.size>20?'每次最多选择 20 项':'复制到 '+route(other);
@@ -586,9 +598,10 @@ function renderDrive(){
       s.table.scrollTop=0;
     }
     function choose(s,key){
-      s.select.replaceChildren(...s.options.map(o=>new Option(o.caption+(o.unavailable?'':o.online===false?' · 离线':o.mode==='read'?' · 只读':''),o.key)));
+      s.select.replaceChildren(...s.options.map(o=>new Option(o.caption+(o.unavailable?'':o.online===false?' · 离线':o.mode==='off'?' · 仅识别':o.mode==='read'?' · 只读':''),o.key)));
       for(const o of s.select.options)o.disabled=s.options[o.index].online===false;
-      s.target=s.options.find(x=>x.online!==false&&x.key===key)||s.options.find(x=>x.online!==false);
+      const online=s.options.filter(x=>x.online!==false);
+      s.target=online.find(x=>x.key===key)||online.find(x=>x.mode!=='off')||online[0];
       s.select.value=s.target?.key||'';
     }
     async function refresh(s,path=[],page=1,scan=false,devices=false){
@@ -601,24 +614,47 @@ function renderDrive(){
         if(devices){
           const result=await read('device',{op:'devices'});
           const prior=s.target;
-          s.options=directoryChoices(result.devices);
+          s.options=directoryChoices(result.devices.filter(n=>!onDevice||n.id===onDevice));
           const ids=new Set(s.options.map(x=>x.id));
           for(const n of pool.nodes||[]){
-            if(!n.mock&&!ids.has(n.id))s.options.push({id:n.id,key:'no-grant/'+n.id,online:false,unavailable:true,
-              caption:n.id+' · '+(!n.online?'离线':!n.machine?.managed?'未开受限管理':'未共享目录')});
+            if((!onDevice||n.id===onDevice)&&!n.mock&&!ids.has(n.id))
+              s.options.push({id:n.id,key:'no-grant/'+n.id,online:false,unavailable:true,
+                caption:n.id+' · '+(!n.online?'离线':n.setupPending?'待完成接入':!n.machine?.managed?'未开受限管理':'未上报可用目录')});
           }
-          choose(s,prior?.key);
-          if(prior&&(!s.target||prior.key!==s.target.key||prior.identity!==s.target.identity)){
+          // Enabling access can replace an inventory-only ID. A named disk
+          // may reopen at its root on the same Mac, never in a running batch.
+          const activated=prior?.volume&&prior.mode==='off'&&!running&&
+            s.options.find(o=>o.volume&&o.id===prior.id&&o.label===prior.label&&o.online&&o.mode!=='off');
+          choose(s,activated?.key||prior?.key);
+          if(onDevice)one('.ftUpgrade').hidden=!s.target||s.options.some(o=>o.volume);
+          if(activated){
+            path=s.path=[];s.scan=scan=false;
+            left.selected.clear();if(left.loaded)draw(left);
+          }else if(prior&&(!s.target||prior.key!==s.target.key||
+              prior.mode!=='off'&&s.target.mode!=='off'&&prior.identity!==s.target.identity)){
             s.target=null;s.select.value='';left.selected.clear();if(left.loaded)draw(left);
             throw Error('设备或授权已变化，请重新选择并核对目录。');
           }
         }
         const t=s.target;
         if(!t){
-          const names=s.options.slice(0,8).map(n=>n.caption+(n.unavailable?'':' · 离线'));
-          s.table.innerHTML='<p>暂无可用的共享目录</p><p>'+names.map(esc).join('<br>')+'</p>'+
-            '<p>首次使用请在执行机控制台的「设备文件共享」选择目录并保存，随后点刷新。日常传输无需在执行机上确认。</p>';
-          s.find('.ftTitle span').textContent='等待共享';text(s.note,'请核对在线状态与目录授权');return;
+          const n=onDevice&&findNode(onDevice);
+          const title=!n?'暂无可用的设备目录':!n.online?'设备离线':n.setupPending?'待完成接入':
+            !n.machine?.managed?'未开启受限管理':'尚未收到磁盘清单';
+          const tip=n&&!n.online?'请确认此设备上的 Worker 正在运行。设备上线后点击右上方的刷新按钮。':
+            n?.setupPending?'请先完成设备接入配置。':n&&!n.machine?.managed?'请在执行机控制台开启受限管理，等待下一次心跳后刷新。':
+            '请核对设备是否在线并已开启受限管理。旧版 Worker 需升级才能自动识别磁盘。';
+          const action=n?.setupPending?'<a href="#nodes/'+encodeURIComponent(n.id)+'/enrollment">接入配置</a>':
+            '<a href="#management/versions">版本与升级</a>';
+          s.table.innerHTML='<div class="ftNotice"><b>'+title+'</b><p>'+tip+'</p>'+action+'</div>';
+          text(s.find('.ftTitle span'),n&&!n.online?'离线':'待核对');text(s.note,n?n.id:'等待设备上报');
+          return;
+        }
+        if(t.mode==='off'){
+          s.table.innerHTML='<div class="ftNotice"><b>已识别磁盘，暂时无法访问</b>'+
+            '<p>在执行机控制台「文件与网络 → 设备文件共享 → 磁盘访问」选择「允许读取」或「允许读取和新增」，保存后点刷新。无需逐个选择文件夹。</p>'+
+            '<small>已开启仍不可用时，请检查 macOS 权限和磁盘挂载状态。</small></div>';
+          text(s.find('.ftTitle span'),'仅磁盘清单');text(s.note,t.label);return;
         }
         s.pages=1;s.hint='';
         if(t.kind==='pool'){
@@ -636,7 +672,7 @@ function renderDrive(){
         }
         if(!live())return;
         s.loaded=true;draw(s);
-      }catch(e){text(s.note,e.message);s.table.textContent=e.message;}
+      }catch(e){text(s.find('.ftTitle span'),'未连接');text(s.note,e.message);s.table.textContent=e.message;}
       finally{s.loading=false;if(live())status();}
     }
     function progress(){
@@ -844,7 +880,8 @@ function renderDrive(){
     for(const s of sides){
       const click=(selector,fn)=>{s.find(selector).onclick=()=>{if(active()&&!s.loading&&!running)void fn();};};
       s.select.onchange=()=>{
-        s.target=s.options.find(t=>t.key===s.select.value);
+        if(!active()||s.loading||running)return;
+        s.target=s.options.find(t=>t.key===s.select.value&&t.online!==false);
         void refresh(s);
       };
       click('.ftUp',()=>refresh(s,s.scan?s.path:s.path.slice(0,-1)));
@@ -922,7 +959,9 @@ function renderDrive(){
     one('.ftPending').onclick=()=>{logs=false;progress();};
     one('.ftClear').onclick=()=>{if(!running){if(logs)history=[];else{queue=queue.filter(x=>!x.finished);flow.reset();}progress();}};
     one('.ftStop').onclick=()=>{stop=true;flow.cancel();status();};
-    one('#drMore').onclick=()=>{if(!running&&active())void remote();};
+    one('#drMore').onclick=()=>{
+      if(!running&&active())void remote([],false,onDevice?{node:right.target,path:right.path}:undefined);
+    };
     progress();
     left.options=data.spaces.map(x=>({...x,kind:'pool',key:x.id,caption:'调度端 / '+x.name,mode:x.role==='read'?'read':'write'}));
     choose(left,data.space.id);
@@ -937,8 +976,8 @@ function renderDrive(){
         ${sending?`<details id="drPreview" open><summary>待发送 · ${batchInfo(sources)}</summary>
           <ul>${sources.map(src=>'<li>'+esc(sourceTitle(src))+'</li>').join('')}</ul>
           <small>保留原件。仅复制文件，不保留目录层级，同名项会跳过。传输过程中请保持此窗口打开。</small></details>`:
-          '<p>执行机控制台的「设备文件共享」可授权本机文件夹。管理员只能浏览已授权的目录，打开文件或发送时才读取内容。</p>'}
-        <label>${toPool?'调度端可写空间':sending?'目标设备与目录':'设备与授权目录'}<select id="drNode" disabled><option value="">正在读取…</option></select></label>
+          '<p>在执行机控制台「文件与网络 → 设备文件共享」设置磁盘访问。设备只提供可访问的目录，预览或传输时才读取文件内容。</p>'}
+        <label>${toPool?'调度端可写空间':sending?'目标设备与目录':'设备、磁盘与目录'}<select id="drNode" disabled><option value="">正在读取…</option></select></label>
         <div id="drFolder"></div>
       </fieldset>
       <div id="drProgress"><span role="status" id="drFeedback"></span><button type="button" id="drStop" hidden>停止后续传输</button></div>
@@ -1127,6 +1166,7 @@ function renderDrive(){
       if(dr==='collect'||dr==='relay')return void remote(picked(),dr==='collect');
       if(dr==='openPool'){
         $('#editor').close();
+        if(onDevice){location.hash='drive/'+encodeURIComponent(dest.space);return;}
         return void jump({space:dest.space,parent:dest.parent});
       }
       if(dr==='openDevice')return void remote([],false,{node,path});
@@ -1207,13 +1247,16 @@ function renderDrive(){
         options=spaces.filter(s=>s.role!=='read').map(s=>({...s,key:s.id,online:true,caption:s.name+' · '+scopeName(s)}));
       }else{
         const {devices}=await read('device',{op:'devices'});
-        options=directoryChoices(devices).filter(n=>!sending||n.mode==='write');
+        // In the device panel only an explicit relay can name another Mac.
+        const sourceId=preferred?.node?.id||onDevice;
+        options=directoryChoices(devices).filter(n=>n.mode!=='off'&&
+          (sending?n.mode==='write':!onDevice||n.id===sourceId));
       }
       if(!live())return;
       select.innerHTML=`<option value="">${options.length?(toPool?'请选择空间':'请选择设备'):'暂无可用位置'}</option>`+
         options.map(n=>`<option value="${esc(n.key)}" ${n.online?'':'disabled'}>${esc(n.caption)}${toPool?'':n.mode==='read'?' · 只读':' · 可新增'}${!n.online?' · 离线':''}</option>`).join('');
       select.disabled=false;
-      if(!options.length&&!toPool)return '请在执行机控制台授权'+(sending?'「允许读取和新增」':'目录')+'，并等待下一次心跳。';
+      if(!options.length&&!toPool)return '暂无可用位置。请在执行机控制台「文件与网络 → 设备文件共享」设置'+(sending?'允许读取和新增':'磁盘访问')+'，等待下一次心跳。';
       if(toPool){
         node=options.find(n=>n.type==='private');select.value=node.key;
         return controller();
@@ -1289,6 +1332,17 @@ function renderDrive(){
     }
     const action={trash:'移到回收站',restore:'还原',purge:'永久删除'}[op];
     if(action)return editor(action+' · '+r.name,'<p>'+(op==='purge'?'将永久删除该项目和所有版本，无法撤销。':op==='trash'?'包含所有子目录和版本，停止尚未下发的交接任务。回收站仍占配额。':'还原到原目录。不会恢复已取消的交接任务。')+'</p>',action,()=>[op,{...ref(r),confirm:true}]);
+  }
+  // The device page owns the background and its refresh cycle. Mount only the
+  // dialog and never fall back to a different device if its report disappears.
+  if(onDevice){
+    info('文件互传 · '+onDevice,'<p id="drOpening" role="status">正在读取文件空间和传输策略…</p>');
+    const pending=$('#drOpening');
+    return Promise.all([read('list',{}),settings()]).then(([listing])=>{
+      if(!current()||!pending.isConnected)return;
+      data=listing;
+      return transfer();
+    }).catch(e=>{if(current()&&pending.isConnected)pending.textContent=e.message;});
   }
   root.onclick=e=>{
     const b=e.target.closest('button[data-dr]');

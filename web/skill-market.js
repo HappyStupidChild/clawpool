@@ -81,7 +81,7 @@ function renderSkillMarket(){
       </div>
       <div class="smLine"><h3 id="smCount"></h3><small>模板仅提供指令原文，审核发布后才能分发</small></div>
       <div id="smCards"></div>
-      <details class="panel"><summary>如何让智能体使用新技能？</summary><p>提交技能说明 → 阅读原文并发布 → 选择设备和智能体 → 检查工作区 → 确认分发。执行机需安装 rc.93 或更新版本，在「执行机控制台 → 远程管理授权」单独勾选技能市场。若技能已安装但受限，请在设备详情中核对技能范围。</p></details>`;
+      <details class="panel"><summary>如何让智能体使用新技能？</summary><p>提交技能说明 → 阅读原文并发布 → 选择设备和智能体 → 检查工作区 → 确认分发。执行机需安装 rc.93 或更新版本，在「执行机控制台 → 管理与升级 → 远程管理授权」单独勾选技能市场。若技能已安装但受限，请在设备详情中核对技能范围。</p></details>`;
     for(const id of ['Search','Status','Category'])el(id).oninput=cards;
     cards();
   }

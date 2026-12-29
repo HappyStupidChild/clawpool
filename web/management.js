@@ -272,7 +272,7 @@ function clawAdvanced(n){
   const mismatch=n.workerVersion&&pool.controllerVersion!==n.workerVersion;
   return `<details class="mgAdvanced" data-node="${esc(n.id)}"><summary>高级设置</summary>
     <small>固定版本授权清单 · ${esc(text)}</small>
-    <small>固定版本与稳定版托管独立生效。请在目标 Mac 的「执行机控制台 → OpenClaw 升级授权」编辑固定版本。</small>
+    <small>固定版本与稳定版托管独立生效。请在目标 Mac 的「执行机控制台 → 管理与升级 → OpenClaw 升级授权」编辑固定版本。</small>
     <small class="${mismatch?'mgAttention':''}">Worker · ${esc(n.workerVersion||'未上报')}${mismatch?'（'+esc(nodeFilter.workerStatus(n.workerVersion,pool.controllerVersion,pool.workerReleaseVersion))+'）':''}</small>
     ${releaseSummary(n)}</details>`;
 }
@@ -338,7 +338,7 @@ function renderManagedVersions(panel){
   }
   const expanded=new Set([...panel.querySelectorAll('.mgAdvanced[open]')].map(d=>d.dataset.node));
   update(panel.querySelector('#mgClawVersions'),`<section class="mgHelp panel"><div><h2>OpenClaw 升级授权</h2>
-    <p>首次在 Mac 的「执行机控制台 → OpenClaw 升级授权」选择「开启稳定版托管」，核对节点后保存。若设备仅可探测，请先用「配置执行机.command」开启受限管理。</p>
+    <p>首次在 Mac 的「执行机控制台 → 管理与升级 → OpenClaw 升级授权」选择「开启稳定版托管」，核对节点后保存。若设备仅可探测，请先用「配置执行机.command」开启受限管理。</p>
     <p>托管后每 6 小时检查官方稳定版，也可手动核验并按版本分批升级。升级前会显示设备和版本，确认后才执行。</p>
     <div class="mgHead">${groups.map(({kind,version,ids},index)=>`<button type="button" data-claw-batch="${index}" ${offline?'disabled':''}>${kind==='probe'?'批量核验':'升级至 '+esc(version)} · ${ids.length} 台${groups.filter(g=>g.kind===kind&&g.version===version).length>1?' · 第 '+(groups.slice(0,index).filter(g=>g.kind===kind&&g.version===version).length+1)+' 批':''}</button>`).join('')}</div></div>
     <a href="https://github.com/openclaw/openclaw/releases" target="_blank" rel="noopener noreferrer">官方版本记录 ↗</a></section>
@@ -422,7 +422,7 @@ function workerReleaseControls(host){
     <p>独立安装的 Worker 升级时暂存新包，核验成功后替换旧包。原始启动文件保留，正常升级不会逐版累积。手动下载的安装包、日志和备份另行管理。</p>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.113/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.114/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
       <p>原安装目录为 rc.67 及以上的独立包升级到 rc.70 后会同步本机控制台。若设备提示面板未同步，请按以上步骤修复。原有权限保持不变。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>

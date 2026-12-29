@@ -24,6 +24,72 @@ let token, status, baseline, preflight, timer, pendingService, noticeRevision, s
 let busy = false, closed = false, conflict = false, pem = '', importedFingerprint = '';
 const selected = new Set(), agents = new Map(), extras = new Set(), labelChoices = new Set();
 
+// The access credential arrives in the URL fragment. Keep navigation entirely
+// in-page so neither browser history nor reload can mistake a tab for a token.
+const tabs=[...$('panelTabs').querySelectorAll('[role=tab]')];
+function selectPanel(active){
+  for(const tab of tabs){
+    const selected=tab===active;
+    tab.setAttribute('aria-selected',String(selected));
+    tab.tabIndex=selected?0:-1;
+    $(tab.getAttribute('aria-controls')).hidden=!selected;
+  }
+}
+function showPanels(same){
+  const registered=!!status.config;
+  $('panelTabs').hidden=!registered;
+  $('filesTab').hidden=$('fileShareCard').hidden&&$('locationCard').hidden;
+  const home=$('configPanel');
+  if(registered){
+    home.setAttribute('role','tabpanel');
+    home.setAttribute('aria-labelledby','configTab');
+  }else{
+    home.removeAttribute('role');
+    home.removeAttribute('aria-labelledby');
+  }
+  const active=tabs.find(tab=>!tab.hidden&&tab.getAttribute('aria-selected')==='true');
+  selectPanel(same&&registered&&active?active:$('configTab'));
+  if(!same)$('shareExtras').open=false;
+}
+function activate(next){
+  if(next.getAttribute('aria-selected')==='true')return;
+  selectPanel(next);
+  if($('error').hidden)set('notice','');
+  if($('workspace').getBoundingClientRect().top<0)$('workspace').scrollIntoView({block:'start'});
+}
+for(const tab of tabs){
+  tab.onclick=()=>activate(tab);
+  tab.onkeydown=event=>{
+    const list=tabs.filter(item=>!item.hidden),index=list.indexOf(tab);
+    const next={Home:0,End:list.length-1,ArrowLeft:(index+list.length-1)%list.length,ArrowRight:(index+1)%list.length}[event.key];
+    if(!Number.isInteger(next))return;
+    event.preventDefault();
+    activate(list[next]);
+    list[next].focus();
+  };
+}
+// Switching tabs preserves drafts. A full reload after a write also repaints
+// other tabs, so ask before discarding an unrelated permission change.
+function discardable(except){
+  if(!status?.config)return true;
+  const edited=[];
+  if(except!=='share'&&!$('fileShareCard').hidden){
+    const {mode,volumeMode='off',access='off',folders=[]}=status.share;
+    const rows=Array.from($('diskGrants').children,row=>row.grant());
+    const scopeChanged=Array.from($('workspaceShares').querySelectorAll('input')).some(c=>c.checked!==c.defaultChecked);
+    if(mode!==$('fileShareMode').value||volumeMode!==$('volumeMode').value||access!==$('workspaceShareMode').value||
+      scopeChanged||rows.length!==folders.length||rows.some(({id,label,mode},i)=>
+        id!==folders[i].id||label!==folders[i].label||mode!==folders[i].mode))edited.push('设备文件共享');
+  }
+  if(except!=='remote'&&!$('localRemoteCard').hidden&&
+    Array.from($('localRemoteOptions').querySelectorAll('input')).some(c=>c.checked!==c.defaultChecked))edited.push('远程管理授权');
+  if(!$('locationCard').hidden&&!$('addressOptions').hidden&&!$('saveAddress').disabled)edited.push('参考地址更新');
+  return !edited.length||window.confirm('继续将放弃「'+edited.join('、')+'」中未保存的修改。确定继续吗？');
+}
+function configWarning(message){
+  selectPanel($('configTab'));
+  feedback(message,true);
+}
 function set(id, text) {
   $(id).textContent = text || '';
   $(id).hidden = !text;
@@ -35,7 +101,10 @@ function badge(id, label, kind='') {
 function feedback(text, failed=false, pending=false) {
   set('error',failed ? text : '');
   set('notice',failed ? '' : text);
-  if(failed && /EHOSTUNREACH|本地网络/.test(text)) $('privacyGuide').open = true;
+  if(failed && /EHOSTUNREACH|本地网络/.test(text)){
+    selectPanel($('configTab'));
+    $('privacyGuide').open=true;
+  }
   $('notice').toggleAttribute('data-pending',pending);
   if(text && !pending) {
     const el = $(failed?'error':'notice');
@@ -242,7 +311,7 @@ function updateCount() {
 }
 function drawAgents() {
   const localOnly=sourceFormat===registrationFormat;
-  $('agentSearch').placeholder=localOnly?'搜索本机名称、ID 或模型':'搜索名称、ID 或模型，也可输入新 ID';
+  $('agentSearch').placeholder=localOnly?'搜索本机名称、ID 或模型':'搜名称、ID、模型或填新 ID';
   const query = $('agentSearch').value.trim(), term = query.toLowerCase();
   const ids = new Set([...selected,...agents.keys(),...extras]);
   const nodes = [];
@@ -511,6 +580,8 @@ function render(data, preserve=false) {
   } else {
     baseline = null;
   }
+  showPanels(same);
+  if(conflict)selectPanel($('configTab'));
   $('workspace').hidden = false;
 }
 async function load(id, keep=false) {
@@ -526,7 +597,7 @@ async function afterWrite(id,message) {
   }
   return message;
 }
-$('refresh').onclick = ()=>run('正在检测本机 OpenClaw 和登录服务…',async()=>{
+$('refresh').onclick = ()=>discardable()&&run('正在检测本机 OpenClaw 和登录服务…',async()=>{
   const checked = !!preflight;
   await load(status?.config?.id,true);
   return checked?'检测结果已更新，请重新检查接入条件。':'本机检测已更新。';
@@ -535,9 +606,10 @@ $('profile').onchange = ()=>{
   const id = $('profile').value;
   $('profile').value = status.config?.id || '';
   if(!id||id===status.config?.id||changed()&&!window.confirm('切换节点将放弃尚未保存的修改。继续吗？')) return;
-  run('正在读取节点配置…',()=>load(id));
+  if(discardable())run('正在读取节点配置…',()=>load(id));
 };
 $('reset').onclick = ()=>{
+  if(!discardable())return;
   render(status);
   feedback('已还原为本机已保存的配置。');
 };
@@ -677,7 +749,7 @@ $('enroll').onclick = ()=>run('正在向调度端登记，请勿关闭此页面�
 $('code').onkeydown = e=>{
   if(!e.isComposing && e.key==='Enter') {e.preventDefault();$('enroll').click();}
 };
-$('save').onclick = ()=>run('正在保存本机配置…',async()=>{
+$('save').onclick = ()=>discardable()&&run('正在保存本机配置…',async()=>{
   if(conflict) throw Error('请重新加载当前配置。');
   const config = draft();
   validate(config);
@@ -706,6 +778,38 @@ const delegationOptions={
 const delegationDialog=$('delegationDialog'),delegationKeys=Object.keys(delegationOptions);
 let editingDelegation;
 $('workspaceShareMode').onchange=()=>{$('workspaceShares').hidden=$('workspaceShareMode').value==='off';};
+const diskModes={off:'仅识别磁盘',read:'允许读取',write:'允许读取和新增'};
+$('volumeMode').onchange=()=>{
+  const mode=$('volumeMode').value;
+  set('volumeHint',mode==='off'?'调度端仅显示磁盘列表，不能通过磁盘入口查看文件。':
+    '管理员可浏览并读取文件'+(mode==='write'?'，在可写磁盘新增文件':'')+'。实际权限以上方磁盘清单为准。');
+};
+function showDisks(share){
+  const volumes=share.volumes||[];
+  badge('volumeBadge','已识别 '+volumes.length+' 个磁盘',volumes.length?'ok':'');
+  $('volumeList').replaceChildren(...volumes.map(({label,mode})=>{
+    const row=document.createElement('li'),name=document.createElement('span'),state=document.createElement('span');
+    name.textContent=label;
+    state.className='badge';
+    state.dataset.kind=mode==='read'||mode==='write'?'info':'';
+    state.textContent=diskModes[mode]||'未开放';
+    row.append(name,state);
+    return row;
+  }));
+  if(!volumes.length){
+    const note=document.createElement('li');
+    note.textContent='未检测到可用磁盘，请核对挂载状态后重新检测。';
+    $('volumeList').append(note);
+  }
+  $('volumeMode').value=share.volumeMode||'off';
+  $('volumeMode').onchange();
+  const extra=[
+    share.folders?.length&&share.folders.length+' 个文件夹',
+    share.mode!=='off'&&'专用目录',
+    share.spaces?.length&&share.spaces.length+' 个工作区'
+  ].filter(Boolean);
+  set('shareExtraStatus',extra.length?'仍在单独共享 '+extra.join('、'):'');
+}
 function addGrantRow(f){
   const row=document.createElement('article'),head=document.createElement('div'),title=document.createElement('b');
   const pair=document.createElement('div'),label=document.createElement('label'),mode=document.createElement('label');
@@ -731,26 +835,30 @@ $('addDiskGrant').onclick=()=>run('请在 macOS 窗口中选择业务文件夹�
 });
 $('fileShareApply').onclick=()=>{
   if(!status?.config?.managed||!status.share)return;
+  if(changed()||conflict)return configWarning('请先保存本机配置或还原修改，再编辑文件共享。');
   const {id,revision}=status.config,confirm=$('fileShareConfirm').value;
   if(confirm!==id){feedback('请核对本机节点 ID。',true);return;}
-  const shareRevision=status.share.revision,mode=$('fileShareMode').value;
+  const shareRevision=status.share.revision,mode=$('fileShareMode').value,volumeMode=$('volumeMode').value;
   const access=$('workspaceShareMode').value,spaces=access==='off'?[]:[...$('workspaceShares').querySelectorAll('input:checked')].map(c=>c.value);
-  if(access!=='off'&&(spaces.length<1||spaces.length>16)){feedback('请勾选 1 至 16 个工作区。',true);return;}
+  if(access!=='off'&&(spaces.length<1||spaces.length>16)){$('shareExtras').open=true;feedback('请勾选 1 至 16 个工作区。',true);return;}
   const folders=Array.from($('diskGrants').children,row=>row.grant());
   if(folders.some(f=>!f.label)||new Set(folders.map(f=>f.label.normalize('NFKC').toLowerCase())).size!==folders.length){
-    feedback('请为每个共享文件夹填写不同的别名。',true);return;
+    $('shareExtras').open=true;feedback('请为每个共享文件夹填写不同的别名。',true);return;
   }
+  if(!discardable('share'))return;
   run('正在核对本机目录和共享授权…',async()=>{
-    const r=await api('share',{id,revision,shareRevision,mode,confirm,spaces,access,folders});
+    const r=await api('share',{id,revision,shareRevision,mode,volumeMode,confirm,spaces,access,folders});
     return afterWrite(id,r.message);
   });
 };
 $('localRemoteSave').onclick=()=>{
   if(!status?.config?.managed||!status.remote)return;
+  if(changed()||conflict)return configWarning('请先保存本机配置或还原修改，再保存远程管理授权。');
   const {id,revision}=status.config,confirm=$('localRemoteConfirm').value;
   if(confirm!==id){feedback('请核对本机节点 ID。',true);return;}
   const grants=Object.fromEntries([...$('localRemoteOptions').querySelectorAll('input')].map(c=>[c.value,c.checked]));
   const remoteRevision=status.remote.revision;
+  if(!discardable('remote'))return;
   run('正在保存远程管理授权…',async()=>{
     const result=await api('remote',{id,revision,remoteRevision,grants,confirm});
     return afterWrite(id,result.message);
@@ -763,7 +871,7 @@ function showDelegation({config,delegation,share,openclaw,remote}){
     const rows=new Map();
     $('localRemoteOptions').replaceChildren(...Object.entries(remote.labels).map(([k,text])=>{
       const c=document.createElement('input'),label=document.createElement('label');
-      c.type='checkbox';c.value=k;c.checked=!!remote.grants[k];
+      c.type='checkbox';c.value=k;c.defaultChecked=!!remote.grants[k];
       rows.set(k,c);
       label.append(c,document.createTextNode(' '+text));
       return label;
@@ -781,12 +889,15 @@ function showDelegation({config,delegation,share,openclaw,remote}){
   $('diskGrants').replaceChildren();$('addDiskGrant').disabled=false;
   for(const f of share?.folders||[])addGrantRow(f);
   $('fileShareCard').hidden=!config?.managed||!share;
+  set('fileShareUnavailable',!config?.managed?'如需文件共享，请在「配置执行机.command」开启受限管理，再重新检测。':
+    !share?'文件共享暂不可用，请检查本机 Worker 版本和配置后重新检测。':'');
   if(config?.managed&&share){
-    set('fileSharePath','节点 '+config.id+' · Worker 安装目录下的 ClawPool-Shared-'+config.id+' · 单个文件上限 5 MiB');
+    showDisks(share);
+    set('fileSharePath','Worker 安装目录下的 ClawPool-Shared-'+config.id+'。文件大小和类型由调度端传输策略控制。');
     $('workspaceShareMode').value=share.access||'off';
     $('workspaceShares').replaceChildren(...[...new Set([...(openclaw?.agents||[]),...(share.spaces||[])])].map(id=>{
       const c=document.createElement('input'),label=document.createElement('label');
-      c.type='checkbox';c.value=id;c.checked=!!share.spaces?.includes(id);
+      c.type='checkbox';c.value=id;c.defaultChecked=!!share.spaces?.includes(id);
       const name=openclaw?.inventory?.find(a=>a.id===id)?.name;
       label.append(c,document.createTextNode(' '+(name?name+' · ':'')+id+(openclaw?.agents.includes(id)?'':' · 未检测到，请取消勾选')));
       return label;
@@ -821,7 +932,7 @@ function previewDelegation(){
 }
 $('delegationEdit').onclick=()=>{
   if(!status?.config?.managed||!status.delegation||busy||closed)return;
-  if(changed()||conflict)return feedback('请先保存本机配置或还原修改，再编辑托管范围。',true);
+  if(changed()||conflict)return configWarning('请先保存本机配置或还原修改，再编辑托管范围。');
   editingDelegation=status;
   const {id,url}=status.config;
   set('delegationTarget','本机 '+id+' · '+url);
@@ -868,6 +979,7 @@ $('delegationForm').onsubmit=e=>{
     $('delegationConfirm').focus();
     return;
   }
+  if(!discardable())return;
   delegationDialog.close();
   run('正在保存调度端托管范围…',async()=>{
     const result=await api('delegation',{id,revision,delegationRevision,confirm,grants});
@@ -984,7 +1096,7 @@ function previewPolicy(){
 }
 $('policyEdit').onclick=()=>{
   if(!status?.config?.managed||!status.policy||busy||closed)return;
-  if(changed()||conflict)return feedback('请先保存本机配置或还原修改，再编辑授权。',true);
+  if(changed()||conflict)return configWarning('请先保存本机配置或还原修改，再编辑授权。');
   editingPolicy=status;
   const {id}=status.config,{permissions,providers}=status.policy;
   set('policyTarget','仅允许当前节点 '+id+' 的调度端管理员调整以下设置。取消勾选可撤销对应权限。');
@@ -1023,6 +1135,7 @@ $('policyForm').onsubmit=e=>{
     $('policyConfirm').focus();
     return;
   }
+  if(!discardable())return;
   policyDialog.close();
   run('正在保存设备配置授权…',async()=>{
     const result=await api('policy',{id,revision,policyRevision,permissions,confirm});
@@ -1092,7 +1205,7 @@ $('stableAccess').onclick=()=>{
 };
 $('upgradeEdit').onclick=()=>{
   if(!status?.config?.managed||busy||closed)return;
-  if(changed()||conflict)return feedback('请先保存本机配置或还原修改，再编辑升级授权。',true);
+  if(changed()||conflict)return configWarning('请先保存本机配置或还原修改，再编辑升级授权。');
   upgradingProfile=status.config;
   const {id,upgradeVersions}=upgradingProfile;
   set('upgradeTarget','当前节点 '+id+' · 已检测版本 '+(status.openclaw.version||'未知'));
@@ -1121,6 +1234,7 @@ $('upgradeForm').onsubmit=e=>{
     return;
   }
   const {id,revision}=config;
+  if(!discardable())return;
   upgradeDialog.close();
   run('正在保存本机升级授权…',async()=>{
     const result=await api('upgrades',{id,revision,versions,confirm});
@@ -1154,6 +1268,7 @@ $('serviceForm').onsubmit = e=>{
     set('serviceError','输入与当前节点 ID 不一致，请重新核对。');
     return;
   }
+  if(!discardable())return;
   dialog.close();
   run(plan.action.endsWith('Updates')?'正在保存本机授权…':'正在更新本机登录服务…',async()=>{
     const result = await api('service',{...plan,confirm});
@@ -1162,6 +1277,7 @@ $('serviceForm').onsubmit = e=>{
 };
 $('close').onclick = ()=>{
   if((changed()||preflight) && !window.confirm('关闭面板将放弃尚未提交的内容。确认关闭吗？')) return;
+  if(!discardable())return;
   run('正在关闭本机面板…',async()=>{
     const result = await api('close');
     finish(result?.message || '本机控制台已关闭，Worker 运行状态不变。');

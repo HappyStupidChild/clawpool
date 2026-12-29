@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {basename,join} from 'node:path';
 import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
-const releaseVersion='1.0.0-rc.113'; // Panel can update independently of the root loader.
+const releaseVersion='1.0.0-rc.114'; // Panel can update independently of the root loader.
 import {cliEnvironment} from '../lib/machine.mjs';
 import {openClawRelease,newerOpenClaw} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
@@ -145,7 +145,7 @@ async function chooseFolder(){
   const {stdout}=await execute('/usr/bin/osascript',['-e',script],{...options,timeout:90000});
   return stdout.replace(/\/?\n$/,'');
 }
-function manager(clock,picker){
+function manager(clock,picker,volumeSource){
   const picks=new Map();
   let pending;
   const revisionKey=random();
@@ -211,9 +211,12 @@ function manager(clock,picker){
       let share;
       if(config?.managed){
         try{
-          const {localShare}=await import('../lib/worker-share.mjs');
-          const state=localShare(dir,id,config.url,selected.current.env.WORKER_TOKEN).state();
-          share={mode:state.mode,revision:state.revision,folders:(state.folders||[]).map(({id,label,mode,path})=>({id,label,mode,leaf:basename(path)})),spaces:state.spaces?.map(s=>s.agent)||[],access:state.access||'off'};
+          const {localShare,localVolumes}=await import('../lib/worker-share.mjs');
+          const mounts=await (volumeSource??localVolumes)();
+          const store=localShare(dir,id,config.url,selected.current.env.WORKER_TOKEN,()=>[],()=>mounts);
+          const state=store.state();
+          const volumes=store.volumes().map(({label,mode})=>({label,mode}));
+          share={volumeMode:state.volumeMode??'off',volumes,mode:state.mode,revision:state.revision,folders:(state.folders||[]).map(({id,label,mode,path})=>({id,label,mode,leaf:basename(path)})),spaces:state.spaces?.map(s=>s.agent)||[],access:state.access||'off'};
         }catch{}
       }
       let remote=null;
@@ -321,7 +324,7 @@ function manager(clock,picker){
       return {pick,leaf:basename(path)};
     }
     if(action==='share'){
-      fields(body,['id','revision','shareRevision','mode','confirm','spaces','access','folders']);
+      fields(body,['id','revision','shareRevision','mode','confirm','spaces','access','folders','volumeMode']);
       const {config,current}=profile(body.id);
       ensure(config.managed&&body.confirm===config.id&&body.revision===config.revision,'请核对当前登记、受限管理和节点 ID。');
       try{
@@ -343,10 +346,10 @@ function manager(clock,picker){
           ensure(g&&g.id===config.id&&g.revision===config.revision&&g.grant===body.shareRevision&&g.stamp===pickedStamp(g.path),'请重新选择共享文件夹。');
           return {path:g.path,label,mode};
         });
-        localShare(dir,config.id,config.url,current.env.WORKER_TOKEN,()=>entries).save(body.shareRevision,body.mode,body.spaces,body.access,folders);
+        localShare(dir,config.id,config.url,current.env.WORKER_TOKEN,()=>entries).save(body.shareRevision,body.mode,body.spaces,body.access,folders,body.volumeMode);
         picks.clear();
       }catch{fail('共享目录无法保存。请重新检测，检查目录所有者、权限、重叠、名称或路径。不能共享主目录、系统目录、Worker 安装目录或链接。');}
-      return {message:body.mode==='off'&&!body.spaces?.length&&!body.folders?.length?'已关闭设备文件共享，原有文件保留。':'已保存共享范围，下一次心跳会自动上报。'};
+      return {message:body.volumeMode==='off'&&body.mode==='off'&&!body.spaces?.length&&!body.folders?.length?'已关闭文件读写，保留磁盘清单和原有文件。':'已保存文件访问设置，下一次心跳会自动上报。'};
     }
     if(action==='delegation'){
       fields(body,['id','revision','delegationRevision','grants','confirm']);
@@ -440,9 +443,9 @@ async function requestBody(req){
   catch{fail('请发送有效的 JSON 对象。')}
 }
 
-export async function startPanel({clock=Date.now,idleMs=1800000,picker=chooseFolder}={}){
+export async function startPanel({clock=Date.now,idleMs=1800000,picker=chooseFolder,volumeSource}={}){
   checkDir();
-  const action=manager(clock,picker),key=random();
+  const action=manager(clock,picker,volumeSource),key=random();
   let origin,working=false,timer;
   const server=createServer({requestTimeout:15000,headersTimeout:10000},async(req,res)=>{
     const send=(status,data,type='application/json')=>{

@@ -370,6 +370,7 @@ function nodeManagement() {
       jobTable(pool.jobs.filter(j=>actualNode(j)===n.id || j.pin===n.id))
   };
   return `<div class="rdDeviceLink">${back}${canOperate()?`<div class="exNodeLinks">
+    ${isAdmin()&&canOpen('drive')&&!n.mock?button('deviceTransfer',n.id,icon('file')+'文件互传','readinessOpen'):''}
     ${connectionEntry(n.id)}${loadLink(n.id)}${executionLink('Node',n.id)}${button('readiness',n.id,icon('check')+'投产检查','readinessOpen')}</div>`:''}</div><section class="panel machine">
     <div class="machineTitle">
       <svg class="machinePic ${nodeStatus(n)}" aria-hidden="true"><use href="#mini"/></svg>
@@ -473,7 +474,7 @@ function devicePresence(n,full=false){
     ${infoRows(rows)}
     ${fix?.address?'<p>地址由 Apple 地图根据坐标推算，具体楼栋和工位请核对安装位置。</p>':''}
     <p>${help}</p>
-    ${full&&p?.addressLookup?'<p>在执行机控制台「网络与位置」可设置参考地址更新。查询时，执行机将三位小数的坐标提交给 Apple 地图。</p>':''}
+    ${full&&p?.addressLookup?'<p>在执行机控制台「文件与网络 → 网络与位置」可设置参考地址更新。查询时，执行机将三位小数的坐标提交给 Apple 地图。</p>':''}
     ${p?.panel==='manual'?'<p class="notice">本机控制台未同步，请用最新版首次启用包修复。</p>':''}
     <div class="tools presenceActions">
       ${live&&p.addressLookup&&fix&&!fix.address&&!busy?
@@ -1588,6 +1589,7 @@ async function handleWorkspaceAction(control) {
       await request('nodes/'+encodeURIComponent(id)+'/locate',{});
       toast('已请求设备更新系统位置');
       return refresh();
+    case 'deviceTransfer': return node&&!node.mock&&id===deviceId&&isAdmin()&&renderDrive(id);
     case 'deviceSite': return isAdmin()&&node&&editDeviceSite(node);
     case 'workerConsole': return node&&workerConsoleGuide(node);
     case 'inactiveUsers': return openInactiveUsers();

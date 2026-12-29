@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {master} from '../lib/access.mjs';
+import {releaseVersion} from '../lib/protocol.mjs';
 import {localShare} from '../lib/worker-share.mjs';
 import {mkdirSync,mkdtempSync,rmSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -15,7 +16,7 @@ const temp=mkdtempSync(join(root,'qa-drive-'));
 const key=()=>randomBytes(32).toString('base64url'),admin=key(),workers={'mini-01':key(),'mini-02':key()};
 const now=Date.now();
 const {server,pool,fleet}=createPoolServer({file:':memory:',admin,workers,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
-const folders=new Map();
+const folders=new Map(),volumes=[];
 let pulse,holdRead;
 const tasks=[],chunks=[],legacy=new Set();
 let pauseAfterFirst,held=false;
@@ -32,8 +33,8 @@ const report=id=>{
   if(legacy.has(id))delete share.chunks;
   return share;
 };
-const beat=id=>({id,share:report(id),instance:'qa',mock:false,cpu:12,memory:25,slots:3,agents:['main'],tags:[],running:[],acceptsAttachments:true,chatProtocol:1,
-    machine:{fingerprint:createHash('sha256').update(id).digest('hex'),hostname:id,agents:[{id:'main',name:id==='mini-01'?'市场调研员':'质量审核员'}],
+const beat=id=>({id,share:report(id),instance:'qa',workerVersion:releaseVersion,mock:false,cpu:12,memory:25,slots:3,agents:['main'],tags:[],running:[],acceptsAttachments:true,chatProtocol:1,
+    machine:{fingerprint:createHash('sha256').update(id).digest('hex'),hostname:id,chip:'Apple M4',cores:10,ramGB:16,diskFreeGB:147,version:'2026.12.18',agents:[{id:'main',name:id==='mini-01'?'市场调研员':'质量审核员'}],
       checkedAt:now,skills:[],ready:true,gateway:true,managed:true,model:'internal/research',
       delegation:{create:false,agents:false,slots:false,models:false,skills:false,upgrades:false,allowedAgents:['main'],
         allowedSkills:[],removable:[],availableModels:[],allowedModels:['internal/research']}}});
@@ -44,7 +45,7 @@ try{
     mkdirSync(dir,{recursive:true,mode:0o700});
     const workspace=join(temp,id,'workspace');
     mkdirSync(workspace,{mode:0o700});
-    const s=localShare(dir,id,'http://127.0.0.1:4310',workers[id],()=>[{id:'main',workspace}]);
+    const s=localShare(dir,id,'http://127.0.0.1:4310',workers[id],()=>[{id:'main',workspace}],()=>id==='mini-02'?volumes:[]);
     const grants=join(temp,'reports-'+id);
     mkdirSync(grants,{mode:0o700});
     if(id==='mini-01'){
@@ -106,7 +107,104 @@ try{
   const openTransfer=async()=>{await click('devices');await settled();};
   const advanced=async()=>{await openTransfer();await press('#drMore');};
   const save=async()=>{await press('#save');await p.waitForSelector('#editor',{state:'hidden'});};
-  await p.waitForSelector('#drSpaces button');
+  await p.waitForSelector('#drSpaces button',{timeout:20000});
+  // Open the actual dialog over the requested device, without ever reading
+  // from the first online machine when this one has no accessible directories.
+  {
+    const id='mini-02',worker=folders.get(id),entry='[data-action=deviceTransfer][data-id=mini-02]';
+    const path=join(temp,'volume');
+    mkdirSync(path,{mode:0o700});
+    const accessible=join(temp,'active-volume');
+    mkdirSync(accessible,{mode:0o700});
+    for(const dir of [path,accessible]){
+      for(const folder of ['交付资料','市场调研','项目文档'])mkdirSync(join(dir,folder),{mode:0o700});
+      writeFileSync(join(dir,'季度盘点.csv'),'区域,数量');
+      writeFileSync(join(dir,'采购访谈提纲.md'),'采购流程与决策标准');
+    }
+    const sync=mode=>{
+      worker.save(worker.state().revision,'off',[],'off',[],mode);
+      pool.transaction(()=>fleet.heartbeat(beat(id)));
+    };
+    const leave=async()=>{
+      await press('#editor [data-action=close]');await p.waitForSelector('#editor',{state:'hidden'});
+      assert.equal(new URL(p.url()).hash,'#nodes/mini-02');
+      await p.waitForSelector(entry);
+    };
+    volumes.push({path,label:'启动磁盘 · 当前用户',home:true});
+    sync('off');
+    await p.goto(origin+'/#nodes/'+id);
+    await p.waitForSelector(entry);
+    const snapshot=async name=>{
+      if(!process.argv.includes('--device-screenshots'))return;
+      const out=join(projectTmp,'rc114');mkdirSync(out,{recursive:true});
+      await p.waitForSelector('#toast',{state:'hidden'});
+      await p.screenshot({animations:'disabled',path:join(out,name+'.png')});
+    };
+    await snapshot('device-entry');
+    const before=tasks.length;
+    await press(entry);await settled();
+    assert.match(await p.innerText('#editorTitle'),/mini-02/);
+    assert.match(await p.innerText('.ftRight .ftTable'),/磁盘访问/);
+    assert.equal(await p.locator('.ftRight option').count(),1);
+    assert.equal(await p.isEnabled('.ftRight .ftScan'),false);
+    assert.equal(await p.isEnabled('.ftRight .ftNew'),false);
+    assert.equal(await p.isEnabled('#drMore'),false);
+    assert.equal(tasks.length,before);
+    await snapshot('device-inventory');
+    // The stable label can outlive the initial opaque inventory handle.
+    const inventoryKey=await p.inputValue('.ftRight .ftSource');
+    volumes[0].path=accessible;
+    sync('read');
+    await press('.ftRight .ftReload');await settled();
+    await p.waitForSelector('.ftRight .ftTable:has-text("季度盘点.csv")');
+    assert.notEqual(await p.inputValue('.ftRight .ftSource'),inventoryKey);
+    assert.equal(await p.isEnabled('.ftRight .ftNew'),false);
+    assert.equal(await p.isEnabled('.ftRight .ftScan'),true);
+    assert.equal(await p.locator('.ftRight option').count(),1);
+    await press('#drMore');await p.waitForSelector('#drRemoteRows:has-text("季度盘点.csv")');
+    assert.equal(await p.locator('#drNode option[value^="mini-01"]').count(),0);
+    await leave();
+    // An earlier Worker may not have shared any directories.
+    volumes.length=0;sync('off');
+    await press(entry);await p.waitForSelector('.ftNotice a[href="#management/versions"]');
+    assert.equal(await p.isEnabled('.ftLeft .ftSend'),false);
+    assert.equal(await p.locator('.ftRight option[value^="mini-01"]').count(),0);
+    await leave();
+    volumes.push({path,label:'启动磁盘 · 当前用户',home:true});
+    sync('write');
+    await p.setViewportSize({width:390,height:844});
+    await snapshot('device-entry-mobile');
+    await press(entry);await settled();
+    assert.equal(await p.isEnabled('.ftRight .ftNew'),true);
+    assert.ok(await p.evaluate(()=>document.body.scrollWidth<=innerWidth+1));
+    await selectFile(p.locator('.ftRight .ftRow:has-text("季度盘点.csv") input'));
+    if(process.argv.includes('--device-screenshots')){
+      await p.setViewportSize({width:390,height:1240});
+      await p.evaluate(()=>{document.querySelector('#editor').scrollTop=0;document.querySelector('.ftRight .ftTable').scrollTop=0;});
+      await snapshot('device-volumes-mobile');
+    }
+    await p.setViewportSize({width:1400,height:960});
+    await snapshot('device-volumes');
+    await press('.ftRight .ftSend');
+    await p.waitForSelector('#ftQueue:has-text("已完成")');
+    await settled();
+    const item=pool.drive.listing(master,{}).items.find(row=>row.name==='季度盘点.csv');
+    assert.ok(item);
+    pool.drive.handle(master,'trash',{id:item.id,revision:item.revision,confirm:true},key());
+    const trashed=pool.drive.item(master,item.id,true);
+    pool.drive.handle(master,'purge',{id:item.id,revision:trashed.revision,confirm:true},key());
+    await leave();
+    worker.save(worker.state().revision,'write',['main'],'write',
+      [{path:join(temp,'reports-'+id),label:'调研资料',mode:'write'}],'off');
+    pool.transaction(()=>fleet.heartbeat(beat(id)));
+    await press(entry);await settled();
+    assert.equal(await p.inputValue('.ftRight .ftSource'),id,'Inactive volumes must not hide active legacy directories');
+    await leave();
+    volumes.length=0;
+    pool.transaction(()=>fleet.heartbeat(beat(id)));
+    await p.goto(origin+'/#drive');await p.waitForSelector('#drSpaces button');
+    console.log('PASS device-scoped dialog, disk inventory, access changes, unavailable devices and legacy shares');
+  }
   await click('project');await p.fill('#fields [name=name]','市场调研小组');await save();
   await click('mkdir');await p.fill('#fields [name=name]','调研材料');await save();
   await press('#drList [data-dr=open]');
