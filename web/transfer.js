@@ -5,8 +5,15 @@ window.DriveTransfer=(()=>{
   const block=4*1024*1024,hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
   const digest=s=>sha256(new TextEncoder().encode(JSON.stringify(s)));
   const policy=()=>request('drive/transfer-policy',{});
-  const allowed=(name,size,p,storage=false)=>typeof name==='string'&&name.length<=140&&
-    !!name.trim()&&name===name.trim()&&!/^[.]|[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)&&
+  // Keep the browser's hidden-name guard aligned with Worker shareName.
+  const privateDot=/^\.(?:_|ssh|aws|aws-sso|azure|gnupg|gpg|kube|config|git|svn|hg|docker|npm|nvm|pki|local|netrc|npmrc|env|envrc|profile|bash|zsh|auth|vault|op|ds_store|trash|trashes|spotlight|fseventsd|temporaryitems|documentrevisions|mobilebackups|clawpool|openclaw|codex|claude|cursor|vscode|cache|gradle|m2|cargo|rustup|secrets?|keychains?|mozilla|chromium|icloud|dropbox|onedrive|google|password|tokens?|history|bash_history|zsh_history|well-known|htaccess|htpasswd|idea|sshconfig|gem|bundle|settings|sqlite|terraform|android|iterm|vim|apple|partial-|vol(?:$|\.))/iu;
+  const hiddenName=s=>typeof s==='string'&&s.startsWith('.')&&s.length>1&&
+    !privateDot.test(s.normalize('NFKC'))&&
+    !/(?:^|[ ._-])(?:credentials?|private[-_]?keys?|api[-_]?keys?|access[-_]?keys?|id_(?:rsa|ed25519)|passwords?|secrets?|tokens?|cookies?|keychains?)(?:[ ._-]|$)|密码|密钥|私钥|口令|令牌|凭据/iu.test(s.normalize('NFKC'))&&
+    !/^\.[.\s]|(?:^|\.)[a-z]*rc(?:$|\.)/iu.test(s.normalize('NFKC'));
+  const dot=s=>typeof s==='string'&&s.startsWith('.');
+  const allowed=(name,size,p,storage=false,hidden=false)=>typeof name==='string'&&name.length<=140&&
+    !!name.trim()&&name===name.trim()&&(!dot(name)||hidden===true&&hiddenName(name))&&!/[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)&&
     Number.isSafeInteger(size)&&size>0&&size<=(storage?p.storageBytes:p.maxBytes)&&
     name.lastIndexOf('.')>0&&p.extensions.includes(name.split('.').at(-1).toLowerCase());
   const local=t=>t.kind==='disk'||t.kind==='save';
@@ -19,7 +26,10 @@ window.DriveTransfer=(()=>{
     const {space,parent,version,expected,replace}=t;
     return {space,parent,version,expected,replace};
   };
-  const api=(t,op,fields={})=>request('drive/'+(t.kind==='pool'?'chunk':'device'),{...endpoint(t),op,...fields});
+  const api=(t,op,fields={})=>{
+    const hidden=dot(fields.name)||t.path?.some(dot);
+    return request('drive/'+(t.kind==='pool'?'chunk':'device'),{...endpoint(t),op,...fields,...(hidden?{hidden:true}:{})});
+  };
   const space=t=>local(t)?Promise.resolve({freeBytes:null}):api(t,'space');
   function encode(data){
     if(data.toBase64)return data.toBase64();
@@ -84,7 +94,7 @@ window.DriveTransfer=(()=>{
     check();
     const remote=target.kind==='worker'||source.kind==='worker';
     if(p?.chunkBytes!==block||!Number.isSafeInteger(size)||size<=0||
-        remote&&!allowed(name,size,p)||target.kind==='pool'&&!allowed(name,size,p,true))
+        remote&&!allowed(name,size,p,false,true)||target.kind==='pool'&&!allowed(name,size,p,true,true))
       throw Error('请核对文件名、格式和单文件上限');
     if(source.kind==='file'&&source.file.size!==size)throw Error('文件已变化，请重新选择');
     const checkpoint=resumeKey(options),base={transfer:checkpoint.transfer,name,size,policyRevision:p.revision};
@@ -158,7 +168,7 @@ window.DriveTransfer=(()=>{
       throw e;
     }finally{if(sink)await sink.close();}
   }
-  return Object.freeze({allowed,policy,space,copy,cancel});
+  return Object.freeze({allowed,hiddenName,policy,space,copy,cancel});
 })();
 
 // Browser-only staging. Persist the handle for identity checks, never a path.
@@ -172,7 +182,8 @@ async function localTransferSink(target,name,size,transfer,active,report=()=>{})
   const stageName=v=>typeof v==='string'&&/^\.clawpool-transfer-[a-f0-9-]{36}$/.test(v);
   const disk=target.kind==='disk',handle=disk?target.dir:target.handle;
   check((disk||target.kind==='save')&&handle&&hex(transfer)&&Number.isSafeInteger(size)&&size>0&&size<=2**40);
-  check(typeof name==='string'&&name&&name===name.trim()&&!/^[.]|[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name.normalize('NFKC')),'请核对目标名称');
+  check(typeof name==='string'&&name&&name===name.trim()&&
+    (!name.normalize('NFKC').startsWith('.')||DriveTransfer.hiddenName(name))&&!/[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name.normalize('NFKC')),'请核对目标名称');
   const tag=sha256(new TextEncoder().encode(name));
   let db,row,area,unlock,locked,closed=false,pending;
   const live=()=>check(!closed&&active(),'传输已停止，重新选择同一文件和目标可继续');

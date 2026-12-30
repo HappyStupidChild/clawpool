@@ -1,4 +1,4 @@
-# ClawPool v1.0.0-rc.114 界面图册
+# ClawPool v1.0.0-rc.115 界面图册
 
 按功能选择电脑或手机截图。表中的「—」表示本页未收录该尺寸的截图。可用按钮随账号角色、设备状态和本机授权变化。
 
@@ -45,7 +45,7 @@
 
 ## 接入与投产
 
-「接入诊断」刻意让一台旧版 Worker 与 rc.114 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
+「接入诊断」刻意让一台旧版 Worker 与 rc.115 调度端同屏，演示版本不匹配提示。「Worker 证书链与续签历史」中的日期是示例，实际到期时间请查看自己的证书管理页。
 
 | 功能 | 电脑 | 手机 |
 | --- | --- | --- |
@@ -96,7 +96,8 @@
 | 独立值班实例 | [电脑](images/oncall-observer.png) | [手机](images/oncall-observer-mobile.png) |
 | 设备详情 · 文件互传入口 | [电脑](images/device-entry.png) | [手机](images/device-entry-mobile.png) |
 | 磁盘清单与访问提示 | [电脑](images/device-inventory.png) | — |
-| 指定设备双栏互传 | [电脑](images/device-volumes.png) | [手机](images/device-volumes-mobile.png) |
+| 启动磁盘根目录与隐藏文件 | [电脑](images/device-root.png) | — |
+| 调度端主机与指定设备双栏互传 | [电脑](images/device-volumes.png) | [手机](images/device-volumes-mobile.png) |
 | 双栏文件互传与整夹复制 | [电脑](images/drive-devices.png) | — |
 | 目录和工作区授权 | — | [手机](images/workspace-share.png) |
 | 值班模型接入 | [电脑](images/oncall-model.png) | [手机](images/oncall-model-mobile.png) |

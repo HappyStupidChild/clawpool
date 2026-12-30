@@ -9,9 +9,12 @@ import {loadDelegation} from '../lib/worker-delegation.mjs';
 const grantHome=mkdtempSync(join(import.meta.dirname,'../.local/tmp/pick-'));
 const business=join(grantHome,'季度资料');
 mkdirSync(business,{mode:0o700});
+const startupRoot=join(grantHome,'只读起点');
+mkdirSync(startupRoot,{mode:0o700});
 const {panel,config,code,home,file,read,close}=await workerFixture({
   withPolicy:true,picker:()=>business,volumeSource:()=>[
     {label:'启动磁盘 · 当前用户',path:grantHome,home:true},
+    {label:'启动磁盘 · 根目录',path:startupRoot,systemRoot:true,readOnly:true},
     {label:'项目资料盘',path:business,readOnly:true}
   ]
 });
@@ -271,7 +274,7 @@ try{
   await p.fill('#fileShareConfirm',config.id);
   await p.tap('#fileShareApply');await ready();
   assert.equal(await p.inputValue('#volumeMode'),'write');
-  assert.deepEqual(await p.locator('#volumeList .badge').allTextContents(),['允许读取和新增','允许读取']);
+  assert.deepEqual(await p.locator('#volumeList .badge').allTextContents(),['允许读取和新增','允许读取','允许读取']);
   await p.tap('#shareExtras summary');
   await p.tap('#addDiskGrant');await ready();
   await p.fill('#diskGrants input','部门季报');

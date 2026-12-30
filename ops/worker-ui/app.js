@@ -786,7 +786,7 @@ $('volumeMode').onchange=()=>{
 };
 function showDisks(share){
   const volumes=share.volumes||[];
-  badge('volumeBadge','已识别 '+volumes.length+' 个磁盘',volumes.length?'ok':'');
+  badge('volumeBadge','已识别 '+volumes.length+' 个位置',volumes.length?'ok':'');
   $('volumeList').replaceChildren(...volumes.map(({label,mode})=>{
     const row=document.createElement('li'),name=document.createElement('span'),state=document.createElement('span');
     name.textContent=label;

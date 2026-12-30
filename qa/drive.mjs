@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomBytes,createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
+import {components,reportFormat,hostMatchKey} from '../lib/local-status.mjs';
 import {master} from '../lib/access.mjs';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {localShare} from '../lib/worker-share.mjs';
@@ -14,9 +15,9 @@ const root=process.env.TMPDIR&&resolve(process.env.TMPDIR).startsWith(projectTmp
 mkdirSync(root,{recursive:true,mode:0o700});
 const temp=mkdtempSync(join(root,'qa-drive-'));
 const key=()=>randomBytes(32).toString('base64url'),admin=key(),workers={'mini-01':key(),'mini-02':key()};
-const now=Date.now();
-const {server,pool,fleet}=createPoolServer({file:':memory:',admin,workers,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
-const folders=new Map(),volumes=[];
+const now=Date.now(),localStatusFile=join(temp,'diagnostics.json');
+const {server,pool,fleet}=createPoolServer({file:':memory:',localStatusFile,admin,workers,clock:()=>now,accountingEnv:{},recoveryEnv:{}});
+const folders=new Map(),volumes=[],hostVolumes=[];
 let pulse,holdRead;
 const tasks=[],chunks=[],legacy=new Set();
 let pauseAfterFirst,held=false;
@@ -45,7 +46,7 @@ try{
     mkdirSync(dir,{recursive:true,mode:0o700});
     const workspace=join(temp,id,'workspace');
     mkdirSync(workspace,{mode:0o700});
-    const s=localShare(dir,id,'http://127.0.0.1:4310',workers[id],()=>[{id:'main',workspace}],()=>id==='mini-02'?volumes:[]);
+    const s=localShare(dir,id,'http://127.0.0.1:4310',workers[id],()=>[{id:'main',workspace}],()=>id==='mini-02'?volumes:hostVolumes);
     const grants=join(temp,'reports-'+id);
     mkdirSync(grants,{mode:0o700});
     if(id==='mini-01'){
@@ -136,7 +137,7 @@ try{
     await p.waitForSelector(entry);
     const snapshot=async name=>{
       if(!process.argv.includes('--device-screenshots'))return;
-      const out=join(projectTmp,'rc114');mkdirSync(out,{recursive:true});
+      const out=join(projectTmp,'rc115');mkdirSync(out,{recursive:true});
       await p.waitForSelector('#toast',{state:'hidden'});
       await p.screenshot({animations:'disabled',path:join(out,name+'.png')});
     };
@@ -178,13 +179,7 @@ try{
     assert.equal(await p.isEnabled('.ftRight .ftNew'),true);
     assert.ok(await p.evaluate(()=>document.body.scrollWidth<=innerWidth+1));
     await selectFile(p.locator('.ftRight .ftRow:has-text("季度盘点.csv") input'));
-    if(process.argv.includes('--device-screenshots')){
-      await p.setViewportSize({width:390,height:1240});
-      await p.evaluate(()=>{document.querySelector('#editor').scrollTop=0;document.querySelector('.ftRight .ftTable').scrollTop=0;});
-      await snapshot('device-volumes-mobile');
-    }
     await p.setViewportSize({width:1400,height:960});
-    await snapshot('device-volumes');
     await press('.ftRight .ftSend');
     await p.waitForSelector('#ftQueue:has-text("已完成")');
     await settled();
@@ -194,6 +189,169 @@ try{
     const trashed=pool.drive.item(master,item.id,true);
     pool.drive.handle(master,'purge',{id:item.id,revision:trashed.revision,confirm:true},randomUUID());
     await leave();
+    // Use a real controller health report, not a browser-side override. Both
+    // Macs, including their system roots, are disposable, local fixtures.
+    const hostId='mini-01',host=folders.get(hostId);
+    const mac=join(temp,'host-disk'),home=join(mac,'Users','fixture'),external=join(mac,'Volumes','项目归档盘');
+    for(const where of [home,external,join(mac,'Applications'),join(mac,'Library'),join(mac,'System'),
+      join(mac,'Users','other-user'),join(home,'桌面'),join(home,'业务资料','交付'),join(home,'下载'),
+      join(home,'.归档资料'),join(home,'.ssh')])mkdirSync(where,{recursive:true,mode:0o700});
+    const block=randomBytes(4194304+517);
+    writeFileSync(join(home,'业务资料','交付','样稿.pdf'),block);
+    writeFileSync(join(home,'业务资料','.隐藏附注.txt'),'保留');
+    writeFileSync(join(home,'采购需求.md'),'需求核对');
+    writeFileSync(join(home,'交接清单.csv'),'名称,数量');
+    writeFileSync(join(home,'.季度计划.txt'),'内部计划');
+    writeFileSync(join(home,'.归档资料','样本.md'),'样本');
+    writeFileSync(join(home,'.ssh','说明.txt'),'保留');
+    writeFileSync(join(home,'.env'),'示例');
+    writeFileSync(join(path,'.调研备忘.txt'),'摘要');
+    writeFileSync(join(external,'外接盘.txt'),'只读盘');
+    const diskRows=[{path:mac,label:'启动磁盘 · 根目录',systemRoot:true,readOnly:true},
+      {path:home,label:'启动磁盘 · 当前用户',home:true},{path:external,label:'项目归档盘',readOnly:true}];
+    const hostGrants=host.state().folders.map(({id,mode,label})=>({id,mode,label}));
+    const publish=mode=>{
+      host.save(host.state().revision,'write',['main'],'write',hostGrants,mode);
+      pool.transaction(()=>fleet.heartbeat(beat(hostId)));
+    };
+    hostVolumes.push(...diskRows);
+    publish('write');
+    const hostReport=checkedAt=>writeFileSync(localStatusFile,JSON.stringify({
+      format:reportFormat,version:releaseVersion,checkedAt,hostMatch:hostMatchKey(beat(hostId).machine.fingerprint),
+      checks:components.map(id=>({id,state:'ok',detail:'检测通过'}))
+    }),{mode:0o600});
+    hostReport(now);
+    const volume=(node,label)=>node+'/folder/'+report(node).folders.find(f=>f.label===label).id;
+    const homeKey=volume(hostId,diskRows[1].label),rootKey=volume(hostId,diskRows[0].label),
+      archiveKey=volume(hostId,diskRows[2].label),remoteKey=volume(id,volumes[0].label);
+    const left='.ftLeft',right='.ftRight',space=pool.drive.listing(master,{}).space.id;
+    const source=side=>p.inputValue(side+' .ftSource');
+    const select=async(side,key)=>{
+      await p.selectOption(side+' .ftSource',key);await settled();
+      assert.equal(await source(side),key);
+    };
+    const pick=async(side,title)=>selectFile(p.locator(side+' .ftRow:has-text("'+title+'") input[type=checkbox]'));
+    const showHidden=async side=>{await press(side+' .ftHidden');await settled();};
+    const rows=side=>p.innerText(side+' .ftTable');
+    const send=async(side,name)=>{
+      await pick(side,name);
+      await press(side+' .ftSend');
+      await p.waitForSelector('#ftQueue .ftJob:has-text("'+name+'"):has-text("已完成")');
+      await settled();
+      assert.equal(await source(left),homeKey);
+      assert.equal(await source(right),remoteKey);
+    };
+    await press(entry);await settled();
+    assert.equal(await source(left),homeKey,'Verified host should default to its accessible home disk');
+    assert.equal(await source(right),remoteKey,'Selected remote Mac should remain pinned');
+    assert.equal(await p.locator(right+' option[value^="mini-01"]').count(),0);
+    assert.match(await rows(left),/交接清单/);
+    assert.doesNotMatch(await rows(left),/季度计划|归档资料|[.]ssh|[.]env/);
+    assert.doesNotMatch(await rows(right),/调研备忘/);
+    assert.equal(await p.isChecked(left+' .ftHidden'),false);
+    assert.equal(await p.isChecked(right+' .ftHidden'),false);
+    assert.equal(await p.locator(left+' option[value="'+space+'"]').count(),1);
+    assert.equal(await p.locator(left+' option[value="'+remoteKey+'"]').count(),1);
+    for(const width of [320,390,740,741,820,1024,1440]){
+      await p.setViewportSize({width,height:width===1440?980:760});
+      assert.ok(await p.evaluate(()=>['#editor','#fields','#drTransfer','.ftLeft','.ftRight'].every(s=>{
+        const box=document.querySelector(s);
+        return box.scrollWidth<=box.clientWidth+1&&box.getBoundingClientRect().right<=innerWidth+1;
+      })),'Disk picker overflow at '+width);
+    }
+    await select(left,'$computer');
+    assert.equal(await p.isVisible(left+' .ftFiles'),true);
+    assert.equal(await p.isVisible(left+' .ftHidden'),false);
+    assert.equal(await source(right),remoteKey);
+    await select(left,hostId+'/main');
+    assert.equal(await p.isVisible(left+' .ftScan'),true);
+    assert.equal(await p.isVisible(left+' .ftFiles'),false);
+    await select(left,space);
+    assert.equal(await p.locator(left+' .ftRow').count(),0);
+    assert.equal(await source(right),remoteKey);
+    await select(left,archiveKey);
+    assert.match(await rows(left),/外接盘/);
+    assert.equal(await p.isEnabled(left+' .ftNew'),false);
+    await pick(right,'季度盘点.csv');
+    assert.equal(await p.isEnabled(right+' .ftSend'),false,'Read-only disk cannot accept incoming files');
+    await select(left,remoteKey);
+    await pick(left,'季度盘点.csv');
+    assert.equal(await p.isEnabled(left+' .ftSend'),false,'Do not copy the same file onto itself');
+    await select(left,rootKey);
+    assert.equal(await p.isEnabled(left+' .ftNew'),false);
+    const users=left+' .ftRow:has-text("Users")';
+    await p.waitForSelector(users+' .ftOpen');
+    assert.equal(await p.isEnabled(users+' input'),false,'The system root is for browsing, not whole-disk transfers');
+    assert.match(await rows(left),/Volumes/);
+    await snapshot('device-root');
+    await press(users+' .ftOpen');await settled();
+    assert.match(await rows(left),/fixture/);
+    assert.doesNotMatch(await rows(left),/other-user/);
+    await press(left+' .ftRow:has-text("fixture") .ftOpen');await settled();
+    assert.match(await rows(left),/采购需求/);
+    assert.equal(await p.isEnabled(left+' .ftNew'),false);
+    await select(left,homeKey);
+    await showHidden(left);
+    assert.match(await rows(left),/季度计划/);
+    assert.match(await rows(left),/归档资料/);
+    assert.doesNotMatch(await rows(left),/[.]ssh|[.]env/);
+    assert.doesNotMatch(await rows(right),/调研备忘/);
+    await showHidden(right);
+    assert.match(await rows(right),/调研备忘/);
+    await pick(left,'交接清单.csv');
+    await p.waitForSelector(left+' .ftSend:enabled');
+    if(process.argv.includes('--device-screenshots')){
+      for(const width of [1440,390]){
+        await p.setViewportSize({width,height:width===1440?980:1310});
+        await p.evaluate(()=>{
+          document.querySelector('#editor').scrollTop=0;
+          for(const e of document.querySelectorAll('.ftTable'))e.scrollTop=innerWidth===390?e.scrollHeight:0;
+        });
+        await snapshot('device-volumes'+(width===390?'-mobile':''));
+      }
+      await p.setViewportSize({width:1440,height:980});
+    }
+    await press(left+' .ftRow:has-text("交接清单.csv") input');
+    await send(left,'.季度计划.txt');
+    assert.equal(readFileSync(join(path,'.季度计划.txt'),'utf8'),'内部计划');
+    await send(right,'季度盘点.csv');
+    assert.equal(readFileSync(join(home,'季度盘点.csv'),'utf8'),'区域,数量');
+    assert.equal(pool.drive.listing(master,{}).total,0);
+    await showHidden(left);
+    assert.doesNotMatch(await rows(left),/季度计划|归档资料/);
+    await send(left,'业务资料');
+    assert.deepEqual(readFileSync(join(path,'业务资料','交付','样稿.pdf')),block);
+    assert.ok(!readdirSync(join(path,'业务资料')).includes('.隐藏附注.txt'));
+    await showHidden(left);
+    await press(left+' .ftRow:has-text(".归档资料") .ftOpen');await settled();
+    assert.match(await rows(left),/样本.md/);
+    await showHidden(left);
+    assert.doesNotMatch(await rows(left),/样本.md|归档资料/);
+    assert.match(await rows(left),/采购需求/);
+    await showHidden(left);
+    await p.fill(left+' .ftQuery','样本');await press(left+' .ftScan');await settled();
+    assert.match(await rows(left),/样本.md/);
+    await press(left+' .ftUp');await settled();
+    // Removing the selected mount must not select any other recipient, even
+    // if another writable Worker is still available in the drop-down.
+    await pick(right,'采购访谈提纲.md');
+    hostVolumes.splice(1,1);
+    pool.transaction(()=>fleet.heartbeat(beat(hostId)));
+    await press(left+' .ftReload');
+    await p.waitForFunction(()=>!document.querySelector('#drTransfer [data-loading="true"]'));
+    assert.equal(await p.isEnabled(right+' .ftSend'),false);
+    assert.equal(await p.locator(right+' .ftRow input[type=checkbox]:checked').count(),0);
+    assert.ok(!readdirSync(join(temp,hostId,'ClawPool-Shared-'+hostId)).includes('采购访谈提纲.md'));
+    await leave();
+    hostReport(now-86400000);
+    await press(entry);await settled();
+    assert.equal(await source(left),space,'A stale host report cannot select another Mac');
+    assert.equal(await source(right),remoteKey);
+    await leave();
+    hostVolumes.length=0;
+    publish('off');
+    rmSync(localStatusFile,{force:true});
+    console.log('PASS controller Mac, alternate machines and spaces, scoped hidden files, root browsing, two-way direct copies and unavailable mounts');
     worker.save(worker.state().revision,'write',['main'],'write',
       [{path:join(temp,'reports-'+id),label:'调研资料',mode:'write'}],'off');
     pool.transaction(()=>fleet.heartbeat(beat(id)));

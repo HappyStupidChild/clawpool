@@ -446,11 +446,13 @@ function renderDrive(onDevice=''){
   const localSensitive=/(?:^|[ ._-])(?:api[-_]?keys?|credentials?|access[-_]?keys?|passwords?|secrets?|tokens?|auth(?:orization)?|cookies?|private[-_]?keys?|keychains?|openclaw|id_(?:ed25519|rsa)|cp_[a-z0-9_-]{43}|sk-[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9_-]{16,})(?:[ ._-]|$)|密码|密钥|私钥|口令|令牌|凭据|^clawpool-(?:shared-|worker(?:$|[-_]))|\.share\.json$|^node_modules$/iu;
   const excluded=s=>s.startsWith('.')||localSensitive.test(s.normalize('NFKC'))||
     /^(?:identity|soul|memory|user|agents|tools|bootstrap|heartbeat)\.md$|\.(?:keychain-db|app|bundle|photoslibrary|photolibrary|mailbox|keychain)$/i.test(s);
-  const deviceFolder=name=>!!name&&name.length<=140&&name===name.trim()&&!excluded(name)&&
+  const dot=name=>typeof name==='string'&&name.startsWith('.');
+  const deviceFolder=(name,hidden=false)=>!!name&&name.length<=140&&name===name.trim()&&
+    (dot(name)?hidden===true&&DriveTransfer.hiddenName(name)&&!excluded(name.slice(1)):!excluded(name))&&
     !/[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name);
   const legacyType=name=>/\.(txt|md|csv|json|pdf|docx|xlsx|pptx|png|jpe?g|webp)$/i.test(name);
-  const deviceFile=(r,chunks=!!policy,storage=false)=>deviceFolder(r.name)&&r.size>0&&
-    (!policy||DriveTransfer.allowed(r.name,r.size,policy,storage)&&(!storage||r.size<=policy.maxBytes))&&
+  const deviceFile=(r,chunks=!!policy,storage=false,hidden=false)=>deviceFolder(r.name,hidden)&&r.size>0&&
+    (!policy||DriveTransfer.allowed(r.name,r.size,policy,storage,hidden)&&(!storage||r.size<=policy.maxBytes))&&
     (chunks||r.size<=legacyLimit&&legacyType(r.name));
   const conflict=e=>/^目标(?:目录有|已有)同名|^目标(?:目录|文件)已存在/.test(e.message);
   const nameKey=s=>s.normalize('NFC').toLowerCase();
@@ -492,23 +494,27 @@ function renderDrive(onDevice=''){
     chooseFiles('从此电脑发送到设备',files,'已跳过隐藏项和常见敏感名称，请核对文件内容。仅发送勾选的文件，不保留目录层级。',!picker.webkitdirectory,preferred);
   }
   const directoryChoices=devices=>devices.flatMap(n=>{
+    const label=(n.controllerHost?'调度端主机 · ':'')+n.id;
     const dirs=(n.folders||[]).map(s=>({...n,folder:s.id,label:s.label,mode:s.mode,volume:s.volume===true,
-      key:n.id+'/folder/'+s.id,caption:n.id+(s.volume?' · ':' · 文件夹 · ')+s.label}));
+      systemRoot:s.systemRoot===true,home:s.home===true,key:n.id+'/folder/'+s.id,caption:label+(s.volume?' · ':' · 文件夹 · ')+s.label}));
     const spaces=(n.spaces||[]).map(s=>({...n,...s,key:n.id+'/'+s.agent,
-      caption:n.id+'/'+s.agent+' · 工作区 · '+(n.agents.find(a=>a.id===s.agent)?.name||s.agent)}));
-    return [...dirs.filter(s=>s.volume),{...n,key:n.id,caption:n.id+' · '+(n.name||'共享目录')},
-      ...dirs.filter(s=>!s.volume),...spaces].filter(s=>s.volume||s.mode!=='off');
+      caption:label+'/'+s.agent+' · 工作区 · '+(n.agents.find(a=>a.id===s.agent)?.name||s.agent)}));
+    return [...dirs.filter(s=>s.volume),{...n,key:n.id,caption:label+' · '+(n.name||'共享目录')},
+      ...dirs.filter(s=>!s.volume),...spaces].filter(s=>s.volume||s.mode!=='off').map(o=>({...o,kind:'worker'}));
   });
+  const hiddenFlag=(t,path,name,show=false)=>t.hidden===true&&(show||path.some(dot)||dot(name))?{hidden:true}:{};
   async function transfer(){
     const btn=(c,title,content=esc(title))=>`<button type="button" class="${c}" title="${title}" aria-label="${title}">${content}</button>`;
     const layout=left=>`<section class="ftSide ${left?'ftLeft':'ftRight'}" data-loading="true">
-      <div class="ftTitle">${icon(left?'mini':'server')}<b>${left?'本地与调度端':'远程执行机'}</b><span></span></div>
-      <select class="ftSource" aria-label="${left?'本地目录或文件空间':'设备、磁盘与目录'}"></select>
+      <div class="ftTitle">${icon(left?'mini':'server')}<b>${left?'机器与文件空间':'远程执行机'}</b><span></span></div>
+      <select class="ftSource" aria-label="${left?'选择机器、磁盘或平台空间':'设备、磁盘与目录'}"></select>
       <div class="ftBar">${btn('ftUp','返回上一级','↑')}<div class="ftPath"></div>${btn('ftReload','刷新目录',icon('refresh'))}${btn('ftNew','新建文件夹',icon('add'))}</div>
-      <div class="ftTools">${left?`${window.showDirectoryPicker?btn('ftDisk','打开目录'):''}${btn('ftFiles','选文件')}${btn('ftTree','选文件夹')}<input type="file" multiple hidden><input class="ftTreeInput" type="file" webkitdirectory multiple hidden>`:
-        `<input class="ftQuery" type="search" placeholder="搜索子目录" aria-label="按名称查找" maxlength="140">${btn('ftScan','扫描')}`}
-        ${btn('ftSend primary',left?'发送到执行机':'发送到左侧',left?'发送 →':'← 发送')}</div>
-      <div class="ftTable"></div><div class="ftBottom"><span role="status"></span><div></div></div>
+      <div class="ftTools">${left?`${window.showDirectoryPicker?btn('ftDisk','打开目录'):''}${btn('ftFiles','选文件')}${btn('ftTree','选文件夹')}<input type="file" multiple hidden><input class="ftTreeInput" type="file" webkitdirectory multiple hidden>`:''}
+        <input class="ftQuery" type="search" placeholder="搜索子目录" aria-label="按名称查找" maxlength="140">${btn('ftScan','扫描')}
+        ${btn('ftSend primary',left?'发送到右侧':'发送到左侧',left?'发送 →':'← 发送')}</div>
+      <div class="ftTable"></div><div class="ftBottom"><span role="status"></span>
+        <label class="ftHiddenLabel" hidden title="显示普通隐藏文件和文件夹，始终排除敏感配置与凭据"><input type="checkbox" class="ftHidden">显示隐藏文件</label>
+        <div></div></div>
     </section>`;
     info(onDevice?'文件互传 · '+onDevice:'文件互传',`<div id="drTransfer"><div class="ftPanels">${layout(true)}${layout(false)}</div>
       <div class="ftTabs">${btn('ftPending','传输列表')}${btn('ftHistory','传输日志')}
@@ -523,14 +529,18 @@ function renderDrive(onDevice=''){
     const panel=selector=>{
       const host=one(selector),find=s=>host.querySelector(s);
       return {host,find,select:find('.ftSource'),table:find('.ftTable'),note:find('.ftBottom span'),
-        path:[],items:[],selected:new Set(),options:[],page:1,loaded:false,loading:true};
+        path:[],items:[],selected:new Set(),options:[],page:1,loaded:false,loading:true,hidden:false};
     };
     const left=panel('.ftLeft'),right=panel('.ftRight'),sides=[left,right];
     let running=false,stop=false,logs=false,queue=[],history=[],modified=false;
     const flow=streamQueue(box,live,value=>{running=value;if(live())status();});
-    const canStream=()=>!!(policy&&right.target?.chunks);
+    const peer=s=>s===left?right:left;
+    const worker=s=>s.target?.kind==='worker';
+    const canStream=()=>!!(policy&&right.target?.chunks&&(!worker(left)||left.target.chunks));
     const limit=()=>Math.min(canStream()?policy.maxBytes:legacyLimit,policy?.maxBytes??legacyLimit);
-    const allowed=f=>deviceFile(f,canStream());
+    const canHide=s=>s.hidden&&(!worker(peer(s))||peer(s).target.hidden===true);
+    const allowed=(f,s)=>deviceFile(f,canStream(),false,s?canHide(s):false);
+    const selectable=(f,s)=>!f.browseOnly&&(f.folder?!s.target.systemRoot&&deviceFolder(f.name,canHide(s)):allowed(f,s));
     let lastPolicy;
     const record=()=>{if(modified&&current())void load();};
     $('#editor').addEventListener('close',record,{once:true});
@@ -538,19 +548,31 @@ function renderDrive(onDevice=''){
     const route=s=>[s.target?.caption||'目录',...s.path.map(nameOf)].join(' / ');
     const parent=s=>s.path.at(-1)?.id||'';
     const call=(s,op,more={})=>read('device',{op,node:s.target.id,identity:s.target.identity,agent:s.target.agent,
-      folder:s.target.folder,path:s.path,...more});
+      folder:s.target.folder,path:s.path,...more,
+      ...hiddenFlag(s.target,more.path||s.path,more.name,s.hidden&&(op==='list'||op==='scan'))});
+    function clear(s){
+      s.selected.clear();
+      if(s.loaded&&!s.loading)draw(s);
+    }
+    function overlaps(s,other){
+      if(!worker(s)||!worker(other)||s.target.key!==other.target.key)return false;
+      const dest=other.path.map(nameKey);
+      return [...s.selected].some(i=>{
+        const f=s.items[i],source=(f.path||s.path).map(nameKey);
+        return source.every((v,i)=>dest[i]===v)&&(dest.length===source.length||f.folder&&dest[source.length]===nameKey(f.name));
+      });
+    }
     const status=()=>{
       box.dataset.running=String(running);
       const hint=canStream()?'单文件 '+formatSize(limit())+' · 并发 '+policy.concurrency:
         (!policy?'兼容模式':right.target?'旧版 Worker · 升级可分块':'等待设备')+' · 上限 '+formatSize(limit());
-      if(hint!==lastPolicy){
-        text(one('#ftPolicy'),hint+' · 传输规则');lastPolicy=hint;
+      const policyKey=[hint,left.target?.hidden,right.target?.hidden].join('/');
+      if(policyKey!==lastPolicy){
+        text(one('#ftPolicy'),hint+' · 传输规则');lastPolicy=policyKey;
         const rate=n=>n?formatSize(n*1024)+'/s':'不限速';
         const details=canStream()?' 调度端单文件存储上限 '+formatSize(policy.storageBytes)+'，还受个人配额约束。上传 '+rate(policy.uploadKiB)+'，下载 '+rate(policy.downloadKiB)+'。关闭窗口会中止后续传输。断网或浏览器意外关闭后，请在同一浏览器重选原文件和同一目录，系统会核对可用断点。整夹中断请进入已建目录补传剩余文件。':'';
         one('#ftLimits').textContent=fileGuide(canStream())+details;
-        if(left.loaded&&!left.loading&&!running){
-          left.selected.clear();draw(left);
-        }
+        if(!running)for(const s of sides)clear(s);
       }
       const halt=one('.ftStop');
       halt.textContent=halt.title=canStream()?'取消传输':'停止';
@@ -565,14 +587,22 @@ function renderDrive(onDevice=''){
         s.find('.ftNew').disabled=blocked||!write||s.scan;
         s.find('.ftReload').disabled=blocked;
         for(const el of s.host.querySelectorAll('.ftDisk,.ftFiles,.ftTree,.ftTable input:not([data-invalid]),.ftTable button,.ftPath button,.ftBottom button'))el.disabled=blocked;
-        if(s===right)for(const el of s.host.querySelectorAll('.ftScan,.ftQuery'))el.disabled=blocked||!s.loaded||!s.target?.scan;
+        for(const el of s.host.querySelectorAll('.ftDisk,.ftFiles,.ftTree'))el.hidden=worker(s);
+        for(const el of s.host.querySelectorAll('.ftScan,.ftQuery')){
+          el.hidden=s===left&&!worker(s);
+          el.disabled=blocked||!s.loaded||!s.target?.scan;
+        }
+        s.find('.ftHiddenLabel').hidden=!(s.target?.hidden&&s.target.mode!=='off');
+        s.find('.ftHidden').checked=s.hidden;
+        s.find('.ftHidden').disabled=blocked;
+        const same=overlaps(s,other);
         const send=s.find('.ftSend');
-        send.disabled=blocked||!s.loaded||!s.selected.size||s.selected.size>20||other.loading||!other.loaded||other.target?.mode!=='write'||other.scan;
-        send.title=other.scan?'请退出对面的扫描结果，选择目标目录':other.target?.mode==='read'?'目标只允许读取':s.selected.size>20?'每次最多选择 20 项':'复制到 '+route(other);
+        send.disabled=blocked||same||!s.loaded||!s.selected.size||s.selected.size>20||other.loading||!other.loaded||other.target?.mode!=='write'||other.scan;
+        send.title=same?'请选择其他目录，不能复制到原处或自身子目录':other.scan?'请退出对面的扫描结果，选择目标目录':other.target?.mode==='read'?'目标只允许读取':s.selected.size>20?'每次最多选择 20 项':'复制到 '+route(other);
         if(s.loaded&&!s.loading){
           const selected=[...s.selected].map(i=>s.items[i]);
           const count=selected.filter(f=>f.folder).length;
-          const tip=count?'已选 '+count+' 个文件夹、'+(selected.length-count)+' 个文件 · 包含全部可传子项':selected.length?'已选 '+batchInfo(selected):s.total+' 项';
+          const tip=count?'已选 '+count+' 个文件夹、'+(selected.length-count)+' 个文件 · '+(s.hidden?'含可传隐藏项':'不含隐藏项'):selected.length?'已选 '+batchInfo(selected):s.total+' 项';
           text(s.note,(s.hint?s.hint+' · ':'')+tip);
         }
       }
@@ -580,7 +610,7 @@ function renderDrive(onDevice=''){
     };
     function draw(s){
       const {path,items,target}=s;
-      const crumbs=['根目录',...path.map(nameOf)];
+      const crumbs=[target.systemRoot?'启动磁盘 /':target.home?'当前用户目录':'根目录',...path.map(nameOf)];
       s.find('.ftPath').innerHTML=crumbs.map((x,i)=>`<button type="button" data-level="${i}" title="${esc(x)}">${esc(x)}</button>`).join('<span>/</span>');
       s.find('.ftPath').scrollLeft=s.find('.ftPath').scrollWidth;
       text(s.find('.ftTitle span'),target.mode==='write'?'可新增':target.kind==='files'?'仅发送':'只读');
@@ -589,20 +619,61 @@ function renderDrive(onDevice=''){
         (items.map((f,i)=>{
           const filename=esc(f.name),hint=f.path?.length?esc(f.path.join(' / ')):'';
           const when=f.updated?new Date(f.updated).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'—';
+          const valid=selectable(f,s);
+          const reason=valid?'':dot(f.name)&&!canHide(s)?'目标 Worker 不支持隐藏项，请升级或改选其他位置':
+            f.folder?'请打开文件夹后选择可传内容':'名称、格式或大小不支持。'+fileGuide(canStream());
           return `<div class="ftRow" data-index="${i}">
-            ${f.folder?`<div class="ftDir"><input type="checkbox" aria-label="选择整个文件夹 ${filename}" ${deviceFolder(f.name)?'':'disabled data-invalid'}><button type="button" class="ftOpen" title="打开 ${filename}"><i></i><span>${filename}</span></button></div>`:
-              `<label title="${allowed(f)?filename:esc('名称、格式或大小不支持。'+fileGuide(canStream()))}"><input type="checkbox" ${allowed(f)?'':'disabled data-invalid'}><span>${filename}</span></label>`}
+            ${f.folder?`<div class="ftDir"><input type="checkbox" aria-label="选择整个文件夹 ${filename}" ${valid?'':'disabled data-invalid title="'+esc(reason)+'"'}><button type="button" class="ftOpen" title="打开 ${filename}"><i></i><span>${filename}</span></button></div>`:
+              `<label title="${valid?filename:esc(reason)}"><input type="checkbox" ${valid?'':'disabled data-invalid'}><span>${filename}</span></label>`}
             <span>${f.folder?'—':formatSize(f.size)}</span><span>${f.folder?'文件夹':esc(fileType(f.name))}</span><span>${when}</span>
             ${hint?`<small>${hint}</small>`:''}</div>`;
         }).join('')||'<p>此处没有可显示的文件</p>');
       s.table.scrollTop=0;
     }
+    const usable=o=>o.online!==false&&o.mode!=='off';
+    const preferred=options=>options.find(o=>o.home&&usable(o))||
+      options.find(o=>o.volume&&o.mode==='write'&&usable(o))||
+      options.find(o=>o.volume&&!o.systemRoot&&usable(o))||options.find(usable)||options.find(o=>o.online!==false);
+    function choices(s,devices){
+      const include=n=>s===left||!onDevice||n.id===onDevice;
+      const options=directoryChoices(devices.filter(include));
+      const ids=new Set(options.map(o=>o.id));
+      for(const n of pool.nodes||[]){
+        if(include(n)&&!n.mock&&!ids.has(n.id))
+          options.push({id:n.id,key:'no-grant/'+n.id,kind:'worker',online:false,unavailable:true,
+            caption:n.id+' · '+(!n.online?'离线':n.setupPending?'待完成接入':!n.machine?.managed?'未开受限管理':'未上报可用目录')});
+      }
+      s.options=s===right?options:[
+        ...options.filter(o=>o.controllerHost),
+        ...data.spaces.map(x=>({...x,kind:'pool',key:x.id,caption:'平台空间 / '+x.name,mode:x.role==='read'?'read':'write',hidden:true})),
+        ...options.filter(o=>!o.controllerHost),
+        {kind:'computer',key:'$computer',caption:'浏览器所在电脑 / 选择文件或目录'},
+        ...s.options.filter(o=>o.kind==='disk'||o.kind==='files')
+      ];
+    }
     function choose(s,key){
-      s.select.replaceChildren(...s.options.map(o=>new Option(o.caption+(o.unavailable?'':o.online===false?' · 离线':o.mode==='off'?' · 仅识别':o.mode==='read'?' · 只读':''),o.key)));
-      for(const o of s.select.options)o.disabled=s.options[o.index].online===false;
-      const online=s.options.filter(x=>x.online!==false);
-      s.target=online.find(x=>x.key===key)||online.find(x=>x.mode!=='off')||online[0];
+      s.select.replaceChildren();
+      const groups=new Map();
+      for(const o of s.options){
+        let parent=s.select;
+        if(s===left){
+          const label=o.kind==='pool'?'平台空间':o.kind!=='worker'?'浏览器所在电脑':
+            (o.controllerHost?'调度端主机 · ':'执行机 · ')+o.id;
+          if(!groups.has(label)){
+            const group=document.createElement('optgroup');
+            group.label=label;groups.set(label,group);s.select.append(group);
+          }
+          parent=groups.get(label);
+        }
+        const option=new Option(o.caption+(o.unavailable?'':o.online===false?' · 离线':o.mode==='off'?' · 仅识别':o.mode==='read'?' · 只读':''),o.key);
+        option.disabled=o.online===false;parent.append(option);
+      }
+      s.target=s.options.find(o=>o.key===key&&o.online!==false);
       s.select.value=s.target?.key||'';
+      if(onDevice&&s===right)one('.ftUpgrade').hidden=!s.target||s.options.some(o=>o.volume);
+    }
+    function resetVisibility(s){
+      s.hidden=false;s.find('.ftQuery').value='';
     }
     async function refresh(s,path=[],page=1,scan=false,devices=false){
       if(!live())return;
@@ -614,30 +685,26 @@ function renderDrive(onDevice=''){
         if(devices){
           const result=await read('device',{op:'devices'});
           const prior=s.target;
-          s.options=directoryChoices(result.devices.filter(n=>!onDevice||n.id===onDevice));
-          const ids=new Set(s.options.map(x=>x.id));
-          for(const n of pool.nodes||[]){
-            if((!onDevice||n.id===onDevice)&&!n.mock&&!ids.has(n.id))
-              s.options.push({id:n.id,key:'no-grant/'+n.id,online:false,unavailable:true,
-                caption:n.id+' · '+(!n.online?'离线':n.setupPending?'待完成接入':!n.machine?.managed?'未开受限管理':'未上报可用目录')});
-          }
-          // Enabling access can replace an inventory-only ID. A named disk
-          // may reopen at its root on the same Mac, never in a running batch.
-          const activated=prior?.volume&&prior.mode==='off'&&!running&&
-            s.options.find(o=>o.volume&&o.id===prior.id&&o.label===prior.label&&o.online&&o.mode!=='off');
-          choose(s,activated?.key||prior?.key);
-          if(onDevice)one('.ftUpgrade').hidden=!s.target||s.options.some(o=>o.volume);
+          choices(s,result.devices);
+          // A named, newly enabled volume may replace its inventory ID only
+          // on the same machine. Losing a live grant never selects another.
+          const matches=prior?.volume&&prior.mode==='off'&&!running?
+            s.options.filter(o=>o.volume&&o.id===prior.id&&o.label===prior.label&&usable(o)):[];
+          const activated=matches.length===1?matches[0]:null;
+          choose(s,activated?.key||prior?.key||(!s.reselect&&s===right?preferred(s.options)?.key:''));
           if(activated){
             path=s.path=[];s.scan=scan=false;
-            left.selected.clear();if(left.loaded)draw(left);
-          }else if(prior&&(!s.target||prior.key!==s.target.key||
-              prior.mode!=='off'&&s.target.mode!=='off'&&prior.identity!==s.target.identity)){
-            s.target=null;s.select.value='';left.selected.clear();if(left.loaded)draw(left);
+            clear(peer(s));
+          }else if(prior&&(!s.target||prior.kind!==s.target.kind||prior.mode!=='off'&&s.target.mode!=='off'&&
+              (prior.identity!==s.target.identity||prior.id!==s.target.id||prior.controllerHost!==s.target.controllerHost))){
+            s.target=null;s.select.value='';s.reselect=true;resetVisibility(s);clear(peer(s));
             throw Error('设备或授权已变化，请重新选择并核对目录。');
           }
+          if(!s.target?.hidden||s.target.mode==='off')resetVisibility(s);
         }
         const t=s.target;
         if(!t){
+          if(s.reselect)throw Error('请重新选择机器或空间。');
           const n=onDevice&&findNode(onDevice);
           const title=!n?'暂无可用的设备目录':!n.online?'设备离线':n.setupPending?'待完成接入':
             !n.machine?.managed?'未开启受限管理':'尚未收到磁盘清单';
@@ -649,6 +716,11 @@ function renderDrive(onDevice=''){
           s.table.innerHTML='<div class="ftNotice"><b>'+title+'</b><p>'+tip+'</p>'+action+'</div>';
           text(s.find('.ftTitle span'),n&&!n.online?'离线':'待核对');text(s.note,n?n.id:'等待设备上报');
           return;
+        }
+        if(t.kind==='computer'){
+          s.table.innerHTML='<div class="ftNotice"><b>浏览器所在电脑</b><p>点击上方按钮选择文件或文件夹。'+
+            (s.find('.ftDisk')?'需要接收文件时，请使用「打开目录」。':'需要接收文件时，请使用支持「打开目录」的浏览器。')+'</p></div>';
+          text(s.find('.ftTitle span'),'待选择');text(s.note,'使用浏览器选择文件');return;
         }
         if(t.mode==='off'){
           s.table.innerHTML='<div class="ftNotice"><b>已识别磁盘，暂时无法访问</b>'+
@@ -665,12 +737,18 @@ function renderDrive(onDevice=''){
           s.items=v.items.map(f=>({...f,folder:f.kind==='folder',version:f.head}));
           s.total=v.total;s.pages=Math.ceil(v.total/50);
         }else{
-          const v=t.kind==='disk'?await t.disk.list(path):t.kind==='files'?{items:t.items}:
+          const v=t.kind==='disk'?await t.disk.list(path,false,s.hidden):t.kind==='files'?{items:t.items}:
             scan?await call(s,'scan',{query:s.find('.ftQuery').value.trim()}):await call(s,'list');
           s.items=v.items;s.total=v.items.length;
           s.hint=v.truncated?'结果不完整，请进入子目录':scan?'扫描结果 · ↑ 退出':v.skipped?'已过滤 '+v.skipped+' 项':'';
         }
         if(!live())return;
+        if(t.kind==='pool'||t.kind==='worker'){
+          const before=s.items.length;
+          s.items=s.items.filter(f=>(!dot(f.name)||deviceFolder(f.name,s.hidden))&&
+            (!f.path||f.path.every(name=>!dot(name)||deviceFolder(name,s.hidden))));
+          s.total-=before-s.items.length;
+        }
         s.loaded=true;draw(s);
       }catch(e){text(s.find('.ftTitle span'),'未连接');text(s.note,e.message);s.table.textContent=e.message;}
       finally{s.loading=false;if(live())status();}
@@ -730,7 +808,8 @@ function renderDrive(onDevice=''){
             [...x.path,x.name].every((name,i)=>origin[i]===name))){
             row.skip='已跳过 · 已包含在所选目录中';continue;
           }
-          if(f.folder?!deviceFolder(f.name):!deviceFile(f,chunks,dest.kind==='pool')){
+          if(!selectable(f,from)||!f.folder&&!deviceFile(f,chunks,dest.kind==='pool',canHide(from))){
+            if(dot(f.name)&&!from.hidden){queue.pop();skipped++;continue;}
             row.skip='已跳过 · 名称、格式或大小不支持';continue;
           }
           const key=nameKey(f.name);
@@ -740,7 +819,7 @@ function renderDrive(onDevice=''){
           if(to.path.length+rel.length>=levels)throw Error('目标目录层级超过 '+levels+' 层，请改选上级目录');
           const next=[...origin,src.kind==='pool'?{id:f.id,name:f.name}:f.name];
           one('#ftCount').textContent='正在核对目录 · '+queue.length+' 项';
-          const result=src.kind==='pool'?await listPool(f,next):src.kind==='disk'?await src.disk.list(next,true):
+          const result=src.kind==='pool'?await listPool(f,next):src.kind==='disk'?await src.disk.list(next,true,from.hidden):
             await call(from,'list',{path:next});
           check();
           if(result.truncated)throw Error('目录读取不完整，请进入子目录分批发送');
@@ -855,9 +934,12 @@ function renderDrive(onDevice=''){
           await flow.finish(retry?run:null);
           running=false;stop=false;
           if(live()){
-            progress();status();
+            progress();
             const done=queue.filter(x=>x.kind==='done').length;
             const issues=queue.length-done;
+            if(to.loaded&&!to.hidden&&queue.some(r=>r.kind==='done'&&dot(r.file.name)))
+              to.hint='勾选「显示隐藏文件」查看已接收的隐藏项';
+            status();
             one('#ftCount').textContent='已完成 '+done+' 项'+(issues?' · 未传 '+issues+' 项':'')+(skipped?' · 过滤 '+skipped+' 项':'');
           }
         }
@@ -880,18 +962,28 @@ function renderDrive(onDevice=''){
     for(const s of sides){
       const click=(selector,fn)=>{s.find(selector).onclick=()=>{if(active()&&!s.loading&&!running)void fn();};};
       s.select.onchange=()=>{
-        if(!active()||s.loading||running)return;
+        if(!active()||s.loading||running){s.select.value=s.target?.key||'';return;}
         s.target=s.options.find(t=>t.key===s.select.value&&t.online!==false);
+        resetVisibility(s);s.reselect=false;clear(peer(s));
         void refresh(s);
       };
       click('.ftUp',()=>refresh(s,s.scan?s.path:s.path.slice(0,-1)));
-      click('.ftReload',()=>refresh(s,s.path,s.page,false,s===right));
+      click('.ftReload',()=>refresh(s,s.path,s.page,false,true));
+      s.find('.ftHidden').onchange=e=>{
+        if(!active()||s.loading||running){e.target.checked=s.hidden;return;}
+        s.hidden=e.target.checked;
+        const first=s.path.findIndex(part=>dot(nameOf(part)));
+        void refresh(s,!s.hidden&&first>=0?s.path.slice(0,first):s.path,1,s.scan);
+      };
+      click('.ftScan',()=>refresh(s,s.path,1,true));
+      s.find('.ftQuery').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();s.find('.ftScan').click();}};
       click('.ftSend',()=>send(s,s===left?right:left));
       click('.ftNew',async()=>{
         const name=prompt('在 '+route(s)+' 新建文件夹')?.trim();if(!name)return;
         s.loading=true;status();
         try{
           const t=s.target;
+          if(dot(name)&&!deviceFolder(name,s.hidden))throw Error('请先勾选显示隐藏文件，并使用普通业务目录名。');
           if(t.kind==='pool'){await request('drive/mkdir',{space:t.id,parent:parent(s),name},key());modified=true;}
           else if(t.kind==='disk')await t.disk.mkdir(s.path,name);
           else await call(s,'mkdir',{name});
@@ -915,18 +1007,17 @@ function renderDrive(onDevice=''){
         if(e.target.checked)s.selected.add(i);else s.selected.delete(i);status();
       };
     }
-    right.find('.ftScan').onclick=()=>refresh(right,right.path,1,true);
-    right.find('.ftQuery').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();right.find('.ftScan').click();}};
     const local=t=>{
-      left.options=left.options.filter(x=>x.kind==='pool');left.options.unshift(t);
+      left.options=left.options.filter(x=>x.kind!=='disk'&&x.kind!=='files');left.options.push(t);
+      resetVisibility(left);left.reselect=false;clear(right);
       choose(left,t.key);return refresh(left);
     };
     if(left.find('.ftDisk'))left.find('.ftDisk').onclick=async()=>{
       if(running||!active())return;
       left.loading=true;status();
       try{
-        const disk=await chooseDriveFolder(s=>!excluded(s),active,f=>deviceFile(f));
-        if(active())local({kind:'disk',disk,mode:'write',caption:'本机 / '+disk.label,key:'$local'});
+        const disk=await chooseDriveFolder(s=>!excluded(s),active,(f,hidden)=>deviceFile(f,!!policy,false,hidden),name=>deviceFolder(name,true));
+        if(active())local({kind:'disk',disk,hidden:true,mode:'write',caption:'浏览器所在电脑 / '+disk.label,key:'$local'});
         else{left.loading=false;status();}
       }catch(e){
         left.loading=false;status();
@@ -939,7 +1030,7 @@ function renderDrive(onDevice=''){
       if(!active()||running||left.loading||!treePicker.files.length)return;
       try{
         const disk=pickedFolder(treePicker.files,deviceFolder);
-        await local({kind:'disk',disk,mode:'read',caption:'本机 / 已选文件夹',key:'$tree'});
+        await local({kind:'disk',disk,mode:'read',caption:'浏览器所在电脑 / 已选文件夹',key:'$tree'});
         if(active()&&left.target.disk===disk)left.table.querySelector('input:enabled')?.click();
       }catch(e){text(left.note,e.message);}
       finally{treePicker.value='';}
@@ -950,8 +1041,8 @@ function renderDrive(onDevice=''){
       if(!active()||running||left.loading)return;
       const files=Array.from(picker.files);picker.value='';
       if(!files.length)return;
-      if(files.length>20||!files.every(allowed)){text(left.note,'每次最多选择 20 个文件。'+fileGuide(canStream()));return;}
-      local({kind:'files',mode:'read',key:'$files',caption:'本机 / 已选文件',
+      if(files.length>20||!files.every(f=>allowed(f))){text(left.note,'每次最多选择 20 个文件。'+fileGuide(canStream()));return;}
+      local({kind:'files',mode:'read',key:'$files',caption:'浏览器所在电脑 / 已选文件',
         items:files.map(f=>({name:f.name,size:f.size,updated:f.lastModified,file:f}))});
       for(const c of left.table.querySelectorAll('input:enabled'))c.click();
     };
@@ -960,12 +1051,20 @@ function renderDrive(onDevice=''){
     one('.ftClear').onclick=()=>{if(!running){if(logs)history=[];else{queue=queue.filter(x=>!x.finished);flow.reset();}progress();}};
     one('.ftStop').onclick=()=>{stop=true;flow.cancel();status();};
     one('#drMore').onclick=()=>{
-      if(!running&&active())void remote([],false,onDevice?{node:right.target,path:right.path}:undefined);
+      if(!running&&active())void remote([],false,onDevice?{node:right.target,path:right.path,hidden:right.hidden}:undefined);
     };
     progress();
-    left.options=data.spaces.map(x=>({...x,kind:'pool',key:x.id,caption:'调度端 / '+x.name,mode:x.role==='read'?'read':'write'}));
-    choose(left,data.space.id);
-    await Promise.all([refresh(left,data.trash?[]:data.path),refresh(right,[],1,false,true)]);
+    status();
+    let devices=[],error;
+    try{({devices}=await read('device',{op:'devices'}));}catch(e){error=e.message;}
+    if(!live())return;
+    choices(right,devices);choices(left,devices);
+    const candidate=preferred(right.options.filter(o=>!o.controllerHost));
+    choose(right,(candidate&&usable(candidate)?candidate:preferred(right.options))?.key);
+    const host=preferred(left.options.filter(o=>o.controllerHost&&o.id!==right.target?.id&&o.volume&&!o.systemRoot&&usable(o)));
+    choose(left,host?.key||data.space.id);
+    await Promise.all([refresh(left,host||data.trash?[]:data.path),refresh(right)]);
+    if(error&&live())text(right.note,error);
   }
 
   async function remote(sources=[],toPool=false,preferred){
@@ -987,7 +1086,9 @@ function renderDrive(onDevice=''){
     const scope=$('#drScope'),entries=$('#drEntries'),selection=$('#drSelection'),report=$('#drReport'),stop=$('#drStop');
     const live=()=>current()&&isAdmin()&&box.isConnected&&$('#editor').open;
     let node,path=[],items=[],running=false,options=[],dest,stopping=false,scanning=false;
-    const call=(target,route,op,other={})=>read('device',{node:target.id,agent:target.agent,folder:target.folder,identity:target.identity,path:route,op,...other});
+    let showHidden=preferred?.hidden===true||!!preferred?.path?.some(dot);
+    const call=(target,route,op,other={})=>read('device',{node:target.id,agent:target.agent,folder:target.folder,
+      identity:target.identity,path:route,op,...other,...hiddenFlag(target,route,other.name,showHidden&&(op==='list'||op==='scan'))});
     const contents=src=>src.file?bytes(src.file):src.node?
       call(src.node,src.path,'read',{name:src.name,version:src.version}).then(x=>x.data):read('read',{version:src.version,expected:src.expected}).then(x=>x.data);
     const perform=async fn=>{
@@ -1026,20 +1127,27 @@ function renderDrive(onDevice=''){
       scanning=query!==undefined;
       const result=await call(node,parts,scanning?'scan':'list',scanning?{query}:{});
       if(!live())return;
-      path=parts;items=result.items;
+      path=parts;items=result.items.filter(f=>(!dot(f.name)||deviceFolder(f.name,showHidden))&&
+        (!f.path||f.path.every(name=>!dot(name)||deviceFolder(name,showHidden))));
       const capable=policy&&node.chunks&&sources.every(s=>!s.node||s.node.chunks);
-      folder.innerHTML=crumbs()+'<small>'+esc(capable?'单文件 '+formatSize(policy.maxBytes)+' · 并发 '+policy.concurrency:fileGuide(false))+'</small>'+(sending?'':node.scan?`<div class="drActions drScan"><input id="drQuery" maxlength="140" type="search" placeholder="按文件名筛选，可留空" aria-label="文件名筛选">${btn('scan','扫描含子目录')}${scanning?btn('reset','退出扫描'):''}</div>`:'<small>新版 Worker 可扫描子目录。</small>')+
+      folder.innerHTML=crumbs()+(node.hidden?'<label class="drChoice"><input type="checkbox" id="drShowHidden" '+(showHidden?'checked':'')+'>显示隐藏文件</label>':'')+
+        '<small>'+esc(capable?'单文件 '+formatSize(policy.maxBytes)+' · 并发 '+policy.concurrency:fileGuide(false))+'</small>'+(sending?'':node.scan?`<div class="drActions drScan"><input id="drQuery" maxlength="140" type="search" placeholder="按文件名筛选，可留空" aria-label="文件名筛选">${btn('scan','扫描含子目录')}${scanning?btn('reset','退出扫描'):''}</div>`:'<small>新版 Worker 可扫描子目录。</small>')+
         (scanning?`<p class="drScanResult">已检查 ${result.scanned} 项，匹配 ${items.length} 项。${result.truncated?'仅显示部分结果。请进入子目录缩小范围，并核对读取权限。':''}</p>`:'')+
         (node.mode==='write'&&!scanning?`<label>新目录名称<input id="drNewName" maxlength="140" list="drAgentFolders" placeholder="输入名称或选择智能体编号"></label>
         <datalist id="drAgentFolders">${node.agents.map(a=>`<option value="${esc(a.id)}">${esc(a.name||a.id)}</option>`).join('')}</datalist>
         <div class="drActions">${btn('newdir','新建文件夹')}${sending?btn('commit','确认复制到此目录','','class="primary"'):btn('put','从电脑上传')+('webkitdirectory' in document.createElement('input')?btn('pickFolder','从文件夹挑选文件'):'')}
           <input type="file" id="drLocalFile" multiple hidden><input type="file" id="drLocalFolder" webkitdirectory multiple hidden></div>`:'');
+      if($('#drShowHidden'))$('#drShowHidden').onchange=e=>{
+        showHidden=e.target.checked;
+        const first=path.findIndex(dot);
+        void perform(()=>list(!showHidden&&first>=0?path.slice(0,first):path,query));
+      };
       if($('#drQuery')){
         $('#drQuery').value=query||'';
         $('#drQuery').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();folder.querySelector('[data-dr=scan]').click();}};
       }
       for(const file of folder.querySelectorAll('input[type=file]'))file.onchange=()=>{
-        if(live()&&file.isConnected&&!running)fromComputer(file,{node,path});
+        if(live()&&file.isConnected&&!running)fromComputer(file,{node,path,hidden:showHidden});
       };
       showEntries();
     }
@@ -1078,7 +1186,7 @@ function renderDrive(onDevice=''){
         const key=nameKey(file.name),state=states[i];
         if(counts.get(key)>1||items.some(r=>nameKey(r.name)===key))
           state.textContent=counts.get(key)>1?'已跳过，所选文件中有重名，请分别发送':'已跳过，目标目录有同名项';
-        else if(!deviceFile(file,chunks,toPool))
+        else if(!deviceFile(file,chunks,toPool,toPool||target.hidden===true))
           state.textContent='已跳过，名称、格式或大小不受支持。'+fileGuide(chunks);
         else return {file,state};
         return {file,state,status:'skipped'};
@@ -1153,7 +1261,7 @@ function renderDrive(onDevice=''){
 
     select.onchange=()=>{
       if(running||!live())return;
-      node=options.find(a=>a.key===select.value);
+      showHidden=false;node=options.find(a=>a.key===select.value);
       if(node)return void perform(()=>toPool?controller():list([]));
       folder.replaceChildren();rows.replaceChildren();selection.replaceChildren();feedback.textContent='';
     };
@@ -1169,7 +1277,7 @@ function renderDrive(onDevice=''){
         if(onDevice){location.hash='drive/'+encodeURIComponent(dest.space);return;}
         return void jump({space:dest.space,parent:dest.parent});
       }
-      if(dr==='openDevice')return void remote([],false,{node,path});
+      if(dr==='openDevice')return void remote([],false,{node,path,hidden:showHidden});
       void perform(async()=>{
         if(dr==='commit')return transfer();
         if(toPool){
@@ -1184,12 +1292,14 @@ function renderDrive(onDevice=''){
         if(dr==='scan')return list(path,$('#drQuery').value.trim());
         if(dr==='reset')return list(path);
         if(dr==='newdir'){
-          await call(node,path,'mkdir',{name:$('#drNewName').value});
+          const name=$('#drNewName').value;
+          if(dot(name)&&!deviceFolder(name,showHidden))throw Error('请先勾选显示隐藏文件，并使用普通业务目录名。');
+          await call(node,path,'mkdir',{name});
           if(live())await list(path);
           return '已在设备上创建目录。';
         }
         const src=remoteSource(item);
-        if(!deviceFile(item,!!(node.chunks&&policy),dr==='keep'))throw Error('名称、类型或大小不受支持。'+fileGuide(!!(node.chunks&&policy)));
+        if(!deviceFile(item,!!(node.chunks&&policy),dr==='keep',showHidden))throw Error('名称、类型或大小不受支持。'+fileGuide(!!(node.chunks&&policy)));
         if(node.chunks&&policy){
           if(dr==='receive'&&(item.size>legacyLimit||!legacyType(item.name)||window.showSaveFilePicker))
             return saveLarge(item,deviceSource(src));
@@ -1213,7 +1323,7 @@ function renderDrive(onDevice=''){
             if(!name||!text||name===item.name||!/\.(txt|md|csv|json)$/i.test(name))throw Error('请输入新的文本文件名和正文。');
             if(!ready())throw Error('请检查登录和网络');
             const file=new File([text],name,{type:'text/plain'});
-            if(!deviceFile(file,!!(node.chunks&&policy)))throw Error('文件名、格式或大小不符合当前传输策略');
+            if(!deviceFile(file,!!(node.chunks&&policy),false,showHidden))throw Error('文件名、格式或大小不符合当前传输策略');
             if(node.chunks&&policy){
               singleTransfer('另存到当前目录',file,fileSource(file),workerPath(node,src.path));
               return false;
@@ -1357,7 +1467,7 @@ function renderDrive(onDevice=''){
 
 
 // Handles live only in this transfer dialog. Never persist the user's selection.
-async function chooseDriveFolder(validName,live,canTransfer){
+async function chooseDriveFolder(validName,live,canTransfer,allowHidden){
   const check=(ok,message='文件或目录已变化，请重新选择并刷新')=>{if(!ok)throw Error(message);};
   const active=()=>check(live(),'账号或页面已切换，传输已停止');
   active();
@@ -1367,7 +1477,8 @@ async function chooseDriveFolder(validName,live,canTransfer){
   const label=root.name,maxSize=5*1024*1024;
   const allowed=name=>typeof name==='string'&&name.length>0&&name.length<=140&&validName(name)&&
     !/^(?:\.|\s|clawpool-(?:shared-|worker\b)|node_modules$)|[\\/:\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|\s$|\.share\.json$|(?:^|[ ._-])(?:credentials?|passwords?|tokens?|api[-_]?keys?|secrets?|auth|cookies?|private[-_]?keys?|keychains?|openclaw)(?:[ ._-]|$)|密码|密钥|私钥|令牌|凭据|^(?:identity|soul|memory|user|agents|tools|bootstrap|heartbeat)\.md$|\.(?:app|bundle|photoslibrary|photolibrary|keychain)$/iu.test(name.normalize('NFKC'));
-  const supported=name=>allowed(name)&&(canTransfer?canTransfer({name,size:1}):/\.(txt|md|csv|json|pdf|docx|xlsx|pptx|png|jpe?g|webp)$/i.test(name));
+  const permitted=(name,hidden)=>allowed(name)||!!(hidden&&name.startsWith('.')&&allowHidden?.(name));
+  const supported=(name,hidden)=>permitted(name,hidden)&&(canTransfer?canTransfer({name,size:1},hidden):/\.(txt|md|csv|json|pdf|docx|xlsx|pptx|png|jpe?g|webp)$/i.test(name));
   check(allowed(label)&&!/^(?:system|library|applications|users|volumes|bin|etc|home|root|usr|private|windows|program files)$/i.test(label),
     '请选择普通业务文件夹，避开系统目录、隐藏目录和私密文件');
   const same=async(a,b)=>check(a===b||await a.isSameEntry(b));
@@ -1380,7 +1491,7 @@ async function chooseDriveFolder(validName,live,canTransfer){
   };
   let dirs=new Map(),files=new Map(),writing=false;
   const route=path=>{
-    check(Array.isArray(path)&&path.length<=16&&path.every(allowed),'目录层级或名称不符合要求');
+    check(Array.isArray(path)&&path.length<=16&&path.every(name=>permitted(name,true)),'目录层级或名称不符合要求');
     return [...path];
   };
   async function open(parts){
@@ -1400,7 +1511,7 @@ async function chooseDriveFolder(validName,live,canTransfer){
     return dir;
   }
   const verify=async(dir,parts)=>{await same(dir,await open(parts));active();};
-  async function list(path,retain=false){
+  async function list(path,retain=false,hidden=false){
     const parts=route(path),dir=await open(parts),items=[];
     // Keep earlier file versions only for the lifetime of a recursive copy.
     const nextFiles=retain?files:new Map(),nextDirs=retain?dirs:new Map();
@@ -1413,15 +1524,15 @@ async function chooseDriveFolder(validName,live,canTransfer){
     for await(const [name,h] of dir.entries()){
       active();
       if(++count>3000){truncated=true;break;}
-      if(!allowed(name)||name!==h.name)continue;
+      if(!permitted(name,hidden)||name!==h.name)continue;
       if(h.kind==='directory'){
         if(parts.length===16){truncated=true;continue;}
         nextDirs.set([...parts,name].join('/'),h);
         items.push({name,folder:true});
-      }else if(h.kind==='file'&&supported(name)){
+      }else if(h.kind==='file'&&supported(name,hidden)){
         let file;
         try{file=await h.getFile();}catch{truncated=true;continue;}
-        if(!file.size||(canTransfer?!canTransfer(file):file.size>maxSize))continue;
+        if(!file.size||(canTransfer?!canTransfer(file,hidden):file.size>maxSize))continue;
         const version=crypto.randomUUID();
         nextFiles.set(version,{h,file,key:[...parts,name].join('/')});
         items.push({name,folder:false,size:file.size,updated:file.lastModified,version});
@@ -1434,7 +1545,7 @@ async function chooseDriveFolder(validName,live,canTransfer){
   }
   async function read(path,item){
     const parts=route(path),prior=files.get(item?.version);
-    check(prior&&supported(item.name)&&prior.key===[...parts,item.name].join('/'));
+    check(prior&&supported(item.name,true)&&prior.key===[...parts,item.name].join('/'));
     const dir=await open(parts),h=await dir.getFileHandle(item.name);
     await same(h,prior.h);
     await child(h,[...parts,item.name]);
@@ -1446,7 +1557,7 @@ async function chooseDriveFolder(validName,live,canTransfer){
   async function create(path,name,bytes){
     const parts=route(path);
     check(!writing,'请等待当前写入完成');
-    check(bytes?supported(name):parts.length<16&&allowed(name),'请检查文件名、扩展名或目录层级');
+    check(bytes?supported(name,true):parts.length<16&&permitted(name,true),'请检查文件名、扩展名或目录层级');
     writing=true;
     let writer;
     try{

@@ -1,10 +1,12 @@
 // Diagnostics are read-only. Only the publish cycle consumes explicit admin actions.
 import {statfsSync,chmodSync,existsSync,lstatSync,mkdirSync,readFileSync,rmSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {promisify} from 'node:util';
 import {join} from 'node:path';
 import {inspectLocal} from './local-diagnostics.mjs';
-import {localReport,reportOf,reportFormat} from '../lib/local-status.mjs';
+import {localReport,reportOf,reportFormat,hostMatchKey} from '../lib/local-status.mjs';
 import {processCertificateAction} from './certificate-bridge.mjs';
 import {caddyControl} from './caddy-control.mjs';
 import {collectCertificates} from './certificate-monitor.mjs';
@@ -47,6 +49,18 @@ export function startupCheck(home=homedir(),run=system,interactive=false){
     return row('ok',interactive?'登录后自动启动 Docker，每分钟核对本机服务':'体检已设为登录自启，每分钟检查一次。用 npm run doctor 核对 Docker 登录项');
   }catch{return row('unknown','请在 Docker Desktop 及系统登录项核实自启设置')}
 }
+// Derive the same macOS identity used by lib/machine.mjs, inside the host
+// collector. Neither command output nor a failed probe enters diagnostics.
+export async function macHostMatch(run=promisify(execFile)){
+  try{
+    const {stdout}=await run('/usr/sbin/ioreg',['-rd1','-c','IOPlatformExpertDevice'],{
+      timeout:4000,killSignal:'SIGKILL',maxBuffer:1024*1024,encoding:'utf8',env:{LC_ALL:'C'}
+    });
+    const uuid=stdout.match(/"IOPlatformUUID"\s*=\s*"([a-f\d-]+)"/i)?.[1];
+    if(!uuid||!/^[a-f\d]{32}$/i.test(uuid.replaceAll('-','')))return;
+    return hostMatchKey(createHash('sha256').update('clawpool:device:v1:'+uuid.toLowerCase()).digest('hex'));
+  }catch{return undefined;}
+}
 function hostDisk(){
   try{
     const {blocks,bavail,bsize}=statfsSync('/');
@@ -54,7 +68,9 @@ function hostDisk(){
   }catch{return undefined;}
 }
 export async function snapshot(interactive=false){
-  const [{checks,inventory},certificateMonitor]=await Promise.all([inspectLocal(),collectCertificates().catch(()=>null)]);
+  const [{checks,inventory},certificateMonitor,hostMatch]=await Promise.all([
+    inspectLocal(),collectCertificates().catch(()=>null),process.platform==='darwin'?macHostMatch():undefined
+  ]);
   if(certificateMonitor?.scopeKey){
     const status=await caddyControl('status');
     certificateMonitor.mode=status.mode;
@@ -67,7 +83,7 @@ export async function snapshot(interactive=false){
     edge.detail=certificateMonitor.reason==='healthy'&&certificateMonitor.controlIssue?
       '证书已续签，自动续签设置未能核实。请打开「证书管理」查看原因。':'请到「证书管理」核对续签记录和证书链';
   }
-  const data={format:reportFormat,version:releaseVersion,checkedAt:Date.now(),hostDisk:hostDisk(),certificateMonitor,inventory,checks:[startupCheck(homedir(),system,interactive),...checks]};
+  const data={format:reportFormat,version:releaseVersion,checkedAt:Date.now(),hostDisk:hostDisk(),hostMatch,certificateMonitor,inventory,checks:[startupCheck(homedir(),system,interactive),...checks]};
   if(reportOf(data,Date.now()).checkedAt===null)throw Error('体检输出格式不正确');
   return data;
 }
@@ -86,7 +102,7 @@ export function publish(data){
   const previous=localReport(report,now,true);
   if(previous.checkedAt>checkedAt)return;
   const certificateMonitor=mergeCertificateHistory(summary.certificateMonitor,previous.certificateMonitor,checkedAt);
-  writeAtomic(report,JSON.stringify({format:reportFormat,version:data.version,checkedAt,checks,hostDisk:summary.hostDisk,certificateMonitor,inventory})+'\n');
+  writeAtomic(report,JSON.stringify({format:reportFormat,version:data.version,checkedAt,checks,hostDisk:summary.hostDisk,hostMatch:summary.hostMatch,certificateMonitor,inventory})+'\n');
   chmodSync(report,0o644);
 }
 // A child process puts a hard limit on synchronous OS calls as well as stalled I/O.
