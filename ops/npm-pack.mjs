@@ -17,7 +17,7 @@ const required=new Set([
   'integrations/examples/langchain_tools.py','integrations/examples/n8n.json',
   'integrations/examples/openclaw/clawpool/SKILL.md','integrations/examples/openclaw/mcp.example.json',
   'CHANGELOG.md','docs/acceptance.md','docs/access.md','docs/accounting.md','docs/apps.md','docs/blueprints.md',
-  'docs/managed-services.md','docs/managed-backups.md','docs/device-config.md','docs/openclaw-upgrades.md','docs/worker-updates.md','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','启用远程升级.command',
+  'docs/managed-services.md','docs/managed-backups.md','docs/device-config.md','docs/openclaw-upgrades.md','docs/worker-updates.md','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','ops/upgrade-trust.mjs','lib/upgrade-access.mjs','启用远程升级.command',
   'docs/dispatch.md','docs/ledger.md','docs/lom.md','docs/mcp.md','docs/notifications.md','docs/operations.md','docs/usability-review.md','docs/operations-agent.md','docs/conversations.md','docs/drive.md','docs/models.md','docs/teams.md','docs/staff.md',
   'docs/platforms.md','docs/recovery.md','docs/schedules.md','docs/start-and-unlock.md','docs/tracking.md','docs/worker.md',
   'docs/availability.md',
@@ -60,7 +60,7 @@ const optional=new Set([
   'lib/skill-bundle.mjs','lib/skill-worker.mjs','lib/skill-market.mjs','web/skill-market.js','web/skill-market.css','docs/skill-market.md',
   'docs/remote-center.md','docs/images/remote-permissions.png','web/remote.js','web/remote.css','lib/remote-center.mjs',
   'docs/api-center.md','web/api-center.js','web/api-center.css','lib/app-forms.mjs',
-  ...['worker-retry','openclaw-batch','access-review','marketplace','marketplace-form','analytics','analytics-cost','analytics-staff','messages','automation','workbench','skill-market','skill-distribution','api-center','api-center-form','remote-center','studio','studio-targets','flow-targets','knowledge-center','staff','staff-transfer','group-chat','projects','teams','models','model-alignment','drive','conversations','oncall','oncall-model','oncall-modes','oncall-observer'].flatMap(name=>
+  ...['upgrade-delegation','worker-retry','openclaw-batch','access-review','marketplace','marketplace-form','analytics','analytics-cost','analytics-staff','messages','automation','workbench','skill-market','skill-distribution','api-center','api-center-form','remote-center','studio','studio-targets','flow-targets','knowledge-center','staff','staff-transfer','group-chat','projects','teams','models','model-alignment','drive','conversations','oncall','oncall-model','oncall-modes','oncall-observer'].flatMap(name=>
     ['','-mobile'].map(suffix=>'docs/images/'+name+suffix+'.png')),
   '启动局域网控制台.command','配置手机提醒.command','配置远程入口.command',
   'ops/README.md','ops/Caddyfile','ops/Caddyfile.apps','ops/Caddyfile.mixed','ops/Caddyfile.wan',

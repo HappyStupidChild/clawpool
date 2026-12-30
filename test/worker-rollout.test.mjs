@@ -21,13 +21,13 @@ const delivery={pending:0,oldestAt:null,expired:0,fault:false,blocked:false};
 const input=(nodes=['mac1'],requestId='rollout-1')=>({nodes,kind,args,requestId});
 const proof=(id,outcome='activated')=>({id,outcome,...args});
 
-async function fixture(t,count=2){
+async function fixture(t,count=2,target=args){
   t.mock.timers.enable({apis:['setInterval']});
   const admin=token(),nodes=Array.from({length:count},(_,i)=>'mac'+(i+1));
   const workers=Object.fromEntries(nodes.map(id=>[id,token()]));
   let now=Date.UTC(2027,0,1);
-  const bundle={...args,zip:token(),signature:token()};
-  const workerReleases={current:()=>args,get:(v,s)=>v===version&&s===sha256?bundle:undefined};
+  const bundle={...target,zip:token(),signature:token()};
+  const workerReleases={current:()=>target,get:(v,s)=>v===target.version&&s===target.sha256?bundle:undefined};
   const {pool,fleet,server}=createPoolServer({admin,file:':memory:',workers,clock:()=>now,
     workerReleases,accountingEnv:{},recoveryEnv:{}});
   server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -789,4 +789,39 @@ test('weak permissions and symlinks prevent a local access decision or replaceme
   symlinkSync(target,file);
   deny();
   assert.deepEqual(readFileSync(target),original);
+});
+
+test('an explicit preset follows verified activation only and the dashboard sees the local outcome',async t=>{
+  const target={version:'1.0.0-rc.117',sha256};
+  const {api,send,tick,node,bundle}=await fixture(t,1,target);
+  const workerUpdate={...update,delegated:true};
+  const before={...managed,workerUpdate};
+  await send('mac1',before);
+  assert.equal(node('mac1').machine.workerUpdate.delegated,true);
+  const request=accessUpgrade();
+  await api('commands',{...request,args:{...target,applyDelegated:true}},undefined,409);
+  await api('commands',{...request,args:{...target,requestFullAccess:true,applyDelegated:'yes'}},undefined,400);
+  const {ids:[id]}=await api('commands',{...request,args:{...target,requestFullAccess:true,applyDelegated:true}},undefined,201);
+  const response=await send('mac1',before);
+  assert.deepEqual(response.command,{id,kind,args:target,bundle});
+  assert.equal(response.accessRequest,undefined);
+  tick(21000);
+  const result={...proof(id),...target};
+  const after={...upgraded(id),workerVersion:target.version,workerUpdate:{...workerUpdate,result}};
+  const {accessRequest}=await send('mac1',after);
+  assert.equal(accessRequest.applyDelegated,true);
+  assert.equal(accessRequest.operation,id);
+  for(const decision of ['applied','covered','pending','declined']){
+    const report={...after.workerUpdate,access:{operation:id,decision}};
+    assert.equal((await send('mac1',{...after,workerUpdate:report})).accessRequest,undefined);
+    assert.equal(node('mac1').machine.workerUpdate.access.decision,decision);
+  }
+});
+
+test('older signed packages and plain upgrades cannot opt into auto-application',async t=>{
+  const {api,send}=await fixture(t);
+  await send('mac1',managed);
+  const req=accessUpgrade();
+  await api('commands',{...req,args:{...req.args,applyDelegated:true}},undefined,409);
+  assert.deepEqual(workerCapability({mock:false,machine:{managed:false,workerUpdate:{...update,delegated:true}}}),update);
 });

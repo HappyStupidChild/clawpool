@@ -80,6 +80,13 @@ footer { padding: 18px 0 32px; font-size: 12px; }
 #serviceActions:not(:has(:not([hidden]))), .actions:empty { display: none; }
 #workerPermission button, #serviceActions button { min-height: 38px; font-size: 13px; }
 #workerPermission h3 { color: var(--ink); }
+#upgradeAccess { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--light); }
+#upgradeAccess .line { flex-wrap: wrap; }
+#serviceDialog:has(#upgradeAccessScope:not([hidden])) { width: min(540px,94%); max-height: 92dvh; overflow: auto; }
+#upgradeAccessScope ul { padding-inline-start: 20px; margin: 12px 0; }
+#upgradeAccessScope li { margin-bottom: 6px; color: var(--ink); }
+#upgradeAccessScope .attention { color: #88470e; }
+#serviceDialog .actions { flex-wrap: wrap; }
 #services, #locationInfo, #policyScope, #upgradeSummary { padding: 12px 14px; border-radius: 10px; background: var(--light); }
 #locationInfo { margin-bottom: 14px; }
 #addressOptions { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }

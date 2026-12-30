@@ -556,7 +556,7 @@ function workerReleaseControls(host){
     <p>回执超时后会继续核对新心跳。旧版本可单台重新推送。已启用签名运行副本的新版 Worker 可修复同一版本。恢复接单需单独确认。</p>
     <details class="wuGuide"><summary>如何首次启用或关闭 Worker 远程升级？</summary>
       <p>旧版无法接收升级指令。请在调度端暂停目标 Mac 接单并等待任务、运维与补传结束。下载并核对
-        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.116/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
+        <a href="https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.117/ClawPool-Worker-Bootstrap.zip" target="_blank" rel="noopener noreferrer">首次启用包 ↗</a>，
         在目标 Mac 单独解压，双击「启用远程升级.command」，核对原登录服务及节点并授权。确认新版心跳后恢复接单。无需重新登记。</p>
       <p>原安装目录为 rc.67 及以上的独立包升级到 rc.70 后会同步本机控制台。若设备提示面板未同步，请按以上步骤修复。原有权限保持不变。</p>
       <p>新版独立安装包可在「执行机控制台.command → Worker 远程升级」允许或关闭授权。源码和 npm 安装请沿用原更新方式。OpenClaw 升级授权单独管理。</p>
@@ -609,12 +609,13 @@ function workerReleaseControls(host){
         last?.status==='review'&&n.workerVersion===last.args?.version?'已上报目标版本，仍需核对该次安装回执':
         n.paused&&!n.maintenance?'已暂停接单，请核对后恢复':'';
       const grant=access&&access.expiresAt>pool.now&&access.operation===last?.id&&
-        ({pending:'最高管理权限待执行端确认',sent:'等待执行端接收权限申请',accepted:'执行端已确认权限申请',declined:'执行端已拒绝权限申请'})[access.decision];
+        ({applied:'已按本机委托启用最高管理权限',covered:'本机已具备所选管理权限',pending:'最高管理权限待执行端确认',sent:'等待执行端接收权限申请',accepted:'执行端已确认权限申请',declined:'执行端已拒绝权限申请'})[access.decision];
       return `<article class="wuRow" data-worker="${esc(n.id)}">
         <label><input type="checkbox" data-wu-pick="${esc(n.id)}" ${picked?'checked':''}
           ${!picked&&(why||offline||selected.size>=50)?'disabled':''}>
           <span><b>${esc(n.name||n.id)}</b><small>${esc((n.name?n.id+' · ':'')+(n.workerVersion||'版本未上报'))}</small></span></label>
         <div><span class="${why?'':'wuAvailable'}">${esc(why||(n.active||n.delivery?.pending?'可升级 · 轮到时先排空':'可升级'))}</span>
+          ${n.machine?.workerUpdate?.delegated?'<small>已委托 · 升级时可直接应用权限</small>':''}
           ${last?`<small>最近升级 · ${esc(last.args?.version)} · ${verified?'原回执超时，当前已核验':esc(commandStates[last.status])}</small>`:''}
           ${stage?'<small class="mgAttention">'+esc(stage)+'</small>':''}${grant?'<small>'+esc(grant)+'</small>':''}</div>
         <div class="mgControls"><a href="#nodes/${esc(n.id)}/commands">记录</a>
@@ -669,18 +670,22 @@ function workerReleaseControls(host){
     if(!eligible(members))return render();
     const {version,sha256}=release;
     const identity=nodes=>JSON.stringify(nodes.map(n=>[n.id,n.name,n.workerVersion,n.machine?.managed,n.paused,
-      n.machine?.fingerprint,pool.enrollmentRefs?.[n.id]]));
+      n.machine?.fingerprint,n.machine?.workerUpdate?.delegated,pool.enrollmentRefs?.[n.id]]));
     const signature=identity(members),canRequest=members.every(n=>n.machine?.managed)&&
       nodeFilter.compareWorker(version,'1.0.0-rc.116')>=0;
+    const auto=canRequest&&nodeFilter.compareWorker(version,'1.0.0-rc.117')>=0;
+    const delegated=members.filter(n=>n.machine?.workerUpdate?.delegated).length;
     const action=fix?.label||'升级';
     edit('确认'+action+' Worker',`<p>目标 <strong>${esc(version)}</strong> · 共 ${ids.length} 台。任务和结果排空后会重启 Worker 并核验新心跳。</p>
       ${fix?.repair?'<p class="notice">只重建已生效的同版运行副本。执行机将核对签名和原包摘要，不会降级或覆盖原安装目录。</p>':''}
       ${fix?.retryOf?`<p class="notice">原操作 ${esc(fix.retryOf)}。请先核对设备没有正在安装的更新。${fix.reviewing?'将关闭该条超时记录并单独推送。':''}已暂停的设备仍需手动恢复，原批次不会重启。</p>`:''}
       <ul class="upInventory" tabindex="0" aria-label="Worker 升级顺序">${members.map((n,i)=>
-        `<li><strong>${i+1}. ${esc(display(n))}</strong><span>${esc(n.workerVersion)}${!i&&ids.length>1?' · 首台验证':''}</span></li>`).join('')}</ul>
+        `<li><strong>${i+1}. ${esc(display(n))}</strong><span>${esc(n.workerVersion)}${!i&&ids.length>1?' · 首台验证':''}${auto&&n.machine?.workerUpdate?.delegated?' · 已委托':''}</span></li>`).join('')}</ul>
       ${ids.length>1?'<p class="notice">先升级首台，核验成功后再继续，最多 3 台同时升级。失败、取消或超时会取消本批尚未下发的升级。</p>':''}
-      <section class="wuAccess"><label class="tick"><input type="checkbox" name="requestFullAccess" ${canRequest?'':'disabled'}>同时申请最高管理权限</label>
-        <small>默认保留现有设置。${canRequest?'新版启动核验成功后，机主可在 24 小时内打开执行机控制台，核对并一次确认管理、远程运维、设备配置和磁盘读写范围。':'仅适用于已开启受限管理的设备及 rc.116 以上目标包。'}</small>
+      <section class="wuAccess"><label class="tick"><input type="checkbox" name="requestFullAccess" ${canRequest?'':'disabled'}>${auto?'同时启用最高管理权限':'同时申请最高管理权限'}</label>
+        ${auto?`<small>默认保留原设置。已报告委托 ${delegated} / ${ids.length} 台。勾选后，升级核验通过的已委托设备直接生效，权限已齐备的设备无需重复确认。其他设备须在 24 小时内本机确认。</small>
+        <small>范围包括智能体托管、远程运维、运行参数、防休眠和磁盘读取与新增。可通过企业设备管理批量预置委托，或在执行机「Worker 远程升级」中开启。</small>`:`
+        <small>默认保留现有设置。${canRequest?'新版启动核验成功后，机主可在 24 小时内打开执行机控制台，核对并一次确认管理、远程运维、设备配置和磁盘读写范围。':'仅适用于已开启受限管理的设备及 rc.116 以上目标包。'}</small>`}
         <small>不自动授予系统权限、电源操作或凭据访问。新接入设备默认每小时更新位置和参考地址。已有设置保持不变。</small></section>
       <details><summary>已验签的安装包 SHA-256</summary><code>${esc(sha256)}</code></details>`,
       fix?'确认'+action:ids.length>1?'确认批量升级':'确认升级',async form=>{
@@ -691,7 +696,10 @@ function workerReleaseControls(host){
         const args={version,sha256};
         if(fix?.retryOf)args.retryOf=fix.retryOf;
         if(fix?.repair)args.repair=true;
-        if(canRequest&&form.has('requestFullAccess'))args.requestFullAccess=true;
+        if(canRequest&&form.has('requestFullAccess')){
+          args.requestFullAccess=true;
+          if(auto)args.applyDelegated=true;
+        }
         const result=await submitOperation({kind:'worker.update',nodes:ids,args});
         if(result&&current()){
           openOperationBatch(result.batchId);

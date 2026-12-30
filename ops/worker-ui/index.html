@@ -222,6 +222,17 @@
                 <button id="allowUpdates" type="button">允许远程升级</button>
                 <button id="denyUpdates" type="button" class="danger">关闭远程升级</button>
               </div>
+              <section id="upgradeAccess" aria-labelledby="upgradeAccessTitle" hidden>
+                <div class="line">
+                  <h3 id="upgradeAccessTitle">升级授权委托</h3>
+                  <span id="upgradeAccessState" class="badge"></span>
+                </div>
+                <p id="upgradeAccessHint"></p>
+                <div class="actions" id="upgradeAccessActions" hidden>
+                  <button id="allowUpgradeAccess" type="button" aria-haspopup="dialog" hidden>开启委托</button>
+                  <button id="denyUpgradeAccess" type="button" aria-haspopup="dialog" class="danger" hidden>撤销委托</button>
+                </div>
+              </section>
             </div>
             <div class="actions" id="serviceActions" hidden>
               <button id="install" type="button" class="primary">安装登录自启</button>
@@ -310,7 +321,7 @@
       <div class="layout" role="tabpanel" id="accessPanel" aria-labelledby="accessTab" hidden>
         <section class="card" id="localRemoteCard" aria-labelledby="remoteTitle" hidden>
           <h2 id="remoteTitle"><svg class="icon" aria-hidden="true"><use href="#screen"/></svg>远程管理授权</h2>
-          <p>管理员只能读取和操作本机勾选的范围。按需授权，每次变更需要在这里确认。关闭清单时一并取消对应的操作。</p>
+          <p>管理员只能读取和操作本机已授权的范围。关闭清单时一并取消对应的操作。已开启升级授权委托时，后续升级申请可能重新开启这些权限。</p>
           <div id="localRemoteOptions"></div>
           <p>工作区的额外授权可读取或编辑选中智能体根目录的八个指定 Markdown 文件，可能影响智能体行为。请先核对文件内容和共享名单。登录项可能需要系统自动化许可。</p>
           <div class="confirmRow">
@@ -456,8 +467,17 @@
   </dialog>
   <dialog id="serviceDialog" aria-labelledby="serviceTitle">
     <form id="serviceForm" method="dialog" autocomplete="off">
-      <h2 id="serviceTitle"></h2>
+      <h2 id="serviceTitle" tabindex="-1"></h2>
       <p id="serviceText"></p>
+      <div id="upgradeAccessScope" hidden>
+        <ul>
+          <li>创建和管理智能体、调整接单名单与并发上限、切换模型、管理技能和升级 OpenClaw 稳定版。</li>
+          <li>管理 Mac 应用、登录项和系统更新，管理 OpenClaw 插件、渠道、会话、定时任务及已授权的工作区文件。</li>
+          <li>调整可用的运行配置和临时防休眠，读取和新增磁盘文件，含后续挂载的可用数据卷。</li>
+        </ul>
+        <p>定位、服务商地址和密钥、系统隐私、密码、远程桌面、电源控制及独立共享范围仍由本机单独授权。</p>
+        <p class="attention">委托持续有效。即使手动关闭了某项权限，后续勾选的升级仍可重新开启。撤销委托或关闭远程升级后，已授予的权限需分别关闭。</p>
+      </div>
       <label for="confirm" id="confirmLabel"></label>
       <input id="confirm" required autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="64">
       <p id="serviceError" role="alert" hidden></p>

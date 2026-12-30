@@ -30,7 +30,10 @@ function fixture(t){
     const out=value=>({stdout:JSON.stringify(value)});
     if(cmd==='--version')return {stdout:'OpenClaw '+state.stable};
     if(cmd==='agents')return out([{id:'main',isDefault:true,model:'local/alternate'}]);
-    if(cmd==='health')return out({ok:state.gateway!==false});
+    if(cmd==='health'){
+      if(state.healthError)throw state.healthError;
+      return out({ok:state.gateway!==false});
+    }
     if(cmd==='skills')return out({agentId:'main',skills:[{name:'search',enabled:true,eligible:true,blockedByAgentFilter:false}]});
     if(cmd==='models'&&verb==='status')return out({defaultModel:state.model});
     if(cmd==='config'&&verb==='file')return out({path:file});
@@ -131,6 +134,29 @@ test('changing fixed permissions during command validation blocks CLI writes',as
   assert.equal(changed,true);
   assert.equal(result.ok,false);
   assert.equal(writes.length,0);
+});
+
+test('local probe errors never trigger a restart, a fresh negative Gateway check still permits healing',async t=>{
+  const {machine,state,writes}=fixture(t);
+  const recover=()=>machine.command({id:'recover',kind:'gateway.restart',healing:true});
+  for(const error of [
+    Object.assign(Error('private path'),{signal:'SIGKILL',killed:true}),
+    Object.assign(Error('private path'),{code:'EACCES'}),
+    Object.assign(Error('private path'),{code:'EAGAIN'}),
+    new SyntaxError('private path')
+  ]){
+    state.healthError=error;
+    const result=await recover();
+    assert.equal(result.ok,false);
+    assert.match(result.message,/已阻止自动重启/);
+    assert.doesNotMatch(result.message,/private path/);
+    assert.equal(writes.length,0);
+    assert.equal(machine.snapshot.ready,false);
+  }
+  state.healthError=null;
+  state.gateway=false;
+  assert.equal((await recover()).ok,true);
+  assert.deepEqual(writes.map(a=>a.slice(0,2)),[['gateway','restart']]);
 });
 
 test('automated restart rechecks actual Gateway status, startup and live grants before acting',async t=>{

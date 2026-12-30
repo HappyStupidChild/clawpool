@@ -2,6 +2,7 @@
 
 ## 平台功能核对
 
+- rc.117 执行 `node --test test/upgrade-access.test.mjs test/discovery-health.test.mjs test/worker-rollout.test.mjs test/worker-installer.test.mjs test/worker-panel.test.mjs`。使用隔离登记验证委托、拒绝、撤销、重复请求和真实签名副本的激活时序。现场比较终端与登录服务的 Gateway、智能体和技能清单。
 - rc.116 执行 `node --test test/worker-rollout.test.mjs test/worker-installer.test.mjs test/worker-panel.test.mjs test/worker-location.test.mjs`，并用 `node qa/worker-updates.mjs`、`node qa/worker-panel.mjs`、`node qa/upgrade-versions.mjs` 复核。覆盖延迟双心跳、归档隔离、重新推送、签名副本修复、执行机拒绝与同意、登记地址更新选项以及 50 台以上多版本分组。
 - rc.115 执行 `node --test test/disk-browser.test.mjs test/controller-host.test.mjs`、`node qa/drive.mjs` 和 `node qa/drive.mjs --webkit`。核对唯一主机匹配、过期报告、手选机器和空间、双向跨机复制、根目录只读、隐藏开关独立、路径大小写及拔盘后阻断。现场核对实际主机标记与 Worker 权限。
 - rc.114 执行 `node --test test/disk-inventory.test.mjs test/worker-transfer-http.test.mjs`、`node qa/worker-panel.mjs` 和 `node qa/drive.mjs`。核对指定设备锁定、无权限时只展示磁盘清单、读写权限切换、拔盘与旧回执失效。现场用可清理的业务样本检查外接盘和系统隐私提示。
@@ -20,7 +21,7 @@
 
 rc.111 回归可在隔离环境执行 `node --test test/worker-catalog.test.mjs test/node-filter.test.mjs test/local-diagnostics.test.mjs test/check-worker-lan.test.mjs test/caddy-control.test.mjs test/certificate-report.test.mjs test/outage-history.test.mjs test/outage-notices.test.mjs`。界面分别执行 `node qa/worker-updates.mjs`、`node qa/certificate-monitor.mjs`、`node qa/outages.mjs` 和 `node qa/teams.mjs`。核对列表落后时的同版标签、受管入口识别、个人中断确认与撤回，以及项目看板三栏。
 
-以下清单对应 v1.0.0-rc.116 的九组菜单。手机上先打开「更多」。菜单随账号角色变化，能力还取决于目标设备的版本、授权、当前状态和实际回执。这里列出隔离测试入口与现场验收要求，不能据此判定某台在用 Mac 已经开放权限。
+以下清单对应 v1.0.0-rc.117 的九组菜单。手机上先打开「更多」。菜单随账号角色变化，能力还取决于目标设备的版本、授权、当前状态和实际回执。这里列出隔离测试入口与现场验收要求，不能据此判定某台在用 Mac 已经开放权限。
 
 表中测试名对应 `test/<名称>.test.mjs`，界面脚本对应 `qa/<名称>.mjs`。在隔离检出目录准备样例数据和浏览器。不要用真实生产资料跑示例。第三方应用接入单独按表中静态范围检查。
 
@@ -68,7 +69,7 @@ rc.111 回归可在隔离环境执行 `node --test test/worker-catalog.test.mjs 
 
 ## 自动化规则
 
-在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.116/docs/automation.md)。
+在隔离环境执行 `node --test test/automation.test.mjs`、`node qa/automation.mjs` 和 `node qa/automation.mjs --webkit`。检查日历、持续时间、授权变化、流程循环、事务回滚、重新打开数据库和灾备恢复。现场首次启用时先使用「发送给自己」，核对时区、主体和触发记录，再绑定有业务影响的流程。详见[操作说明](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.117/docs/automation.md)。
 
 管理员和操作员可以在控制台逐台核查 Mac，也可以用命令行生成验收报告。两种入口共用检查规则。**查看报告、刷新和修改检查条件都不会创建任务或调用模型。** 发送试单是单独的操作，需要明确确认。
 

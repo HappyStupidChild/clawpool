@@ -1,5 +1,7 @@
 # 在调度端升级一台或多台 Worker
 
+**rc.117 升级授权委托和健康探测**　通过[一次委托或企业批量预置](#一次委托与批量预置)，调度端可在升级核验后自动应用选定的管理权限。遇到 macOS 后台运行超时，可按下方步骤修复登录项。
+
 **rc.116 回执复核、重新推送与权限申请**　先更新调度端，再升级目标 Worker。普通推送保留原权限。同版修复限定支持此能力的已激活签名运行副本。
 
 **rc.115 机器与文件空间**　调度端升级后可在左栏选择另一台设备或平台空间。要使用启动磁盘根目录和显示隐藏文件，请升级两端 Worker。磁盘访问仍为「仅识别」时只显示清单。运行 Docker 的 Mac 也要有在线的受管 Worker 和最新的主机体检，才能自动标识为「调度端主机」。
@@ -10,22 +12,22 @@
 
 **rc.112 整夹复制**　在调度端勾选整个文件夹，执行机按当前授权处理。升级后可见各级目录过滤项数。无需为已开放的目录重新授权。
 
-**rc.111 文件互传与查址**　先升级调度端，再更新 Worker 并重新打开执行机控制台。已有文件共享授权保持不变。[双栏文件互传](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.116/docs/drive.md#扫描文件和双向发送)在调度端操作。rc.111 时自动查址默认关闭，rc.116 起新登记默认每小时更新。
+**rc.111 文件互传与查址**　先升级调度端，再更新 Worker 并重新打开执行机控制台。已有文件共享授权保持不变。[双栏文件互传](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.117/docs/drive.md#扫描文件和双向发送)在调度端操作。rc.111 时自动查址默认关闭，rc.116 起新登记默认每小时更新。
 
 **rc.110 更新顺序**　先升级调度端，再在「管理中心 → 版本与升级」核对签名包，选空闲设备分批升级 Worker。更新后从设备详情核对回报版本。旧 Worker 仍可连接，只有升级后的执行机才会按[新规则](delivery.md#怎样判断-openclaw-已完成任务)排除被截断的答复、推理和进度消息。旧任务不自动重新执行或改判。
 
-从 rc.91 起可在执行机控制台单独启用[远程管理清单和变更](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.116/docs/remote-center.md)。签名升级不会开启任何一项新授权。
+从 rc.91 起可在执行机控制台单独启用[远程管理清单和变更](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.117/docs/remote-center.md)。未勾选授权选项时，签名升级保留已有设置。
 
 从 v1.0.0-rc.64 开始，管理员在[管理中心 → 版本与升级](http://127.0.0.1:4310/#management/versions)的「Worker 远程升级」区域管理运行在 Mac 上的后台执行程序。独立 Worker 使用原有出站心跳取回更新，无需给每台 Mac 新开端口或配置 GitHub 凭据。局域网、VPN 和公网 HTTPS 均沿用原接入方式。
 
-这项授权与 [OpenClaw 升级](openclaw-upgrades.md)分开。升级不会变更 OpenClaw、模型、智能体、接单范围、远程桌面或调度端镜像。控制端检查新版本时不会自动安装。管理员确认目标设备和版本后才会下发。
+这项授权与 [OpenClaw 升级](openclaw-upgrades.md)分开。普通升级不会变更 OpenClaw、模型、智能体、接单范围、远程桌面或调度端镜像。控制端检查新版本时不会自动安装。管理员确认目标设备和版本后才会下发。
 
 ## 已有 rc.63 或更早的独立 Worker
 
 旧程序只能升级 OpenClaw，无法处理 Worker 自更新。先更新调度端，然后每台旧 Mac 只需完成一次引导。
 
 1. 在调度端暂停目标设备接单。等待运行任务、运维操作和补传全部结束，保留原 Worker 登录服务运行。
-2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.116/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.116)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
+2. 获取[首次启用包](https://github.com/HappyStupidChild/clawpool/releases/download/v1.0.0-rc.117/ClawPool-Worker-Bootstrap.zip)，与[发布页](https://github.com/HappyStupidChild/clawpool/releases/tag/v1.0.0-rc.117)的 `SHA256SUMS` 核对。可以一次下载后分发给同批设备。将它解压至单独的临时文件夹，避免 Finder 替换原目录。
 3. 用原来运行 OpenClaw 的普通用户双击新包里的 `启用远程升级.command`。工具从 `local.clawpool.worker` 登录项识别原目录、节点和版本。核对后输入本机节点 ID，例如 `mini-01`。它使用随包提供的已签名程序，在原位置更新代码并请求登录服务重启。发生写入或请求重载错误时会尝试恢复旧文件。保留原登记、证书、密钥和补传目录。
 4. 等待管理页显示新版本、远程升级已授权或与目标版本一致。检查心跳、Gateway 与任务状态后恢复接单。引导结束时的终端提示只代表已请求重载。若没有新心跳，先从原目录检查登录项、日志和本地网络权限。
 
@@ -74,15 +76,42 @@ rc.70 起，原安装目录为 rc.67 或更高版本且允许远程升级的独�
 4. **已是目标版本**　具备同版修复能力时，单台点「同版修复」。执行机须正在运行 rc.116 起由远程升级生成的签名副本，登录启动、远程升级授权及补传均正常。仅重建与当前有效副本版本和摘要完全相符的包。重启后重新核验。初始安装目录、源码安装和 npm 安装不支持此操作。旧版可先正常升至更高的签名版本。
 5. **已经人工关闭**　保留原决定。若新心跳携带完全匹配的激活证明，会对最近一条操作单独显示核验结果。仅显示运行版本相同或仍不能核对时，请检查本机启动服务和日志。不要清空运行目录或重复兑换接入码。
 
-[重新推送确认示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.116/docs/images/worker-retry.png)
+[重新推送确认示例](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.117/docs/images/worker-retry.png)
 
 ## 升级时一并申请管理权限
 
-默认不勾选。要申请时，在升级确认框勾选「同时申请最高管理权限」。所选设备须已开启受限管理。只有新版本激活并核验通过才发送申请，24 小时内在目标 Mac 重新打开执行机控制台。点击核对申请，检查设备、调度端、版本和操作号。输入节点 ID 可一次确认，也可以拒绝。已确认的授权持续有效，可在各模块关闭。保存途中遇到失败时按提示检查已生效的项目。
+在调度端「管理中心 → 版本与升级 → Worker 远程升级」选择设备，核对升级顺序后勾选「同时启用最高管理权限」。默认不勾选，普通升级保留原有授权。目标包需为 rc.117 或更新版，所选设备均需已开启受限管理。rc.116 目标包保留原来的本机申请流程。
 
-申请覆盖智能体与 OpenClaw 托管、远程运维、可用的运行参数和临时防休眠设置、磁盘读取和新增。不会变更现有并发值或智能体名单。独立授权目录、模型地址与密钥、系统隐私权限、远程桌面、密码管理和电源控制仍按原设置。自动查址需要单独勾选确认。
+| 设备情况 | 签名升级核验通过后的处理 |
+| --- | --- |
+| 当前登记已开启升级授权委托 | 自动启用下列固定范围并回读核对，下一轮心跳显示结果 |
+| 既有授权已覆盖全部范围 | 确认已具备权限，无需重复授权 |
+| 缺少权限且未委托 | 在 24 小时内打开执行机控制台，核对设备、调度端、版本和操作号，输入节点 ID 确认或拒绝 |
+| 保存中断或核验未通过 | 核对执行机控制台各项目及待确认申请。只有全部核验通过才显示已应用，部分保存可能生效 |
 
-[执行机核对界面](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.116/docs/images/access-review.png)
+固定范围包括智能体与 OpenClaw 托管、远程运维、运行参数、临时防休眠、磁盘读取与新增。并发值、智能体名单、独立共享目录、模型地址与密钥、系统隐私权限、远程桌面、密码、电源控制、定位及查址周期均保持原设置。旧版本可能尚未上报委托，最终以新 Worker 的本地核验结果和各模块清单为准。
+
+### 一次委托与批量预置
+
+- 单台在「执行机控制台 → 本机配置 → 登录与恢复 → Worker 远程升级 → 升级授权委托」选择「开启委托」，核对范围并输入节点 ID。可随时撤销委托。仅开启远程升级允许安装签名包，不包含这项委托。
+- 企业可通过已有 MDM 向选定设备分发经核验的 Worker 包，使用登记账户执行包内的 `ops/upgrade-trust.mjs`。指定可信的调度端完整地址和已登记的独立安装目录，目录内应只有一份节点登记，要求已开启受限管理、加密补传和远程升级。旧设备可从新包目录调用工具，安装路径参数指向原目录，无需替换旧底包。以下地址和安装路径仅为示例。
+
+```bash
+controller="https://pool.example.com:9443"
+install="$HOME/Library/Application Support/ClawPool/worker"
+node ops/upgrade-trust.mjs status "$controller" "$install"
+node ops/upgrade-trust.mjs allow-profile-v1 "$controller" "$install"
+```
+
+撤销时使用 `node ops/upgrade-trust.mjs revoke "$controller" "$install"`。工具只保存当前登记的委托状态，输出节点 ID 和布尔值。变更调度端、重新登记或重新开启远程升级后需重新授权。开启委托不追溯处理旧申请，撤销委托也不回收已生效的具体权限。需长期缩小范围时先撤销委托，再在对应模块逐项关闭。
+
+[升级授权委托确认](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.117/docs/images/upgrade-delegation.png) · [未委托设备的本机核对](https://github.com/HappyStupidChild/clawpool/blob/v1.0.0-rc.117/docs/images/access-review.png)
+
+### macOS 高负载下检查超时
+
+若前台能执行 `openclaw health --json`，后台却同时报 Gateway、智能体、模型与技能不可用，请先看每项探测错误。rc.117 优先采集 Gateway 与智能体，同一轮最多并行运行两个相关 CLI。只有收到有效且超限的清单才会报告数量超限。未核实健康状态时暂停接单，避免把探测超时当作需要自动重启网关的证据。
+
+新安装或修复登录服务时会使用交互式进程类型。签名升级会更新安装工具，保留已经加载的登录项。旧机仍受后台资源限制时，先暂停接单并等待任务和结果补传排空，再在安装目录执行 `node ops/worker-service.mjs repair 节点ID`。核对连续几轮心跳、网关、智能体及技能清单后恢复接单。无需删除登记或重新兑换接入码。
 
 ## 更新来源与离线部署
 
@@ -102,7 +131,7 @@ rc.87 引导程序在已登记的登录服务启动时还会清理中断写入�
 
 ## 管理接口
 
-正式环境管理员可通过 `GET /api/worker-releases` 读取发布状态，或 `POST /api/worker-releases/check` 提交空对象触发检查。`checking` 为真时轮询 GET。通过现有 `POST /api/commands` 提交 `kind` 为 `worker.update` 的操作，`nodes` 为按顺序排列的目标 ID，`args` 包含状态接口返回的 `version` 和 `sha256`。单台重推可附加 `retryOf` 原操作号并传唯一 `requestId`，单台同版修复附加 `repair: true`，另行申请管理授权附加 `requestFullAccess: true`。未选择的可选字段直接省略。沿用运维请求的幂等键与批次查询。只有控制台管理员接口接受这些请求，专用 Worker 入口不暴露管理接口。
+正式环境管理员可通过 `GET /api/worker-releases` 读取发布状态，或 `POST /api/worker-releases/check` 提交空对象触发检查。`checking` 为真时轮询 GET。通过现有 `POST /api/commands` 提交 `kind` 为 `worker.update` 的操作，`nodes` 为按顺序排列的目标 ID，`args` 包含状态接口返回的 `version` 和 `sha256`。单台重推可附加 `retryOf` 原操作号并传唯一 `requestId`，单台同版修复附加 `repair: true`，另行申请管理授权附加 `requestFullAccess: true`。rc.117 及更新目标包可同时传 `applyDelegated: true` 使用执行端已有委托。未委托且权限不全时仍需本机确认。未选择的可选字段直接省略。沿用运维请求的幂等键与批次查询。只有控制台管理员接口接受这些请求，专用 Worker 入口不暴露管理接口。
 
 ## 分阶段升级
 

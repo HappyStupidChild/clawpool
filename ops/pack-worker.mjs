@@ -10,7 +10,7 @@ export function packWorker(revision=execFileSync('git',['rev-parse','HEAD'],{cwd
     ...(bootstrap?['--add-file=dist/ClawPool-Worker.update.json']:[]),
     '--output='+output,revision,'--','LICENSE','NOTICE','worker.mjs','lib/worker.mjs',
     '.gitignore','ops/.gitignore','ops/worker.env.example',
-    'lib/worker-installer.mjs','lib/worker-release.mjs','lib/worker-catalog.mjs','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','启用远程升级.command','docs/worker-updates.md',
+    'lib/worker-installer.mjs','lib/worker-release.mjs','lib/worker-catalog.mjs','ops/worker-bootstrap.mjs','ops/worker-permission.mjs','ops/upgrade-trust.mjs','lib/upgrade-access.mjs','启用远程升级.command','docs/worker-updates.md',
     'lib/skill-bundle.mjs','lib/skill-worker.mjs','lib/remote-contract.mjs','lib/remote-local.mjs','lib/remote-worker.mjs','lib/remote-claw.mjs','lib/remote-config.mjs','lib/remote-mac.mjs',
     'lib/managed-operations.mjs','lib/worker-management.mjs','lib/worker-share.mjs','lib/worker-delegation.mjs',
     'lib/claw-config.mjs','lib/device-settings.mjs','lib/device-policy.mjs','lib/device-apply.mjs','lib/mac-settings.mjs','docs/device-config.md',

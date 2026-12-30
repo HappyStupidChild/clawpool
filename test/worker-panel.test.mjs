@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync,statSync,appendFileSync,writeFileSync,mkdirSync,unlinkSync} from 'node:fs';
+import {existsSync,statSync,appendFileSync,writeFileSync,mkdirSync,unlinkSync,copyFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {releaseVersion} from '../lib/protocol.mjs';
 import {locationStore} from '../lib/worker-network.mjs';
@@ -8,6 +8,7 @@ import {localShare} from '../lib/worker-share.mjs';
 import {dirname,join} from 'node:path';
 import {writeDispatchNotice,writeAccessRequest,readAccessRequest} from '../lib/dispatch-settings.mjs';
 import {workerFixture} from '../qa/worker-fixture.mjs';
+import {setPermission} from '../ops/worker-permission.mjs';
 
 test('local Worker UI verifies the launch and preflight, redeems once and edits only the current revision',async t=>{
   let now=Date.now();
@@ -236,6 +237,80 @@ async function requestFixture(t,withPolicy=true){
   };
   return {api,dir,id,home,file,read,args,propose,decision,prepare};
 }
+
+test('standing upgrade delegation requires local consent, never replays a proposal and can be revoked independently',async t=>{
+  const {api,home,dir,id,file,read,propose,decision,prepare}=await requestFixture(t);
+  copyFileSync(new URL('../lib/worker-installer.mjs',import.meta.url),join(home,'lib/worker-installer.mjs'));
+  const select=({config,upgradeAccess},enabled=true)=>({id,confirm:id,enabled,
+    revision:config.revision,accessRevision:upgradeAccess?.revision});
+  const first=await api('status');
+  assert.equal(first.upgradeAccess,null);
+  setPermission(dir,id,true);
+  await api('upgradeAccess',select(first),400);
+  setPermission(dir,id,false);
+  appendFileSync(file,'WORKER_MANAGED=1\n');
+  const off=await api('status');
+  assert.equal(off.upgradeAccess,null);
+  await api('upgradeAccess',select(off),400);
+  setPermission(dir,id,true);
+  propose();
+  const ready=await api('status'),request=select(ready),before=read();
+  assert.equal(ready.upgradeAccess.enabled,false);
+  for(const malformed of [{id:'other'},{confirm:'other'},{enabled:'1'},{hourly:true},{grants:{profileV1:true}},
+    {accessRevision:null},{revision:undefined},{enabled:false}]){
+    await api('upgradeAccess',{...request,...malformed},400);
+  }
+  await api('upgradeAccess',request);
+  const on=await api('status');
+  assert.equal(on.upgradeAccess.enabled,true);
+  assert.equal(decision(),'pending');
+  assert.equal(on.accessRequest.operation,ready.accessRequest.operation);
+  assert.deepEqual(on.delegation,ready.delegation);
+  assert.deepEqual(on.remote,ready.remote);
+  assert.deepEqual(on.share,ready.share);
+  assert.deepEqual(on.policy.permissions,ready.policy.permissions);
+  assert.deepEqual(on.network,ready.network);
+  await api('upgradeAccess',{...request,enabled:false},400);
+  await api('access',await prepare());
+  assert.equal(decision(),'accepted');
+  await api('upgradeAccess',select(on,false));
+  const revoked=await api('status');
+  assert.equal(revoked.upgradeAccess.enabled,false);
+  assert.equal(revoked.remoteUpdate.enabled,true);
+  assert.equal(revoked.share.volumeMode,'write');
+  assert.equal(revoked.delegation.grants.upgrades,true);
+  assert.equal(revoked.network.addressHours,0);
+  assert.deepEqual(read(),before);
+  await api('upgradeAccess',select(revoked));
+  const active=await api('status');
+  setPermission(dir,id,false);
+  await api('upgradeAccess',select(active,false),400);
+  assert.equal((await api('status')).upgradeAccess,null);
+  setPermission(dir,id,true);
+  const restored=await api('status');
+  assert.equal(restored.upgradeAccess.enabled,false);
+  assert.notEqual(restored.upgradeAccess.revision,active.upgradeAccess.revision);
+  await api('upgradeAccess',select(active),400);
+  appendFileSync(file,'# configuration revision changed\n');
+  await api('upgradeAccess',select(restored),400);
+  appendFileSync(file,'WORKER_OUTBOX=0\n');
+  const paused=await api('status');
+  assert.equal(paused.config.outbox,false);
+  await api('upgradeAccess',select(paused),400);
+});
+
+test('a missing upgrade delegation module leaves other local controls available',async t=>{
+  const {api,home,dir,id,file}=await requestFixture(t,false);
+  copyFileSync(new URL('../lib/worker-installer.mjs',import.meta.url),join(home,'lib/worker-installer.mjs'));
+  unlinkSync(join(home,'lib/worker-delegation.mjs'));
+  appendFileSync(file,'WORKER_MANAGED=1\n');
+  setPermission(dir,id,true);
+  const {config,remoteUpdate,upgradeAccess}=await api('status');
+  assert.equal(remoteUpdate.enabled,true);
+  assert.equal(upgradeAccess,null);
+  await api('upgradeAccess',{id,confirm:id,enabled:true,revision:config.revision},400);
+  await api('upgrades',{id,confirm:id,versions:['2026.12.17'],revision:config.revision});
+});
 
 test('local approval requires a fresh matching upgrade request and never grants on its own',async t=>{
   const {api,file,id,read,args,propose,decision,prepare}=await requestFixture(t);

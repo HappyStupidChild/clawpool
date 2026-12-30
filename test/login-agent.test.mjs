@@ -151,3 +151,18 @@ test('GET diagnostics is authenticated and rejects writes and query parameters',
   assert.equal((await fetch(url,{headers,method:'POST'})).status,405);
   assert.deepEqual(await (await fetch(url,{headers})).json(),reportOf(data,now));
 });
+
+test('macOS login service keeps the real-time Worker responsive without putting secrets in its property list',async t=>{
+  const {renderWorker}=await import('../ops/launchd.mjs');
+  const {home}=fixture(t),env=join(home,'worker.env'),key=randomBytes(32).toString('hex');
+  const prev=process.env.PATH;
+  writeFileSync(env,'WORKER_TOKEN='+key+'\n',{mode:0o600});
+  writeFileSync(join(home,'openclaw'),'#!/bin/sh\nexit 1\n',{mode:0o700});
+  try{
+    process.env.PATH=home+':'+prev;
+    const xml=renderWorker(env);
+    assert.match(xml,/<key>ProcessType<\/key><string>Interactive<\/string>/);
+    assert.match(xml,/<key>KeepAlive<\/key><true\/>/);
+    assert(!xml.includes(key));
+  }finally{process.env.PATH=prev;}
+});

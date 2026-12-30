@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {mkdirSync,mkdtempSync,readFileSync,writeFileSync,rmSync,existsSync,readdirSync} from 'node:fs';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {join} from 'node:path';
+import {setPermission} from '../ops/worker-permission.mjs';
+import {provisionUpgradeTrust} from '../ops/upgrade-trust.mjs';
+import {delegatedProfile,receiveUpgradeAccess} from '../lib/upgrade-access.mjs';
+import {readAccessRequest,decideAccessRequest} from '../lib/dispatch-settings.mjs';
+import {readDelegation,saveDelegation} from '../lib/worker-delegation.mjs';
+import {localRemote} from '../lib/remote-local.mjs';
+import {localShare} from '../lib/worker-share.mjs';
+import {loadPolicy} from '../lib/device-policy.mjs';
+import {releaseVersion} from '../lib/protocol.mjs';
+
+function local(t){
+  const base=join(import.meta.dirname,'../.local/tmp');
+  mkdirSync(base,{recursive:true});
+  const root=mkdtempSync(join(base,'enrolled-')),dir=join(root,'ops');
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  for(const name of ['ops','lib'])mkdirSync(join(root,name),{mode:0o700});
+  writeFileSync(join(root,'lib/worker-installer.mjs'),'');
+  const id='example-mac',url='https://office.example',token=randomBytes(32).toString('hex');
+  const args=[dir,id,url,token],env=join(dir,id+'.env');
+  writeFileSync(env,['WORKER_ID='+id,'WORKER_TOKEN='+token,'POOL_URL='+url,'WORKER_MANAGED=1','AGENTS=main','SLOTS=2',''].join('\n'),{mode:0o600});
+  setPermission(dir,id,true);
+  const provision=(action='allow-profile-v1',controller=url)=>provisionUpgradeTrust([action,controller,root]);
+  const receive=x=>receiveUpgradeAccess(...args,x);
+  const decision=()=>readAccessRequest(...args)?.decision;
+  const next=()=>({operation:randomUUID(),version:releaseVersion,expiresAt:Date.now()+3600000,applyDelegated:true});
+  return {dir,id,url,env,args,provision,receive,decision,next};
+}
+
+test('local enterprise provisioning is scoped to one enrolled controller and the current upgrade permission',t=>{
+  const {dir,id,env,provision,args}=local(t);
+  assert.equal(delegatedProfile(...args),false);
+  assert.throws(()=>provision('allow-profile-v1','https://other.example'));
+  assert.equal(provision().profileV1,true);
+  assert.equal(provision().profileV1,true);
+  assert.equal(delegatedProfile(...args),true);
+  assert.equal(provision('revoke').profileV1,false);
+  provision();
+  setPermission(dir,id,false);
+  assert.throws(()=>provision());
+  setPermission(dir,id,true);
+  assert.equal(delegatedProfile(...args),false);
+  provision();
+  writeFileSync(env,readFileSync(env,'utf8').replace(args[3],randomBytes(32).toString('hex')));
+  assert.equal(provision('status').profileV1,false);
+  assert.throws(()=>delegatedProfile(...args));
+  writeFileSync(join(dir,'extra.env'),'');
+  assert.throws(()=>provision());
+});
+
+test('only an explicit new profile request can use local preapproval, with no changes to location, secrets or workspace list',t=>{
+  const {dir,id,env,args,provision,receive,decision,next}=local(t);
+  const initial=readFileSync(env),policy=loadPolicy(dir,id),disk=localShare(...args);
+  const old=next();
+  receive(old);
+  assert.equal(decision(),'pending');
+  provision();
+  receive(old);
+  assert.equal(decision(),'pending');
+  decideAccessRequest(...args,old.operation,'declined');
+  receive(old);
+  assert.equal(decision(),'declined');
+  receive({...next(),applyDelegated:undefined});
+  assert.equal(decision(),'pending');
+  assert.equal(readDelegation(dir,id).grants.create,false);
+  assert.equal(localRemote(dir,id).grants.mac,false);
+  assert.notEqual(disk.state().volumeMode,'write');
+  const request=next();
+  receive(request);
+  assert.equal(decision(),'applied');
+  assert.deepEqual(Object.values(readDelegation(dir,id).grants),Array(6).fill(true));
+  assert.deepEqual(Object.values(localRemote(dir,id).grants),Array(13).fill(true));
+  assert.equal(disk.state().volumeMode,'write');
+  assert.equal(disk.state().spaces,undefined);
+  assert.equal(disk.state().folders,undefined);
+  assert.deepEqual(loadPolicy(dir,id),{...policy,runtime:true,mac:true});
+  assert.deepEqual(initial,readFileSync(env));
+  assert.ok(!existsSync(join(dir,'.worker-location')));
+  provision('revoke');
+  receive(next());
+  assert.equal(decision(),'covered');
+  const current=readDelegation(dir,id);
+  saveDelegation(dir,id,current.revision,{...current.grants,models:false});
+  receive(next());
+  assert.equal(decision(),'pending');
+  assert.equal(readDelegation(dir,id).grants.models,false);
+});
+
+test('invalid policy and expired requests cannot silently grant permissions',t=>{
+  const {dir,id,provision,receive,decision,next}=local(t);
+  provision();
+  assert.throws(()=>receive({...next(),expiresAt:1}));
+  assert.equal(decision(),undefined);
+  const base=join(dir,'.worker-delegation'),file=readdirSync(base).find(x=>x.endsWith('.upgrade-access.json'));
+  writeFileSync(join(base,file),'{}');
+  assert.throws(()=>receive(next()));
+  assert.equal(decision(),'pending');
+  assert.equal(readDelegation(dir,id).grants.skills,false);
+  assert.equal(localRemote(dir,id).grants.workspace,false);
+});

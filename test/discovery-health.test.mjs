@@ -21,10 +21,11 @@ function fixture(t,agents=['main','editor','missing']) {
   const calls=[];
   let active=0,peak=0;
   // No real CLI process, credentials, OS identifiers or storage probes.
-  const runFile=async(command,args)=>{
+  const runFile=async(command,args,options)=>{
     assert.equal(command,'synthetic-cli');
     calls.push(args);
     const [kind,,option,id]=args;
+    if(state.before)await state.before(kind,options,args);
     const json=value=>({stdout:JSON.stringify(value)});
     if(kind==='--version')return {stdout:state.version};
     if(kind==='health'){
@@ -50,6 +51,88 @@ function fixture(t,agents=['main','editor','missing']) {
   });
   return {machine,state,calls,clock,peak:()=>peak};
 }
+
+test('discovery starts with health and agent checks and caps all concurrent CLI reads including update status',async t=>{
+  const {machine,state,calls}=fixture(t);
+  let active=0,peak=0;
+  const timeouts=new Map();
+  state.before=async (kind,options,args)=>{
+    peak=Math.max(peak,++active);
+    timeouts.set(args[2]==='--agent'?'scope':kind,options.timeout);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+  };
+  const report=await machine.refresh(undefined,{checkUpgrade:true});
+  assert.deepEqual(calls.slice(0,2).map(args=>args[0]),['health','agents']);
+  assert.equal(report.ready,true);
+  assert.equal(peak,2);
+  assert.equal(active,0);
+  assert.equal(timeouts.get('health'),25_000);
+  assert.equal(timeouts.get('agents'),25_000);
+  assert.equal(timeouts.get('update'),35_000);
+  assert.ok(timeouts.get('scope')>0&&timeouts.get('scope')<=10_000);
+});
+
+test('an exhausted discovery window does not start queued commands or reuse an old roster',async t=>{
+  const {machine,state,calls}=fixture(t);
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  assert.equal((await machine.refresh()).ready,true);
+  const start=calls.length;
+  state.before=async kind=>{
+    if(kind==='health'){
+      now+=60_000;
+      throw Object.assign(Error('private path'),{code:'ETIMEDOUT'});
+    }
+  };
+  const report=await machine.refresh(undefined,{checkUpgrade:true});
+  assert.deepEqual(calls.slice(start).map(args=>args[0]),['health']);
+  assert.equal(report.ready,false);
+  assert.deepEqual(machine.roster,[]);
+  assert.match(report.error,/探测超时/);
+  assert.doesNotMatch(report.error,/private|未发现智能体|未识别默认模型/);
+  state.before=null;
+  assert.equal((await machine.refresh()).ready,true);
+});
+
+test('CLI timeouts withdraw dispatch, explain the failed probes and recover without false capacity warnings',async t=>{
+  const {machine,state}=fixture(t);
+  machine.setDispatch(['main'],true);
+  const current=await machine.refresh();
+  assert.equal(current.ready,true);
+  state.before=async kind=>{
+    if(kind!=='--version')throw Object.assign(Error('private value'),{killed:true,signal:'SIGKILL',stderr:'private path'});
+  };
+  const failed=await machine.refresh();
+  assert.equal(failed.gateway,false);
+  assert.equal(failed.ready,false);
+  assert.deepEqual(machine.roster,[]);
+  assert.deepEqual(machine.sharedWorkspaces,[]);
+  for(const name of ['Gateway 健康检查','智能体清单','模型状态','技能列表','探测超时'])assert.ok(failed.error.includes(name));
+  assert.doesNotMatch(failed.error,/private|256|未发现智能体|未识别默认模型|技能列表不可用/);
+  assert.throws(()=>executeAssignment(machine,{agent:'main'},()=>true),/允许列表/);
+  state.before=null;
+  const recovered=await machine.refresh();
+  assert.equal(recovered.ready,true);
+  assert.equal(recovered.error,'');
+  assert.deepEqual(machine.roster,['main','editor','personal']);
+});
+
+test('tool failures show bounded cause categories and keep a valid empty roster distinct',async t=>{
+  const {machine,state}=fixture(t);
+  machine.setDispatch(['main'],true);
+  for(const [code,category] of [['ENOENT',/PATH/],['EPERM',/权限/],['EAGAIN',/资源/],['ERR_CHILD_PROCESS_STDIO_MAXBUFFER',/上限/],[1,/命令执行失败/]]){
+    state.before=async kind=>{if(kind==='agents')throw Object.assign(Error('private diagnostic'),{code})};
+    const sample=await machine.refresh();
+    assert.equal(sample.ready,false);
+    assert.match(sample.error,category);
+    assert.doesNotMatch(sample.error,/private|256|未发现智能体/);
+  }
+  state.before=null;
+  state.list=[];
+  const none=await machine.refresh();
+  assert.equal(none.error,'未发现智能体');
+});
 
 test('first discovery admits only configured local IDs and supports explicit agentId without a workspace',async t=>{
   const {machine,state}=fixture(t);

@@ -77,12 +77,13 @@ console.log(JSON.stringify({status:'ok',result:{payloads:[{text}]}}));`,{mode:0o
   const {id} = await r.json();
   const fixture=root+'/execution';
   mkdirSync(fixture+'/lib',{recursive:true});
-  for(const name of ['worker.mjs',...['worker','worker-network','worker-share','native-location','locator-macos','worker-installer','worker-release','dispatch-settings','protocol','outbox','return-queue','startup','machine','managed-operations','worker-delegation','worker-management','power','accounting','claw-config','mac-settings','device-policy','device-settings','device-apply'].map(m=>'lib/'+m+'.mjs')]){
+  for(const name of ['worker.mjs',...['worker','upgrade-access','remote-contract','remote-local','worker-network','worker-share','native-location','locator-macos','worker-installer','worker-release','dispatch-settings','protocol','outbox','return-queue','startup','machine','managed-operations','worker-delegation','worker-management','power','accounting','claw-config','mac-settings','device-policy','device-settings','device-apply'].map(m=>'lib/'+m+'.mjs')]){
     copyFileSync(name,fixture+'/'+name);
   }
   const dir=fixture+'/ops', nodeId='mini-01';
   mkdirSync(dir,{mode:0o700});
   copyFileSync('ops/worker-settings.mjs',dir+'/worker-settings.mjs');
+  copyFileSync('ops/worker-permission.mjs',dir+'/worker-permission.mjs');
   copyFileSync(root+'/mini-01.env',dir+'/mini-01.env');
   start(fixture+'/worker.mjs','execution/ops/mini-01.env');
   let result;

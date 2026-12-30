@@ -37,6 +37,7 @@ export function renderWorker(envFile,caFile){
     <key>PATH</key><string>${xml(path)}</string>
     ${caFile ? `<key>NODE_EXTRA_CA_CERTS</key><string>${xml(resolve(caFile))}</string>` : ''}
   </dict>
+  <key>ProcessType</key><string>Interactive</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>

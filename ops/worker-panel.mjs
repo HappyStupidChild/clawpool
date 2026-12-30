@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {basename,join} from 'node:path';
 import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
-const releaseVersion='1.0.0-rc.116'; // Panel can update independently of the root loader.
+const releaseVersion='1.0.0-rc.117'; // Panel can update independently of the root loader.
 import {cliEnvironment} from '../lib/machine.mjs';
 import {openClawRelease,newerOpenClaw} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
@@ -134,6 +134,16 @@ async function delegationView(id){
     const {create,agents,slots,models,skills,upgrades}=grants;
     return {revision,grants:{create,agents,slots,models,skills,upgrades}};
   }catch{return null}
+}
+// This is a standing, enrollment-bound delegation. It never processes a
+// previous request and is independent of the individual grants below.
+async function upgradeAccessView(id){
+  try{
+    const {upgradeAccessStore}=await import('../lib/worker-delegation.mjs');
+    const {revision,grants}=upgradeAccessStore.readDelegation(dir,id);
+    if(typeof grants.profileV1==='boolean')return {revision,enabled:grants.profileV1};
+  }catch{/* Older local panels may not have this store. */}
+  return null;
 }
 function pickedStamp(path){
   const st=lstatSync(path,{bigint:true,throwIfNoEntry:false});
@@ -327,16 +337,30 @@ function manager(clock,picker,volumeSource){
         catch{/* The signed Worker may be newer than the local panel. */}
       }
       const delegation=config?.managed?await delegationView(config.id):null;
+      const upgradeAccess=config?.managed&&remoteUpdate?.enabled?await upgradeAccessView(config.id):null;
       const upgrade=delegation?.grants.upgrades?await upgradeReport(openclaw):null;
       let accessRequest=null;
       if(selected)try{
         const request=pendingAccess(await import('../lib/dispatch-settings.mjs'),selected);
         accessRequest=accessPlan(request,config,delegation,remote,share,policy,network);
       }catch{/* Optional notices must not disable granular local settings. */}
-      return {version:releaseVersion,remoteUpdate,policy,delegation,remote,upgrade,network,share,accessRequest,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
+      return {version:releaseVersion,remoteUpdate,upgradeAccess,policy,delegation,remote,upgrade,network,share,accessRequest,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
     if(action==='access')return answerAccess(body);
+    if(action==='upgradeAccess'){
+      fields(body,['id','revision','accessRevision','enabled','confirm']);
+      const {id,enabled,confirm,accessRevision}=body;
+      ensure(typeof enabled==='boolean'&&typeof id==='string'&&id===confirm,'请核对委托选择，并输入本机节点 ID 确认。');
+      const {upgradeAccessStore}=await import('../lib/worker-delegation.mjs');
+      const {config}=profile(id);
+      ensure(config.managed&&permissionState(dir,id).enabled,'请先开启受限管理和 Worker 远程升级。');
+      ensure(!enabled||config.outbox,'请先开启加密结果补传。');
+      ensure(upgradeAccessStore&&config.revision===body.revision,'请使用最新执行机控制台重新检测后再操作。');
+      upgradeAccessStore.saveDelegation(dir,id,accessRevision,{profileV1:enabled});
+      return {message:enabled?'已开启升级授权委托。仅处理后续签名升级中勾选的申请，现有申请仍需手动核对。':
+        '已撤销升级授权委托。已授予的权限仍然有效，可在各模块逐项关闭。'};
+    }
     if(action==='location'){
       fields(body,['id','revision','enabled','addressHours','locationRevision']);
       const {current,config}=profile(body.id);
@@ -529,7 +553,7 @@ function manager(clock,picker,volumeSource){
         ensure(macLogin(),'请在执行机的 macOS 普通登录账户下操作。');
         profile(id);
         setPermission(dir,id,verb==='allowUpdates');
-        return {message:verb==='allowUpdates'?'已允许调度端管理员分发已签名的新版 Worker。请核对登录自启和后续心跳。':'已关闭后续远程升级授权。已激活的版本继续运行。'};
+        return {message:verb==='allowUpdates'?'已允许调度端管理员分发已签名的新版 Worker。请核对登录自启和后续心跳。':'已关闭远程升级，升级授权委托随之失效。当前版本和已授予的权限保持不变。'};
       }
       ensure(['install','repair','uninstall','gateway'].includes(verb),'不支持此启动项操作。');
       profile(id);
@@ -572,7 +596,7 @@ export async function startPanel({clock=Date.now,idleMs=1800000,picker=chooseFol
         const [file,type]=assets.get(req.url);
         return send(200,readFileSync(join(dir,'worker-ui',file)),type);
       }
-      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|location|upgrades|policy|delegation|access|remote|share|pickFolder|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
+      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|location|upgrades|policy|delegation|access|upgradeAccess|remote|share|pickFolder|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
       if(req.headers.origin!==origin||req.headers.authorization!=='Bearer '+key||
          !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||
          (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();

@@ -202,6 +202,11 @@ export async function configureWorker({ directory, ask, print, verify = verifyTl
     confirmation = '授权 ' + id;
   } else return false;
   if ((await ask(`输入「${confirmation}」确认，其他内容取消：`)).trim() !== confirmation) return false;
+  if(changes.WORKER_MANAGED==='0'&&env.WORKER_MANAGED==='1'){
+    const {upgradeAccessStore}=await import('../lib/worker-delegation.mjs');
+    const trust=upgradeAccessStore.readDelegation(directory,id);
+    if(trust.grants.profileV1)upgradeAccessStore.saveDelegation(directory,id,trust.revision,{profileV1:false});
+  }
   saveConfig(directory, id, current, changes);
   return true;
 }

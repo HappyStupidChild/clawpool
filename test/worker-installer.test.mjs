@@ -47,7 +47,9 @@ function fixture(t){
       copyFileSync('lib/'+name+'.mjs',join(source,'lib',name+'.mjs'));
     if(runtime){
       for(const dir of [root,source]){
-        for(const name of ['worker','worker-installer','worker-release','startup','dispatch-settings','worker-network','worker-share','managed-operations','native-location','locator-macos','power','protocol','outbox','return-queue','accounting'])
+        for(const name of ['worker-settings','worker-permission'])
+          copyFileSync('ops/'+name+'.mjs',join(dir,'ops',name+'.mjs'));
+        for(const name of ['worker','upgrade-access','worker-delegation','remote-contract','remote-local','claw-config','device-policy','mac-settings','device-settings','worker-installer','worker-release','startup','dispatch-settings','worker-network','worker-share','managed-operations','native-location','locator-macos','power','protocol','outbox','return-queue','accounting'])
           copyFileSync('lib/'+name+'.mjs',join(dir,'lib',name+'.mjs'));
         writeFileSync(join(dir,'lib/power.mjs'),'export const createPower=()=>({inspect:async()=>null})');
         // The only substituted boundary is local host discovery. No OpenClaw or
@@ -55,7 +57,7 @@ function fixture(t){
         writeFileSync(join(dir,'lib/machine.mjs'),`
           export function cliEnvironment(){return {}}
           export function createMachine(){return {roster:['main'],setDispatch(){},async refresh(){
-            this.snapshot={ready:true,startup:{worker:'ready'}}
+            this.snapshot={ready:true,managed:true,startup:{worker:'ready'}}
           }}}`);
       }
       if(runtime==='repair'){
@@ -210,6 +212,8 @@ test('real polling loop drains on a signed update and waits for an accepted new 
       reports.push(body);
       if(reports.length===1)reply.command=cmd;
       if(reports.length===2)res.statusCode=409;
+      if(reports.length<=4)reply.accessRequest={operation:cmd.id,version:cmd.args.version,
+        expiresAt:Date.now()+50000,applyDelegated:true};
     }else claims.push({instance:body.instance,at:reports.length});
     res.end(JSON.stringify(reply));
   });
@@ -217,6 +221,10 @@ test('real polling loop drains on a signed update and waits for an accepted new 
   await once(server,'listening');
   let worker;
   try{
+    const endpoint='http://127.0.0.1:'+server.address().port;
+    writeFileSync(f.config,'WORKER_ID=mini-01\nPOOL_URL='+endpoint+'\nWORKER_TOKEN='+'a'.repeat(40)+'\nWORKER_MANAGED=1\n');
+    const {provisionUpgradeTrust}=await import('../ops/upgrade-trust.mjs');
+    provisionUpgradeTrust(['allow-profile-v1',endpoint,f.root]);
     const start=async installer=>(await installer.start())({
       id:'mini-01',agents:['main'],token:'a'.repeat(40),directory:f.root,outboxDirectory:f.root,installer,
       url:'http://127.0.0.1:'+server.address().port,heartbeatMs:30,intervalMs:20,log:()=>{}
@@ -242,6 +250,10 @@ test('real polling loop drains on a signed update and waits for an accepted new 
     assert.ok(reports.every(r=>r.receipt===undefined));
     assert.deepEqual(reports.slice(1,3).map(r=>r.machine.workerUpdate.reason),['activating','activating']);
     assert.deepEqual(reports[3].machine.workerUpdate.result,{id:cmd.id,...cmd.args,outcome:'activated'});
+    assert.ok(reports.slice(0,4).every(row=>!row.machine.workerUpdate.access));
+    await until(()=>reports.length>=5);
+    assert.equal(reports[4].machine.workerUpdate.delegated,true);
+    assert.deepEqual(reports[4].machine.workerUpdate.access,{operation:cmd.id,decision:'applied'});
     assert.ok(claims.every(c=>c.at>=3&&c.instance===reports[1].instance));
   }finally{
     await worker?.stop();

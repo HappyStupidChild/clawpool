@@ -14,7 +14,9 @@ const stateNames = {
 };
 const actions = {
   allowUpdates:['允许远程升级','允许本调度端管理员在空闲时安装通过项目发布签名验证的新版 Worker 并重启服务。仅对本节点生效，不改变 OpenClaw 授权。'],
-  denyUpdates:['关闭远程升级','将不再接收新的 Worker 升级。请先核对没有升级正在进行。当前运行版本将保留。'],
+  denyUpdates:['关闭远程升级','请先核对没有升级正在进行。将停止接收新升级，升级授权委托随之失效。当前版本和已授予的权限保持不变。'],
+  allowUpgradeAccess:['开启委托','后续管理员在签名升级时勾选最高管理权限，安装核验成功后将自动开启下列权限，无需再次在本机确认。已收到的申请仍需单独处理。'],
+  denyUpgradeAccess:['撤销委托','后续升级中的权限申请需在本机确认。远程升级仍可用，已经授予的权限继续生效，可在各模块逐项关闭。'],
   install:['安装登录自启','将为当前 macOS 用户安装并启动 Worker。请先退出前台 Worker，避免重复运行。'],
   repair:['修复并重载','将重新启用并加载此节点的登录服务，读取已保存的配置。请先在调度端暂停接单，等待运行中的任务和结果补传完成。'],
   uninstall:['停用自启','将停止后台 Worker 并移除登录启动项，保留本机配置和登记。请先在调度端暂停接单，等待任务和结果补传完成。'],
@@ -221,6 +223,19 @@ function showHealth(data) {
   $('denyUpdates').hidden=!opt?.enabled;
   set('workerPermissionHint',opt?.reason||(opt?.enabled?'已授权。请保持登录自启和加密结果补传开启。':
     !data.config?.outbox?'请先开启结果补传。':'未授权。允许后可由调度端升级本机 Worker，需要登录自启。'));
+  const delegated=data.upgradeAccess;
+  $('upgradeAccess').hidden=!opt?.available;
+  $('upgradeAccessActions').hidden=!delegated||!delegated.enabled&&!data.config.outbox;
+  $('allowUpgradeAccess').hidden=!delegated||delegated.enabled;
+  $('denyUpgradeAccess').hidden=!delegated?.enabled;
+  const prerequisite=!data.config?.managed?'请先通过「配置执行机.command」开启受限管理。':
+    !opt?.enabled?'允许远程升级后，可单独委托调度端在升级时开启管理权限。':
+    !data.config.outbox?'加密结果补传已关闭，恢复后才能使用升级授权委托。':'';
+  badge('upgradeAccessState',delegated?.enabled?'已委托':delegated||prerequisite?'未开启':'待核对',
+    delegated?.enabled?'ok':delegated||prerequisite?'':'warn');
+  set('upgradeAccessHint',prerequisite||(!delegated?'请核对执行机控制台版本和委托文件权限。':
+    delegated.enabled?'管理员推送升级时勾选最高管理权限，核验通过后自动开启。撤销委托会保留已生效的权限。':
+      '默认关闭。委托后，管理员可在后续签名升级时勾选最高管理权限，无需本机再次确认。'));
   $('install').hidden = data.startup.worker!=='missing';
   $('repair').hidden = $('uninstall').hidden = !['ready','stopped','disabled','mismatch'].includes(data.startup.worker);
   $('gateway').hidden = data.startup.gateway!=='missing';
@@ -1334,17 +1349,24 @@ const dialog = $('serviceDialog');
 for(const [verb,[label,hint]] of Object.entries(actions)) {
   $(verb).onclick = ()=>{
     if(!status?.config || busy || closed) return;
-    if(changed()||conflict) return feedback('请先保存本机配置或还原修改，再管理登录服务。',true);
+    if(changed()||conflict) return feedback('请先保存本机配置或还原修改，再管理登录服务和升级授权。',true);
+    const delegate=verb.endsWith('UpgradeAccess');
+    if(delegate&&!status.upgradeAccess)return;
     pendingService = {id:status.config.id,action:verb};
+    if(delegate)Object.assign(pendingService,{revision:status.config.revision,accessRevision:status.upgradeAccess.revision});
     set('serviceTitle',label);
-    set('serviceText',hint);
+    set('serviceText',delegate?status.config.id+' · '+status.config.url+'。'+hint:hint);
+    $('upgradeAccessScope').hidden=verb!=='allowUpgradeAccess';
     set('confirmLabel','请输入节点 ID「'+status.config.id+'」确认');
     set('serviceError','');
     $('confirm').value = '';
     $('serviceApply').textContent = label;
-    $('serviceApply').className = verb==='uninstall'?'danger':'primary';
+    $('serviceApply').className = verb==='uninstall'||verb.startsWith('deny')?'danger':'primary';
     dialog.showModal();
-    $('confirm').focus();
+    if(verb==='allowUpgradeAccess'){
+      $('serviceTitle').focus({preventScroll:true});
+      dialog.scrollTop=0;
+    }else $('confirm').focus();
   };
 }
 $('serviceCancel').onclick = ()=>dialog.close();
@@ -1358,8 +1380,11 @@ $('serviceForm').onsubmit = e=>{
   }
   if(!discardable())return;
   dialog.close();
-  run(plan.action.endsWith('Updates')?'正在保存本机授权…':'正在更新本机登录服务…',async()=>{
-    const result = await api('service',{...plan,confirm});
+  const delegate=plan.action.endsWith('UpgradeAccess');
+  run(delegate||plan.action.endsWith('Updates')?'正在保存本机授权…':'正在更新本机登录服务…',async()=>{
+    const result = delegate?await api('upgradeAccess',{id:plan.id,revision:plan.revision,
+      accessRevision:plan.accessRevision,enabled:plan.action==='allowUpgradeAccess',confirm}):
+      await api('service',{...plan,confirm});
     return afterWrite(plan.id,result.message);
   });
 };

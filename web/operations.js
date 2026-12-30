@@ -225,7 +225,7 @@ function operationDetail(c){
     ${c.kind==='worker.update'&&isAdmin()&&!pool.demo?`<section><h3>Worker 版本</h3>
       <p>升级目标 · ${esc(c.args.version)}　最近心跳 · ${esc(findNode(c.node)?.workerVersion||'未上报')}</p>
       ${upgradeOutcome(c)?'<p>'+esc(upgradeOutcome(c))+'</p>':''}
-      ${c.args.requestFullAccess?'<p>已随包申请最高管理权限。安装核验通过后由机主在执行机控制台决定，申请有效期 24 小时。</p>':''}
+      ${c.args.applyDelegated?'<p>已选择最高管理权限。升级核验后按执行端现有委托自动应用，缺少委托且权限不足时需在本机确认。请在「版本与升级」核对执行结果。</p>':c.args.requestFullAccess?'<p>已随包申请最高管理权限。安装核验通过后由机主在执行机控制台决定，申请有效期 24 小时。</p>':''}
       ${findNode(c.node)?.paused?'<p>设备暂停接单。核对结果后，请在设备详情恢复接单。</p>':''}
       <button type="button" class="simple" id="opWorkerUpdates" data-node="${esc(c.node)}">查看 Worker 版本与升级</button></section>`:''}
     <section><h3>执行消息</h3><p>${esc(c.message||'暂无执行消息')}</p></section>

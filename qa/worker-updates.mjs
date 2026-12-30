@@ -34,7 +34,7 @@ function beat(id,reason){
     workerVersion:id==='equal'?target.version:id==='newer'?'1.0.0':'1.0.0-rc.99',running:[],
     machine:{fingerprint:createHash('sha256').update(id).digest('hex'),hostname:'Mac',checkedAt:now,
       ready:true,gateway:true,managed:['locked','equal'].includes(id),version:'2026.10.3',agents:[{id:'main'}],skills:[],
-      workerUpdate:id==='legacy'?undefined:{protocol:1,enabled:!reason,reason,repair:id==='equal'&&target.version.endsWith('.116')}}});
+      workerUpdate:id==='legacy'?undefined:{protocol:1,enabled:!reason,reason,delegated:id==='equal',repair:id==='equal'&&target.version.endsWith('.117')}}});
 }
 let browser;
 try{
@@ -162,7 +162,7 @@ try{
   assert.match(await p.innerText('#obPage'),/升级 Worker/);
   // A timed out operation may be retried only after an explicit review.
   // Same-version repair is separate from both the normal upgrade and bulk selection.
-  Object.assign(target,{version:'1.0.0-rc.116',sha256:'f'.repeat(64)});
+  Object.assign(target,{version:'1.0.0-rc.117',sha256:'f'.repeat(64)});
   beat('equal');beat('locked');
   fleet.settings('equal',{name:'运营部样机'});
   fleet.settings('locked',{name:'质检部样机'});
@@ -184,7 +184,7 @@ try{
   await fit();
   await p.check(grant);
   if(process.argv.includes('--screenshots')){
-    const folder=join(root,'rc116');mkdirSync(folder,{recursive:true});
+    const folder=join(root,'rc117');mkdirSync(folder,{recursive:true});
     for(const width of [1360,390]){
       await p.setViewportSize({width,height:1000});
       await p.evaluate(()=>{const e=document.querySelector('#editor');e.scrollTop=0});
@@ -193,7 +193,7 @@ try{
   }
   await p.tap('#save');
   await wait('.opRow[data-status=queued]');
-  assert.deepEqual(writes.at(-1).args,{...target,requestFullAccess:true,retryOf:incident});
+  assert.deepEqual(writes.at(-1).args,{...target,requestFullAccess:true,applyDelegated:true,retryOf:incident});
   assert.equal(pool.sql("SELECT paused FROM nodes WHERE id='locked'").get().paused,1);
   await go('management/versions');
   await wait('[data-wu-fix=equal]');
@@ -201,6 +201,7 @@ try{
   await wait('#editor[open]');
   assert.equal(await p.isChecked(grant),false);
   assert.match(await p.innerText('#fields'),/只重建已生效的同版运行副本/);
+  assert.match(await p.innerText('#fields'),/已报告委托 1 \/ 1 台/);
   await p.tap('#save');
   await wait('.opRow[data-status=queued]');
   assert.deepEqual(writes.at(-1).args,{...target,repair:true});
