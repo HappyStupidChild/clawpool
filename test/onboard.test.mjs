@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { createServer as secureServer } from 'node:https';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
+import { locationStore } from '../lib/worker-network.mjs';
 
 const command = '接入或启动执行机.command';
 const shell = {skip:!existsSync('/bin/zsh')};
@@ -113,6 +114,7 @@ test('read-only check sends exactly one anonymous empty hello after local approv
   assert.equal(body,'{}');
   assert.doesNotMatch(JSON.stringify(headers),/Mini-01|Editor|private-/);
   assert.ok(!existsSync(w.path('ops/Mini-01.env')));
+  assert.ok(!existsSync(w.path('ops/.worker-location')));
 });
 
 test('pasted onboarding redeems only through stdin, never overwrites, then starts from ID without a new request',async t=>{
@@ -128,6 +130,8 @@ test('pasted onboarding redeems only through stdin, never overwrites, then start
   const settings={WORKER_ID:'Mini-01',POOL_URL:s.item.url,AGENTS:'main,Editor',TAGS:'web',SLOTS:'3'};
   assert.deepEqual({...parseEnv(w.read(file))},{...settings,WORKER_TOKEN:token,WORKER_INTERNAL_CA:'0'});
   assert.equal(statSync(w.path(file)).mode&0o777,0o600);
+  assert.match(result.err,/每 1 小时.*Apple 地图.*yes-manual/);
+  assert.equal(locationStore(w.path('ops'),settings.WORKER_ID,s.item.url,token).nativeState().addressHours,1);
   const again=await w.run(data,[]);
   assert.equal(again.status,1);
   assert.match(again.err,/未覆盖/);
@@ -141,6 +145,17 @@ test('pasted onboarding redeems only through stdin, never overwrites, then start
   assert.equal(parseEnv(w.read(file)).WORKER_TOKEN,token);
 });
 
+test('a location preference write failure never loses an already issued credential',async t=>{
+  const w=workspace(t),s=await site(t);
+  w.write('ops/.worker-location','not a directory');
+  const done=await w.run(s.text({},'yes\n'+code+'\n'),[]);
+  safe(done);
+  assert.equal(done.status,0,done.err);
+  assert.match(done.err,/参考地址设置未写入.*无需重新登记/);
+  assert.equal(parseEnv(w.read('ops/Mini-01.env')).WORKER_TOKEN,token);
+  assert.equal(w.read('ops/.worker-location'),'not a directory');
+});
+
 test('bundled onboarding reads its configuration file without asking for a paste or accepting implicit consent',async t=>{
   const w=workspace(t),s=await site(t);
   w.write('接入配置.txt',JSON.stringify(s.item)+'\n');
@@ -151,7 +166,8 @@ test('bundled onboarding reads its configuration file without asking for a paste
   assert.doesNotMatch(cancel.err,/粘贴单行接入配置|手填节点 ID|隐藏输入/);
   assert.deepEqual(s.requests,[]);
   assert.deepEqual(w.calls(),[]);
-  const done=await w.run('yes\n'+code+'\n',['--bundle']);
+  const done=await w.run('yes-manual\n'+code+'\n',['--bundle']);
+  assert.equal(locationStore(w.path('ops'),s.item.id,s.item.url,token).nativeState().addressHours,0);
   safe(done);
   assert.equal(done.status,0,done.err);
   assert.equal(done.out,s.item.id+':0\n');

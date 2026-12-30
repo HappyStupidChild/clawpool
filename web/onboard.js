@@ -556,6 +556,7 @@ function trackOnboarding(session,c,tickets,results,active,settings){
         </div>
         <details class="obPlain"><summary>查看配置（不含接入码）</summary><pre tabindex="0">${esc(plainConfig(id))}</pre></details>
         <details><summary>改用终端接入</summary>
+          <p>新登记默认每小时更新参考地址。macOS 授权后，自动查址将坐标保留三位小数发送给 Apple 地图。仅手动查址请${discover?'在预检时输入 yes-manual':'在登记命令末尾加 --address-hours 0'}。</p>
           ${discover?'<p>双击「接入或启动执行机.command」，按提示粘贴该机的单行配置。完成预检后，单独输入接入码。</p>':
           `<p>在执行机目录逐行执行。按提示单独输入本机接入码。</p>
           <pre>node ops/enroll.mjs --url '${esc(c.url)}' --id ${esc(id)} ${esc(opts)}${c.internal?' --ca ops/root.crt':''}</pre>

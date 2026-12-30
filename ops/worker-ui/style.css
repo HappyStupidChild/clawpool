@@ -201,6 +201,19 @@ dd { text-align: right; font-weight: 550; }
 #services { align-items: center; }
 dialog { width: min(420px, 94%); padding: 23px; color: var(--ink); border: 0; border-radius: 16px; box-shadow: 0 20px 70px #17365d40; }
 dialog::backdrop { background: #09203966; }
+#accessRequest { display:flex; flex-wrap:wrap; align-items:center; gap:12px 22px; margin-bottom:16px; border-color:#b9d0f8; }
+#accessRequest > div:first-child { flex:1 1 330px; }
+#accessRequest .actions { flex-wrap:wrap; margin:0; }
+#requestDialog { width:min(650px,94%); max-height:92dvh; overflow:auto; padding:clamp(14px,3vw,26px); }
+#requestDialog h3 { margin:16px 0 7px; }
+#requestDialog ul { list-style:none; display:grid; gap:6px; margin:0; padding:0; }
+#requestDialog li { display:flex; align-items:flex-start; gap:10px; font-size:13px; line-height:1.5; }
+#requestDialog li strong { flex:0 0 auto; color:var(--blue); font-size:12px; }
+#requestDialog li strong.prior { color:var(--muted); }
+#requestDialog .actions { flex-wrap:wrap; }
+#requestLocation { align-items:flex-start; }
+#requestLocation input { margin-top:2px; }
+#requestError { color:#9a3530; }
 #delegationActions { margin-top:13px; }
 #delegationEnabled,#delegationPreview { color:var(--teal); }
 #delegationDialog { width:min(560px,94%); max-height:92dvh; overflow:auto; }

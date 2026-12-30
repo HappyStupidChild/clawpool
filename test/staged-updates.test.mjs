@@ -126,3 +126,20 @@ test('a failed task in an observation window prevents dispatch to later machines
   p.finish({id:'test-0',jobId:job.id,lease:job.lease,ok:false,output:'failed'});
   tick();assert.equal(state().state,'stopped');assert.match(state().reason,/成功率/);
 });
+
+test('a late Worker proof never reopens the timed-out canary or starts a later phase',async t=>{
+  const {create,beat,tick,state,finish,release,p}=await rig(t);
+  await create();
+  const op=beat(0).command;
+  tick(900);
+  assert.equal(state().state,'stopped');
+  assert.match(state().reason,/Worker.*超时/);
+  finish(0,op);
+  tick(4);
+  beat(0,{workerUpdate:{result:{...release,id:op.id,outcome:'activated'}}});
+  tick();
+  assert.equal(p.sql('SELECT status FROM operations WHERE id=?').get(op.id).status,'done');
+  assert.equal(state().state,'stopped');
+  assert.equal(beat(1).command,undefined);
+  assert.equal(p.sql('SELECT count(*) n FROM operations').get().n,1);
+});

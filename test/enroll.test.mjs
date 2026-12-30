@@ -8,11 +8,15 @@ import { resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { parseEnv } from 'node:util';
 import { createPoolServer } from '../lib/http.mjs';
+import { locationStore } from '../lib/worker-network.mjs';
 
 function workspace(t) {
   mkdirSync('.local/tmp', { recursive: true });
-  const root = resolve(mkdtempSync('.local/tmp/enroll-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const parent = resolve(mkdtempSync('.local/tmp/enroll-')),root=parent+'/ops';
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  mkdirSync(root);
+  mkdirSync(parent+'/lib');
+  copyFileSync('lib/worker-network.mjs',parent+'/lib/worker-network.mjs');
   copyFileSync('ops/enroll.mjs', root + '/enroll.mjs');
   function enroll(url, id, code, ...opts) {
     return new Promise(resolve => {
@@ -48,11 +52,14 @@ test('batch invites become per-device credentials through the stdin enrollment C
   const { invitations } = await res.json();
   assert.equal(invitations.length, 2);
   for (const { id, code } of invitations) {
-    const result = await enroll(url, id, code, '--agents', 'main,research', '--tags', 'web', '--slots', '3');
+    const manual=id===ids[1];
+    const result = await enroll(url, id, code, '--agents', 'main,research', '--tags', 'web', '--slots', '3',...(manual?['--address-hours','0']:[]));
     assert.equal(result.status, 0, result.log);
     const path = root + '/' + id + '.env';
     assert.equal(statSync(path).mode & 0o777, 0o600);
     const { WORKER_TOKEN: token, ...settings } = parseEnv(readFileSync(path, 'utf8'));
+    assert.equal(locationStore(root,id,url,token).nativeState().addressHours,manual?0:1);
+    if(!manual)assert.match(result.log,/Apple 地图.*--address-hours 0/);
     assert.deepEqual(settings, { POOL_URL: url, WORKER_ID: id, AGENTS: 'main,research', TAGS: 'web', SLOTS: '3' });
     assert.ok(!result.log.includes(code) && !result.log.includes(token));
     const heartbeat = await fetch(url + '/api/worker/heartbeat', {
@@ -87,7 +94,7 @@ test('invalid options, redirects and malformed tokens cannot create credential f
   for (const args of [
     ['http://example.invalid', 'mini', code], [url, '../mini', code], [url, 'server', code],
     [url, 'mini', code, '--tags', 'web\nSLOTS=1'], [url, 'mini', code, '--slots', '65'],
-    [url, 'mini', 'short'], [url, 'mini', code, '--ca', 'bad.pem'],
+    [url,'mini',code,'--address-hours','2'],[url,'mini',code,'--address-hours','01'],[url, 'mini', 'short'], [url, 'mini', code, '--ca', 'bad.pem'],
   ]) {
     const result = await enroll(...args);
     assert.equal(result.status, 1);

@@ -3,6 +3,7 @@ import { openSync, closeSync, writeFileSync, readFileSync, unlinkSync, fsyncSync
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
 import { parseArgs } from 'node:util';
+import { locationStore } from '../lib/worker-network.mjs';
 
 export class EnrollmentError extends Error {}
 function requireValue(ok, message) {
@@ -14,10 +15,10 @@ function settings() {
   let values;
   try {
     ({ values } = parseArgs({ options: {
-      url: string, id: string, agents: string, tags: string, slots: string, ca: string,
+      url: string, id: string, agents: string, tags: string, slots: string, ca: string, 'address-hours': string,
     } }));
   } catch {
-    throw new EnrollmentError('用法 node ops/enroll.mjs --url https://pool.example.com --id mini-01 [--agents main] [--tags web] [--slots 2] [--ca ops/root.crt]');
+    throw new EnrollmentError('用法 node ops/enroll.mjs --url https://pool.example.com --id mini-01 [--agents main] [--tags web] [--slots 2] [--ca ops/root.crt] [--address-hours 0|1|6|12]');
   }
   const { id, slots = '2' } = values;
   const url = URL.parse(values.url);
@@ -42,7 +43,10 @@ function settings() {
     catch { throw new EnrollmentError('无法读取内部 CA 证书'); }
     requireValue(ca.includes('-----BEGIN CERTIFICATE-----'), '请提供 PEM 格式的内部 CA 证书');
   }
-  return { id, agents, tags, slots, origin: url.origin, ca };
+  const hours=values['address-hours']??'1';
+  requireValue(['0','1','6','12'].includes(hours),'地址更新间隔应为 0、1、6 或 12 小时。');
+  if(hours!=='0')process.stderr.write('首次登记后，macOS 授权定位时每 '+hours+' 小时自动更新参考地址。坐标保留三位小数并发送给 Apple 地图，地址对调度端管理员可见。仅手动查址请用 --address-hours 0。\n');
+  return { id, agents, tags, slots, origin: url.origin, ca, addressHours:Number(hours) };
 }
 
 async function readCode() {
@@ -132,17 +136,18 @@ export function dispatchOptions({followAgents=false,slotCeiling=null},slots) {
 
 export async function enroll(options = settings(), suppliedCode) {
   const markCa = typeof options.internal === 'boolean';
-  const { id, origin, agents, tags, slots } = options;
+  const { id, origin, agents, tags, slots, addressHours=1 } = options;
+  requireValue([0,1,6,12].includes(addressHours),'地址更新间隔应为 0、1、6 或 12 小时。');
   const {followAgents,slotCeiling}=dispatchOptions(options,slots);
   const code = suppliedCode === undefined ? await readCode() : suppliedCode;
   requireValue(typeof code==='string' && /^[A-Za-z0-9_-]{32}$/.test(code), '请核对 32 位一次性接入码');
   const target = new URL(`./${id}.env`, import.meta.url);
   // Reserve the output before spending a single-use invitation. No overwrite or symlink traversal.
-  let fd;
+  let fd, token;
   try { fd = openSync(target, 'wx', 0o600); }
   catch { throw new EnrollmentError(`无法独占创建 ops/${id}.env，请检查已有文件和目录权限。未提交接入码。`); }
   try {
-    const token = await redeem(options, code);
+    token = await redeem(options, code);
     const extra=[];
     if(markCa)extra.push('WORKER_INTERNAL_CA='+(options.internal?'1':'0'));
     if(followAgents)extra.push('WORKER_FOLLOW_AGENTS=1');
@@ -161,7 +166,13 @@ ${extra.length ? extra.join('\n')+'\n' : ''}`);
   } finally {
     closeSync(fd);
   }
-  if (!markCa) console.log(`已登记 ${id}，凭据仅存于 ops/${id}.env。启动 Worker 后节点才会上线。`);
+  // The code has already been redeemed. Never discard credentials or suggest
+  // redeeming again if the optional local preference cannot be created.
+  let warning='';
+  try { locationStore(import.meta.dirname,id,origin,token).initializeAddress(addressHours); }
+  catch { warning='参考地址设置未写入。请在执行机控制台「文件与网络」核对原设置与目录权限，无需重新登记。'; }
+  if (!markCa) console.log(`已登记 ${id}，凭据仅存于 ops/${id}.env。启动 Worker 后节点才会上线。`+warning);
+  return warning;
 }
 
 if (import.meta.main) enroll().catch(error => {

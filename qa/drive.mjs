@@ -137,7 +137,7 @@ try{
     await p.waitForSelector(entry);
     const snapshot=async name=>{
       if(!process.argv.includes('--device-screenshots'))return;
-      const out=join(projectTmp,'rc115');mkdirSync(out,{recursive:true});
+      const out=join(projectTmp,'rc116');mkdirSync(out,{recursive:true});
       await p.waitForSelector('#toast',{state:'hidden'});
       await p.screenshot({animations:'disabled',path:join(out,name+'.png')});
     };

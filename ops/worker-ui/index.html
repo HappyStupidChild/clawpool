@@ -56,6 +56,17 @@
           <select id="profile" autocomplete="off"></select>
         </div>
       </div>
+      <section class="card" id="accessRequest" aria-labelledby="requestTitle" hidden>
+        <div>
+          <h2 id="requestTitle"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg>升级后的托管申请</h2>
+          <p id="requestNote"></p>
+          <p class="attention" id="requestIssue" hidden></p>
+        </div>
+        <div class="actions">
+          <button type="button" id="requestDecline">拒绝本次申请</button>
+          <button type="button" class="primary" id="requestReview" aria-haspopup="dialog">核对授权范围</button>
+        </div>
+      </section>
       <div class="layout" id="configPanel">
         <section class="card" id="editor" aria-labelledby="heading">
           <div class="line sectionHead">
@@ -156,6 +167,14 @@
           <div id="review" hidden>
             <h3>预检通过，请核对授权范围</h3>
             <dl id="summary"></dl>
+            <label for="initialAddressHours">参考地址更新</label>
+            <select id="initialAddressHours" autocomplete="off" aria-describedby="initialAddressHelp">
+              <option value="1" selected>每 1 小时（默认）</option>
+              <option value="6">每 6 小时</option>
+              <option value="12">每 12 小时</option>
+              <option value="0">仅管理员手动查询</option>
+            </select>
+            <p id="initialAddressHelp">授权 macOS 定位后，自动查址会将保留三位小数的坐标发给 Apple 地图，调度端管理员可查看参考地址。选择「仅管理员手动查询」可关闭自动查址，登记后可在「文件与网络」关闭定位。</p>
             <label for="code">一次性接入码</label>
             <input type="password" id="code" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="只粘贴管理员为本机签发的 32 位接入码">
             <p id="limit"></p>
@@ -278,7 +297,7 @@
               <option value="6">每 6 小时</option>
               <option value="12">每 12 小时</option>
             </select>
-            <p id="addressHelp">自动更新会将保留三位小数的经纬度发给 Apple 地图，并向调度端管理员显示参考地址。定位变化时提前查询。选择仅手动可停止自动查询。</p>
+            <p id="addressHelp">新登记默认每 1 小时更新参考地址。升级保留原设置。自动更新会将保留三位小数的经纬度发给 Apple 地图，并向调度端管理员显示参考地址。定位变化时提前查询。选择仅手动可停止自动查询。</p>
             <div class="actions"><button type="button" id="saveAddress" disabled>保存地址更新设置</button></div>
           </div>
           <p id="locationHint" role="status"></p>
@@ -350,6 +369,32 @@
     </div>
     <footer>仅限本机使用。空闲 30 分钟后面板服务自动退出，关闭面板不会停止 Worker。</footer>
   </main>
+  <dialog id="requestDialog" aria-labelledby="requestHeading">
+    <form id="requestForm" method="dialog" autocomplete="off">
+      <h2 id="requestHeading" tabindex="-1" autofocus>核对托管申请</h2>
+      <p id="requestTarget"></p>
+      <p class="attention">确认后，调度端管理员可以直接执行下列操作。权限持续有效，申请过期不会撤销已保存的授权。可在本机各模块单独关闭。</p>
+      <h3>智能体与 OpenClaw</h3>
+      <ul id="requestDelegation"></ul>
+      <h3>远程管理</h3>
+      <ul id="requestRemote"></ul>
+      <h3>设备配置与文件</h3>
+      <ul id="requestDevice"></ul>
+      <p id="requestExclusions">不改变智能体名单、并发值、独立目录与工作区授权、服务商地址和密钥管理。不会开启系统隐私权限、密码管理、远程桌面、电源控制或任意命令权限。</p>
+      <label id="requestLocation" class="tick" hidden>
+        <input type="checkbox" id="requestHourly">
+        <span>另将参考地址改为每 1 小时自动更新。允许将保留三位小数的坐标发给 Apple 地图，调度端管理员可查看地址。</span>
+      </label>
+      <p id="requestLocationHint"></p>
+      <label id="requestConfirmLabel" for="requestConfirm"></label>
+      <input id="requestConfirm" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p id="requestError" role="alert" hidden></p>
+      <div class="actions">
+        <button id="requestCancel" type="button">暂不处理</button>
+        <button id="requestApply" class="primary" type="submit">确认授权</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="delegationDialog" aria-labelledby="delegationHeading">
     <form id="delegationForm" method="dialog" autocomplete="off">
       <h2 id="delegationHeading">编辑托管范围</h2>

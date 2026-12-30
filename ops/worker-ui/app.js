@@ -214,6 +214,7 @@ function showHealth(data) {
   showDelegation(data);
   showUpgradeAccess(data.config,data.delegation?.grants.upgrades,data);
   showPolicy(data);
+  showAccessRequest(data);
   const opt=data.remoteUpdate;
   $('workerPermission').hidden=!registered||!opt;
   $('allowUpdates').hidden=!opt?.available||opt.enabled||!data.config?.outbox;
@@ -742,7 +743,7 @@ $('enroll').onclick = ()=>run('正在向调度端登记，请勿关闭此页面�
   if(!/^[a-zA-Z0-9_-]{32}$/.test(code)) throw Error('请核对 32 位接入码，仅含英文字母、数字、下划线或短横线。');
   const {ticket} = preflight;
   let result;
-  try { result = await api('enroll',{ticket,code}); }
+  try { result = await api('enroll',{ticket,code,addressHours:Number($('initialAddressHours').value)}); }
   finally { editMode(); }
   return afterWrite(result.id,result.message);
 });
@@ -774,6 +775,93 @@ const delegationOptions={
   models:['切换本机模型','允许选用本机已配置的模型。服务商地址和密钥管理仍需单独授权。'],
   skills:['管理已安装技能','允许调整本机已安装技能的开关和智能体技能范围。'],
   upgrades:['升级 OpenClaw 稳定版','允许升级到本机检测出的官方稳定版。Worker 自身的远程升级需要单独授权。']
+};
+const requestDialog=$('requestDialog');
+let reviewingRequest;
+function showAccessRequest({accessRequest:r,config}){
+  $('accessRequest').hidden=!r;
+  if(!r)return;
+  set('requestNote',config.id+' · Worker '+r.version+' · '+new Date(r.expiresAt).toLocaleString()+' 前有效。请在本机作出选择，升级本身不会改变权限。');
+  set('requestIssue',r.problem);
+  $('requestReview').disabled=!!r.problem;
+}
+function requestRows(target,items){
+  $(target).replaceChildren(...items.map(([prior,text])=>{
+    const item=document.createElement('li'),label=document.createElement('strong');
+    label.className=prior===true?'prior':'';
+    label.textContent=prior===null?'未包含':prior?'已开启':'将开启';
+    item.append(label,document.createTextNode(text));
+    return item;
+  }));
+}
+function readyForRequest(){
+  if(!status?.accessRequest||closed||busy)return false;
+  if(changed()||conflict){
+    configWarning('请先保存或还原本机接单配置，再核对托管申请。');
+    return false;
+  }
+  return discardable();
+}
+function answerRequest(decision,confirm,hourly=false){
+  const {config:{id,revision},accessRequest:{operation,preview}}=status;
+  run('正在核对本机申请和授权状态…',async()=>{
+    let result;
+    try{result=await api('access',{id,revision,operation,preview,decision,confirm,hourly});}
+    catch(error){
+      // Some independent grants may already have been persisted.
+      try{await load(id);}catch{$('workspace').hidden=true;}
+      throw error;
+    }
+    return afterWrite(id,result.message);
+  });
+}
+$('requestDecline').onclick=()=>{
+  if(readyForRequest()&&window.confirm('拒绝 '+status.config.id+' 的本次托管申请？当前设置不会改变。'))
+    answerRequest('declined');
+};
+$('requestReview').onclick=()=>{
+  if(!readyForRequest()||status.accessRequest.problem)return;
+  reviewingRequest=status;
+  const {config,delegation,remote,share,policy,network,accessRequest:r}=status;
+  set('requestTarget',config.id+' · '+config.url+' · Worker '+r.version+' · 操作号 '+r.operation);
+  requestRows('requestDelegation',delegationKeys.map(k=>[delegation.grants[k],delegationOptions[k][1]]));
+  requestRows('requestRemote',Object.entries(remote.labels).map(([key,label])=>[remote.grants[key],label]));
+  requestRows('requestDevice',[
+    ...(policy?[
+      [policy.permissions.runtime,'调整并发、超时与本机允许的主模型、备用模型和图像模型。'],
+      [policy.permissions.mac,'临时防止 Mac 休眠，每次最多 8 小时。']
+    ]:[[null,'未能核对本机设备配置模块，跳过运行参数与临时防休眠。']]),
+    [share.volumeMode==='write','读取并新增磁盘文件，含合规点号文件及后续挂载的本地数据卷。启动磁盘根目录只读。禁止删除和覆盖。']
+  ]);
+  $('requestHourly').checked=false;
+  $('requestLocation').hidden=!network?.enabled||network.addressHours===1;
+  set('requestLocationHint',!network?.enabled?'不更改本机定位设置。':network.addressHours===1?'参考地址仍每 1 小时更新。':
+    '不勾选则保留当前设置（'+(network.addressHours?'每 '+network.addressHours+' 小时':'仅手动查询')+'）。');
+  set('requestConfirmLabel','请输入当前节点 ID「'+config.id+'」确认以上授权');
+  $('requestConfirm').value='';
+  set('requestError','');
+  requestDialog.showModal();
+  // Start at the complete scope list, not at the checkbox or confirmation.
+  $('requestHeading').focus({preventScroll:true});
+  requestDialog.scrollTop=0;
+};
+$('requestCancel').onclick=()=>requestDialog.close();
+requestDialog.onclose=()=>{
+  reviewingRequest=undefined;
+  $('requestConfirm').value='';
+  $('requestHourly').checked=false;
+};
+$('requestForm').onsubmit=e=>{
+  e.preventDefault();
+  if(!reviewingRequest||reviewingRequest!==status||closed||busy)return;
+  const confirm=$('requestConfirm').value.trim();
+  if(confirm!==status.config.id){
+    set('requestError','输入与当前节点 ID 不一致，请重新核对。');
+    $('requestConfirm').focus();return;
+  }
+  const hourly=!$('requestLocation').hidden&&$('requestHourly').checked;
+  requestDialog.close();
+  answerRequest('accepted',confirm,hourly);
 };
 const delegationDialog=$('delegationDialog'),delegationKeys=Object.keys(delegationOptions);
 let editingDelegation;

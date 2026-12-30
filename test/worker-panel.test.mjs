@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync,statSync,appendFileSync,writeFileSync} from 'node:fs';
+import {existsSync,statSync,appendFileSync,writeFileSync,mkdirSync,unlinkSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {releaseVersion} from '../lib/protocol.mjs';
+import {locationStore} from '../lib/worker-network.mjs';
+import {localShare} from '../lib/worker-share.mjs';
 import {dirname,join} from 'node:path';
-import {writeDispatchNotice} from '../lib/dispatch-settings.mjs';
+import {writeDispatchNotice,writeAccessRequest,readAccessRequest} from '../lib/dispatch-settings.mjs';
 import {workerFixture} from '../qa/worker-fixture.mjs';
 
 test('local Worker UI verifies the launch and preflight, redeems once and edits only the current revision',async t=>{
@@ -40,7 +44,10 @@ test('local Worker UI verifies the launch and preflight, redeems once and edits 
   await api('enroll',{ticket:first.ticket,code},400);
   assert.ok(!existsSync(file));
   const {ticket}=await api('check',{config});
+  await api('enroll',{ticket,code,addressHours:2},400);
+  await api('enroll',{ticket,code,addressHours:null},400);
   await api('enroll',{ticket,code});
+  assert.equal((await api('status',{id:config.id})).network.addressHours,1);
   await api('enroll',{ticket,code},400);
   assert.equal(statSync(file).mode&0o777,0o600);
   await api('check',{config},400);
@@ -172,7 +179,8 @@ test('v2 bundle keeps the invitation separate from locally confirmed settings',a
   }
   const {ticket}=await api('check',request);
   assert.ok(!existsSync(file));
-  const confirmed=await api('enroll',{ticket,code});
+  const confirmed=await api('enroll',{ticket,code,addressHours:0});
+  assert.equal((await api('status')).network.addressHours,0);
   assert.match(confirmed.message,/调度端勾选智能体并开启接单/);
   assert.equal(read().AGENTS,'qc');
   assert.equal(read().TAGS,'review');
@@ -202,4 +210,114 @@ test('new enrollment records explicit dispatch consent with the original private
   const {config:saved}=await api('status',{id:config.id});
   assert.equal(saved.followAgents,true);
   assert.equal(saved.slotCeiling,8);
+});
+
+async function requestFixture(t,withPolicy=true){
+  const {panel,file,config,code,close,read,home}=await workerFixture({withPolicy});
+  t.after(close);
+  const {origin}=panel,id=config.id,dir=dirname(file);
+  const headers={origin,authorization:'Bearer '+new URL(panel.url).hash.slice(1),'content-type':'application/json'};
+  const api=async(action,body={},status=200)=>{
+    const r=await fetch(origin+'/api/'+action,{method:'POST',headers,body:JSON.stringify(body)});
+    const value=await r.json();
+    assert.equal(r.status,status,action+' '+(value.error??''));
+    if(existsSync(file))assert(!JSON.stringify(value).includes(read().WORKER_TOKEN));
+    return value;
+  };
+  const {ticket}=await api('check',{config});
+  await api('enroll',{ticket,code,addressHours:0});
+  const args=[dir,id,config.url,read().WORKER_TOKEN];
+  const propose=(version=releaseVersion)=>writeAccessRequest(...args,{version,operation:randomUUID(),expiresAt:Date.now()+3600000});
+  const decision=()=>readAccessRequest(...args)?.decision;
+  const prepare=async()=>{
+    const {config,accessRequest}=await api('status',{id});
+    return {id,revision:config.revision,operation:accessRequest.operation,preview:accessRequest.preview,
+      confirm:id,decision:'accepted',hourly:false};
+  };
+  return {api,dir,id,home,file,read,args,propose,decision,prepare};
+}
+
+test('local approval requires a fresh matching upgrade request and never grants on its own',async t=>{
+  const {api,file,id,read,args,propose,decision,prepare}=await requestFixture(t);
+  assert.equal((await api('status')).accessRequest,null);
+  propose();
+  const initial=await prepare();
+  await api('access',initial,400);
+  assert.equal(decision(),'pending');
+  appendFileSync(file,'WORKER_MANAGED=1\nWORKER_UPGRADES=2026.12.17\n');
+  const env=read();
+  await api('access',initial,400);
+  const active=await prepare();
+  for(const changes of [{confirm:'other'},{operation:randomUUID()},{preview:null},{decision:'custom'},
+    {hourly:1},{grants:{mac:true}},{confirm:undefined},{revision:'wrong'}]){
+    await api('access',{...active,...changes},400);
+  }
+  const location=locationStore(...args);
+  location.setNative(false);
+  await api('access',active,400);
+  const disabled=await prepare();
+  await api('access',{...disabled,hourly:true},400);
+  const unchanged=await api('status');
+  assert(!Object.values(unchanged.delegation.grants).some(Boolean));
+  assert(!Object.values(unchanged.remote.grants).some(Boolean));
+  assert.equal(unchanged.share.volumeMode,'off');
+  assert.equal(unchanged.policy.permissions.mac,false);
+  assert.equal(unchanged.network.enabled,false);
+  await api('access',{...disabled,decision:'declined'});
+  await api('access',disabled,400);
+  assert.equal(decision(),'declined');
+  assert.equal((await api('status')).accessRequest,null);
+  propose('2.0.0');
+  const mismatch=await prepare();
+  await api('access',mismatch,400);
+  assert.deepEqual(read(),env);
+});
+
+test('scoped approval preserves custom shares and permits deliberate recovery after a partial save',async t=>{
+  const {api,dir,id,home,file,read,args,propose,decision,prepare}=await requestFixture(t);
+  appendFileSync(file,'WORKER_MANAGED=1\nWORKER_UPGRADES=2026.12.17\n');
+  const env=read();
+  propose();
+  const old=await prepare();
+  const disk=localShare(...args,()=>[{id:'main',workspace:join(home,'workspace')}]);
+  const before=disk.save('initial','read',['main'],'read',[],'read');
+  await api('access',old,400);
+  const fresh=await prepare();
+  const lock=join(dir,'.worker-delegation',id+'.remote.json.pending');
+  mkdirSync(dirname(lock),{mode:0o700,recursive:true});
+  writeFileSync(lock,'busy',{mode:0o600});
+  const partial=await api('access',fresh,400);
+  assert.match(partial.error,/已保存.*设备配置.*智能体托管.*远程管理.*未确认/);
+  assert.equal(decision(),'pending');
+  assert.deepEqual(disk.state(),before);
+  unlinkSync(lock);
+  await api('access',fresh,400);
+  const retry=await prepare();
+  await api('access',{...retry,hourly:true});
+  const after=await api('status');
+  assert.equal(decision(),'accepted');
+  assert.equal(after.accessRequest,null);
+  assert(Object.values(after.delegation.grants).every(Boolean));
+  assert(Object.values(after.remote.grants).every(Boolean));
+  assert.deepEqual(after.policy.permissions,{runtime:true,mac:true,providers:[]});
+  assert.equal(after.network.addressHours,1);
+  const saved=disk.state();
+  assert.deepEqual(saved,{...before,revision:saved.revision,volumeMode:'write'});
+  assert.throws(()=>disk.setVolumeMode(before.revision,'off'));
+  assert.deepEqual(read(),env);
+  await api('access',retry,400);
+});
+
+test('missing device policy skips that scope and approval leaves manual addresses unchanged',async t=>{
+  const {api,file,propose,prepare,decision}=await requestFixture(t,false);
+  appendFileSync(file,'WORKER_MANAGED=1\n');
+  propose();
+  const request=await prepare();
+  await api('access',request);
+  assert.equal(decision(),'accepted');
+  const status=await api('status');
+  assert.equal(status.network.addressHours,0);
+  assert.equal(status.policy,null);
+  assert.equal(status.share.volumeMode,'write');
+  assert.equal(status.delegation.grants.upgrades,true);
 });

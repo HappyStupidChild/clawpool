@@ -10,11 +10,12 @@ import {readdirSync,chmodSync,copyFileSync,existsSync,mkdirSync,mkdtempSync,read
 import {join,resolve} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {releaseVersion} from '../lib/protocol.mjs';
-import {workerInstaller} from '../lib/worker-installer.mjs';
+import {workerInstaller,workerSlotRepair} from '../lib/worker-installer.mjs';
 import {signingInput,workerVerifier} from '../lib/worker-release.mjs';
 
 function fixture(t){
-  const temp=resolve('.local/tmp');
+  const parent=resolve('.local/tmp'),requested=resolve(process.env.TMPDIR||parent);
+  const temp=requested.startsWith(parent+'/')?requested:parent;
   mkdirSync(temp,{recursive:true});
   const root=mkdtempSync(join(temp,'installer-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -42,9 +43,11 @@ function fixture(t){
     writeFileSync(join(source,'lib/protocol.mjs'),'export const releaseVersion='+JSON.stringify(version));
     writeFileSync(join(source,'lib/worker.mjs'),broken?'not javascript':
       'import {releaseVersion} from "./protocol.mjs"; export const startWorker=()=>({version:releaseVersion,where:import.meta.dirname})');
+    for(const name of ['worker-installer','worker-release','startup'])
+      copyFileSync('lib/'+name+'.mjs',join(source,'lib',name+'.mjs'));
     if(runtime){
       for(const dir of [root,source]){
-        for(const name of ['worker','worker-network','worker-share','managed-operations','native-location','locator-macos','power','protocol','outbox','return-queue','accounting'])
+        for(const name of ['worker','worker-installer','worker-release','startup','dispatch-settings','worker-network','worker-share','managed-operations','native-location','locator-macos','power','protocol','outbox','return-queue','accounting'])
           copyFileSync('lib/'+name+'.mjs',join(dir,'lib',name+'.mjs'));
         writeFileSync(join(dir,'lib/power.mjs'),'export const createPower=()=>({inspect:async()=>null})');
         // The only substituted boundary is local host discovery. No OpenClaw or
@@ -54,6 +57,21 @@ function fixture(t){
           export function createMachine(){return {roster:['main'],setDispatch(){},async refresh(){
             this.snapshot={ready:true,startup:{worker:'ready'}}
           }}}`);
+      }
+      if(runtime==='repair'){
+        // Exercise real signed code and HTTP heartbeats with isolated macOS
+        // discovery and the private test key's public half.
+        const key=publicKey.export({format:'pem',type:'spki'});
+        copyFileSync('lib/worker-installer.mjs',join(source,'lib/slot-engine.mjs'));
+        writeFileSync(join(source,'lib/worker-installer.mjs'),`
+          import {workerSlotRepair} from './slot-engine.mjs';
+          import {workerVerifier} from './worker-release.mjs';
+          export {testRepair as workerSlotRepair};
+          function testRepair(input){
+            return workerSlotRepair(input,{platform:'darwin',source:()=>false,service:async()=>true,
+              verifyBundle:workerVerifier(${JSON.stringify(key)})});
+          }`);
+        writeFileSync(join(source,'lib/native-location.mjs'),'export const nativeMonitor=()=>null;');
       }
       const path=join(source,'lib/protocol.mjs');
       writeFileSync(path,readFileSync(path,'utf8').replace(releaseVersion,version));
@@ -66,7 +84,7 @@ function fixture(t){
     const signature=sign(null,signingInput(version,sha256),privateKey).toString('base64');
     return {kind:'worker.update',args,id:randomUUID(),bundle:{...args,signature,zip:bytes.toString('base64')}};
   }
-  return {root,base,updates,marker,config,make,update,setTime:t=>clock=t};
+  return {root,base,updates,marker,config,make,update,verifyBundle:workerVerifier(publicKey),setTime:t=>clock=t};
 }
 
 const ready=()=>true;
@@ -260,4 +278,166 @@ test('successive signed upgrades keep one runtime, reclaim aborted writes and is
   assert.equal(count(),1);
   assert.ok(!existsSync(temp)&&existsSync(other)&&existsSync(link));
   assert.equal(readFileSync(f.config,'utf8'),'local-only');
+});
+
+async function repairFixture(t){
+  const f=fixture(t),cmd=f.update('92.0.0');
+  await stage(f,cmd);
+  const installer=f.make(),slot=(await installer.start())();
+  const {workerSlotRepair:fromSlot}=await import(join(slot.where,'worker-installer.mjs'));
+  const input={root:f.root,id:'mini-01',configured:true,persistent:true,installer};
+  const opts={platform:'darwin',source:()=>false,service:async()=>true,verifyBundle:f.verifyBundle};
+  const helper=(extras={},controls={})=>fromSlot({...input,...controls},{...opts,...extras});
+  const report=()=>installer.report('ready');
+  const repair=helper();
+  assert.equal(repair.available(report()),false);
+  installer.confirm();
+  assert.equal(repair.available(report()),true);
+  const command={...cmd,id:randomUUID(),args:{...cmd.args,repair:true}};
+  const file=join(f.updates,'mini-01.runtime/state.json');
+  return {f,installer,report,repair,helper,input,opts,cmd,command,slot,file};
+}
+
+test('same-release repair pins the active signed runtime and only a fresh launch presents its new operation proof',async t=>{
+  const {f,report,repair,cmd,command,slot,file}=await repairFixture(t);
+  const old=report();
+  const before=JSON.parse(readFileSync(file));
+  await repair.stage(command,ready);
+  assert.deepEqual(report(),old);
+  assert.equal(repair.available(report()),false);
+  await assert.rejects(repair.stage({...command,id:randomUUID()},ready));
+  const result={...cmd.args,id:command.id,outcome:'activated'};
+  assert.deepEqual(JSON.parse(readFileSync(file)),{...before,result});
+  assert.ok(existsSync(join(slot.where,'worker.mjs')));
+  assert.equal(readFileSync(f.config,'utf8'),'local-only');
+  assert.equal(readFileSync(f.base,'utf8'),'export const startWorker=()=>"base"');
+  const next=f.make(),loaded=(await next.start())();
+  assert.notEqual(loaded.where,slot.where);
+  assert.equal(loaded.version,cmd.args.version);
+  assert.equal(next.trial,false);
+  assert.deepEqual(next.report('ready').result,result);
+  assert.equal(existsSync(slot.where),false);
+});
+
+test('slot repair refuses unrelated trees, missing grants, stale, changed and untrusted same-version requests',async t=>{
+  const {f,installer,helper,report,input,opts,repair,cmd,command,file}=await repairFixture(t);
+  const original=readFileSync(file);
+  assert.equal(workerSlotRepair(input,opts),undefined);
+  assert.equal(helper({platform:'linux'}),undefined);
+  assert.equal(helper({},{configured:false}),undefined);
+  assert.equal(helper({},{persistent:false}),undefined);
+  assert.equal(helper({},{id:'mini-02'}),undefined);
+  assert.equal(helper({source:()=>true}).available(report()),false);
+  assert.equal(repair.available(installer.report('unknown')),false);
+  assert.equal(repair.available({...report(),result:undefined}),false);
+  assert.equal(repair.available({...report(),result:{...report().result,id:randomUUID()}}),false);
+  assert.equal(helper({verifyBundle:undefined}).available(report()),false);
+  const {args,bundle}=command;
+  const changed=f.update(args.version,true);
+  const different={...changed,args:{...changed.args,repair:true}};
+  const downgrade=f.update('91.0.0');
+  assert.notEqual(changed.args.sha256,args.sha256);
+  for(const other of [
+    cmd,{...command,id:cmd.id},{...command,kind:'upgrade'},{...command,id:'../base'},
+    {...command,args:cmd.args},{...command,args:{...args,repair:false}},
+    {...command,args:{...args,unknown:true}},{...command,args:{...args,sha256:'0'.repeat(64)}},
+    {...command,bundle:{...bundle,signature:'a'.repeat(88)}},{...command,bundle:{...bundle,zip:'dGVzdA=='}},
+    different,{...downgrade,args:{...downgrade.args,repair:true}}
+  ])await assert.rejects(repair.stage(other,ready));
+  await assert.rejects(helper({service:async()=>false}).stage(command,ready));
+  await assert.rejects(repair.stage(command,()=>false));
+  let idle=true;
+  await assert.rejects(helper({service:async()=>{idle=false;return true;}}).stage(command,()=>idle));
+  assert.deepEqual(readFileSync(file),original);
+  await assert.rejects(helper({service:async()=>{unlinkSync(f.marker);return true;}}).stage(command,ready));
+  assert.equal(repair.available(report()),false);
+  assert.deepEqual(readFileSync(file),original);
+});
+
+test('slot repair checks private paths and preserves changed, pending or invalid activation state',async t=>{
+  const {f,helper,report,repair,command,slot,file}=await repairFixture(t);
+  const saved=JSON.parse(readFileSync(file));
+  for(const invalid of [
+    {...saved,id:'other'},{...saved,active:undefined},{...saved,pending:command},
+    {...saved,result:{...saved.result,outcome:'rolledBack'}},
+    {...saved,active:{...saved.active,signature:'a'.repeat(88)}}
+  ]){
+    writeFileSync(file,JSON.stringify(invalid));
+    assert.equal(repair.available(report()),false);
+    await assert.rejects(repair.stage(command,ready));
+    assert.equal(readFileSync(file,'utf8'),JSON.stringify(invalid));
+  }
+  writeFileSync(file,JSON.stringify(saved));
+  for(const path of [slot.where,f.updates,file]){
+    chmodSync(path,path===file?0o644:0o755);
+    assert.equal(repair.available(report()),false);
+    await assert.rejects(repair.stage(command,ready));
+    chmodSync(path,path===file?0o600:0o700);
+  }
+  assert.equal(repair.available(report()),true);
+  const conflicting={...saved,pending:command};
+  await assert.rejects(helper({service:async()=>{writeFileSync(file,JSON.stringify(conflicting));return true;}}).stage(command,ready));
+  assert.deepEqual(JSON.parse(readFileSync(file)),conflicting);
+  unlinkSync(file);symlinkSync(f.config,file);
+  assert.equal(repair.available(report()),false);
+  await assert.rejects(repair.stage(command,ready));
+  assert.equal(readFileSync(f.config,'utf8'),'local-only');
+});
+
+test('polling advertises repair after activation and drains before the next instance confirms the same signed release',async t=>{
+  const f=fixture(t),cmd=f.update('92.0.0',false,'repair');
+  const repair={...cmd,id:randomUUID(),args:{...cmd.args,repair:true}};
+  await stage(f,cmd);
+  const reports=[];
+  const server=createServer(async(req,res)=>{
+    let raw='';
+    for await(const chunk of req)raw+=chunk;
+    const reply={ok:true,deliveryProtocol:1};
+    if(req.url.endsWith('/heartbeat')){
+      const {instance,machine,receipt}=JSON.parse(raw);
+      reports.push({instance,update:machine.workerUpdate,receipt});
+      if(reports.length===2)reply.command=repair;
+    }
+    res.end(JSON.stringify(reply));
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  let running;
+  const savedIP=process.env.WORKER_REPORT_IP;
+  process.env.WORKER_REPORT_IP='0';
+  try{
+    const start=async installer=>(await installer.start())({
+      id:'mini-01',agents:['main'],token:'a'.repeat(40),directory:f.root,outboxDirectory:f.root,installer,
+      dispatch:{read:()=>({agents:['main'],tags:[],slots:1,slotCeiling:1,followAgents:false}),notify(){}},
+      volumeSource:()=>[],url:'http://127.0.0.1:'+server.address().port,heartbeatMs:40,intervalMs:20,log:()=>{}
+    });
+    async function until(done){
+      for(let i=0;i<250;i++){
+        if(done())return;
+        await wait(20);
+      }
+      assert.fail('timed out waiting for slot repair');
+    }
+    running=await start(f.make());
+    const file=join(f.updates,'mini-01.runtime/state.json');
+    await until(()=>JSON.parse(readFileSync(file)).result?.id===repair.id);
+    await running.stop();
+    assert.equal(reports[0].update.repair,undefined);
+    assert.equal(reports[0].update.reason,'activating');
+    assert.equal(reports[1].update.repair,true);
+    assert.equal(reports[1].update.result.id,cmd.id);
+    const boundary=reports.length;
+    assert.ok(reports.every(r=>!r.receipt&&r.update.result?.id!==repair.id));
+    running=await start(f.make());
+    await until(()=>reports.length>boundary);
+    const fresh=reports[boundary];
+    assert.notEqual(fresh.instance,reports[1].instance);
+    assert.equal(fresh.update.repair,true);
+    assert.deepEqual(fresh.update.result,{...cmd.args,id:repair.id,outcome:'activated'});
+  }finally{
+    if(savedIP===undefined)delete process.env.WORKER_REPORT_IP;
+    else process.env.WORKER_REPORT_IP=savedIP;
+    await running?.stop();
+    await new Promise(done=>server.close(done));
+  }
 });

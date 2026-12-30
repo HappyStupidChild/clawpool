@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {basename,join} from 'node:path';
 import {rootCertificates} from 'node:tls';
 import {promisify} from 'node:util';
-const releaseVersion='1.0.0-rc.115'; // Panel can update independently of the root loader.
+const releaseVersion='1.0.0-rc.116'; // Panel can update independently of the root loader.
 import {cliEnvironment} from '../lib/machine.mjs';
 import {openClawRelease,newerOpenClaw} from '../lib/protocol.mjs';
 import {inspectStartup} from '../lib/startup.mjs';
@@ -179,6 +179,108 @@ function manager(clock,picker,volumeSource){
     ensure(!present(join(dir,id+'.env')),'本机已有该节点的文件，请先核对原登记，未覆盖。');
     ensure(!savedIds().length,'此目录已有登记，请先核对原节点。');
   }
+  // These lists form a closed profile. A new scope introduced by a future
+  // Worker must never be enabled by an older confirmation screen.
+  const delegationKeys=['create','agents','slots','models','skills','upgrades'];
+  const remoteKeys=['mac','claw','apps','startup','updates','agents','workspaceRead','workspace','plugins','channels','sessions','cron','market'];
+  const complete=(keys,item)=>item?.revision&&item.grants&&Object.keys(item.grants).length===keys.length&&
+    keys.every(k=>typeof item.grants[k]==='boolean');
+  const full=keys=>Object.fromEntries(keys.map(k=>[k,true]));
+  function pendingAccess(module,{config,current}){
+    const request=module.readAccessRequest?.(dir,config.id,config.url,current.env.WORKER_TOKEN);
+    return request?.decision==='pending'?request:null;
+  }
+  function accessPlan(request,config,delegation,remote,share,policy,network){
+    if(!request)return null;
+    const problem=!config.managed?'请先在「配置执行机.command」开启受限管理。':
+      request.version!==releaseVersion?'升级申请与当前控制台版本不同，请重开新版控制台。':
+      !complete(delegationKeys,delegation)||!complete(remoteKeys,remote)||!remoteKeys.every(k=>remote.labels[k])||!share?.revision?
+        '请先核对本机托管、远程管理和磁盘授权文件，再重新检测。':'';
+    const preview=createHmac('sha256',revisionKey).update(JSON.stringify([request,config.revision,
+      delegation?.revision,remote?.revision,share?.revision,policy?.revision,network?.locationRevision,
+      network?.enabled,network?.addressHours])).digest('hex');
+    return {...request,problem,preview};
+  }
+  async function answerAccess(body){
+    fields(body,['id','revision','operation','preview','decision','confirm','hourly']);
+    const notices=await import('../lib/dispatch-settings.mjs');
+    const initial=profile(body.id),{config,current}=initial,{id,url}=config,token=current.env.WORKER_TOKEN;
+    const request=pendingAccess(notices,initial);
+    const stale='申请已处理、已失效或本机设置有变化，请重新检测。';
+    ensure(request&&request.operation===body.operation&&body.revision===config.revision,stale);
+    const record=decision=>notices.decideAccessRequest(dir,id,url,token,request.operation,decision);
+    if(body.decision==='declined'){
+      ensure(!body.hourly,'拒绝申请时不能同时修改定位。');
+      record('declined');
+      return {message:'已拒绝本次申请，现有权限保持不变。'};
+    }
+    ensure(config.managed&&body.decision==='accepted'&&body.confirm===id&&typeof body.hourly==='boolean',
+      '请核对受限管理、授权选择和输入的节点 ID。');
+    const [{readDelegation,saveDelegation},{localRemote,saveRemote},{localShare}]=await Promise.all([
+      import('../lib/worker-delegation.mjs'),import('../lib/remote-local.mjs'),import('../lib/worker-share.mjs')
+    ]);
+    const guard=()=>{
+      const live=profile(id),pending=pendingAccess(notices,live);
+      ensure(live.config.revision===config.revision&&pending?.operation===request.operation&&
+        pending.version===request.version&&pending.expiresAt===request.expiresAt,stale);
+    };
+    const policy=await policyView(id),policyModule=policy?await import('../lib/device-policy.mjs'):null;
+    guard();
+    const disk=localShare(dir,id,url,token),location=locationStore(dir,id,url,token);
+    const delegation=readDelegation(dir,id),remote=localRemote(dir,id),share=disk.state();
+    const network=()=>{
+      try{
+        const {enabled,addressHours,request:r}=location.nativeState(clock());
+        return {enabled,addressHours,locationRevision:String(r??'off')};
+      }catch{return null;}
+    };
+    const before=network(),plan=accessPlan(request,config,delegation,remote,share,policy,before);
+    ensure(!plan.problem&&body.preview===plan.preview,stale);
+    ensure(!body.hourly||before?.enabled&&before.addressHours!==1,'请先在本机核对定位授权和地址更新间隔。');
+    // Independent grant stores are atomic individually. Preserve concurrent
+    // edits and report exactly which saves completed if a subsequent one fails.
+    const saved=[];
+    let step='设备配置';
+    try{
+      if(policy&&(!policy.permissions.mac||!policy.permissions.runtime)){
+        await policyModule.savePanelPolicy(dir,id,policy.revision,{...policy.permissions,mac:true,runtime:true});
+        saved.push(step);
+      }
+      step='智能体托管';
+      guard();
+      if(delegationKeys.some(k=>!delegation.grants[k])){
+        saveDelegation(dir,id,delegation.revision,full(delegationKeys));
+        saved.push(step);
+      }
+      step='远程管理';
+      guard();
+      if(remoteKeys.some(k=>!remote.grants[k])){
+        saveRemote(dir,id,remote.revision,full(remoteKeys));
+        saved.push(step);
+      }
+      step='磁盘访问';
+      guard();
+      if(share.volumeMode!=='write'){
+        disk.setVolumeMode(share.revision,'write');
+        saved.push(step);
+      }
+      if(body.hourly){
+        step='地址更新';
+        guard();
+        ensure(network()?.locationRevision===before.locationRevision,stale);
+        location.setNative(true,1);
+        saved.push(step);
+      }
+      step='记录本机决定';
+      guard();
+      record('accepted');
+    }catch{
+      fail((saved.length?'已保存「'+saved.join('、')+'」，不会自动撤销。':'')+
+        '「'+step+'」未确认。请重新检测，核对已生效权限后再决定是否继续。');
+    }
+    return {message:'已在本机确认托管申请。'+(saved.length?'已保存「'+saved.join('、')+'」。':'原有授权已满足本次选择。')+
+      '请核对调度端下一次心跳，可在本机逐项撤销。'};
+  }
   return async function handle(action,body){
     checkDir();
     if(action==='status'){
@@ -226,9 +328,15 @@ function manager(clock,picker,volumeSource){
       }
       const delegation=config?.managed?await delegationView(config.id):null;
       const upgrade=delegation?.grants.upgrades?await upgradeReport(openclaw):null;
-      return {version:releaseVersion,remoteUpdate,policy,delegation,remote,upgrade,network,share,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
+      let accessRequest=null;
+      if(selected)try{
+        const request=pendingAccess(await import('../lib/dispatch-settings.mjs'),selected);
+        accessRequest=accessPlan(request,config,delegation,remote,share,policy,network);
+      }catch{/* Optional notices must not disable granular local settings. */}
+      return {version:releaseVersion,remoteUpdate,policy,delegation,remote,upgrade,network,share,accessRequest,startupRisk:startupRisk(),system,openclaw,profiles,localReady,startup,config,presetIssue,
         dispatchNotice:config?notice(id):null,preset:initial,caFingerprint,knownTags:[...new Set([...(config?.tags||[]),...(initial?.tags||[])])]};
     }
+    if(action==='access')return answerAccess(body);
     if(action==='location'){
       fields(body,['id','revision','enabled','addressHours','locationRevision']);
       const {current,config}=profile(body.id);
@@ -267,7 +375,9 @@ function manager(clock,picker,volumeSource){
       return {...result,ticket,fingerprint};
     }
     if(action==='enroll'){
-      fields(body,['ticket','code']);
+      fields(body,['ticket','code','addressHours']);
+      const {addressHours=1}=body;
+      ensure([0,1,6,12].includes(addressHours),'请核对参考地址更新间隔。');
       const record=pending;
       ensure(record&&body.ticket===record.ticket&&record.until>clock(),'预检已失效，请重新预检。');
       ensure(typeof body.code==='string'&&/^[a-zA-Z0-9_-]{32}$/.test(body.code),'请填写 32 位一次性接入码。');
@@ -278,10 +388,10 @@ function manager(clock,picker,volumeSource){
         if(!present(rootFile))writeFileSync(rootFile,ca,{flag:'wx',mode:0o600});
         ensure(internalCa().fingerprint===fingerprint,'根证书已变化，未提交接入码。');
       }
-      await enroll({id:c.id,origin:c.url,agents:c.agents.join(','),tags:c.tags.join(','),
+      const warning=await enroll({id:c.id,origin:c.url,agents:c.agents.join(','),tags:c.tags.join(','),addressHours,
         slots:c.slots,internal:c.internal,ca,...record.options},body.code);
       return {id:c.id,message:'登记完成。请安装登录自启或手动启动 Worker，随后核对调度端心跳。'+
-        (c.format===registrationFormat?'设备上线后，请在调度端勾选智能体并开启接单。':'')};
+        (c.format===registrationFormat?'设备上线后，请在调度端勾选智能体并开启接单。':'')+(warning||'')};
     }
     if(action==='save'){
       fields(body,['id','revision','agents','tags','slots','slotCeiling','followAgents','noticeRevision']);
@@ -462,7 +572,7 @@ export async function startPanel({clock=Date.now,idleMs=1800000,picker=chooseFol
         const [file,type]=assets.get(req.url);
         return send(200,readFileSync(join(dir,'worker-ui',file)),type);
       }
-      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|location|upgrades|policy|delegation|remote|share|pickFolder|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
+      if(req.method!=='POST'||!/^\/api\/(status|check|enroll|save|location|upgrades|policy|delegation|access|remote|share|pickFolder|probe|service|close)$/.test(req.url))return send(404,{error:'无此接口'});
       if(req.headers.origin!==origin||req.headers.authorization!=='Bearer '+key||
          !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')||
          (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();

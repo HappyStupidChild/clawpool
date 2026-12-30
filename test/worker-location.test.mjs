@@ -12,6 +12,30 @@ test('bounded local IPs without OS identifiers, duplicate, link-local or loopbac
     docker0:[{address:'172.17.0.1'}]})),['10.0.0.9','fd00::ab']);
   assert.deepEqual(localAddresses(()=>{throw Error()}),[]);
 });
+test('fresh enrollment initializes hourly geocoding without changing any prior preference',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'location-init-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const store=()=>locationStore(dir,'mini','https://pool.invalid','one');
+  assert.equal(store().nativeState().addressHours,0);
+  assert.deepEqual(readdirSync(dir),[]);
+  assert.throws(()=>store().initializeAddress(2));
+  store().initializeAddress(1);
+  assert.equal(store().nativeState().addressHours,1);
+  const folder=join(dir,'.worker-location');
+  assert.equal(statSync(folder).mode&0o777,0o700);
+  assert.equal(statSync(join(folder,readdirSync(folder)[0])).mode&0o777,0o600);
+  for(const hours of [0,1,6,12]){
+    store().setNative(true,hours);
+    const before=store().nativeState();
+    assert.throws(()=>store().initializeAddress(1),{code:'EEXIST'});
+    assert.deepEqual(store().nativeState(),before);
+  }
+  store().setNative(false);
+  assert.throws(()=>store().initializeAddress(1),{code:'EEXIST'});
+  assert.equal(store().nativeState().enabled,false);
+  assert.equal(locationStore(dir,'mini','https://pool.invalid','two').nativeState().addressHours,0);
+});
+
 test('local location defaults on, expires, binds to enrollment and stays off across restarts',t=>{
   const dir=mkdtempSync(join(tmpdir(),'location-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));

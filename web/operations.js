@@ -37,6 +37,7 @@ const operationButton=(id,label,style='')=>`<button type="button" id="op${id}" c
 const operationPath=id=>'commands/'+encodeURIComponent(id);
 function operationState(c){
   let caption=commandStates[c.status];
+  if(c.kind==='worker.update'&&c.status==='failed'&&upgradeOutcome(c))caption='原回执失败';
   if(c.kind==='upgrade'&&c.status==='failed'&&upgradeOutcome(c))caption='原回执失败';
   if(c.kind==='upgrade'&&c.status==='done'&&c.message?.startsWith('后续核验通过'))caption='核验成功';
   return `<span class="pill ${esc(c.status)}">${esc(caption)}</span>`;
@@ -140,6 +141,12 @@ function operationControls(c){
 }
 
 function upgradeOutcome(c){
+  if(c.kind==='worker.update'){
+    const n=findNode(c.node);
+    if(!n?.online||!['review','failed'].includes(c.status)||n.workerVersion!==c.args?.version)return '';
+    return n.machine?.workerUpdate?.verifiedOperation===c.id?'新实例、版本和安装包已核验。原记录保留人工处理结果。':
+      '已运行目标版本 '+n.workerVersion+'，尚不能确认本次安装回执。';
+  }
   if(c.kind!=='upgrade')return '';
   if(c.status==='done'&&c.message?.startsWith('后续核验通过'))return '已核验成功';
   if(c.status==='running')return '正在升级或核验，请勿重复提交';
@@ -217,6 +224,9 @@ function operationDetail(c){
       <p>配置记录仅列出变更范围。请核对设备回执与最近上报时间。</p></section>`:''}
     ${c.kind==='worker.update'&&isAdmin()&&!pool.demo?`<section><h3>Worker 版本</h3>
       <p>升级目标 · ${esc(c.args.version)}　最近心跳 · ${esc(findNode(c.node)?.workerVersion||'未上报')}</p>
+      ${upgradeOutcome(c)?'<p>'+esc(upgradeOutcome(c))+'</p>':''}
+      ${c.args.requestFullAccess?'<p>已随包申请最高管理权限。安装核验通过后由机主在执行机控制台决定，申请有效期 24 小时。</p>':''}
+      ${findNode(c.node)?.paused?'<p>设备暂停接单。核对结果后，请在设备详情恢复接单。</p>':''}
       <button type="button" class="simple" id="opWorkerUpdates" data-node="${esc(c.node)}">查看 Worker 版本与升级</button></section>`:''}
     <section><h3>执行消息</h3><p>${esc(c.message||'暂无执行消息')}</p></section>
     <section><h3>人工处理记录</h3>${decisions||'<small>暂无可查记录，早期操作可能未记录处理人。</small>'}</section>

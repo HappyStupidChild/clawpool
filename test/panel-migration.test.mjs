@@ -153,6 +153,7 @@ test('confirmed remote slot updates panel assets without changing the root loade
   syncActivePanel(folder,id,verify);
   assert.match(readFileSync(path('ops/worker-ui/index.html'),'utf8'),/ClawPool Location/);
   assert.ok(readFileSync(path('ops/worker-panel.mjs'),'utf8').includes(releaseVersion));
+  assert.ok(readFileSync(path('lib/dispatch-settings.mjs'),'utf8').includes('readAccessRequest'));
   assert.equal(readFileSync(path('lib/protocol.mjs'),'utf8'),version);
   assert.equal(readFileSync(path('lib/worker-installer.mjs'),'utf8'),'old loader');
   assert.equal(readFileSync(path('worker.mjs'),'utf8'),'old entry');

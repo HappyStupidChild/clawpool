@@ -33,8 +33,8 @@ function beat(id,reason){
     delivery:{pending:0,expired:0,oldestAt:null,fault:false,blocked:false},
     workerVersion:id==='equal'?target.version:id==='newer'?'1.0.0':'1.0.0-rc.99',running:[],
     machine:{fingerprint:createHash('sha256').update(id).digest('hex'),hostname:'Mac',checkedAt:now,
-      ready:true,gateway:true,managed:false,version:'2026.10.3',agents:[{id:'main'}],skills:[],
-      workerUpdate:id==='legacy'?undefined:{protocol:1,enabled:!reason,reason}}});
+      ready:true,gateway:true,managed:['locked','equal'].includes(id),version:'2026.10.3',agents:[{id:'main'}],skills:[],
+      workerUpdate:id==='legacy'?undefined:{protocol:1,enabled:!reason,reason,repair:id==='equal'&&target.version.endsWith('.116')}}});
 }
 let browser;
 try{
@@ -160,6 +160,51 @@ try{
   await go('operationBatches');
   await wait('.obTitle');
   assert.match(await p.innerText('#obPage'),/升级 Worker/);
+  // A timed out operation may be retried only after an explicit review.
+  // Same-version repair is separate from both the normal upgrade and bulk selection.
+  Object.assign(target,{version:'1.0.0-rc.116',sha256:'f'.repeat(64)});
+  beat('equal');beat('locked');
+  fleet.settings('equal',{name:'运营部样机'});
+  fleet.settings('locked',{name:'质检部样机'});
+  const incident='22222222-0000-4000-9000-000000000001';
+  pool.sql("UPDATE nodes SET paused=1 WHERE id='locked'").run();
+  pool.sql("INSERT INTO operations(id,node,kind,args,status,actor,instance,message,createdAt,updatedAt) VALUES(?, 'locked','worker.update',?,'review','admin','prior',?,?,?)")
+    .run(incident,JSON.stringify(target),'没有收到执行结果，请人工核查',now-960000,now-30000);
+  await go('management/versions');
+  await p.evaluate(()=>refresh(false));
+  await wait('[data-wu-fix=equal]');
+  await wait('[data-wu-fix=locked]');
+  await fit();
+  await p.tap('[data-wu-fix=locked]');
+  await wait('#editor[open]');
+  assert.match(await p.innerText('#fields'),/关闭该条超时记录/);
+  const grant='#fields [name=requestFullAccess]';
+  assert.equal(await p.isChecked(grant),false);
+  assert.equal(await p.isDisabled(grant),false);
+  await fit();
+  await p.check(grant);
+  if(process.argv.includes('--screenshots')){
+    const folder=join(root,'rc116');mkdirSync(folder,{recursive:true});
+    for(const width of [1360,390]){
+      await p.setViewportSize({width,height:1000});
+      await p.evaluate(()=>{const e=document.querySelector('#editor');e.scrollTop=0});
+      await p.locator('#editor').screenshot({path:join(folder,'worker-retry'+(width===390?'-mobile':'')+'.png')});
+    }
+  }
+  await p.tap('#save');
+  await wait('.opRow[data-status=queued]');
+  assert.deepEqual(writes.at(-1).args,{...target,requestFullAccess:true,retryOf:incident});
+  assert.equal(pool.sql("SELECT paused FROM nodes WHERE id='locked'").get().paused,1);
+  await go('management/versions');
+  await wait('[data-wu-fix=equal]');
+  await p.tap('[data-wu-fix=equal]');
+  await wait('#editor[open]');
+  assert.equal(await p.isChecked(grant),false);
+  assert.match(await p.innerText('#fields'),/只重建已生效的同版运行副本/);
+  await p.tap('#save');
+  await wait('.opRow[data-status=queued]');
+  assert.deepEqual(writes.at(-1).args,{...target,repair:true});
+  console.log('PASS timeout retry, separate highest management proposal, scope reset and signed repair confirmation');
   await p.tap('#logout');
   await login(operator);
   await go('nodes/three');

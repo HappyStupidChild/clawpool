@@ -16,6 +16,8 @@ const tmp=mkdtempSync(join(root,'upgrade-versions-'));
 process.env.TMPDIR=tmp;
 const now=Date.UTC(2027,4,1),key=()=>randomBytes(32).toString('base64url');
 const admin=key(),ids=['mac-a','mac-b','old','empty','equal','other','readonly','unknown'];
+const large=Array.from({length:52},(_,i)=>'mini-'+String(i+1).padStart(2,'0'));
+ids.push(...large);
 const workers=Object.fromEntries(ids.map(id=>[id,key()]));
 const {server,pool,fleet}=createPoolServer({admin,workers,file:':memory:',clock:()=>now,
   accountingEnv:{},recoveryEnv:{}});
@@ -23,9 +25,9 @@ const operator=pool.access.issue({id:'shift',role:'operator'},master).token;
 const all=['2026.9.15','2026.9.28','2026.10.3-2','2026.10.3-10','2026.10.4'];
 function beat(id,version,upgradeVersions,managed=true,upgradeCheck){
   fleet.heartbeat({id,instance:'fixture',mock:false,cpu:10,memory:15,slots:2,tags:[],agents:['main'],
-    workerVersion:releaseVersion,running:[],machine:{fingerprint:String(ids.indexOf(id)+1).repeat(64),
+    workerVersion:releaseVersion,running:[],machine:{fingerprint:(ids.indexOf(id)+1).toString(16).padStart(64,'0'),
       hostname:'Mac',transport:'worker-lan',checkedAt:now,ready:true,gateway:true,managed,version,upgradeVersions,upgradeCheck,
-      ...(['other','equal'].includes(id)?{...(id==='other'?{managedStable:'2027.1.2'}:{}),
+      ...(['other','equal'].includes(id)||large.includes(id)?{...(id!=='equal'?{managedStable:upgradeCheck?.latestVersion}:{}),
         fixedUpgradeVersions:id==='equal'?['2026.10.3']:[],delegation:{create:false,agents:false,slots:false,models:false,
         skills:false,upgrades:true,allowedAgents:[],allowedModels:[],availableModels:[],allowedSkills:[],removable:[]}}:{}),agents:[{id:'main'}],skills:[]}});
 }
@@ -172,7 +174,11 @@ try{
   await p.locator('[data-claw-batch]').filter({hasText:'批量核验'}).first().tap();
   assert.equal(await p.inputValue(kind),'probe');
   await close();
-  await p.locator('[data-claw-batch]').filter({hasText:'升级至 2027.1.2'}).tap();
+  await p.tap('[data-claw-batch="upgrade"]');
+  await wait('#mgBatchVersion');
+  assert.equal(await p.inputValue('#mgBatchVersion'),'2027.1.2');
+  await p.tap('#save');
+  await wait(target);
   assert.equal(await p.inputValue(target),'2027.1.2');
   assert.equal(await p.innerText('#editor .targetList'),'other');
   await close();
@@ -224,6 +230,122 @@ try{
   assert.deepEqual([...writes[0].nodes].sort(),ids.slice(0,2));
   assert.deepEqual(writes[0].args,{version:'2026.10.3-10'});
   assert.equal(pool.sql("SELECT count(*) n FROM operations WHERE status='queued'").get().n,2);
+  // More than one full page and two managed release groups must still
+  // produce exactly two actions, never a button per version or per page.
+  approve=false;
+  const stable='2026.12.25',current='2026.12.17';
+  const labels=['设计部资料室','研发中心','供应链支持','华东售后','财务中心','内容编辑室'];
+  for(const [i,id] of large.entries()){
+    const version=i%2?'2026.12.18':current;
+    beat(id,version,[stable],true,{cliVersion:version,gatewayVersion:version,latestVersion:stable,
+      checkedAt:now,healthy:true,pending:false,split:false});
+    fleet.settings(id,{name:labels[i%labels.length]});
+  }
+  const upgradeButton='[data-claw-batch="upgrade"]',probeButton='[data-claw-batch="probe"]';
+  const picks='#mgBatchRows input',filter='#mgBatchFind',version='#mgBatchVersion';
+  await go('management/versions');
+  await p.evaluate(()=>refresh(false));
+  await wait(upgradeButton);
+  assert.equal(await p.locator('[data-claw-batch]').count(),2);
+  assert.match(await p.innerText(upgradeButton),/批量升级 · 53 台/);
+  await p.tap(upgradeButton);
+  assert.deepEqual(await p.locator(version+' option').allTextContents(),['2027.1.2 · 1 台',stable+' · 52 台']);
+  await p.selectOption(version,stable);
+  assert.equal(await p.locator(picks).count(),50);
+  assert.equal(await p.isDisabled('#save'),true);
+  await p.tap('#mgBatchAll');
+  assert.equal(await p.locator(picks+':checked').count(),50);
+  await p.tap('#mgBatchNext');
+  assert.equal(await p.locator(picks+':disabled').count(),2);
+  await p.tap('#mgBatchClear');
+  const last=await p.locator(picks).first().getAttribute('value');
+  await p.locator(picks).first().tap();
+  await p.tap('#mgBatchPrev');
+  await p.locator(picks).first().tap();
+  assert.match(await p.innerText('#mgBatchStatus'),/已选 2 台/);
+  await p.selectOption(version,'2027.1.2');
+  assert.equal(await p.isDisabled('#save'),true);
+  await p.selectOption(version,stable);
+  await p.fill(filter,last.toUpperCase());
+  assert.equal(await p.locator(picks).count(),1);
+  await p.fill(filter,labels[0]);
+  assert.equal(await p.locator(picks).count(),9);
+  await p.fill(filter,'未匹配到的节点');
+  assert.equal(await p.locator(picks).count(),0);
+  assert.ok(await p.isDisabled('#mgBatchAll'));
+  await p.fill(filter,'');
+  const first=await p.locator(picks).first().getAttribute('value');
+  const second=await p.locator(picks).nth(1).getAttribute('value');
+  await p.locator(picks).first().tap();
+  await p.locator(picks).nth(1).tap();
+  assert.match(await p.innerText('#mgBatchRows'),/2026\.12\.1[78] → 2026\.12\.25/);
+  await p.evaluate(()=>refresh(false));
+  assert.equal(await p.locator(picks+':checked').count(),2);
+  for(const width of [320,390,1360]){
+    await p.setViewportSize({width,height:width<500?844:900});
+    await p.evaluate(()=>{
+      document.activeElement?.blur();document.querySelector('#editor').scrollTop=0;
+      document.querySelector('#mgBatchRows').scrollTop=0;
+    });
+    const overflow=await p.evaluate(()=>[document.documentElement,...document.querySelectorAll(
+      '#editor,#fields,.mgBatchPicker *')].filter(el=>el.clientWidth&&el.scrollWidth>el.clientWidth+2)
+      .map(el=>el.id||el.className||el.tagName));
+    assert.deepEqual(overflow,[],width+'px OpenClaw batch picker');
+    if(width<500)assert.equal(await p.locator('#editor').evaluate(el=>el.offsetWidth),width);
+    if(process.argv.includes('--screenshots')&&width>320){
+      const out=join(root,releaseVersion.split('-').at(-1).replace('.',''));
+      mkdirSync(out,{recursive:true,mode:0o700});
+      await p.screenshot({path:join(out,'openclaw-batch'+(width<500?'-mobile':'')+'.png'),animations:'disabled'});
+    }
+  }
+  await p.tap('#save');
+  await wait(target);
+  assert.equal(await p.inputValue(target),stable);
+  assert.equal(await p.innerText('#editor .targetList'),first+'、'+second);
+  for(let i=0;i<2;i++){
+    await p.tap('#upRefresh');
+    assert.equal(await p.inputValue(target),stable);
+  }
+  const promptsBefore=prompts.length;
+  await p.tap('#save');
+  await p.waitForFunction(()=>!document.querySelector('#editForm').hasAttribute('aria-busy'));
+  assert.equal(prompts.length,promptsBefore+1,await p.innerText('#editError'));
+  assert.match(prompts.at(-1),/2 台设备.*2026\.12\.25/);
+  assert.equal(writes.length,1);
+  await close();
+
+  // Live permission changes invalidate the selected upgrade before handoff.
+  await p.tap(upgradeButton);
+  await p.selectOption(version,stable);
+  await p.locator(picks+'[value="'+first+'"]').tap();
+  beat(first,current,[]);
+  await p.evaluate(()=>refresh(false));
+  await p.tap('#save');
+  await wait('#editError:not(:empty)');
+  assert.match(await p.innerText('#editError'),/已变化/);
+  assert.equal(writes.length,1);
+  await close();
+
+  // Probe across pages. Identity changes in the standard editor also stop
+  // submission, even if the last scheduled UI refresh has not yet run.
+  await p.tap(probeButton);
+  await wait(picks);
+  assert.equal(await p.locator(version).count(),0);
+  await p.tap('#mgBatchNext');
+  const probeId=await p.locator(picks).first().getAttribute('value');
+  await p.locator(picks).first().tap();
+  await p.tap('#save');
+  await wait(kind);
+  assert.equal(await p.inputValue(kind),'probe');
+  assert.equal(await p.innerText('#editor .targetList'),probeId);
+  fleet.settings(probeId,{name:'已更名'});
+  await p.tap('#save');
+  await wait('#editError:not(:empty)');
+  assert.match(await p.innerText('#editError'),/已变化/);
+  assert.equal(writes.length,1);
+  await close();
+  approve=true;
+  console.log('PASS grouped OpenClaw upgrades, name and ID filters, page limits, selection reset, stale identity and version guards');
   await p.tap('#logout');
   await login(operator);
   await go('commands');

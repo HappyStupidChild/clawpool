@@ -3,7 +3,9 @@ import {join} from 'node:path';
 import {appendFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {launchPhone} from './phone-browser.mjs';
 import {workerFixture} from './worker-fixture.mjs';
-import {writeDispatchNotice} from '../lib/dispatch-settings.mjs';
+import {randomUUID} from 'node:crypto';
+import {releaseVersion} from '../lib/protocol.mjs';
+import {writeDispatchNotice,writeAccessRequest} from '../lib/dispatch-settings.mjs';
 import {loadDelegation} from '../lib/worker-delegation.mjs';
 
 const grantHome=mkdtempSync(join(import.meta.dirname,'../.local/tmp/pick-'));
@@ -105,6 +107,8 @@ try{
   assert.deepEqual(request.scope,{agents:['main'],tags:['office'],slots:2});
   assert.match(await p.textContent('#summary'),/前台|登录项/);
   assert.match(await p.textContent('#summary'),/调度端勾选智能体并开启接单/);
+  assert.equal(await p.inputValue('#initialAddressHours'),'1');
+  assert.match(await p.innerText('#initialAddressHelp'),/Apple 地图/);
   await p.fill('#code',code);
   await p.tap('#enroll');
   await p.waitForSelector('#save');
@@ -123,12 +127,12 @@ try{
   await tab('files');
   const token=read().WORKER_TOKEN;
   assert.match(await p.textContent('#locationInfo'),/设备 IP/);
-  assert.equal(await p.inputValue('#addressHours'),'0');
+  assert.equal(await p.inputValue('#addressHours'),'1');
   await p.selectOption('#addressHours','6');
   p.once('dialog',d=>d.dismiss());
   await p.tap('#saveAddress');
   assert.equal(await p.inputValue('#addressHours'),'6');
-  assert.match(await p.textContent('#locationInfo'),/仅手动/);
+  assert.match(await p.textContent('#locationInfo'),/每 1 小时/);
   p.once('dialog',d=>d.accept());
   await p.tap('#saveAddress');
   await ready();
@@ -363,6 +367,47 @@ try{
       }
     }
   }
+  await p.setViewportSize({width:320,height:710});
+  assert.ok(await p.isHidden('#accessRequest'));
+  writeAccessRequest(join(home,'ops'),config.id,config.url,token,
+    {operation:randomUUID(),version:releaseVersion,expiresAt:Date.now()+3600000});
+  await p.tap('#refresh');await ready();
+  assert.ok(await p.isVisible('#accessRequest'));
+  assert.ok(!Object.values(delegated()).some(Boolean));
+  await p.tap('#requestReview');
+  assert.equal(await p.locator('#requestDelegation li').count(),6);
+  assert.equal(await p.locator('#requestRemote li').count(),13);
+  assert.match(await p.textContent('#requestExclusions'),/密钥管理/);
+  assert.ok(!await p.isChecked('#requestHourly'));
+  assert.ok(await p.locator('#requestDialog').evaluate(el=>el.scrollTop<4&&el.scrollWidth<=el.clientWidth+1));
+  if(process.argv.includes('--access-screenshots')){
+    const gallery=join(import.meta.dirname,'../.local/tmp',releaseVersion.replace(/^.*-rc\./,'rc'));
+    mkdirSync(gallery,{recursive:true,mode:0o700});
+    for(const width of [390,1320]){
+      await p.setViewportSize({width,height:850});
+      const dialog=p.locator('#requestDialog');
+      const height=await dialog.evaluate(el=>Math.ceil((el.scrollHeight+70)/0.92));
+      await p.setViewportSize({width,height});
+      assert.ok(await dialog.evaluate(el=>el.scrollTop<4&&el.scrollHeight<=el.clientHeight+1&&el.scrollWidth<=el.clientWidth+1));
+      await p.evaluate(()=>window.getSelection()?.removeAllRanges());
+      await p.waitForTimeout(360); // Allow mobile tap feedback to fade.
+      await p.screenshot({path:join(gallery,'access-review'+(width===390?'-mobile':'')+'.png')});
+    }
+    await p.setViewportSize({width:320,height:710});
+  }
+  await p.tap('#requestCancel');
+  assert.ok(!Object.values(delegated()).some(Boolean));
+  await p.tap('#requestReview');
+  await p.fill('#requestConfirm','other');
+  await p.tap('#requestApply');
+  await p.waitForSelector('#requestError');
+  assert.ok(!Object.values(delegated()).some(Boolean));
+  await p.fill('#requestConfirm',config.id);
+  await p.tap('#requestApply');await ready();
+  assert.ok(await p.isHidden('#accessRequest'));
+  assert.ok(Object.values(delegated()).every(Boolean));
+  assert.equal(await p.inputValue('#addressHours'),'0');
+  assert.ok(read().WORKER_TOKEN===token);
   await p.tap('#close');
   await p.waitForSelector('#workspace',{state:'hidden'});
   assert.equal(errors.length,0);

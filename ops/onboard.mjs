@@ -395,14 +395,15 @@ async function reviewRegistration(input) {
     const {agents,tags,slots} = options;
     if (simple) verify(agents.every(id=>inventory.some(a=>a.id===id)), '所选智能体未在本机发现，请核对 ID 及大小写。');
     note('  智能体 ' + agents.join('、') + '\n  标签 ' + (tags.join('、') || '无') + '\n  并发上限 ' + slots);
+    note('首次登记后，macOS 授权定位时默认每 1 小时更新参考地址。坐标保留三位小数并发送给 Apple 地图，地址对调度端管理员可见。仅手动查址可输入 yes-manual。');
     const consent = await line((simple ? '输入 edit 修改本机名单、标签或并发。' : '') +
-      '核对地址、证书及授权后，单独输入 yes 并回车开始只读预检。请勿在此输入接入码，其他输入取消  ', 16);
+      '核对地址、证书及授权后，单独输入 yes 或 yes-manual 并回车开始只读预检。请勿在此输入接入码，其他输入取消  ', 16);
     if (simple && consent === 'edit') {
       scope = await editScope(agents,slots,tags);
       continue;
     }
-    verify(consent === 'yes', '已取消，未检查网络或提交接入码。');
-    return {...options,ca};
+    verify(consent === 'yes'||consent==='yes-manual', '已取消，未检查网络或提交接入码。');
+    return {...options,ca,addressHours:consent==='yes-manual'?0:1};
   }
 }
 
@@ -446,7 +447,7 @@ async function onboard() {
   if (!json && exists(path)) return existing(path, id);
   unused();
   if(macLogin())checkLocation();
-  const { origin, agents, tags, slots, internal, ca } = await reviewRegistration(item ?? await manual(id));
+  const { origin, agents, tags, slots, internal, ca, addressHours } = await reviewRegistration(item ?? await manual(id));
   localCheck(agents);
   if(macLogin())note('将用 Node 在前台和临时登录服务分别握手。若 macOS 请求本地网络权限，请核对并允许本机 Node。');
   const {version,certificateExpiresAt,background}=await preflight(origin,ca);
@@ -458,8 +459,8 @@ async function onboard() {
   if (check) return console.log(ready + '未登记，未读取接入码。');
   note(ready);
   if (bundle || process.argv[2] === '--launch') guardLaunch();
-  await enroll({ id, origin, internal, ca, agents: agents.join(','), tags: tags.join(','), slots });
-  note('已登记 ' + id + '，凭据仅存于 ops/' + id + '.env。');
+  const warning=await enroll({ id, origin, internal, ca, agents: agents.join(','), tags: tags.join(','), slots, addressHours });
+  note('已登记 ' + id + '，凭据仅存于 ops/' + id + '.env。'+warning);
   if(item?.format === registrationFormat)note('请在 Worker 上线后，到调度端的设备详情勾选智能体并开启接单。');
   if (internal) verify(ca.equals(localFile(certificate, false)), '内部 CA 已变化，请先核对指纹再输入节点 ID 启动。');
   launchInfo(id, internal);

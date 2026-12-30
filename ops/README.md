@@ -1,5 +1,7 @@
 # 部署 ClawPool
 
+自 rc.116 起，新登记设备在 macOS 允许定位后默认每小时更新参考地址，将保留三位小数的坐标发送给 Apple 地图。在接入页面选择仅手动查址，或在 `ops/onboard.mjs` 确认时输入 `yes-manual`。直接调用 `ops/enroll.mjs` 可指定 `--address-hours 0`。升级保留原设置。详见[执行机升级与超时处理](../docs/worker-updates.md)。
+
 **第一次下载，找不到 `ops/server.env`？** GitHub 和安装包只提供[控制端字段示例](server.env.example)和[执行机字段示例](worker.env.example)。两份示例的密钥都留空，只供核对字段。请勿把示例改名为运行配置，也不要把真实令牌填进示例。
 
 - 新控制端在项目根目录运行一次 `node ops/init.mjs https://pool.example.com`。先换成实际的 HTTPS Worker 接入地址。仅同机试用可运行 `node ops/init.mjs http://127.0.0.1:4310`。脚本随机生成管理员令牌和快照密钥，写入权限为 600 的 `ops/server.env`，已有文件不会被覆盖。
